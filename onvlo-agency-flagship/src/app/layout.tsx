@@ -3,6 +3,8 @@ import localFont from "next/font/local";
 import { MobileBar } from "@/components/chrome/mobile-bar";
 import { SiteFooter } from "@/components/chrome/site-footer";
 import { SiteHeader } from "@/components/chrome/site-header";
+import { CommandCenter } from "@/components/command";
+import { PitchMode } from "@/components/pitch";
 import { site } from "@/config/site";
 import "./globals.css";
 
@@ -74,6 +76,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </main>
         <SiteFooter />
         <MobileBar />
+        <CommandCenter />
+        <PitchMode />
       </body>
     </html>
   );

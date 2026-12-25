@@ -48,4 +48,10 @@ export const nav: ReadonlyArray<{ label: string; to: keyof typeof anchors }> = [
   { label: "Your numbers", to: "calculator" },
 ];
 
+/** The pages behind the pitch: the reviewer's side of the work, and the client's. */
+export const pages = {
+  desk: { href: "/desk", label: "Review desk" },
+  statement: { href: "/statement", label: "Sample statement" },
+} as const;
+
 export const bookingPageUrl = `https://cal.com/${site.booking.username}/${site.booking.eventSlug}`;
