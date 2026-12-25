@@ -7,11 +7,25 @@ import { buildSeedThread } from "@/data/threads";
 import { firstText } from "@/lib/engine";
 import { isAfterHours } from "@/lib/hours";
 import { resolveActivity } from "@/lib/resolve";
-import { addMinutes, addSeconds, DEMO_CLOCK, formatSlot, formatTime } from "@/lib/time";
+import { DEMO_CLOCK } from "@/lib/demo-day";
+import { addMinutes, addSeconds, formatSlot, formatTime } from "@/lib/time";
 import type { JobPatch, ResolvedCall, Shop, ShopSettings, ThreadMessage } from "@/lib/types";
 
-/** Weekend rows land in different places on each weekday, and July swaps furnaces for coolers. */
-const DAYS = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2027-07-14"];
+/**
+ * Weekend rows land in different places on each weekday, July swaps furnaces for coolers, and the days
+ * after Christmas crowd the board. In 2029 a tech is wanted twice, and somebody else has to go.
+ */
+const DAYS = [
+  "2026-12-14",
+  "2026-12-15",
+  "2026-12-16",
+  "2026-12-17",
+  "2026-12-18",
+  "2026-12-24",
+  "2027-01-04",
+  "2027-07-14",
+  "2029-12-31",
+];
 
 interface Talk {
   call: ResolvedCall;
@@ -21,7 +35,7 @@ interface Talk {
 function talksOf(shop: Shop, day: string): Talk[] {
   const settings = defaultSettings(shop);
   const { calls } = resolveActivity({ shop, settings, ...buildSeed(shop, day) });
-  return calls.map((call) => ({ call, thread: buildSeedThread(call, shop, settings) }));
+  return calls.map((call) => ({ call, thread: buildSeedThread(call, shop, day) }));
 }
 
 const from = (thread: readonly ThreadMessage[], who: ThreadMessage["from"]) =>
@@ -71,7 +85,7 @@ describe.each(SHOPS.map((shop) => [shop.shortName, shop] as const))("%s", (_, sh
           at: call.at,
         });
         const { afterHours, onJob } = settings.greetings;
-        const wording = isAfterHours(call.at, settings.hours) ? afterHours : onJob;
+        const wording = isAfterHours(call.at, settings) ? afterHours : onJob;
         expect(greeting).toMatchObject({
           from: "ringback",
           text: firstText(wording, shop, settings, call.at),
@@ -134,7 +148,8 @@ describe.each(SHOPS.map((shop) => [shop.shortName, shop] as const))("%s", (_, sh
     });
 
     it("does not ask a regular for the address it has on file", () => {
-      const regulars = historyOf(shop.id)?.recovered.filter(({ onFile }) => onFile) ?? [];
+      const planned = historyOf(shop.id)?.months.flatMap(({ recovered }) => recovered) ?? [];
+      const regulars = planned.filter(({ onFile }) => onFile);
       expect(regulars.length).toBeGreaterThan(0);
       for (const { at, address } of regulars) {
         const talk = withJob.find(({ call }) => call.at.endsWith(`T${at}`));
@@ -284,7 +299,7 @@ describe.each(SHOPS.map((shop) => [shop.shortName, shop] as const))("%s", (_, sh
     });
     const before = new Map(talksOf(shop, day).map(({ call, thread }) => [call.id, thread]));
     for (const call of calls) {
-      expect(buildSeedThread(call, shop, edited), call.id).toEqual(before.get(call.id));
+      expect(buildSeedThread(call, shop, day), call.id).toEqual(before.get(call.id));
     }
   });
 });
@@ -297,7 +312,7 @@ it("hands back a stored conversation untouched", () => {
     { id: "m1", from: "caller", text: "hi", at: "2026-12-16T19:43:00" },
   ];
   const call = { ...talk.call, thread: stored };
-  expect(buildSeedThread(call, shop, defaultSettings(shop))).toBe(stored);
+  expect(buildSeedThread(call, shop, "2026-12-16")).toBe(stored);
 });
 
 it("has nothing to say for a call it does not know", () => {
@@ -305,5 +320,5 @@ it("has nothing to say for a call it does not know", () => {
   const [talk] = talksOf(northline, "2026-12-16").filter(({ thread }) => thread.length > 0);
   if (!talk) throw new Error("There is no conversation.");
   const stranger: Shop = { ...summit, id: "constructor" };
-  expect(buildSeedThread(talk.call, stranger, defaultSettings(stranger))).toEqual([]);
+  expect(buildSeedThread(talk.call, stranger, "2026-12-16")).toEqual([]);
 });

@@ -1,50 +1,8 @@
-import { addDays, isWeekend, weekday } from "@/lib/time";
-import type {
-  ClockTime,
-  DayKey,
-  EscalationTrigger,
-  JobStatus,
-  LocalIso,
-  Urgency,
-} from "@/lib/types";
+import type { ClockTime, EscalationTrigger, JobStatus, LocalIso, Urgency } from "@/lib/types";
 import { isCoolingSeason } from "../season";
+import type { PlannedDay } from "./calendar";
 
-type Ago = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
-type LongAgo = 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
-type WeekendsAgo = 0 | 1 | 2 | 3;
-
-/**
- * A day, named by how long ago it was. W0 is the demo day, W1 the weekday before it, W20 the oldest.
- * Sat0 and Sun0 are the latest weekend. "First" is the oldest day of the 30.
- *
- * Any 30 days that end on a weekday hold at least 21 weekdays and four whole weekends, so a call
- * placed this way is inside the window whatever day the demo is opened. The counts cannot move.
- * "First" is a weekday or a Sunday depending on the demo day, so only calls that mean the same thing
- * on both belong there.
- */
-export type DayRef = `W${Ago | LongAgo}` | `Sat${WeekendsAgo}` | `Sun${WeekendsAgo}` | "First";
-
-/** Days in the seeded month, both ends included. */
-export const HISTORY_DAYS = 30;
-
-export function resolveDay(ref: DayRef, demoDay: DayKey): DayKey {
-  if (ref === "First") return addDays(demoDay, 1 - HISTORY_DAYS);
-  const count = Number(ref.replace(/\D/g, ""));
-  if (ref.startsWith("S")) {
-    // The latest Sunday or Saturday before the demo day, then back a week at a time.
-    const latest = -(weekday(demoDay) || 7) - (ref.startsWith("Sat") ? 1 : 0);
-    return addDays(demoDay, latest - 7 * count);
-  }
-  let day = demoDay;
-  for (let left = count; left > 0;) {
-    day = addDays(day, -1);
-    if (!isWeekend(day)) left -= 1;
-  }
-  return day;
-}
-
-interface CallPlan {
-  on: DayRef;
+interface CallPlan extends PlannedDay {
   at: ClockTime;
   /** Area code and last two digits, all the log ever shows: "416 27" is 416-•••-••27. */
   tel: string;
@@ -135,18 +93,22 @@ export interface RecoveredPlan extends MissedPlan, Story {
 
 /**
  * A shop's month. Grouped by how calls ended, so each list can be counted at a glance. Lists run
- * newest first, as they would in a month that ends on a Wednesday. Conversations take their wording
- * from a row's place in its list, so rows that meet in the log belong near each other here.
+ * newest first, as they would in a month that ends on a Wednesday.
  */
+export interface MonthPlan {
+  recovered: readonly RecoveredPlan[];
+  quiet: readonly QuietPlan[];
+  answered: readonly AnsweredPlan[];
+  spam: readonly SpamPlan[];
+}
+
 export interface ShopHistory {
   /** Number of the newest call. */
   lastCall: number;
   /** Number of the newest job. */
   lastJob: number;
-  recovered: readonly RecoveredPlan[];
-  quiet: readonly QuietPlan[];
-  answered: readonly AnsweredPlan[];
-  spam: readonly SpamPlan[];
+  /** Newest first. The first one ends on the demo day, each of the others 30 days earlier. */
+  months: readonly MonthPlan[];
 }
 
 /** What a recovered call was about, given when it came in. */

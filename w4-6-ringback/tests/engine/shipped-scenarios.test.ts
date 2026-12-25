@@ -20,7 +20,7 @@ import { NEVER, question } from "./fixtures";
 import { clashes, expectSoundRun, visibleText } from "./invariants";
 
 /** A plain Wednesday, the Friday before a weekend, and a day in air conditioning season. */
-const DAYS = ["2026-12-23", "2026-12-25", "2027-07-14"];
+const DAYS = ["2026-12-23", "2026-12-24", "2027-07-14"];
 
 /** Where each kind of call may end up under factory settings. */
 const OUTCOMES: Record<ScenarioKind, RecoveryOutcome[]> = {
@@ -85,14 +85,15 @@ function setup(shop: Shop, scenario: Scenario, demoDay: string, over: Partial<Sh
 /** The figures a rep says out loud. They are pinned in docs/ARCHITECTURE.md. */
 describe("the opening demo", () => {
   const [northline] = SHOPS;
-  // Monday to Friday, a long weekend, the turn of the year, leap day and summer.
+  // Monday to Friday, the days around Christmas and New Year, leap day and summer.
   it.each([
+    "2026-12-18",
     "2026-12-21",
     "2026-12-22",
     "2026-12-23",
     "2026-12-24",
-    "2026-12-25",
-    "2027-01-01",
+    "2026-12-28",
+    "2027-01-04",
     "2027-07-14",
     "2028-02-29",
   ])("wins job 32 of the month on %s", (day) => {

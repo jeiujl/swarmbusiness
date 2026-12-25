@@ -4,11 +4,12 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { defaultSettings } from "@/data/settings";
-import { buildSeed, type Seed } from "@/data/seed";
+import { seedFor } from "@/data/seed";
 import { DEFAULT_SHOP_ID, SHOPS } from "@/data/shops";
+import { DEMO_CLOCK, getDemoDay } from "@/lib/demo-day";
 import { resolveActivity, type Activity } from "@/lib/resolve";
 import { PROSPECTING_LIMITS, sanitizeSettings } from "@/lib/settings";
-import { at, DEMO_CLOCK, getDemoDay, parseLocal, toLocalIso } from "@/lib/time";
+import { at, parseLocal, toLocalIso } from "@/lib/time";
 import {
   CALL_DISPOSITIONS,
   CALL_RESULTS,
@@ -92,17 +93,6 @@ export function getDefaultSettings(shopId: ShopId): ShopSettings {
     factorySettings.set(shopId, settings);
   }
   return settings;
-}
-
-/** One month per shop. The day only moves on a server, which may stay up for weeks. */
-const seeds = new Map<ShopId, { day: DayKey; seed: Seed }>();
-
-function seedFor(shopId: ShopId, day: DayKey): Seed {
-  const known = seeds.get(shopId);
-  if (known?.day === day) return known.seed;
-  const seed = buildSeed(getShop(shopId), day);
-  seeds.set(shopId, { day, seed });
-  return seed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -389,7 +379,7 @@ function activityFor(state: DemoState, shopId: ShopId): Activity {
   );
   if (known) return known.value;
 
-  const seed = seedFor(shopId, day);
+  const seed = seedFor(getShop(shopId), day);
   const runs = state.runs.filter((run) => run.call.shopId === shopId);
   const value = resolveActivity({
     shop: getShop(shopId),

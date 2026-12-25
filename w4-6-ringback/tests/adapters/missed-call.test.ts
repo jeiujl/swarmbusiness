@@ -149,7 +149,7 @@ class Desk {
     const { calendar } = this.providers;
     const found = await calendar.findSlots({
       shop,
-      hours: settings.hours,
+      opening: settings,
       urgency: this.urgency,
       issueId: this.known.issueId,
       calledAt: this.missedAt,

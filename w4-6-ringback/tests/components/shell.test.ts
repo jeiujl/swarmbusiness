@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { DESTINATIONS, isActive } from "@/components/shell/nav";
 import { describeShopStatus } from "@/components/shell/shop-status";
-import type { DayHours, WeekHours } from "@/lib/types";
+import type { DayHours, OpeningTimes } from "@/lib/types";
 
 const open: DayHours = { open: true, from: "08:00", to: "18:00" };
 const closed: DayHours = { open: false, from: "08:00", to: "18:00" };
-const week: WeekHours = [closed, open, open, open, open, open, closed];
+const week: OpeningTimes = {
+  hours: [closed, open, open, open, open, open, closed],
+  holidays: null,
+};
 
 describe("the lamp beside the shop", () => {
   // December 25, 2026 is a Friday.
@@ -19,7 +22,10 @@ describe("the lamp beside the shop", () => {
   });
 
   it("copes with a shop that never opens", () => {
-    const never: WeekHours = [closed, closed, closed, closed, closed, closed, closed];
+    const never: OpeningTimes = {
+      hours: [closed, closed, closed, closed, closed, closed, closed],
+      holidays: null,
+    };
     expect(describeShopStatus("2026-12-25T12:00:00", never)).toEqual({
       open: false,
       text: "Closed all week",

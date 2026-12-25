@@ -14,6 +14,7 @@ import {
   SATURDAY,
   shop,
   visit,
+  WEEKDAYS,
 } from "./fixtures";
 import { clashes } from "./invariants";
 
@@ -93,7 +94,7 @@ describe("same day", () => {
   it("does not run past closing on a short day", () => {
     const short = { ...OPEN, from: "09:00", to: "10:30" };
     const hours: WeekHours = [CLOSED, OPEN, OPEN, OPEN, short, OPEN, CLOSED];
-    expect(today(`${DAY}T19:00:00`, { settings: { hours } })).toEqual([
+    expect(today(`${DAY}T19:00:00`, { settings: { hours, holidays: null } })).toEqual([
       "12-24T09:00",
       "12-25T08:00",
     ]);
@@ -112,12 +113,25 @@ describe("routine", () => {
   it("stays inside business hours whatever they are", () => {
     const evenings = { open: true, from: "15:00", to: "22:00" };
     const hours = [CLOSED, evenings, evenings, evenings, evenings, evenings, CLOSED] as WeekHours;
-    expect(routine({ settings: { hours } })).toEqual(["12-24T15:00", "12-25T15:00"]);
+    expect(routine({ settings: { hours, holidays: null } })).toEqual([
+      "12-24T15:00",
+      "12-25T15:00",
+    ]);
+  });
+
+  it("skips a public holiday, unless the shop works through it", () => {
+    const thursday = { calledAt: "2026-12-24T19:00:00" };
+    const ontario = { settings: { hours: WEEKDAYS, holidays: "ON" } } as const;
+    expect(routine(thursday)).toEqual(["12-25T10:00", "12-28T13:00"]);
+    expect(routine({ ...thursday, ...ontario })).toEqual(["12-28T10:00", "12-29T13:00"]);
   });
 
   it("only knows one open day a week if that is all there is", () => {
     const hours: WeekHours = [CLOSED, OPEN, CLOSED, CLOSED, CLOSED, CLOSED, CLOSED];
-    expect(routine({ settings: { hours } })).toEqual(["12-28T10:00", "01-04T13:00"]);
+    expect(routine({ settings: { hours, holidays: null } })).toEqual([
+      "12-28T10:00",
+      "01-04T13:00",
+    ]);
   });
 });
 
@@ -238,8 +252,7 @@ describe("nobody is ever in two places", () => {
             expect(tech).not.toBeNull();
             const job = makeJob({ callId: "new", techId: tech?.id ?? null, slot });
             expect(clashes(job, jobs)).toEqual([]);
-            if (urgency !== "emergency")
-              expect(isAfterHours(slot.start, settings.hours)).toBe(false);
+            if (urgency !== "emergency") expect(isAfterHours(slot.start, settings)).toBe(false);
           }
         }
       }
@@ -247,9 +260,29 @@ describe("nobody is ever in two places", () => {
   });
 });
 
+describe("Christmas Eve", () => {
+  const eve = { settings: { hours: WEEKDAYS, holidays: "ON" } } as const;
+
+  it("changes nothing for an emergency", () => {
+    expect(plain({ ...eve, calledAt: "2026-12-24T19:42:10" })).toEqual([
+      "12-24T20:30 nl-marco",
+      "12-24T21:15 nl-marco",
+    ]);
+    expect(plain({ ...eve, calledAt: `${FRIDAY}T11:00:00` })).toEqual([
+      "12-25T12:00 nl-marco",
+      "12-25T12:45 nl-marco",
+    ]);
+  });
+
+  it("puts everything else after the holiday and the weekend", () => {
+    const soon = plain({ ...eve, urgency: "same_day", calledAt: "2026-12-24T19:42:10" });
+    expect(soon.map((slot) => slot.slice(0, 11))).toEqual(["12-28T08:00", "12-28T10:00"]);
+  });
+});
+
 describe("a shop with no office hours", () => {
   it("still sends people out in the daytime", () => {
-    const never = { settings: { hours: NEVER } };
+    const never = { settings: { hours: NEVER, holidays: null } };
     expect(plain(never)).toEqual(["12-23T20:30 nl-marco", "12-23T21:15 nl-marco"]);
     const starts = plain({ ...never, urgency: "routine", calledAt: `${SATURDAY}T11:00:00` });
     expect(starts.map((slot) => slot.slice(0, 11))).toEqual(["12-27T10:00", "12-28T13:00"]);

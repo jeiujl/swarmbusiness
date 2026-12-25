@@ -1,4 +1,4 @@
-import { getDemoDay } from "@/lib/time";
+import { getDemoDay } from "@/lib/demo-day";
 import type { DayKey, Scenario, Shop } from "@/lib/types";
 import { NORTHLINE_SCENARIOS } from "./scenarios/northline";
 import { REDCEDAR_SCENARIOS } from "./scenarios/redcedar";

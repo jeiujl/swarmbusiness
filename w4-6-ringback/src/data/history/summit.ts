@@ -113,7 +113,7 @@ const recovered: readonly RecoveredPlan[] = [
     told: { photo: "it looks original", access: "after 9 is good" },
     photo: "Old round thermostat on a hallway wall" },
 
-  { on: "Sun0", at: "16:05:52", ring: 21, text: 5, took: 231, tel: "403 86", name: "Wanda", area: "Inglewood",
+  { on: "Sun0", holiday: 1, at: "16:05:52", ring: 21, text: 5, took: 231, tel: "403 86", name: "Wanda", area: "Inglewood",
     issue: "no_heat", urgency: "emergency", status: "booked", address: "31 Stonecrop Lane SE", pick: 1, tech: "sa-tomasz",
     note: "Bird’s nest in the exhaust pipe, furnace locked out",
     jobNote: "Intake and exhaust are on the north wall. Most of the nest is out, but it’s still locked out.",
@@ -320,7 +320,7 @@ const recovered: readonly RecoveredPlan[] = [
       "yes hatch in the keg room",
       "Good. {owner} will call you before noon to set up a look."] },
 
-  { on: "Sun2", at: "20:19:04", ring: 23, text: 11, took: 284, tel: "587 43", name: "Travis", area: "McKenzie Towne",
+  { on: "Sun2", holiday: 2, at: "20:19:04", ring: 23, text: 11, took: 284, tel: "587 43", name: "Travis", area: "McKenzie Towne",
     issue: "blower_motor", urgency: "same_day", status: "lost",
     note: "Home warranty sends its own contractor",
     jobNote: "Noisy blower. Covered by a home warranty that picks the contractor.",
@@ -477,8 +477,5 @@ const spam: readonly SpamPlan[] = [
 export const SUMMIT_HISTORY: ShopHistory = {
   lastCall: 1688,
   lastJob: 2874,
-  recovered,
-  quiet,
-  answered,
-  spam,
+  months: [{ recovered, quiet, answered, spam }],
 };

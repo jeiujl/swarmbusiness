@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildProspects } from "@/data/prospects";
-import { addDays, at, dayOf, daysBetween, DEMO_CLOCK } from "@/lib/time";
+import { DEMO_CLOCK } from "@/lib/demo-day";
+import { addDays, at, dayOf, daysBetween } from "@/lib/time";
 import { TRADES } from "@/lib/types";
 
 const DAY = "2026-12-25";

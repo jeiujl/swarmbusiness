@@ -7,9 +7,6 @@ import type { ArrivalSlot, ClockTime, DayKey, LocalIso } from "./types";
 
 const DAY_MS = 86_400_000;
 
-/** The moment the demo is set in: 7:42 PM, office closed, phone about to ring. */
-export const DEMO_CLOCK: ClockTime = "19:42:00";
-
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function parseLocal(value: LocalIso | DayKey): Date {
@@ -60,20 +57,6 @@ export function weekday(day: DayKey): number {
 export function isWeekend(day: DayKey): boolean {
   const index = weekday(day);
   return index === 0 || index === 6;
-}
-
-/**
- * The day the demo is set on: today, or the last weekday when opened on a weekend. Weekday-only
- * keeps "missed on a job" and "after 6 PM" true no matter when a rep opens the link.
- */
-export function getDemoDay(now: Date = new Date()): DayKey {
-  let day = toDayKey(now);
-  while (isWeekend(day)) day = addDays(day, -1);
-  return day;
-}
-
-export function getDemoNow(now: Date = new Date()): LocalIso {
-  return at(getDemoDay(now), DEMO_CLOCK);
 }
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;

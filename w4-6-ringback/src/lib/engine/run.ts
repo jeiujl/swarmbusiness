@@ -159,9 +159,9 @@ class Conversation {
       scenarioId: scenario.id,
       shopId: shop.id,
       missedAt: this.missedAt,
-      afterHours: isAfterHours(this.missedAt, settings.hours),
+      afterHours: isAfterHours(this.missedAt, settings),
       textBackSec: scenario.textBackSec,
-      opensAt: nextOpening(this.missedAt, settings.hours),
+      opensAt: nextOpening(this.missedAt, settings),
       events,
       totalMs: events.at(-1)?.playAtMs ?? 0,
       call: {
@@ -243,7 +243,7 @@ class Conversation {
   private greet(): void {
     const { scenario, shop, settings } = this.input;
     const { afterHours, onJob } = settings.greetings;
-    const greeting = isAfterHours(this.missedAt, settings.hours) ? afterHours : onJob;
+    const greeting = isAfterHours(this.missedAt, settings) ? afterHours : onJob;
     const text = firstText(greeting, shop, settings, this.missedAt);
     // The one wait that plays in real time.
     this.timeline.wait(scenario.textBackSec, scenario.textBackSec * 1000);

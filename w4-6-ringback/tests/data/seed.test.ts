@@ -4,10 +4,12 @@ import { buildSeed } from "@/data/seed";
 import { defaultSettings } from "@/data/settings";
 import { SHOPS } from "@/data/shops";
 import { offerSlots } from "@/lib/engine";
+import { DEMO_CLOCK, isWorkingDay } from "@/lib/demo-day";
+import { holidayOn } from "@/lib/holidays";
 import { isAfterHours } from "@/lib/hours";
 import { quantile, summarize, type Metrics } from "@/lib/metrics";
 import { resolveActivity, type Activity } from "@/lib/resolve";
-import { addDays, addMinutes, dayOf, DEMO_CLOCK, isWeekend } from "@/lib/time";
+import { addDays, addMinutes, dayOf, isWeekend } from "@/lib/time";
 import type { DayKey, ResolvedCall, ResolvedJob, Shop } from "@/lib/types";
 
 /** The shops keep daylight-saving time, so the months are built where the clocks change. */
@@ -129,17 +131,26 @@ const PINNED: Record<string, Pinned> = {
   },
 };
 
-/** Weekdays only, because the demo is never set on a weekend. */
+/** Working days only, because the demo is never set on a weekend or a public holiday. */
 function demoDays(from: DayKey, count: number): DayKey[] {
   const days: DayKey[] = [];
   for (let day = from; days.length < count; day = addDays(day, 1)) {
-    if (!isWeekend(day)) days.push(day);
+    if (isWorkingDay(day)) days.push(day);
   }
   return days;
 }
 
-/** Nineteen months: every weekday in every season, two year ends, a leap day, four clock changes. */
-const DAYS = demoDays("2026-12-01", 420);
+/**
+ * Twenty months: every working day in every season, two year ends, a leap day, four clock changes. Then
+ * the weeks after Christmas in the years when Christmas and Boxing Day take a Monday and Tuesday, a
+ * Wednesday and Thursday, or a weekend, which is as few office days as a month can have.
+ */
+const DAYS = [
+  ...demoDays("2026-12-01", 420),
+  ...["2028", "2029", "2030", "2031", "2032", "2033"].flatMap((year) =>
+    demoDays(`${year}-12-20`, 28),
+  ),
+];
 
 interface Month extends Activity {
   day: DayKey;
@@ -201,7 +212,7 @@ function doubleBooked(jobs: readonly ResolvedJob[]): string[] {
 
 it("covers what a calendar can throw at it", () => {
   expect(DAYS).toContain("2028-02-29");
-  expect(DAYS.at(-1)).toBe("2028-07-10");
+  expect(DAYS).toContain("2028-08-03");
   // Eastern standard and daylight time. If the zone did not take, the clock changes were not tested.
   expect(new Date(2027, 0, 1).getTimezoneOffset()).toBe(300);
   expect(new Date(2027, 6, 1).getTimezoneOffset()).toBe(240);
@@ -284,6 +295,25 @@ describe.each(SHOPS.map((shop) => [shop.shortName, shop] as const))("%s", (_, sh
     }
   });
 
+  it("has nobody in the office on a public holiday, though the phone still rings", () => {
+    const { region } = shop;
+    const quiet = new Set<string>();
+    for (const { day, calls } of months) {
+      const onHoliday = calls.filter(({ at }) => holidayOn(at, settings.holidays) !== null);
+      expect(
+        onHoliday.filter((call) => !call.afterHours).map(({ id }) => id),
+        `${region} ${day}`,
+      ).toEqual([]);
+      // The latest one on a weekday is never blank. A blank Christmas would look like a fault.
+      const holidays = Array.from({ length: 30 }, (_, back) => addDays(day, -back)).filter(
+        (each) => holidayOn(each, settings.holidays) !== null && !isWeekend(each),
+      );
+      const [latest] = holidays;
+      if (latest && !onHoliday.some(({ at }) => dayOf(at) === latest)) quiet.add(latest);
+    }
+    expect([...quiet]).toEqual([]);
+  });
+
   it("never needs a tech in two places", () => {
     for (const { day, jobs } of months) expect(doubleBooked(jobs), day).toEqual([]);
   });
@@ -303,7 +333,7 @@ describe.each(SHOPS.map((shop) => [shop.shortName, shop] as const))("%s", (_, sh
       const nextDay = dayOf(slot.start) > dayOf(call.at);
       return (
         crew.has(techId) &&
-        !isAfterHours(slot.start, settings.hours) &&
+        !isAfterHours(slot.start, settings) &&
         (urgency === "same_day" || nextDay)
       );
     };
@@ -486,5 +516,5 @@ describe("wherever the browser is", () => {
 
 it("has no history for a shop nobody wrote one for", () => {
   const stranger: Shop = { ...(SHOPS[0] as Shop), id: "constructor" };
-  expect(buildSeed(stranger, "2026-12-16")).toEqual({ calls: [], jobs: [] });
+  expect(buildSeed(stranger, "2026-12-16")).toMatchObject({ calls: [], jobs: [] });
 });

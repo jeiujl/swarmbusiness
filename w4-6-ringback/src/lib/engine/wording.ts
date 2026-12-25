@@ -1,5 +1,5 @@
-import { nextOpening, opensOn } from "../hours";
-import { at, dayOf, formatSlot, weekday } from "../time";
+import { hoursOn, nextOpening } from "../hours";
+import { at, dayOf, formatSlot } from "../time";
 import type { LocalIso, Shop, ShopSettings } from "../types";
 import { fillTokens, type TokenValues } from "./tokens";
 
@@ -56,14 +56,14 @@ export function unique(words: readonly string[]): string[] {
 /** What {shop}, {owner} and {opens} stand for at a given moment. */
 export function shopTokens(
   shop: Shop,
-  settings: Pick<ShopSettings, "hours" | "escalation">,
+  settings: Pick<ShopSettings, "hours" | "holidays" | "escalation">,
   now: LocalIso,
 ): TokenValues {
-  const today = settings.hours[weekday(dayOf(now)) as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+  const today = hoursOn(now, settings);
   const opening =
-    nextOpening(now, settings.hours) ??
+    nextOpening(now, settings) ??
     // Open right now, so the next opening is the one after today's close.
-    (opensOn(today) ? nextOpening(at(dayOf(now), today.to), settings.hours) : null);
+    (today ? nextOpening(at(dayOf(now), today.to), settings) : null);
   return {
     shop: shop.name,
     owner: settings.escalation.ownerName.trim() || "the owner",
@@ -75,7 +75,7 @@ export function shopTokens(
 export function firstText(
   greeting: string,
   shop: Shop,
-  settings: Pick<ShopSettings, "hours" | "escalation">,
+  settings: Pick<ShopSettings, "hours" | "holidays" | "escalation">,
   now: LocalIso,
 ): string {
   const text = fillTokens(greeting.trim() || PLAIN_GREETING, shopTokens(shop, settings, now));

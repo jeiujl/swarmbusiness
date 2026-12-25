@@ -1,46 +1,72 @@
+import { isFree, offerSlots, type SlotOffer } from "@/lib/engine";
 import { jobValue } from "@/lib/resolve";
-import { addSeconds, at } from "@/lib/time";
-import type { CallEvent, DayKey, Job, LocalIso, Shop, ShopSettings } from "@/lib/types";
-import { historyOf, timesOffered } from "./history";
+import { addDays, addSeconds, at } from "@/lib/time";
+import type { CallEvent, ClockTime, DayKey, Job, LocalIso, Shop, ShopSettings } from "@/lib/types";
+import { historyOf } from "./history";
+import { daysOfMonth, MONTH_DAYS, resolveDay, type PlannedDay } from "./history/calendar";
 import {
-  resolveDay,
   storyOn,
   type AnsweredPlan,
+  type MonthPlan,
   type QuietPlan,
   type RecoveredPlan,
   type SpamPlan,
 } from "./history/plan";
 import { defaultSettings } from "./settings";
 
+/** The two arrival times a caller was given, whichever they took. */
+export type Offers = readonly [SlotOffer, SlotOffer];
+
 export interface Seed {
+  /** Newest first. */
   calls: CallEvent[];
+  /** Newest first. */
   jobs: Job[];
+  /** By job number. The conversation behind a job has to name the same times and the same tech. */
+  offers: ReadonlyMap<string, Offers>;
 }
 
 /** A call before it has a number. Numbers are handed out last, once everything is in order. */
 interface Draft {
   call: Omit<CallEvent, "id">;
   job: Omit<Job, "id" | "callId"> | null;
+  offers: Offers | null;
   /** When the call used up a job number. Null when it did not. */
   numberedAt: LocalIso | null;
 }
 
+/** Turns the day and time of a planned call into a date. */
+type Calendar = (plan: PlannedDay & { at: ClockTime }) => LocalIso;
+
+/** A day never changes what happened, so each shop's history is worked out once. */
+const known = new WeakMap<Shop, { demoDay: DayKey; seed: Seed }>();
+
+/** `buildSeed`, remembered. The same shop and day give the same object back. */
+export function seedFor(shop: Shop, demoDay: DayKey): Seed {
+  const latest = known.get(shop);
+  if (latest?.demoDay === demoDay) return latest.seed;
+  const seed = buildSeed(shop, demoDay);
+  known.set(shop, { demoDay, seed });
+  return seed;
+}
+
 /**
- * Demo history for a shop: the 30 days that end on `demoDay`. The same shop and day always give the
- * same rows, and every day gives the same totals.
+ * Demo history for a shop, month by month up to `demoDay`. The same shop and day always give the same
+ * rows, and every day gives the same totals: a call never leaves the month it was planned for.
  */
 export function buildSeed(shop: Shop, demoDay: DayKey): Seed {
   const history = historyOf(shop.id);
-  if (!history) return { calls: [], jobs: [] };
+  if (!history) return { calls: [], jobs: [], offers: new Map() };
 
   // History happened under factory settings, whatever the owner has changed since.
   const settings = defaultSettings(shop);
-  const drafts = [
-    ...history.recovered.map((plan) => recovered(plan, shop, settings, demoDay)),
-    ...history.quiet.map((plan) => quiet(plan, shop, demoDay)),
-    ...history.answered.map((plan) => answered(plan, shop, demoDay)),
-    ...history.spam.map((plan) => spam(plan, shop, demoDay)),
-  ].sort((a, b) => b.call.at.localeCompare(a.call.at));
+  const drafts = history.months
+    .flatMap((month, back) => {
+      const days = daysOfMonth(addDays(demoDay, -back * MONTH_DAYS), settings);
+      return draftsOf(month, shop, settings, (plan) => at(resolveDay(plan, days), plan.at));
+    })
+    .sort((a, b) => b.call.at.localeCompare(a.call.at));
+  settleVisits(drafts, shop, settings);
 
   const jobIds = new Map(
     drafts
@@ -51,13 +77,59 @@ export function buildSeed(shop: Shop, demoDay: DayKey): Seed {
 
   const calls: CallEvent[] = [];
   const jobs: Job[] = [];
+  const offers = new Map<string, Offers>();
   for (const [index, draft] of drafts.entries()) {
     const id = `${shop.code}-C${history.lastCall - index}`;
     const jobId = draft.job ? (jobIds.get(draft) ?? null) : null;
     calls.push({ id, ...draft.call, jobId });
-    if (draft.job && jobId) jobs.push({ id: jobId, callId: id, ...draft.job });
+    if (!draft.job || !jobId) continue;
+    jobs.push({ id: jobId, callId: id, ...draft.job });
+    if (draft.offers) offers.set(jobId, draft.offers);
   }
-  return { calls, jobs };
+  return { calls, jobs, offers };
+}
+
+/**
+ * Keeps every tech in one place at a time. The plan says who took each visit, and in an ordinary month
+ * its rows leave everybody room. A holiday can still push two visits into one morning. Then it goes the
+ * way it does on the board: whoever called later was offered the next times that somebody was free.
+ */
+function settleVisits(drafts: readonly Draft[], shop: Shop, settings: ShopSettings): void {
+  const board: NonNullable<Draft["job"]>[] = [];
+  for (const draft of drafts.toReversed()) {
+    const { call, job, offers } = draft;
+    if (job?.status !== "booked" || !job.slot || !job.techId || !offers) continue;
+    if (!isFree(job.techId, job.slot, board)) {
+      const { urgency, issueId } = job;
+      const later = offerSlots({
+        shop,
+        settings,
+        jobs: board,
+        urgency,
+        issueId,
+        calledAt: call.at,
+      });
+      const taken = later[job.slot.start === offers[0].slot.start ? 0 : 1];
+      draft.offers = later;
+      job.slot = taken.slot;
+      job.techId = taken.tech?.id ?? job.techId;
+    }
+    board.push(job);
+  }
+}
+
+function draftsOf(
+  { recovered, quiet, answered, spam }: MonthPlan,
+  shop: Shop,
+  settings: ShopSettings,
+  when: Calendar,
+): Draft[] {
+  return [
+    ...recovered.map((plan) => recoveredCall(plan, shop, settings, when(plan))),
+    ...quiet.map((plan) => quietCall(plan, shop, when(plan))),
+    ...answered.map((plan) => answeredCall(plan, shop, when(plan))),
+    ...spam.map((plan) => spamCall(plan, shop, when(plan))),
+  ];
 }
 
 /** "416 27" as the log shows it. */
@@ -73,18 +145,25 @@ const COMMON = {
   thread: null,
 } satisfies Partial<CallEvent>;
 
-function recovered(
+function recoveredCall(
   plan: RecoveredPlan,
   shop: Shop,
   settings: ShopSettings,
-  demoDay: DayKey,
+  calledAt: LocalIso,
 ): Draft {
-  const calledAt = at(resolveDay(plan.on, demoDay), plan.at);
   const createdAt = addSeconds(calledAt, plan.text + plan.took);
   const { issue, note, jobNote } = storyOn(plan, calledAt);
   const { rules, highValueThreshold } = settings.escalation;
   const value = jobValue({ issueId: issue, valueOverride: null }, settings);
-  const [first, second] = timesOffered(plan, shop, settings, calledAt);
+  // Worked out as if the board were empty. The plan already says who took the visit.
+  const offers = offerSlots({
+    shop,
+    settings,
+    jobs: [],
+    urgency: plan.urgency,
+    issueId: issue,
+    calledAt,
+  });
 
   return {
     call: {
@@ -110,7 +189,7 @@ function recovered(
       customer: plan.name,
       area: plan.area,
       address: plan.address ?? null,
-      slot: plan.pick ? (plan.pick === 1 ? first : second).slot : null,
+      slot: plan.pick ? offers[plan.pick === 1 ? 0 : 1].slot : null,
       techId: plan.tech ?? null,
       note: jobNote,
       rescheduled: plan.moved ?? false,
@@ -121,16 +200,17 @@ function recovered(
       valueOverride: null,
       source: "seed",
     },
+    offers,
     numberedAt: createdAt,
   };
 }
 
-function quiet(plan: QuietPlan, shop: Shop, demoDay: DayKey): Draft {
+function quietCall(plan: QuietPlan, shop: Shop, calledAt: LocalIso): Draft {
   return {
     call: {
       ...COMMON,
       shopId: shop.id,
-      at: at(resolveDay(plan.on, demoDay), plan.at),
+      at: calledAt,
       disposition: plan.voicemail ? "voicemail" : "missed",
       caller: {
         firstName: plan.name ?? null,
@@ -146,12 +226,12 @@ function quiet(plan: QuietPlan, shop: Shop, demoDay: DayKey): Draft {
       note: plan.note,
     },
     job: null,
+    offers: null,
     numberedAt: null,
   };
 }
 
-function answered(plan: AnsweredPlan, shop: Shop, demoDay: DayKey): Draft {
-  const calledAt = at(resolveDay(plan.on, demoDay), plan.at);
+function answeredCall(plan: AnsweredPlan, shop: Shop, calledAt: LocalIso): Draft {
   return {
     call: {
       ...COMMON,
@@ -168,16 +248,17 @@ function answered(plan: AnsweredPlan, shop: Shop, demoDay: DayKey): Draft {
       note: plan.note,
     },
     job: null,
+    offers: null,
     numberedAt: plan.ticket ? addSeconds(calledAt, plan.talk) : null,
   };
 }
 
-function spam(plan: SpamPlan, shop: Shop, demoDay: DayKey): Draft {
+function spamCall(plan: SpamPlan, shop: Shop, calledAt: LocalIso): Draft {
   return {
     call: {
       ...COMMON,
       shopId: shop.id,
-      at: at(resolveDay(plan.on, demoDay), plan.at),
+      at: calledAt,
       disposition: "spam",
       caller: { firstName: null, maskedNumber: masked(plan.tel), area: null },
       issueId: null,
@@ -189,6 +270,7 @@ function spam(plan: SpamPlan, shop: Shop, demoDay: DayKey): Draft {
       note: plan.note,
     },
     job: null,
+    offers: null,
     numberedAt: null,
   };
 }

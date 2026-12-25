@@ -20,7 +20,7 @@ import {
 } from "@/features/simulator/playback";
 import { scenariosFor } from "@/data/scenarios";
 import { SHOPS } from "@/data/shops";
-import { DEMO_CLOCK } from "@/lib/time";
+import { DEMO_CLOCK } from "@/lib/demo-day";
 import * as store from "@/store";
 import { getActivity, getSettings, resetDemo, setActiveShop, updateSettings } from "@/store";
 

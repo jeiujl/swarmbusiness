@@ -4,7 +4,8 @@ import { StrictMode, useLayoutEffect } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { at, DEMO_CLOCK } from "@/lib/time";
+import { DEMO_CLOCK } from "@/lib/demo-day";
+import { at } from "@/lib/time";
 import { finishedRun, NORTHLINE, openTab, type Tab, WEDNESDAY } from "./tab";
 
 let tab: Tab;

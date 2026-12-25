@@ -208,7 +208,7 @@ const recovered: readonly RecoveredPlan[] = [
     opener: "We got your message, and that tank has had its last repair.",
     told: { tank: "gas, 40 gal", access: "yes just need to move some boxes" } },
 
-  { on: "Sun1", at: "18:05:24", ring: 25, text: 13, took: 192, tel: "416 22", name: "Brandon", area: "Mimico",
+  { on: "Sun1", holiday: 2, at: "18:05:24", ring: 25, text: 13, took: 192, tel: "416 22", name: "Brandon", area: "Mimico",
     issue: "clogged_drain", urgency: "routine", status: "lost",
     note: "Renting a snake from the hardware store first",
     jobNote: "Price call on a slow tub. Trying it alone before paying anyone.",
@@ -310,7 +310,7 @@ const recovered: readonly RecoveredPlan[] = [
       "just looked. buyout is 1100 lol. staying put",
       "Good thing you checked, {name}. We’re here when the contract’s up."] },
 
-  { on: "Sun2", at: "21:08:50", ring: 24, text: 5, took: 232, tel: "437 91", name: "Camille", area: "Danforth",
+  { on: "Sun2", holiday: 1, at: "21:08:50", ring: 24, text: 5, took: 232, tel: "437 91", name: "Camille", area: "Danforth",
     issue: "burst_pipe", urgency: "emergency", status: "booked", address: "72 Ellerslade Ave", pick: 1, tech: "nl-marco",
     note: "Pinhole in the copper, right above the electrical panel",
     jobNote: "Half inch copper over the panel. Main is closed and the panel stayed dry, check it anyway.",
@@ -429,7 +429,7 @@ const quiet: readonly QuietPlan[] = [
   { on: "W14", at: "20:38:02", ring: 28, text: 8, tel: "647 32", result: "no_reply", voicemail: true, note: "Voicemail asking what an evening visit costs, no name" },
   { on: "W16", at: "18:52:53", ring: 20, text: 6, tel: "647 29", result: "no_reply", note: "Called back the next workday and got through" },
   { on: "W17", at: "19:41:19", ring: 26, text: 10, tel: "437 02", result: "opted_out", note: "Replied STOP, number taken off the list", took: 41, said: "STOP" },
-  { on: "Sun3", at: "10:36:14", ring: 23, text: null, tel: "905 38", result: "no_reply", note: "Office phone system, can’t take a text" },
+  { on: "Sun3", holiday: 3, at: "10:36:14", ring: 23, text: null, tel: "905 38", result: "no_reply", note: "Office phone system, can’t take a text" },
   { on: "Sat3", at: "14:22:39", ring: 29, text: null, tel: "416 26", result: "no_reply", voicemail: true,
     note: "Voicemail from a landline, mostly dog barking" },
   { on: "W18", at: "13:02:24", ring: 34, text: 7, tel: "416 37", result: "no_reply", note: "Crew was in a crawl space, missed it by seconds" },
@@ -510,8 +510,5 @@ const spam: readonly SpamPlan[] = [
 export const NORTHLINE_HISTORY: ShopHistory = {
   lastCall: 2041,
   lastJob: 4130,
-  recovered,
-  quiet,
-  answered,
-  spam,
+  months: [{ recovered, quiet, answered, spam }],
 };

@@ -111,7 +111,7 @@ function ShopSwitcher() {
 function ShopLamp() {
   const hydrated = useHydrated();
   const now = useDemoNow();
-  const { hours } = useSettings();
+  const settings = useSettings();
   const box =
     "flex min-w-0 items-center gap-1.5 text-xs max-md:pointer-events-none max-md:absolute max-md:right-1.5 max-md:bottom-1 max-md:left-[11px] md:gap-2.5 md:text-sm";
 
@@ -123,7 +123,7 @@ function ShopLamp() {
       </div>
     );
   }
-  const status = describeShopStatus(now, hours);
+  const status = describeShopStatus(now, settings);
   return (
     <div className={box}>
       <Lamp tone={status.open ? "green" : "amber"} className="max-md:size-2.5" />

@@ -114,6 +114,17 @@ export interface DayHours {
 /** Indexed by `Date.getDay()`: 0 is Sunday. */
 export type WeekHours = [DayHours, DayHours, DayHours, DayHours, DayHours, DayHours, DayHours];
 
+/** Three provinces, what every province has in common, and the United States. See lib/holidays. */
+export const HOLIDAY_CALENDARS = ["ON", "AB", "BC", "CA", "US"] as const;
+export type HolidayCalendar = (typeof HOLIDAY_CALENDARS)[number];
+
+/** Everything it takes to say whether the office is open. Settings hold it, lib/hours reads it. */
+export interface OpeningTimes {
+  hours: WeekHours;
+  /** Whose public holidays the office closes for. Null when it opens on them like any other day. */
+  holidays: HolidayCalendar | null;
+}
+
 export interface IntakeQuestion {
   id: string;
   /** Field name on the work order: "Main shutoff". */
@@ -147,8 +158,7 @@ export interface EscalationSettings {
   noReplyMinutes: number;
 }
 
-export interface ShopSettings {
-  hours: WeekHours;
+export interface ShopSettings extends OpeningTimes {
   /** First text. Supports {shop}, {owner} and {opens} (next opening time). */
   greetings: { afterHours: string; onJob: string };
   intakeQuestions: IntakeQuestion[];

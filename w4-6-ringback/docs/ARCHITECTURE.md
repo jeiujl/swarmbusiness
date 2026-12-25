@@ -30,9 +30,12 @@ metric themselves; they read `ResolvedCall`, `ResolvedJob` and `Metrics`.
 
 - A `LocalIso` is the shop's wall clock with no zone (`2026-12-25T19:42:10`). Only `lib/time.ts` turns
   one into a `Date`.
-- The **demo day** is today, or the last weekday when today is a weekend. The **demo clock** rests at
-  7:42 PM on that day. Seeded history is placed relative to the demo day, so the numbers are identical
-  whenever the demo is opened.
+- The **demo day** is today, or the last working day when today is a weekend or a public holiday in any
+  calendar the app knows (`lib/demo-day.ts`). The **demo clock** rests at 7:42 PM on that day. Seeded
+  history is placed relative to the demo day, so the numbers are identical whenever the demo is opened.
+- **Public holidays** (`lib/holidays.ts`) are worked out by rule, for any year: Ontario, Alberta, British
+  Columbia, a Canada-wide set for the other provinces, and the United States. A holiday stays on its own
+  date. When it falls on a weekend, the weekday some offices take off instead is an ordinary day here.
 - "Today" depends on the visitor's clock, so anything built from it renders only after hydration
   (`useHydrated`). The server sends a skeleton of the same shape.
 - While the simulator plays, `setClock` moves the wall clock to the caller's time, and the console, the
@@ -40,16 +43,16 @@ metric themselves; they read `ResolvedCall`, `ResolvedJob` and `Metrics`.
 
 ## Domain rules
 
-| Term                   | Rule                                                                                            |
-| ---------------------- | ----------------------------------------------------------------------------------------------- |
-| Missed call            | Rang out or went to voicemail. Spam is never a missed call.                                     |
-| After hours            | The call time falls outside the business hours in Settings. Closing time is exclusive.          |
-| Missed on a job        | Rang out during business hours. The crew was busy.                                              |
-| Recovered conversation | A missed caller texted back about real work. Wrong numbers and opt-outs do not count.           |
-| Recovered job          | A recovered conversation whose job is Booked. A moved visit does not count: it was already won. |
-| Recovered revenue      | Sum of the values of recovered jobs. Quotes are reported beside it, never inside it.            |
-| Job value              | Hand-set price, else the figure in Settings, else the catalogue. Always a demo estimate.        |
-| After-hours share      | Missed calls outside business hours over all missed calls, voicemails included.                 |
+| Term                   | Rule                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------- |
+| Missed call            | Rang out or went to voicemail. Spam is never a missed call.                                       |
+| After hours            | Outside the business hours in Settings, or on a holiday the shop closes for. Closing time counts. |
+| Missed on a job        | Rang out during business hours. The crew was busy.                                                |
+| Recovered conversation | A missed caller texted back about real work. Wrong numbers and opt-outs do not count.             |
+| Recovered job          | A recovered conversation whose job is Booked. A moved visit does not count: it was already won.   |
+| Recovered revenue      | Sum of the values of recovered jobs. Quotes are reported beside it, never inside it.              |
+| Job value              | Hand-set price, else the figure in Settings, else the catalogue. Always a demo estimate.          |
+| After-hours share      | Missed calls outside business hours over all missed calls, voicemails included.                   |
 
 Call type, outcome and value are derived in `lib/resolve.ts` and never stored. Changing business hours
 or a job value in Settings therefore moves the board, the log, the dashboard and the report together.
@@ -98,6 +101,18 @@ Booked mix behind the revenue line:
 Northline's board on the demo day opens with 4 booked, 2 callbacks, 1 quote and 1 lost. The next live
 job is NL-4131, so the burst-pipe demo books recovered job number 32 and takes the month to $17,825.
 
+The rows live in `src/data/history/`, one file per shop, written by hand. A shop's history is a list of
+months of 30 days each, newest first, and `calendar.ts` turns a planned day into a date:
+
+- `W4` is the fourth most recent day the office was open, so office calls never land on a day off.
+- `Sat1` and `Sun2` are weekend days. A call with a `holiday` number moves to the month's latest, second
+  latest or third latest public holiday on a weekday, if the month has one. The phone still rings on
+  Christmas Day, and the office is still closed.
+- A call never leaves the month it was planned for, which is what keeps every total above constant.
+
+The clock time of a call, to the second, is its key: no two calls of a shop share one. `buildSeedThread`
+uses it to find the row a conversation was written in.
+
 ## Settings
 
 Stored per shop in `localStorage` under `ringback:v1`, saved on every change, checked by
@@ -106,6 +121,7 @@ Stored per shop in `localStorage` under `ringback:v1`, saved on every change, ch
 | Setting            | Drives                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------ |
 | Business hours     | On-job or after-hours greeting, call types, after-hours share, slot offers, the shop lamp. |
+| Public holidays    | The same. An owner who works through them switches the calendar off.                       |
 | Greetings          | The first text. `{shop}`, `{owner}` and `{opens}` are filled in.                           |
 | Intake questions   | What the simulator asks, in this order. The address question is always on.                 |
 | Emergency keywords | Urgency. Remove "burst" and the burst-pipe call is no longer an emergency.                 |

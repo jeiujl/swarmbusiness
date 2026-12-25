@@ -1,13 +1,13 @@
-import { isAfterHours, nextOpening, opensOn } from "../hours";
-import { addDays, addMinutes, addSeconds, at, dayOf, parseLocal, weekday } from "../time";
+import { hoursOn, isAfterHours, nextOpening, opensOn } from "../hours";
+import { addDays, addMinutes, addSeconds, at, dayOf, parseLocal } from "../time";
 import type {
   ArrivalSlot,
   DayHours,
   DayKey,
   Job,
   LocalIso,
+  OpeningTimes,
   Shop,
-  ShopSettings,
   Tech,
   Urgency,
   WeekHours,
@@ -24,7 +24,7 @@ export type Commitment = Pick<Job, "status" | "techId" | "slot">;
 
 export interface SlotQuery {
   shop: Shop;
-  settings: Pick<ShopSettings, "hours">;
+  settings: OpeningTimes;
   /** What is on the board. Booked jobs keep their tech busy; everything else is ignored. */
   jobs: readonly Commitment[];
   urgency: Exclude<Urgency, "none">;
@@ -43,8 +43,8 @@ const WINDOW_MIN: Record<SlotQuery["urgency"], number> = {
 /** How long a tech stays once inside. A booked job blocks its arrival window plus this. */
 const ON_SITE_MIN = 90;
 
-/** How far ahead to look for a free tech before giving up on finding one. */
-const SEARCH_DAYS = 21;
+/** How far ahead to look for an open day and a free tech before giving up on finding one. */
+const SEARCH_DAYS = 28;
 const EMERGENCY_SEARCH_MIN = 48 * 60;
 
 /** Work that belongs to somebody in particular, matched against the role on the roster. */
@@ -79,7 +79,7 @@ const EVERY_DAY: WeekHours = [
 export function offerSlots(query: SlotQuery): [SlotOffer, SlotOffer] {
   const { shop, settings, jobs, urgency, issueId, calledAt } = query;
   const onCall = shop.techs.filter((tech) => tech.onCall);
-  const hours = settings.hours.some(opensOn) ? settings.hours : EVERY_DAY;
+  const opening = settings.hours.some(opensOn) ? settings : { ...settings, hours: EVERY_DAY };
 
   if (urgency === "emergency" && onCall.length > 0) {
     return pair(
@@ -96,12 +96,12 @@ export function offerSlots(query: SlotQuery): [SlotOffer, SlotOffer] {
   };
 
   if (urgency === "routine") {
-    return pair(crew, duringHours(at(nextOpenDay(calledAt, hours), "10:00"), hours), (first) =>
-      duringHours(at(nextOpenDay(first, hours), "13:00"), hours),
+    return pair(crew, duringHours(at(nextOpenDay(calledAt, opening), "10:00"), opening), (first) =>
+      duringHours(at(nextOpenDay(first, opening), "13:00"), opening),
     );
   }
-  return pair(crew, duringHours(sameDayStart(calledAt, hours), hours), (first) =>
-    duringHours(addMinutes(first, 120), hours),
+  return pair(crew, duringHours(sameDayStart(calledAt, opening), opening), (first) =>
+    duringHours(addMinutes(first, 120), opening),
   );
 }
 
@@ -110,21 +110,20 @@ export function offerSlots(query: SlotQuery): [SlotOffer, SlotOffer] {
 /* ------------------------------------------------------------------ */
 
 /** Later today while the shop is open with two hours to spare, otherwise when it next opens. */
-function sameDayStart(calledAt: LocalIso, hours: WeekHours): LocalIso {
-  if (isAfterHours(calledAt, hours)) return nextOpening(calledAt, hours) ?? calledAt;
-  const closing = at(dayOf(calledAt), hoursOn(dayOf(calledAt), hours).to);
+function sameDayStart(calledAt: LocalIso, opening: OpeningTimes): LocalIso {
+  const today = hoursOn(calledAt, opening);
+  if (!today || isAfterHours(calledAt, opening)) return nextOpening(calledAt, opening) ?? calledAt;
+  const closing = at(dayOf(calledAt), today.to);
   if (addMinutes(calledAt, 120) <= closing) return roundUp(addMinutes(calledAt, 60), 30);
-  return nextOpening(closing, hours) ?? calledAt;
-}
-
-function hoursOn(day: DayKey, hours: WeekHours): DayHours {
-  return hours[weekday(day) as 0 | 1 | 2 | 3 | 4 | 5 | 6];
+  return nextOpening(closing, opening) ?? calledAt;
 }
 
 /** The first day after `value` on which the shop opens. */
-function nextOpenDay(value: LocalIso, hours: WeekHours): DayKey {
+function nextOpenDay(value: LocalIso, opening: OpeningTimes): DayKey {
   let day = addDays(dayOf(value), 1);
-  for (let tries = 0; tries < 7 && !opensOn(hoursOn(day, hours)); tries += 1) day = addDays(day, 1);
+  for (let tries = 0; tries < SEARCH_DAYS && !hoursOn(day, opening); tries += 1) {
+    day = addDays(day, 1);
+  }
   return day;
 }
 
@@ -135,14 +134,14 @@ function roundUp(value: LocalIso, stepMin: number): LocalIso {
 }
 
 /** Half hours inside business hours, from `from` on. */
-function* duringHours(from: LocalIso, hours: WeekHours): Generator<LocalIso> {
+function* duringHours(from: LocalIso, opening: OpeningTimes): Generator<LocalIso> {
   for (let offset = 0; offset < SEARCH_DAYS; offset += 1) {
     const day = addDays(dayOf(from), offset);
-    const today = hoursOn(day, hours);
-    if (!opensOn(today)) continue;
-    const opening = at(day, today.from);
+    const today = hoursOn(day, opening);
+    if (!today) continue;
+    const doors = at(day, today.from);
     const closing = at(day, today.to);
-    let start = opening > from ? opening : from;
+    let start = doors > from ? doors : from;
     while (start < closing) {
       yield start;
       start = addMinutes(start, 30);

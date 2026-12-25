@@ -149,7 +149,7 @@ const recovered: readonly RecoveredPlan[] = [
     told: { photo: "from the street", ladder: "yes" },
     photo: "Corner of a roof with shingles folded back by wind" },
 
-  { on: "Sun1", at: "15:12:58", ring: 20, text: 6, took: 231, tel: "604 71", name: "Ewan", area: "West Vancouver",
+  { on: "Sun1", holiday: 1, at: "15:12:58", ring: 20, text: 6, took: 231, tel: "604 71", name: "Ewan", area: "West Vancouver",
     issue: "emergency_tarp", urgency: "emergency", status: "booked", address: "37 Spinnaker Hollow", pick: 1, tech: "rc-anton",
     note: "Skylight blew out, stairwell is open to the rain",
     jobNote: "Skylight frame is gone, roughly two by four feet. Plywood and a tarp, glass is on the stairs.",
@@ -157,7 +157,7 @@ const recovered: readonly RecoveredPlan[] = [
     opener: "We’ll get it covered today, so keep everyone off the stairs.",
     told: { inside: "all down the stairs", ladder: "yes either side" } },
 
-  { on: "Sun1", at: "08:55:23", ring: 24, text: 7, took: 246, tel: "236 19", name: "Ling", area: "Kerrisdale",
+  { on: "Sun1", holiday: 2, at: "08:55:23", ring: 24, text: 7, took: 246, tel: "236 19", name: "Ling", area: "Kerrisdale",
     issue: "roof_leak", urgency: "emergency", status: "booked", address: "2150 Harbourstone St", pick: 1, tech: "rc-joelle",
     note: "Three buckets going in the living room",
     jobNote: "Three separate drips along one line, likely the valley. Plaster ceiling, don’t trust it.",
@@ -347,8 +347,5 @@ const spam: readonly SpamPlan[] = [
 export const REDCEDAR_HISTORY: ShopHistory = {
   lastCall: 1207,
   lastJob: 1643,
-  recovered,
-  quiet,
-  answered,
-  spam,
+  months: [{ recovered, quiet, answered, spam }],
 };

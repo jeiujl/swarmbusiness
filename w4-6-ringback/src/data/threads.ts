@@ -14,7 +14,7 @@ import { matchKeywords } from "@/lib/keywords";
 import { jobValue } from "@/lib/resolve";
 import { addSeconds, formatSlot, formatTime } from "@/lib/time";
 import type {
-  ClockTime,
+  DayKey,
   LocalIso,
   ResolvedCall,
   Shop,
@@ -23,15 +23,16 @@ import type {
   Trade,
   Urgency,
 } from "@/lib/types";
-import { historyOf, timesOffered } from "./history";
-import { storyOn, type QuietPlan, type RecoveredPlan } from "./history/plan";
+import { historyOf } from "./history";
+import { storyOn, type MonthPlan, type QuietPlan, type RecoveredPlan } from "./history/plan";
+import { seedFor, type Seed } from "./seed";
 import { defaultSettings } from "./settings";
 
 /*
  * What people typed is written out by hand in history/. This file supplies what RingBack says in every
  * conversation, in enough wordings that five in a row do not read alike. Each list is walked in step
- * with the log. Weekend rows move by up to ten places with the day the demo is opened, so lists that
- * come up in every conversation are about that long, and lists used together differ in length.
+ * with the log, so a wording only comes back once the whole list has been used. Lists used together
+ * differ in length, or the same two lines would always meet.
  */
 
 /**
@@ -186,49 +187,45 @@ type StampedLine = Omit<ThreadMessage, "id">;
 
 /**
  * Rebuilds the text conversation behind a seeded call. Empty when no text went out. The same call
- * always gives the same words. Edits on the board do not rewrite them, and neither do Settings, which
- * is why `_settings` is not read: an old text keeps the wording and the prices of its day.
+ * always gives the same words: an old text keeps the times, the wording and the prices of its day,
+ * whatever has been changed on the board or in Settings since.
  */
-export function buildSeedThread(
-  call: ResolvedCall,
-  shop: Shop,
-  _settings: ShopSettings,
-): ThreadMessage[] {
+export function buildSeedThread(call: ResolvedCall, shop: Shop, demoDay: DayKey): ThreadMessage[] {
   if (call.thread) return call.thread;
   const history = historyOf(shop.id);
   if (!history || call.textBackSec === null) return [];
 
   const settings = defaultSettings(shop);
   const { afterHours, onJob } = settings.greetings;
-  const greeting = isAfterHours(call.at, settings.hours) ? afterHours : onJob;
+  const greeting = isAfterHours(call.at, settings) ? afterHours : onJob;
   const ending = call.disposition === "voicemail" ? "left a voicemail" : "no answer";
   const textedAt = addSeconds(call.at, call.textBackSec);
 
-  const recovered = find(history.recovered, call);
-  const quiet = find(history.quiet, call);
+  const seed = seedFor(shop, demoDay);
+  const recovered = find(history.months, "recovered", call);
+  const quiet = find(history.months, "quiet", call);
   const lines: StampedLine[] = [
     { from: "system", text: `Call at ${formatTime(call.at)}, ${ending}`, at: call.at },
     { from: "ringback", text: firstText(greeting, shop, settings, call.at), at: textedAt },
-    ...(recovered ? recoveredTalk(recovered, call, shop, settings, textedAt) : []),
-    ...(quiet ? quietTalk(quiet, shop, settings, textedAt) : []),
+    ...(recovered ? recoveredTalk(recovered, call, shop, settings, textedAt, seed) : []),
+    ...(quiet ? quietTalk(quiet, call, shop, settings, textedAt, seed) : []),
   ];
   return lines.map((line, index) => ({ id: `${call.id}-m${index + 1}`, ...line }));
 }
 
-/** A plan and its place in the log. */
-interface Found<Plan> {
-  plan: Plan;
-  turn: number;
-}
-
 /** The clock time is the key: no two calls of a shop share one, down to the second. */
-function find<Plan extends { at: ClockTime }>(
-  plans: readonly Plan[],
+function find<Kind extends "recovered" | "quiet">(
+  months: readonly MonthPlan[],
+  kind: Kind,
   call: ResolvedCall,
-): Found<Plan> | null {
-  const turn = plans.findIndex((plan) => plan.at === call.at.slice(11));
-  const plan = plans[turn];
-  return plan ? { plan, turn } : null;
+): MonthPlan[Kind][number] | undefined {
+  const clock = call.at.slice(11);
+  for (const month of months) {
+    const plans: readonly MonthPlan[Kind][number][] = month[kind];
+    const plan = plans.find(({ at }) => at === clock);
+    if (plan) return plan;
+  }
+  return undefined;
 }
 
 const pick = <Item>(list: readonly Item[], turn: number): Item => list[turn % list.length] as Item;
@@ -238,16 +235,20 @@ const pick = <Item>(list: readonly Item[], turn: number): Item => list[turn % li
 /* ------------------------------------------------------------------ */
 
 function recoveredTalk(
-  { plan, turn }: Found<RecoveredPlan>,
+  plan: RecoveredPlan,
   call: ResolvedCall,
   shop: Shop,
   settings: ShopSettings,
   textedAt: LocalIso,
+  { jobs, offers }: Seed,
 ): StampedLine[] {
+  const turn = jobs.findIndex(({ id }) => id === call.jobId);
+  const offered = offers.get(call.jobId ?? "");
+  if (!offered) return [];
+  const [a, b] = offered;
   const story = storyOn(plan, call.at);
-  const [a, b] = timesOffered(plan, shop, settings, call.at);
   const second = plan.pick === 2;
-  const tech = shop.techs.find(({ id }) => id === plan.tech);
+  const tech = shop.techs.find(({ id }) => id === jobs[turn]?.techId);
   const price = priceRange(jobValue({ issueId: story.issue, valueOverride: null }, settings));
   const times = thumbedPair(a.slot.start, b.slot.start, call.at);
   const tokens: TokenValues = {
@@ -352,11 +353,16 @@ function typed(text: string, settings: ShopSettings, photo?: string): Line {
 /* ------------------------------------------------------------------ */
 
 function quietTalk(
-  { plan, turn }: Found<QuietPlan>,
+  plan: QuietPlan,
+  call: ResolvedCall,
   shop: Shop,
   settings: ShopSettings,
   textedAt: LocalIso,
+  { calls }: Seed,
 ): StampedLine[] {
+  const turn = calls
+    .filter(({ jobId, textBackSec }) => jobId === null && textBackSec !== null)
+    .findIndex(({ id }) => id === call.id);
   const tokens: TokenValues = { shop: shop.name, crew: CREW[shop.trade] };
   if (plan.said !== undefined) {
     const took = plan.took ?? 60;

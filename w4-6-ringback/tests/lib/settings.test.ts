@@ -4,6 +4,7 @@ import { SHOPS } from "@/data/shops";
 import { sanitizeSettings, SETTINGS_LIMITS } from "@/lib/settings";
 import {
   ESCALATION_TRIGGERS,
+  HOLIDAY_CALENDARS,
   type IntakeQuestion,
   type Shop,
   type ShopSettings,
@@ -30,6 +31,7 @@ const OWNER: ShopSettings = {
     from: "07:15",
     to: "16:45",
   })) as WeekHours,
+  holidays: null,
   greetings: {
     afterHours: "{shop}. We open at {opens}. What’s going on?",
     onJob: "{shop}. {owner} is under a sink. What’s going on?",
@@ -180,6 +182,21 @@ describe("one damaged field", () => {
     const backwards = { open: true, from: "17:00", to: "09:00" };
     const settings = sanitizeSettings(swap(OWNER, "hours.2", backwards), defaults);
     expect(settings.hours[2]).toEqual(backwards);
+  });
+});
+
+describe("public holidays", () => {
+  const clean = (holidays: unknown) => sanitizeSettings({ ...OWNER, holidays }, defaults).holidays;
+
+  it("keep an owner who works through them", () => {
+    expect(clean(null)).toBeNull();
+    expect(clean("BC")).toBe("BC");
+  });
+
+  it("go back to the shop’s own when the calendar is not one we know", () => {
+    for (const junk of ["", "on", "QC", 1, true, [], {}, undefined]) {
+      expect(clean(junk)).toBe(defaults.holidays);
+    }
   });
 });
 
@@ -398,13 +415,14 @@ const isLine = (value: unknown, most: number) =>
   typeof value === "string" && value.length <= most && value === value.trim() && value !== "";
 
 function problemsWith(settings: ShopSettings): string[] {
-  const { hours, greetings, intakeQuestions, escalation, jobValues } = settings;
+  const { hours, holidays, greetings, intakeQuestions, escalation, jobValues } = settings;
   const isAmount = (value: number, most: number = SETTINGS_LIMITS.jobValue) =>
     Number.isFinite(value) && value >= 0 && value <= most;
   const askedIds = intakeQuestions.map(({ id }) => id);
   const checks: Record<string, boolean> = {
     keys: Object.keys(settings).toSorted().join() === Object.keys(defaults).toSorted().join(),
     week: hours.length === 7,
+    holidays: holidays === null || HOLIDAY_CALENDARS.includes(holidays),
     days: hours.every(
       (day) => typeof day.open === "boolean" && CLOCK.test(day.from) && CLOCK.test(day.to),
     ),

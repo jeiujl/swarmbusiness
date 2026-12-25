@@ -59,6 +59,7 @@ export function question(id: string, over: Partial<IntakeQuestion> = {}): Intake
 export function makeSettings(over: Partial<ShopSettings> = {}): ShopSettings {
   return {
     hours: WEEKDAYS,
+    holidays: null,
     greetings: {
       afterHours: "{shop} here, sorry we missed you. The office opens at {opens}. What’s going on?",
       onJob: "{shop} here, sorry we missed you. {owner} is out on a job. What’s going on?",

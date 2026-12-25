@@ -143,6 +143,11 @@ describe("the settings owners notice first", () => {
     expect(serviceAreas).toContain("East York");
   });
 
+  it("close each office on its own province’s holidays", () => {
+    const calendars = SHOPS.map((shop) => defaultSettings(shop).holidays);
+    expect(calendars).toEqual(["ON", "AB", "BC"]);
+  });
+
   it("open Summit Air on Saturdays", () => {
     expect(defaultSettings(summit).hours.map(({ open }) => open)).toEqual([
       false,
@@ -161,9 +166,19 @@ describe("a shop that is not in the demo", () => {
   const stranger = (over: Partial<Shop>): Shop => ({ ...northline, id: "new-shop", ...over });
 
   it("starts from the demo shop in its trade", () => {
-    expect(defaultSettings(stranger({ trade: "hvac" }))).toEqual(defaultSettings(summit));
-    expect(defaultSettings(stranger({ trade: "roofing" }))).toEqual(defaultSettings(redcedar));
+    const { region } = northline;
+    expect(defaultSettings(stranger({ trade: "hvac" }))).toEqual(
+      defaultSettings({ ...summit, region }),
+    );
+    expect(defaultSettings(stranger({ trade: "roofing" }))).toEqual(
+      defaultSettings({ ...redcedar, region }),
+    );
     expect(defaultSettings(stranger({ id: "constructor" }))).toEqual(defaultSettings(northline));
+  });
+
+  it("keeps the holidays of its own province or state", () => {
+    expect(defaultSettings(stranger({ region: "QC" })).holidays).toBe("CA");
+    expect(defaultSettings(stranger({ region: "NY" })).holidays).toBe("US");
   });
 
   it("gets usable settings even in a trade without one", () => {

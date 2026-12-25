@@ -73,7 +73,7 @@ export function resolveActivity(input: {
         issueLabel: getIssue(job.issueId)?.label ?? "Service call",
         value: jobValue(job, settings),
         techName: job.techId ? (techNames.get(job.techId) ?? null) : null,
-        afterHours: call ? isAfterHours(call.at, settings.hours) : false,
+        afterHours: call ? isAfterHours(call.at, settings) : false,
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
@@ -83,7 +83,7 @@ export function resolveActivity(input: {
   const calls = input.calls
     .map((call): ResolvedCall => {
       const job = call.jobId ? (jobById.get(call.jobId) ?? null) : null;
-      const afterHours = isAfterHours(call.at, settings.hours);
+      const afterHours = isAfterHours(call.at, settings);
       return {
         ...call,
         type: callType(call, afterHours),

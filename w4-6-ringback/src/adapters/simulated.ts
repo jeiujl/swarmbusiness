@@ -207,9 +207,9 @@ function simulatedCalendar(now: () => Date): CalendarProvider {
   ];
 
   return {
-    findSlots: async ({ shop, hours, replaces, ...search }) => {
+    findSlots: async ({ shop, opening, replaces, ...search }) => {
       const jobs = commitments(shop.id, replaces);
-      const offers = offerSlots({ shop, settings: { hours }, jobs, ...search });
+      const offers = offerSlots({ shop, settings: opening, jobs, ...search });
       return done(
         offers.flatMap(({ slot, tech }) =>
           tech

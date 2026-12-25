@@ -227,7 +227,7 @@ describe("texts", () => {
 describe("calendar", () => {
   const emergency = {
     shop,
-    hours: WEEKDAYS,
+    opening: { hours: WEEKDAYS, holidays: null },
     urgency: "emergency",
     issueId: "burst_pipe",
     calledAt: `${DAY}T19:42:10`,

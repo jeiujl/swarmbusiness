@@ -1,7 +1,9 @@
 import {
   ESCALATION_TRIGGERS,
+  HOLIDAY_CALENDARS,
   type ClockTime,
   type EscalationSettings,
+  type HolidayCalendar,
   type IntakeQuestion,
   type ShopSettings,
   type WeekHours,
@@ -53,6 +55,7 @@ export function sanitizeSettings(value: unknown, defaults: ShopSettings): ShopSe
 
   return {
     hours: cleanWeek(section(value, "hours"), defaults.hours),
+    holidays: cleanCalendar(section(value, "holidays"), defaults.holidays),
     greetings: {
       afterHours: text(greetings.afterHours, "greeting") ?? defaults.greetings.afterHours,
       onJob: text(greetings.onJob, "greeting") ?? defaults.greetings.onJob,
@@ -92,6 +95,12 @@ function cleanWeek(value: unknown, defaults: WeekHours): WeekHours {
     const patched = from !== stored.from || to !== stored.to;
     return patched && to <= from ? { ...day, open } : { open, from, to };
   }) as WeekHours;
+}
+
+/** Null is an answer: the shop works through the holidays. */
+function cleanCalendar(value: unknown, fallback: HolidayCalendar | null): HolidayCalendar | null {
+  if (value === null) return null;
+  return HOLIDAY_CALENDARS.find((calendar) => calendar === value) ?? fallback;
 }
 
 /** Keeps the owner's order. Built-in questions can be switched off but not removed. */

@@ -8,6 +8,7 @@ import type {
   Trade,
   WeekHours,
 } from "@/lib/types";
+import { calendarFor } from "@/lib/holidays";
 import { issuesForTrade } from "./issues";
 
 const open = (from: ClockTime, to: ClockTime): DayHours => ({ open: true, from, to });
@@ -33,7 +34,7 @@ const ask = (id: string, label: string, text: string): IntakeQuestion => ({
   demoReply: "",
 });
 
-type FactorySettings = Omit<ShopSettings, "jobValues">;
+type FactorySettings = Omit<ShopSettings, "holidays" | "jobValues">;
 
 const FACTORY: Readonly<Record<DemoShopId, FactorySettings>> = {
   northline: {
@@ -239,6 +240,7 @@ export function defaultSettings(shop: Shop): ShopSettings {
   const source = isDemoShop(shop.id) ? shop.id : (TEMPLATE[shop.trade] ?? "northline");
   return {
     ...structuredClone(FACTORY[source]),
+    holidays: calendarFor(shop.region),
     jobValues: Object.fromEntries(
       issuesForTrade(shop.trade).map((issue) => [issue.id, issue.defaultValue]),
     ),

@@ -8,25 +8,8 @@ import {
   formatSpan,
   formatTime,
   formatTimeSeconds,
-  getDemoDay,
-  getDemoNow,
   isWeekend,
 } from "@/lib/time";
-
-describe("demo day", () => {
-  it("is today on a weekday", () => {
-    expect(getDemoDay(new Date(2026, 11, 25, 9, 0))).toBe("2026-12-25");
-  });
-
-  it("falls back to Friday on a weekend", () => {
-    expect(getDemoDay(new Date(2026, 11, 26, 9, 0))).toBe("2026-12-25");
-    expect(getDemoDay(new Date(2026, 11, 27, 23, 59))).toBe("2026-12-25");
-  });
-
-  it("rests at 7:42 PM", () => {
-    expect(formatTime(getDemoNow(new Date(2026, 11, 25)))).toBe("7:42 PM");
-  });
-});
 
 describe("calendar arithmetic", () => {
   it("crosses months, years and daylight-saving changes without drifting", () => {

@@ -3,12 +3,12 @@ import type {
   Issue,
   IntakeQuestion,
   LocalIso,
+  OpeningTimes,
   Shop,
   ShopId,
   Tech,
   ThreadMessage,
   Urgency,
-  WeekHours,
 } from "@/lib/types";
 
 /**
@@ -279,7 +279,7 @@ export interface ConversationProvider {
 /** The calendar works for one shop at a time, so its times are on that shop's clock. */
 export interface SlotSearch {
   shop: Shop;
-  hours: WeekHours;
+  opening: OpeningTimes;
   urgency: JobUrgency;
   issueId: string | null;
   calledAt: LocalIso;
