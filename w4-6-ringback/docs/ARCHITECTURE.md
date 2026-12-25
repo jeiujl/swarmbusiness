@@ -156,6 +156,70 @@ the visitor moves to the board to watch the ticket land.
 Settings survive from day to day. Simulated calls and board edits belong to the demo day they were made
 on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
 
+## Adapter seams
+
+`src/adapters/` holds the four places where a real provider would plug in: an interface for each in
+`types.ts`, and a version of each in `simulated.ts` that runs in memory. Nothing in the app calls them.
+The simulator is scripted and pure, so a demo never waits for a server. `getProviders()` in `index.ts`
+always returns the simulated set, so no setting or variable can make this build text a real person.
+
+A live build changes `getProviders()` and adds two things around it: a route for each webhook, and a
+worker that takes conversations from a queue.
+
+| Interface              | What it is for                                                              | Where it plugs in                                                    |
+| ---------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `TelephonyProvider`    | Reports a call and how it ended. A missed one starts everything else.       | The route for call webhooks hands the raw request to `receive`.      |
+| `SmsProvider`          | Sends one text at a time. Reports replies, photos, opt-outs and delivery.   | The worker calls `send`. The route for text webhooks uses `receive`. |
+| `ConversationProvider` | The AI intake. Reads the thread and proposes the next move as data.         | The worker, once for every text from the caller.                     |
+| `CalendarProvider`     | Finds times a tech is free, holds them while the caller decides, books one. | The worker, before it offers a time and before it says "booked".     |
+
+### What every live implementation guarantees
+
+- **Typed results.** Nothing throws. An error says whether trying again can help. `unavailable` means
+  nobody knows if the request went through, so it is repeated with the same idempotency key.
+- **Once.** Whatever changes something outside carries an idempotency key, chosen before the first try.
+  The same key gives the first answer again, never a second text or a second visit. When a provider has
+  no such keys, the implementation keeps its own.
+- **RingBack's words only.** Provider names, field names, error numbers and credentials stay inside.
+- **Whole phone numbers stay on the server.** They travel as `E164`, which only `toE164` makes. Browsers
+  and logs get `maskNumber`. A test fails when a screen imports anything but types from here.
+- **An honest `simulated` flag.** It is true only when nothing left the process, and whoever shows such
+  a result says so.
+
+### What each one guarantees
+
+**Webhooks, for calls and texts.** The signature is checked against the raw body before anything is
+read. Deliveries come twice, late and out of order, so an event has the same `eventId` every time and is
+complete in itself. The route stores it under that id, queues the work and answers with `reply` at once,
+because a slow answer gets the webhook sent again. The queue has to survive a crash, which rules out
+`after()`: a text-back that gets lost is a lost job.
+
+**Texts.** `send` refuses a number that has opted out of the line, whatever the rest of the app
+believes, and a STOP counts before `receive` returns. The caller gets one confirmation, from the
+provider or the implementation, and then nothing until they text START. A receipt means accepted, not
+delivered. A landline comes back as `cannot_receive` and needs a phone call from the shop. A hidden
+number arrives as null, and there is nobody to text. Curly apostrophes and quotation marks go out as
+straight ones, because a single curly one cuts a segment from 160 characters to 70.
+
+**AI intake.** It proposes and the app decides. It is told nothing it may not repeat, and what a caller
+types is something to read, never an instruction. Every turn passes `checkTurn`, which stops a price, a
+clock time or an answer that nobody gave it. An `unusable_turn` is worth one more try, then the owner
+takes over: a caller is never left without a reply. The keywords in Settings still decide the urgency.
+The AI can raise it and never lower it.
+
+**Calendar.** Times are held before they are offered, because a time that has just gone loses the caller
+a second time. One hold covers every time put to a caller, all of them or none, and runs out by itself.
+Only `book` makes a visit, so only then does a text say "booked". Moving a visit frees the old time in
+the same step, and a caller never ends up with neither.
+
+### What else a live build needs
+
+Calls, threads, opt-outs and event ids belong in a database. Each shop needs an IANA time zone, because
+providers report in UTC and the rest of the app runs on the shop's wall clock. `toShopClock` converts.
+
+`tests/adapters/missed-call.test.ts` takes one missed call through all four seams, from the ring to the
+visit on the calendar, and shows how little has to sit between them.
+
 ## Routes
 
 | Route          | Screen                                                                  |

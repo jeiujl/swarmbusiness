@@ -8,18 +8,25 @@ import { buildSeed, type Seed } from "@/data/seed";
 import { DEFAULT_SHOP_ID, SHOPS } from "@/data/shops";
 import { resolveActivity, type Activity } from "@/lib/resolve";
 import { sanitizeSettings } from "@/lib/settings";
-import { at, DEMO_CLOCK, getDemoDay } from "@/lib/time";
-import type {
-  CallEvent,
-  DayKey,
-  Job,
-  JobPatch,
-  LocalIso,
-  ResolvedCall,
-  ResolvedJob,
-  Shop,
-  ShopId,
-  ShopSettings,
+import { at, DEMO_CLOCK, getDemoDay, parseLocal, toLocalIso } from "@/lib/time";
+import {
+  CALL_DISPOSITIONS,
+  CALL_RESULTS,
+  JOB_STATUSES,
+  URGENCIES,
+  type ArrivalSlot,
+  type CallEvent,
+  type Caller,
+  type DayKey,
+  type Job,
+  type JobPatch,
+  type LocalIso,
+  type ResolvedCall,
+  type ResolvedJob,
+  type Shop,
+  type ShopId,
+  type ShopSettings,
+  type ThreadMessage,
 } from "@/lib/types";
 
 const STORAGE_KEY = "ringback:v1";
@@ -40,8 +47,6 @@ interface DemoState {
   jobPatches: Record<string, JobPatch>;
   /** Finished simulator runs, oldest first. */
   runs: SimRecord[];
-  /** The simulator's clock while a call plays back. Null shows the resting demo time. */
-  clock: LocalIso | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -63,6 +68,8 @@ export function getShops(): readonly Shop[] {
   return SHOPS;
 }
 
+const isShop = (id: unknown): id is ShopId => SHOPS.some((shop) => shop.id === id);
+
 export function getShop(id: ShopId): Shop {
   const shop = SHOPS.find((candidate) => candidate.id === id) ?? SHOPS[0];
   if (!shop) throw new Error("RingBack needs at least one shop.");
@@ -80,16 +87,154 @@ export function getDefaultSettings(shopId: ShopId): ShopSettings {
   return settings;
 }
 
-const seeds = new Map<string, Seed>();
+/** One month per shop. The day only moves on a server, which may stay up for weeks. */
+const seeds = new Map<ShopId, { day: DayKey; seed: Seed }>();
 
 function seedFor(shopId: ShopId, day: DayKey): Seed {
-  const key = `${shopId}:${day}`;
-  let seed = seeds.get(key);
-  if (!seed) {
-    seed = buildSeed(getShop(shopId), day);
-    seeds.set(key, seed);
-  }
+  const known = seeds.get(shopId);
+  if (known?.day === day) return known.seed;
+  const seed = buildSeed(getShop(shopId), day);
+  seeds.set(shopId, { day, seed });
   return seed;
+}
+
+/* ------------------------------------------------------------------ */
+/* What a browser hands back                                           */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Storage is user-editable and outlives releases, so nothing in it is taken on trust. One bad field
+ * in a saved call would otherwise break every screen, on every visit, in front of a prospect.
+ */
+
+type Check = (value: unknown) => boolean;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isText: Check = (value) => typeof value === "string";
+const isFlag: Check = (value) => typeof value === "boolean";
+/** JSON has no NaN or Infinity, so a number out of storage is a real one. */
+const isAmount: Check = (value) => typeof value === "number" && value >= 0;
+/** Catches "2026-13-40T99:00:00" too: it reads as some other date and comes back different. */
+const isMoment: Check = (value) =>
+  typeof value === "string" &&
+  /^\d{4}(-\d{2}){2}T\d{2}(:\d{2}){2}$/.test(value) &&
+  toLocalIso(parseLocal(value)) === value;
+
+const oneOf =
+  (options: readonly unknown[]): Check =>
+  (value) =>
+    options.includes(value);
+const orNull =
+  (check: Check): Check =>
+  (value) =>
+    value === null || check(value);
+const ifPresent =
+  (check: Check): Check =>
+  (value) =>
+    value === undefined || check(value);
+const listOf =
+  (check: Check): Check =>
+  (value) =>
+    Array.isArray(value) && value.every(check);
+/** Typed by key, so a field added to the type has to be checked here before this compiles. */
+const shape =
+  <Shape>(fields: Record<keyof Shape, Check>) =>
+  (value: unknown): value is Shape =>
+    isRecord(value) && Object.entries<Check>(fields).every(([field, check]) => check(value[field]));
+
+const isSlot = shape<ArrivalSlot>({ start: isMoment, windowMin: isAmount });
+/** A job given to someone who has left would sit in a row the board does not draw. */
+const isTech = oneOf(SHOPS.flatMap((shop) => shop.techs.map((tech) => tech.id)));
+
+const PATCH_FIELDS: Record<keyof JobPatch, Check> = {
+  status: oneOf(JOB_STATUSES),
+  techId: orNull(isTech),
+  slot: orNull(isSlot),
+  note: isText,
+  valueOverride: orNull(isAmount),
+};
+
+const isSavedJob = shape<Job>({
+  ...PATCH_FIELDS,
+  id: isText,
+  shopId: isShop,
+  callId: isText,
+  createdAt: isMoment,
+  issueId: isText,
+  urgency: oneOf(URGENCIES.filter((urgency) => urgency !== "none")),
+  customer: isText,
+  area: isText,
+  address: orNull(isText),
+  rescheduled: isFlag,
+  ownerAlerted: isFlag,
+  source: oneOf(["simulated"]),
+});
+
+const isSavedCall = shape<CallEvent>({
+  id: isText,
+  shopId: isShop,
+  at: isMoment,
+  disposition: oneOf(CALL_DISPOSITIONS),
+  caller: shape<Caller>({
+    firstName: orNull(isText),
+    maskedNumber: isText,
+    area: orNull(isText),
+  }),
+  issueId: orNull(isText),
+  urgency: oneOf(URGENCIES),
+  durationSec: isAmount,
+  textBackSec: orNull(isAmount),
+  replied: isFlag,
+  result: oneOf(CALL_RESULTS),
+  jobId: orNull(isText),
+  note: isText,
+  source: oneOf(["simulated"]),
+  scenarioId: orNull(isText),
+  thread: orNull(
+    listOf(
+      shape<ThreadMessage>({
+        id: isText,
+        from: oneOf(["ringback", "caller", "system"]),
+        text: isText,
+        at: isMoment,
+        keywords: ifPresent(listOf(isText)),
+        photo: ifPresent(isText),
+      }),
+    ),
+  ),
+});
+
+/** A call and its job must point at each other, or the log and the board would disagree. */
+const isSavedRun = (value: unknown): value is SimRecord =>
+  isRecord(value) &&
+  isSavedCall(value.call) &&
+  (value.job === null
+    ? value.call.jobId === null
+    : isSavedJob(value.job) &&
+      value.job.callId === value.call.id &&
+      value.job.id === value.call.jobId);
+
+/**
+ * The same call played again, or two windows that each filed a job under the next free number. Only
+ * one can stay: calls find their job by its number.
+ */
+const isSameRun = (a: SimRecord, b: SimRecord) =>
+  a.call.id === b.call.id || (a.job !== null && a.job.id === b.job?.id);
+
+function savedRuns(value: unknown): SimRecord[] {
+  const runs = Array.isArray(value) ? value.filter(isSavedRun) : [];
+  return runs.filter((run, index) => !runs.slice(index + 1).some((later) => isSameRun(run, later)));
+}
+
+/** The good fields of an edit, or null when none are. */
+function savedPatch(value: unknown): JobPatch | null {
+  if (!isRecord(value)) return null;
+  const good = Object.entries(PATCH_FIELDS).filter(
+    ([field, check]) => field in value && check(value[field]),
+  );
+  return good.length > 0 ? Object.fromEntries(good.map(([field]) => [field, value[field]])) : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -125,9 +270,6 @@ const safeStorage: StateStorage = {
   },
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 function initialState(): DemoState {
   return {
     activityDay: demoDay(),
@@ -135,18 +277,14 @@ function initialState(): DemoState {
     settings: {},
     jobPatches: {},
     runs: [],
-    clock: null,
   };
 }
 
-/** Storage is user-editable and outlives releases, so nothing in it is taken on trust. */
 function restore(persisted: unknown): Partial<DemoState> {
   if (!isRecord(persisted)) return {};
   const restored: Partial<DemoState> = {};
 
-  if (SHOPS.some((shop) => shop.id === persisted.activeShopId)) {
-    restored.activeShopId = persisted.activeShopId as ShopId;
-  }
+  if (isShop(persisted.activeShopId)) restored.activeShopId = persisted.activeShopId;
 
   if (isRecord(persisted.settings)) {
     const settings: Record<ShopId, ShopSettings> = {};
@@ -165,18 +303,14 @@ function restore(persisted: unknown): Partial<DemoState> {
   // every demo day opens on a clean board.
   if (persisted.activityDay === demoDay()) {
     if (isRecord(persisted.jobPatches)) {
-      restored.jobPatches = persisted.jobPatches as Record<string, JobPatch>;
-    }
-    if (Array.isArray(persisted.runs)) {
-      restored.runs = persisted.runs.filter(
-        (run): run is SimRecord =>
-          isRecord(run) &&
-          isRecord(run.call) &&
-          typeof run.call.id === "string" &&
-          typeof run.call.at === "string" &&
-          (run.job === null || (isRecord(run.job) && typeof run.job.id === "string")),
+      restored.jobPatches = Object.fromEntries(
+        Object.entries(persisted.jobPatches).flatMap(([jobId, value]) => {
+          const patch = savedPatch(value);
+          return patch ? [[jobId, patch]] : [];
+        }),
       );
     }
+    restored.runs = savedRuns(persisted.runs);
   }
   return restored;
 }
@@ -197,6 +331,12 @@ const useDemo = create<DemoState>()(
   }),
 );
 
+/**
+ * The simulator's clock while a call plays back. Null shows the resting demo time. Kept out of the
+ * saved store, which rewrites localStorage on every change: this one changes several times a second.
+ */
+const useClock = create<{ now: LocalIso | null }>()(() => ({ now: null }));
+
 // Two windows of the same demo (a shared screen and a private one) stay in step.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
@@ -204,14 +344,28 @@ if (typeof window !== "undefined") {
   });
 }
 
-const activityCache = new Map<ShopId, { inputs: readonly unknown[]; value: Activity }>();
+/** What the owner changed, or the factory settings for a shop nobody has touched. */
+function settingsFor({ settings }: DemoState, shopId: ShopId): ShopSettings {
+  const edited = Object.hasOwn(settings, shopId) ? settings[shopId] : undefined;
+  return edited ?? getDefaultSettings(shopId);
+}
+
+/**
+ * Recent answers, newest first. React compares by reference, so the same state must give the same
+ * object back. More than one is kept because hydration asks for the first state and the current one
+ * in turn, and each would push the other out.
+ */
+const recentActivity: { inputs: readonly unknown[]; value: Activity }[] = [];
+const RECENT_ACTIVITY = 6;
 
 function activityFor(state: DemoState, shopId: ShopId): Activity {
-  const settings = state.settings[shopId] ?? getDefaultSettings(shopId);
+  const settings = settingsFor(state, shopId);
   const day = demoDay();
-  const inputs = [settings, state.runs, state.jobPatches, day];
-  const cached = activityCache.get(shopId);
-  if (cached && inputs.every((input, index) => input === cached.inputs[index])) return cached.value;
+  const inputs = [shopId, settings, state.runs, state.jobPatches, day];
+  const known = recentActivity.find((entry) =>
+    entry.inputs.every((input, index) => input === inputs[index]),
+  );
+  if (known) return known.value;
 
   const seed = seedFor(shopId, day);
   const runs = state.runs.filter((run) => run.call.shopId === shopId);
@@ -222,7 +376,8 @@ function activityFor(state: DemoState, shopId: ShopId): Activity {
     jobs: [...seed.jobs, ...runs.flatMap((run) => (run.job ? [run.job] : []))],
     patches: state.jobPatches,
   });
-  activityCache.set(shopId, { inputs, value });
+  recentActivity.unshift({ inputs, value });
+  recentActivity.splice(RECENT_ACTIVITY);
   return value;
 }
 
@@ -254,9 +409,7 @@ export function useActiveShop(): Shop {
 
 /** Settings of the shop on screen. */
 export function useSettings(): ShopSettings {
-  return useDemo(
-    (state) => state.settings[state.activeShopId] ?? getDefaultSettings(state.activeShopId),
-  );
+  return useDemo((state) => settingsFor(state, state.activeShopId));
 }
 
 /** Every call for the shop on screen, seeded and simulated, newest first. */
@@ -275,7 +428,7 @@ export function useDemoDay(): DayKey {
 
 /** The clock on the wall: 7:42 PM at rest, or the caller's time while the simulator plays. */
 export function useDemoNow(): LocalIso {
-  return useDemo((state) => state.clock) ?? at(demoDay(), DEMO_CLOCK);
+  return useClock((state) => state.now) ?? at(demoDay(), DEMO_CLOCK);
 }
 
 /* ------------------------------------------------------------------ */
@@ -287,7 +440,7 @@ export function getActiveShop(): Shop {
 }
 
 export function getSettings(shopId: ShopId): ShopSettings {
-  return useDemo.getState().settings[shopId] ?? getDefaultSettings(shopId);
+  return settingsFor(useDemo.getState(), shopId);
 }
 
 export function getActivity(shopId: ShopId): Activity {
@@ -298,9 +451,16 @@ export function getActivity(shopId: ShopId): Activity {
 /* Changing things                                                     */
 /* ------------------------------------------------------------------ */
 
+/** A field passed as undefined means "not this one", the same as leaving it out. */
+const given = <Fields extends object>(change: Fields): Partial<Fields> =>
+  Object.fromEntries(
+    Object.entries(change).filter(([, value]) => value !== undefined),
+  ) as Partial<Fields>;
+
 export function setActiveShop(shopId: ShopId): void {
-  if (!SHOPS.some((shop) => shop.id === shopId)) return;
-  useDemo.setState({ activeShopId: shopId, clock: null });
+  if (!isShop(shopId)) return;
+  useDemo.setState({ activeShopId: shopId });
+  setClock(null);
 }
 
 /** Saves immediately. Pass a partial, or a function of the current settings. */
@@ -308,9 +468,10 @@ export function updateSettings(
   shopId: ShopId,
   change: Partial<ShopSettings> | ((current: ShopSettings) => ShopSettings),
 ): void {
+  if (!isShop(shopId)) return;
   useDemo.setState((state) => {
-    const current = state.settings[shopId] ?? getDefaultSettings(shopId);
-    const next = typeof change === "function" ? change(current) : { ...current, ...change };
+    const current = settingsFor(state, shopId);
+    const next = typeof change === "function" ? change(current) : { ...current, ...given(change) };
     return { settings: { ...state.settings, [shopId]: next } };
   });
 }
@@ -321,9 +482,10 @@ export function resetSettings(shopId: ShopId): void {
   }));
 }
 
+/** Edits a job on the board. Fields that are left out stay as they are. */
 export function updateJob(jobId: string, patch: JobPatch): void {
   useDemo.setState((state) => ({
-    jobPatches: { ...state.jobPatches, [jobId]: { ...state.jobPatches[jobId], ...patch } },
+    jobPatches: { ...state.jobPatches, [jobId]: { ...state.jobPatches[jobId], ...given(patch) } },
   }));
 }
 
@@ -333,27 +495,29 @@ export function updateJob(jobId: string, patch: JobPatch): void {
  */
 export function recordRun(record: SimRecord): void {
   useDemo.setState((state) => {
+    const replaced = state.runs.filter((run) => isSameRun(run, record));
+    // Edits were made to the earlier result, so they go with it.
     const jobPatches = { ...state.jobPatches };
-    if (record.job) delete jobPatches[record.job.id];
-    return {
-      activityDay: demoDay(),
-      jobPatches,
-      runs: [...state.runs.filter((run) => run.call.id !== record.call.id), record],
-    };
+    for (const { job } of [...replaced, record]) {
+      if (job) delete jobPatches[job.id];
+    }
+    return { jobPatches, runs: [...state.runs.filter((run) => !replaced.includes(run)), record] };
   });
 }
 
 /** Points the wall clock at a moment in the simulated call. Null returns it to 7:42 PM. */
 export function setClock(value: LocalIso | null): void {
-  useDemo.setState({ clock: value });
+  useClock.setState({ now: value });
 }
 
 /** Clears simulated calls and board edits. Settings stay. */
 export function resetActivity(): void {
-  useDemo.setState({ activityDay: demoDay(), jobPatches: {}, runs: [], clock: null });
+  useDemo.setState({ jobPatches: {}, runs: [] });
+  setClock(null);
 }
 
 /** Back to the factory demo, keeping only the shop on screen. */
 export function resetDemo(): void {
   useDemo.setState({ ...initialState(), activeShopId: useDemo.getState().activeShopId });
+  setClock(null);
 }

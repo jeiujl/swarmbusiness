@@ -5,8 +5,11 @@
  *
  * The default Tailwind palette is switched off on purpose: if a colour is not listed here it is not
  * part of the product. Every text/background pair noted below has been checked for WCAG AA.
+ *
+ * "static" keeps every token available as a CSS variable, so a chart can write
+ * fill="var(--color-series-open)" even when no class uses that colour.
  */
-@theme {
+@theme static {
   --color-*: initial;
   --color-white: #ffffff;
 
@@ -16,11 +19,15 @@
   --color-navy-800: #1d364f;
   --color-navy-700: #2c4b69;
 
-  /* Work-panel neutrals. steel-500 is the lightest text allowed on white, steel-300 the dimmest on navy. */
+  /*
+   * Work-panel neutrals. steel-500 is the lightest text allowed on white, steel-300 the dimmest on
+   * navy. steel-400 is for the edges of inputs only: 3:1 or better on every surface, too pale to read.
+   */
   --color-steel-50: #f4f7f9;
   --color-steel-100: #e6ecf1;
   --color-steel-200: #cfd9e2;
   --color-steel-300: #a9baca;
+  --color-steel-400: #75899c;
   --color-steel-500: #53677a;
   --color-steel-700: #2e4154;
 
@@ -55,6 +62,9 @@
   --color-series-open: #1f6cb0;
   --color-series-third: #12805a;
 
+  /* The body of the phone. Nothing else is this dark. */
+  --color-handset: #050e18;
+
   /* Barlow Condensed runs small, so display sizes look larger on paper than on screen. */
   --text-xs: 0.75rem;
   --text-xs--line-height: 1.35;
@@ -68,7 +78,7 @@
   --text-lg--line-height: 1.15;
   --text-xl: 1.3125rem;
   --text-xl--line-height: 1.1;
-  --text-2xl: 1.6875rem;
+  --text-2xl: 1.5rem;
   --text-2xl--line-height: 1.05;
   --text-3xl: 2.125rem;
   --text-3xl--line-height: 1.02;
@@ -76,6 +86,9 @@
   --text-4xl--line-height: 1;
   --text-5xl: 3.75rem;
   --text-5xl--line-height: 0.95;
+
+  /* How wide the recovery track has to be before its clock fits beside five full station names. */
+  --container-track: 55rem;
 
   /* Printed work orders and magnets have square corners. Only the phone is round. */
   --radius-*: initial;
@@ -89,20 +102,139 @@
 
   /* No drop shadows. Depth comes from surface colour and one-pixel edges. */
   --shadow-*: initial;
+
+  /*
+   * Motion. The stock animations are switched off like the stock colours. The first four play on
+   * their own; the rest only answer something a person did.
+   */
+  --animate-*: initial;
+  --animate-lamp: lamp-pulse 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  --animate-message: message-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  --animate-ticket: ticket-land 520ms cubic-bezier(0.25, 0.9, 0.3, 1) backwards;
+  --animate-stamp: stamp-hit 360ms cubic-bezier(0.3, 0, 0.2, 1) backwards;
+  --animate-typing: typing 1.2s ease-in-out infinite;
+  --animate-busy: busy 800ms linear infinite;
+  --animate-toast: toast-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+
+  @keyframes lamp-pulse {
+    0% {
+      transform: scale(0.8);
+      opacity: 0.9;
+    }
+    75%,
+    100% {
+      transform: scale(1.75);
+      opacity: 0;
+    }
+  }
+  @keyframes message-in {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+  @keyframes ticket-land {
+    0% {
+      transform: translateY(-22px);
+      opacity: 0;
+    }
+    55% {
+      transform: translateY(3px);
+      opacity: 1;
+    }
+    78% {
+      transform: translateY(-1px);
+    }
+  }
+  @keyframes stamp-hit {
+    0% {
+      transform: scale(1.7) rotate(4deg);
+      opacity: 0;
+    }
+    55% {
+      transform: scale(0.95);
+      opacity: 1;
+    }
+    75% {
+      transform: scale(1.015);
+    }
+  }
+  @keyframes typing {
+    0%,
+    60%,
+    100% {
+      transform: none;
+      opacity: 0.45;
+    }
+    30% {
+      transform: translateY(-3px);
+      opacity: 1;
+    }
+  }
+  @keyframes busy {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @keyframes toast-in {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+  }
 }
 
+/*
+ * Two surfaces, one set of names. `ink`, `muted`, `line`, `edge`, `field`, `field-edge`, `hover` and
+ * `blank` mean the same thing on the navy console and on white paper, and take their value from
+ * whichever surface they sit on. A component written with them works on both.
+ */
 @theme inline {
   --font-sans: var(--font-inter);
   --font-display: var(--font-barlow);
   --font-mono: var(--font-roboto-mono);
+
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-field: var(--field);
+  --color-field-edge: var(--field-edge);
+  --color-hover: var(--hover);
+  --color-blank: var(--blank);
 }
 
 @layer base {
+  :root {
+    --console-h: 54px;
+    --tabbar-h: 58px;
+    --rail-w: 84px;
+    /* Where a sticky table header stops. Drawers and scrolling boxes set it to 0. */
+    --table-top: var(--console-h);
+  }
+
+  @media (width >= 48rem) {
+    :root {
+      --console-h: 60px;
+      --tabbar-h: 0px;
+    }
+  }
+
   html {
     background: var(--color-navy-950);
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    /* Always there, so short and long pages line up. */
+    overflow-y: scroll;
+    /* Keeps whatever has keyboard focus clear of the console and the tab bar. */
+    scroll-padding-block: calc(var(--console-h) + 12px) calc(var(--tabbar-h) + 20px);
+  }
+
+  /* The dialog measures the scrollbar as it opens, so the page keeps its width without one. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+    padding-right: var(--scrollbar-w, 0px);
   }
 
   body {
@@ -124,6 +256,10 @@
     text-wrap: balance;
   }
 
+  p {
+    text-wrap: pretty;
+  }
+
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   summary,
@@ -131,9 +267,17 @@
     cursor: pointer;
   }
 
-  /* Orange clears 3:1 against navy and white, so one ring works on both surfaces. */
+  [aria-disabled="true"],
+  :disabled {
+    cursor: not-allowed;
+  }
+
+  /*
+   * Bright orange clears 3:1 on navy but not on lanes or selected rows, so paper uses the deeper
+   * shade of the same colour.
+   */
   :focus-visible {
-    outline: 2px solid var(--color-hivis);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
@@ -144,14 +288,202 @@
 }
 
 @layer base {
+  :root,
+  .surface-console {
+    --ink: var(--color-white);
+    --muted: var(--color-steel-300);
+    --line: var(--color-navy-800);
+    --edge: var(--color-navy-700);
+    --field: var(--color-navy-950);
+    --field-edge: var(--color-steel-400);
+    --hover: var(--color-navy-800);
+    --blank: var(--color-navy-800);
+    --ring: var(--color-hivis);
+    --lamp-unlit: var(--color-steel-500);
+    --lamp-bezel: 0 0 0 2px rgb(5 14 24 / 0.55);
+    --lamp-glow: 0 0 10px 1px;
+  }
+
+  .surface-paper {
+    --ink: var(--color-navy-950);
+    --muted: var(--color-steel-500);
+    --line: var(--color-steel-200);
+    --edge: var(--color-steel-300);
+    --field: var(--color-white);
+    --field-edge: var(--color-steel-400);
+    --hover: var(--color-steel-50);
+    --blank: var(--color-steel-100);
+    --ring: var(--color-hivis-700);
+    --lamp-unlit: var(--color-steel-400);
+    --lamp-bezel: 0 0 0 1px rgb(13 27 42 / 0.16);
+    --lamp-glow: 0 0 0 0;
+  }
+}
+
+@layer components {
+  .surface-console {
+    background-color: var(--color-navy-900);
+    color: var(--color-white);
+    color-scheme: dark;
+  }
+
+  /* Native date pickers, selects and scrollbars follow color-scheme, so white panels ask for light. */
+  .surface-paper {
+    background-color: var(--color-white);
+    color: var(--color-navy-950);
+    color-scheme: light;
+  }
+
+  /*
+   * An indicator lamp: flat lens, a darker lower edge and one glint. The glow on the console is light,
+   * not depth, and it is the only blur in the product.
+   */
+  .lamp {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    border-radius: 9999px;
+    transition:
+      background-color 160ms,
+      box-shadow 160ms;
+  }
+
+  .lamp-lit {
+    background-color: var(--lamp);
+    box-shadow:
+      inset -1px -1.5px 0 rgb(0 0 0 / 0.16),
+      var(--lamp-bezel),
+      var(--lamp-glow) var(--lamp);
+  }
+
+  .lamp-lit::before {
+    content: "";
+    position: absolute;
+    top: 14%;
+    left: 17%;
+    width: 38%;
+    height: 24%;
+    border-radius: 9999px;
+    background: #fff;
+    opacity: 0.6;
+    rotate: -34deg;
+  }
+
+  .lamp-unlit {
+    box-shadow: inset 0 0 0 2px var(--lamp-unlit);
+  }
+
+  .lamp-live::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border: 2px solid var(--lamp, var(--color-hivis));
+    border-radius: 9999px;
+    animation: var(--animate-lamp);
+  }
+
+  /* A physical key: the darker lip along the bottom edge goes away while it is held down. */
+  .key-lip {
+    box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.22);
+  }
+
+  .key-lip:active:not([aria-disabled="true"], :disabled) {
+    box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.18);
+  }
+
+  /* A board magnet: light catches the top edge. */
+  .magnet {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.24),
+      0 1px 0 rgb(13 27 42 / 0.28);
+  }
+}
+
+/* Grows the tap area to 44px on touch screens without changing how the control looks. */
+@utility tap-target {
+  position: relative;
+
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      translate: -50% -50%;
+    }
+  }
+}
+
+/* Makes one link or button inside a card respond anywhere on it. The card must be positioned. */
+@utility stretch-target {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
+
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+
+@layer base {
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
-    *::after {
+    *::after,
+    *::backdrop {
       animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
       scroll-behavior: auto !important;
+    }
+
+    /* A pulse that plays once would leave a ring behind, so a live lamp simply stays lit. */
+    .lamp-live::after {
+      display: none;
+    }
+  }
+
+  @media print {
+    html,
+    body {
+      background: var(--color-white);
+      color: var(--color-navy-950);
+      color-scheme: light;
+    }
+  }
+}
+
+/*
+ * On paper there is no console: whatever sat on navy prints as ink on white. This comes last and in
+ * the components layer so it beats both surfaces above.
+ */
+@layer components {
+  @media print {
+    :root,
+    .surface-console {
+      --ink: var(--color-navy-950);
+      --muted: var(--color-steel-500);
+      --line: var(--color-steel-200);
+      --edge: var(--color-steel-300);
+      --field: var(--color-white);
+      --hover: var(--color-steel-50);
+      --blank: var(--color-steel-100);
+      --lamp-unlit: var(--color-steel-400);
+      --lamp-bezel: 0 0 0 1px rgb(13 27 42 / 0.16);
+      --lamp-glow: 0 0 0 0;
+    }
+
+    .surface-console {
+      background-color: var(--color-white);
+      color: var(--color-navy-950);
+      color-scheme: light;
     }
   }
 }

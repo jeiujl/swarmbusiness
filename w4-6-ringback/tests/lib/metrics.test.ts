@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { defaultSettings } from "@/data/settings";
 import { SHOPS } from "@/data/shops";
-import { callsInRange, lastDays, previousRange, quantile, summarize } from "@/lib/metrics";
+import {
+  callsInRange,
+  lastDays,
+  previousRange,
+  quantile,
+  summarize,
+  type Metrics,
+} from "@/lib/metrics";
 import { resolveActivity } from "@/lib/resolve";
 import type { CallEvent, Job, Shop } from "@/lib/types";
 
@@ -116,8 +123,81 @@ describe("summarize", () => {
   });
 
   it("returns zeros, not NaN, for an empty range", () => {
-    expect(summarize([])).toMatchObject({ missed: 0, recoveryRate: 0, averageJob: 0 });
-    expect(summarize([]).medianTextBackSec).toBeNull();
+    const { medianTextBackSec, p90TextBackSec, ...rest } = summarize([]);
+    expect([medianTextBackSec, p90TextBackSec]).toEqual([null, null]);
+    expect(Object.values(rest).every((value) => value === 0)).toBe(true);
+  });
+
+  it("agrees with a count done by hand", () => {
+    const evening = "2026-12-23T19:00:00";
+    const noon = "2026-12-23T12:00:00";
+    const quiet = { result: "no_reply", replied: false } as const;
+    const untexted = { textBackSec: null, replied: false } as const;
+    const log = [
+      call("a1", { at: evening, jobId: "b1", textBackSec: 6 }),
+      call("a2", { at: noon, jobId: "b2", textBackSec: 7 }),
+      call("a3", { at: noon, jobId: "b3", textBackSec: 8, disposition: "voicemail" }),
+      call("a4", { at: evening, jobId: "b4", textBackSec: 9 }),
+      call("a5", { at: evening, jobId: "b5", textBackSec: 10 }),
+      call("a6", { at: noon, jobId: "b6", textBackSec: 11 }),
+      call("a7", { at: noon, jobId: "b7", textBackSec: 12 }),
+      call("a8", { ...quiet, at: evening, textBackSec: 48 }),
+      // A landline: no text could go out.
+      call("a9", { ...quiet, ...untexted, at: noon, disposition: "voicemail" }),
+      call("a10", { at: noon, result: "wrong_number", textBackSec: 5 }),
+      call("a11", { at: evening, result: "opted_out", textBackSec: 8 }),
+      call("a12", { ...untexted, at: noon, result: "answered", disposition: "answered" }),
+      call("a13", { ...untexted, at: evening, result: "answered", disposition: "answered" }),
+      call("a14", { ...untexted, at: evening, result: "screened", disposition: "spam" }),
+    ];
+    const board = [
+      job("b1", "a1", { issueId: "burst_pipe" }),
+      job("b2", "a2", { issueId: "toilet" }),
+      job("b3", "a3", { valueOverride: 100 }),
+      job("b4", "a4", { rescheduled: true, issueId: "sewer_backup" }),
+      job("b5", "a5", { status: "quote_sent", issueId: "water_heater" }),
+      job("b6", "a6", { status: "needs_callback" }),
+      job("b7", "a7", { status: "lost" }),
+    ];
+    const { calls: resolved } = resolveActivity({ shop, settings, calls: log, jobs: board });
+    const byHand: Metrics = {
+      totalCalls: 14,
+      answered: 2,
+      spam: 1,
+      missed: 11,
+      missedOnJob: 4,
+      missedAfterHours: 5,
+      voicemail: 2,
+      afterHours: 5,
+      afterHoursShare: 5 / 11,
+      textedBack: 10,
+      conversations: 7,
+      recoveryRate: 7 / 11,
+      booked: 3,
+      moved: 1,
+      quoted: 1,
+      callbacks: 1,
+      lost: 1,
+      noReply: 2,
+      wrongNumber: 1,
+      optedOut: 1,
+      revenue: 650 + 240 + 100,
+      afterHoursRevenue: 650,
+      quotedValue: 1850,
+      averageJob: 330,
+      medianTextBackSec: 8,
+      p90TextBackSec: 12,
+    };
+    expect(summarize(resolved)).toEqual(byHand);
+  });
+
+  it("adds up", () => {
+    for (const { missed, conversations, ...m } of [metrics, summarize(resolved.slice(0, 3))]) {
+      expect(m.answered + m.spam + missed).toBe(m.totalCalls);
+      expect(m.missedOnJob + m.missedAfterHours + m.voicemail).toBe(missed);
+      expect(conversations + m.noReply + m.wrongNumber + m.optedOut).toBe(missed);
+      expect(m.booked + m.moved + m.quoted + m.callbacks + m.lost).toBe(conversations);
+    }
   });
 });
 
@@ -134,9 +214,20 @@ describe("ranges", () => {
     );
   });
 
+  it("counts calendar days, not lots of 24 hours", () => {
+    // Clocks change in Ontario on March 14 and November 7 in 2027.
+    expect(lastDays(7, "2027-03-17")).toEqual({ from: "2027-03-11", to: "2027-03-17" });
+    expect(lastDays(7, "2027-11-10")).toEqual({ from: "2027-11-04", to: "2027-11-10" });
+    expect(previousRange({ from: "2028-03-01", to: "2028-03-01" })).toEqual({
+      from: "2028-02-29",
+      to: "2028-02-29",
+    });
+  });
+
   it("uses the nearest rank for quantiles", () => {
     expect(quantile([9, 1, 5], 0.5)).toBe(5);
     expect(quantile([1, 2, 3, 4], 0.9)).toBe(4);
+    expect(quantile([7], 0)).toBe(7);
     expect(quantile([], 0.5)).toBeNull();
   });
 });
