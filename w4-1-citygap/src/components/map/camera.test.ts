@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { MapPoint } from "@/lib/types";
 import {
   between,
   cityScale,
@@ -39,6 +40,35 @@ describe("the whole-city view", () => {
     expect(northWest.y).toBeLessThan(848 - southEast.y);
   });
 
+  it("keeps a city that fills its sheet out from under the title block", () => {
+    const corner = { width: 316, height: 148 };
+    const square: Stage = { ...stage(822, 812), city: [0, 0, 700, 700], corner };
+    const rounded: MapPoint[] = [
+      [700, 420],
+      [640, 600],
+      [420, 700],
+    ];
+    const covered = { ...square, southEast: rounded };
+    const camera = wholeCity(covered);
+    for (const [u, v] of rounded) {
+      const { x, y } = onScreen(camera, u, v);
+      expect(x < 822 - 316 || y < 812 - 148).toBe(true);
+    }
+    expect(onScreen(camera, 0, 0).x).toBeGreaterThan(0);
+    expect(onScreen(camera, 0, 0).y).toBeGreaterThan(0);
+    expect(camera.scale).toBeGreaterThan(cityScale(square) * 0.85);
+    expect(toView(camera, covered).zoom).toBe(1);
+  });
+
+  it("stays centered when the title block covers nothing", () => {
+    const beside: MapPoint[] = [
+      [924, 0],
+      [-600, 403],
+    ];
+    const withBlock = { ...LAPTOP, corner: { width: 316, height: 165 }, southEast: beside };
+    expect(wholeCity(withBlock)).toEqual(wholeCity(LAPTOP));
+  });
+
   it("is zoom 1", () => {
     expect(toView(wholeCity(LAPTOP), LAPTOP).zoom).toBe(1);
     expect(homeCamera(LAPTOP)).toEqual(wholeCity(LAPTOP));
@@ -69,12 +99,12 @@ describe("zoomAt", () => {
 });
 
 describe("fitCamera", () => {
-  it("centres the area in the space above a bottom sheet", () => {
+  it("centers the area in the space above a bottom sheet", () => {
     const covered = stage(390, 768, 400);
     const camera = fitCamera(covered, [-20, -20, 20, 20]);
-    const centre = onScreen(camera, 0, 0);
-    expect(centre.x).toBeCloseTo(195);
-    expect(centre.y).toBeCloseTo(184);
+    const center = onScreen(camera, 0, 0);
+    expect(center.x).toBeCloseTo(195);
+    expect(center.y).toBeCloseTo(184);
     expect(onScreen(camera, 0, 20).y).toBeLessThan(368);
   });
 
@@ -90,10 +120,20 @@ describe("fitCamera", () => {
   it("lets a circle pass close to the title block", () => {
     const withBlock = { ...stage(984, 812), corner: { width: 316, height: 165 } };
     const camera = fitCamera(withBlock, [-30, -30, 30, 30], { margin: 0.05, round: true });
-    const centre = onScreen(camera, 0, 0);
-    const distance = Math.hypot(984 - 316 - centre.x, 812 - 165 - centre.y);
+    const center = onScreen(camera, 0, 0);
+    const distance = Math.hypot(984 - 316 - center.x, 812 - 165 - center.y);
     expect(camera.scale).toBeCloseTo((812 * 0.9) / 60);
     expect(distance).toBeGreaterThan(30 * camera.scale);
+  });
+
+  it("shows a target smaller when a low window leaves too little beside the title block", () => {
+    const low = { ...stage(642, 560), corner: { width: 316, height: 164 } };
+    const camera = fitCamera(low, [-30, -30, 30, 30], { margin: 0.04, round: true });
+    const center = onScreen(camera, 0, 0);
+    const radius = 30 * camera.scale;
+    expect(Math.hypot(642 - 316 - center.x, 560 - 164 - center.y)).toBeGreaterThan(radius);
+    expect(Math.min(center.x, center.y)).toBeGreaterThan(radius);
+    expect(radius).toBeGreaterThan(180);
   });
 
   it("respects the closest scale it is given", () => {

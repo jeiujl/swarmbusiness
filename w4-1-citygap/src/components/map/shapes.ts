@@ -23,6 +23,20 @@ export interface CityShapes {
   byId: Map<string, AreaShape>;
   /** Around every neighborhood. */
   bounds: Bounds;
+  /** Side of the city that faces the title block. */
+  southEast: MapPoint[];
+}
+
+/** The points that have no other point both further east and further south. */
+export function southEastEdge(points: readonly MapPoint[]): MapPoint[] {
+  const edge: MapPoint[] = [];
+  let south = -Infinity;
+  for (const point of points.toSorted((a, b) => b[0] - a[0] || b[1] - a[1])) {
+    if (point[1] <= south) continue;
+    south = point[1];
+    edge.push(point);
+  }
+  return edge;
 }
 
 const FALLBACK_BOUNDS: Bounds = [-400, -250, 400, 250];
@@ -46,6 +60,7 @@ export function shapesOf(model: CityModel): CityShapes {
       areas,
       byId: new Map(areas.map((area) => [area.id, area])),
       bounds: areas.length > 0 ? mergeBounds(areas.map((area) => area.bounds)) : FALLBACK_BOUNDS,
+      southEast: southEastEdge(areas.flatMap((area) => area.rings.flat())),
     };
     known.set(model, shapes);
   }

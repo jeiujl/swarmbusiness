@@ -36,8 +36,8 @@ export default function PageError({ retry }: { error: unknown; retry: () => void
         </>
       }
     >
-      If it stops again, start over. That clears your selection and any imported data, and keeps
-      your shortlist.
+      Try again. If it stops again, start over. That clears your selection and any imported data,
+      and keeps your shortlist.
     </SheetMessage>
   );
 }

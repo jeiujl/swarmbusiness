@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useParams } from "next/navigation";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { MiniMap } from "@/components/map/mini-map";
 import { useBasemap } from "@/components/map/use-basemap";
 import { cn } from "@/components/ui";
@@ -17,7 +18,8 @@ import { UnknownStorefront } from "./unknown-storefront";
 import { useToday } from "./use-today";
 
 /** One storefront's brief: a sheet of paper on the desk, with its controls beside it. */
-export function BriefScreen({ vacancyId }: { vacancyId: string }) {
+export function BriefScreen() {
+  const vacancyId = useVacancyId();
   const model = useCityModel();
   const error = useDataStore((state) => state.error);
 
@@ -25,11 +27,21 @@ export function BriefScreen({ vacancyId }: { vacancyId: string }) {
     void useBriefStore.persist.rehydrate();
   }, []);
 
-  if (error) return <DatasetError message={error} />;
+  if (error) return <DatasetError title="The brief could not be drawn" message={error} />;
   if (!model) return <BriefLoading />;
   const vacancy = model.vacancyById.get(vacancyId);
   if (!vacancy) return <UnknownStorefront model={model} vacancyId={vacancyId} />;
   return <Brief model={model} vacancy={vacancy} />;
+}
+
+/**
+ * The id in the address, read in the browser so that a brief opens without asking the server. Kept
+ * from the first render: a page that was left stays mounted, and would read the next page's address.
+ */
+function useVacancyId(): string {
+  const params = useParams<{ vacancyId: string }>();
+  const [vacancyId] = useState(() => decodeURIComponent(params.vacancyId));
+  return vacancyId;
 }
 
 function Brief({ model, vacancy }: { model: CityModel; vacancy: Vacancy }) {
@@ -64,8 +76,8 @@ function Brief({ model, vacancy }: { model: CityModel; vacancy: Vacancy }) {
             layers={layers}
             result={simulation?.uses.find((result) => result.use === brief.map.use)}
             radiusM={brief.map.radiusM}
-            width={204}
-            height={168}
+            width={brief.map.width}
+            height={brief.map.height}
             className="h-auto w-full"
           />
         }

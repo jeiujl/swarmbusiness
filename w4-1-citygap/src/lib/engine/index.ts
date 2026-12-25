@@ -1,11 +1,13 @@
 export * from "./assumptions";
 export * from "./batch";
 export * from "./cases";
-export { competitionWith, passingRiders } from "./catchment";
+export { passingRiders } from "./catchment";
 export * from "./city-model";
 export * from "./explain";
 export { vacantValuePerSqft, type RentLimits } from "./landlord";
-export { businessCapacity, incomeAdjustment } from "./neighborhood-model";
+export { MOST_STORES_NAMED } from "./missing";
+export { incomeAdjustment } from "./neighborhood-model";
 export { simulateVacancy } from "./storefront";
+export { businessCapacity, competitionWith } from "./supply";
 export * from "./typical-neighborhood";
 export { highestNetRent, landlordContribution, rentLimits } from "./viability";

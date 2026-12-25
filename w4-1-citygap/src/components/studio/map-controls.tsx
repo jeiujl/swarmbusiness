@@ -9,17 +9,17 @@ import {
   type MetricCategory,
 } from "@/components/map/choropleth";
 import { useHoverStore } from "@/components/map/hover-store";
+import { isToronto } from "@/components/map/sheet";
 import { CategoryMark, Checkbox, Select } from "@/components/ui";
 import { CATEGORIES } from "@/lib/catalog";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
-import { TORONTO_PROJECTION } from "@/lib/geo";
 import { useUiStore } from "@/lib/state";
 import { CATEGORY_IDS } from "@/lib/types";
 import { OpenSquare } from "./place-search";
 
-/** What the colours mean: the four measures, the spending category and the legend. */
-export function ColourControls({ model }: { model: CityModel }) {
+/** What the colors mean: the four measures, the spending category and the legend. */
+export function ColorControls({ model }: { model: CityModel }) {
   const name = useId();
   const metric = useUiStore((state) => state.metric);
   const category = useUiStore((state) => state.metricCategory);
@@ -29,7 +29,7 @@ export function ColourControls({ model }: { model: CityModel }) {
   return (
     <section>
       <fieldset>
-        <legend className="font-serif text-title font-semibold">Colour the map by</legend>
+        <legend className="font-serif text-title font-semibold">Color the map by</legend>
         <div className="mt-1.5 -ml-1.5">
           {METRIC_IDS.map((id) => (
             <label
@@ -85,7 +85,7 @@ function Legend({ model }: { model: CityModel }) {
       {classes.toReversed().map((item) => (
         <LegendRow
           key={item.step}
-          colour={`var(--${ramp}-${item.step})`}
+          color={`var(--${ramp}-${item.step})`}
           label={<span className="figure">{classRange(metric, item)}</span>}
           count={item.areaIds.length}
           onEnter={() => setLegend(item.step)}
@@ -93,7 +93,7 @@ function Legend({ model }: { model: CityModel }) {
       ))}
       {full.length > 0 ? (
         <LegendRow
-          colour="var(--sage)"
+          color="var(--sage)"
           label="Enough shops already"
           count={full.length}
           onEnter={() => setLegend("full")}
@@ -104,12 +104,12 @@ function Legend({ model }: { model: CityModel }) {
 }
 
 function LegendRow({
-  colour,
+  color,
   label,
   count,
   onEnter,
 }: {
-  colour: string;
+  color: string;
   label: ReactNode;
   count: number;
   onEnter: () => void;
@@ -122,8 +122,8 @@ function LegendRow({
     >
       <span
         aria-hidden="true"
-        className="w-8 border-r border-b border-rule-strong"
-        style={{ backgroundColor: colour }}
+        className="w-8 border-r border-b border-rule-strong forced-color-adjust-none"
+        style={{ backgroundColor: color }}
       />
       <span className="self-center">{label}</span>
       <span className="figure ml-auto self-center pr-1 text-ink-3">{format.integer(count)}</span>
@@ -131,14 +131,13 @@ function LegendRow({
   );
 }
 
-/** What is drawn on top of the colours. */
+/** What is drawn on top of the colors. */
 export function LayerControls({ model }: { model: CityModel }) {
   const layers = useUiStore((state) => state.layers);
   const setLayer = useUiStore((state) => state.setLayer);
   const visibleCategories = useUiStore((state) => state.visibleCategories);
   const toggleCategory = useUiStore((state) => state.toggleCategory);
   const { businesses, vacancies } = model.dataset;
-  const drawn = model.projection === TORONTO_PROJECTION;
   return (
     <fieldset>
       <legend className="font-serif text-title font-semibold">Show on the map</legend>
@@ -170,7 +169,7 @@ export function LayerControls({ model }: { model: CityModel }) {
             ))}
           </div>
         ) : null}
-        {drawn ? (
+        {isToronto(model) ? (
           <>
             <Layer
               checked={layers.transit}

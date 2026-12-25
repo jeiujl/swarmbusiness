@@ -2,8 +2,10 @@
 
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
+import { moveTo, TextButton } from "@/components/ui";
+import * as format from "@/lib/format";
 import type { ExplainStep } from "@/lib/types";
-import { shown, StepDetail } from "./step-detail";
+import { StepDetail } from "./step-detail";
 
 /**
  * The arithmetic behind a result as numbered steps. Each shows its answer, and opens to the
@@ -33,20 +35,17 @@ export function ExplainSteps({
 
   function goTo(stepId: string) {
     setStep(stepId, true);
-    const summary = document.getElementById(`${id}-${stepId}`)?.querySelector("summary");
-    summary?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    summary?.focus({ preventScroll: true });
+    moveTo(document.getElementById(`${id}-${stepId}`)?.querySelector("summary"), "nearest");
   }
 
   return (
     <div>
-      <button
-        type="button"
+      <TextButton
         onClick={() => setOpen(new Set(allOpen ? [] : steps.map((step) => step.id)))}
-        className="mb-2 rounded-xs py-1 text-caption font-medium underline decoration-rule-strong underline-offset-3 hover:decoration-ink"
+        className="mt-1 mb-3 text-caption font-medium"
       >
         {allOpen ? "Close every step" : "Open every step"}
-      </button>
+      </TextButton>
       <ol className="border-t">
         {steps.map((step, i) => (
           <li key={step.id} className="border-b">
@@ -64,7 +63,7 @@ export function ExplainSteps({
                 />
                 <span className="figure w-4 shrink-0 text-right text-ink-3">{i + 1}</span>
                 <span className="min-w-0 flex-1 font-medium">{step.title}</span>
-                <span className="figure">{shown(step.result)}</span>
+                <span className="figure">{format.explained(step.result)}</span>
               </summary>
               <StepDetail step={step} steps={steps} onGoTo={goTo} />
             </details>

@@ -1,10 +1,11 @@
 import { cn } from "@/components/ui";
 import * as format from "@/lib/format";
-import type { ExplainTable } from "@/lib/types";
+import type { ExplainTable, ValueUnit } from "@/lib/types";
 
 /** The rows behind a total. In a narrow panel each name takes its own line above its figures. */
 export function SourceTable({ rowHeading, columns, rows, total }: ExplainTable) {
   const template = `repeat(${columns.length}, auto)`;
+  const show = columns.map(({ unit }, i) => formatter(unit, rows.map(({ values }) => values[i])));
   const row = "col-span-full grid grid-cols-subgrid items-baseline gap-y-0.5 border-b border-rule-soft py-1.5";
   const name = cn("text-left font-normal", columns.length > 2 && "max-@md:col-span-full");
   const cell = "text-right";
@@ -32,7 +33,7 @@ export function SourceTable({ rowHeading, columns, rows, total }: ExplainTable) 
           </span>
           {values.map((value, i) => (
             <span key={columns[i].label} role="cell" className={cn(cell, "figure")} style={startAt(i)}>
-              {value === null ? "" : format.quantity(value, columns[i].unit)}
+              {value === null ? "" : show[i](value)}
             </span>
           ))}
         </div>
@@ -47,6 +48,16 @@ export function SourceTable({ rowHeading, columns, rows, total }: ExplainTable) 
       </div>
     </div>
   );
+}
+
+/** Percentages in a column share their decimals, so that the points line up. */
+function formatter(unit: ValueUnit, values: (number | null)[]): (value: number) => string {
+  if (unit !== "percent") return (value) => format.quantity(value, unit);
+  const decimals = values.map((value) =>
+    value === null ? 0 : (format.quantity(value, unit).split(".")[1]?.length ?? 1) - 1,
+  );
+  const digits = Math.max(...decimals) as 0 | 1 | 2;
+  return (value) => format.percent(value, digits);
 }
 
 /** Figures keep their column whether or not the name sits on the same line. */

@@ -13,7 +13,7 @@ import type {
  * Every setting the model uses. Nothing in the engine hides a number anywhere else.
  *
  * These are modeled planning assumptions for a demo. They are set to land in the range a Toronto
- * retail broker would recognise, not taken from an official source.
+ * retail broker would recognize, not taken from an official source.
  */
 
 export interface CategoryAssumptions {
@@ -163,6 +163,8 @@ export interface Assumptions {
     negotiatedShare: number;
     /** A net rent below this counts as no rent at all. */
     lowestRentPsf: number;
+    /** The lowest net rent worth proposing. The app does not quote less than this as a way out. */
+    tokenRentPsf: number;
     /** Yield for a building with no particular tenant. */
     baseCapRate: number;
     /** Extra yield an investor wants while the unit is empty. */
@@ -479,6 +481,7 @@ export const ASSUMPTIONS: Assumptions = {
   uplift: {
     negotiatedShare: 0.25,
     lowestRentPsf: 1,
+    tokenRentPsf: 5,
     baseCapRate: 0.064,
     vacantYieldPremium: 0.01,
     vacancyDiscountPerYear: 0.06,

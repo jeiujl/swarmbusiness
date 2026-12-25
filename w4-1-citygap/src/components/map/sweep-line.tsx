@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
+import { useCameraFrame } from "./map-context";
 import { sweepShare, SWEEP_MS, useRunStore, useSweepProgress } from "./run-store";
-import type { Sheet } from "./sheet";
+import { FAR, type Sheet } from "./sheet";
 
 /** The drafting line that crosses the sheet during the citywide run, with a running count. */
 export function SweepLine({ model, sheet }: { model: CityModel; sheet: Sheet }) {
@@ -22,6 +23,10 @@ function MovingLine({ model, sheet }: { model: CityModel; sheet: Sheet }) {
     [model],
   );
   const [west, north, east] = sheet.city;
+  const head = useRef<SVGGElement>(null);
+  useCameraFrame(({ scale }) => {
+    head.current!.setAttribute("transform", `translate(0 ${north}) scale(${1 / scale})`);
+  });
   const passed = shares.filter((share) => share <= progress).length;
   return (
     <g
@@ -36,12 +41,12 @@ function MovingLine({ model, sheet }: { model: CityModel; sheet: Sheet }) {
       }
     >
       <path
-        d="M0 -9000V9000"
+        d={`M0 ${-FAR}V${FAR}`}
         stroke="var(--ink)"
         strokeWidth={1.4}
         vectorEffect="non-scaling-stroke"
       />
-      <g style={{ transform: `translateY(${north}px) scale(var(--unit))` }}>
+      <g ref={head}>
         <path d="M-5 -8H5L0 0Z" fill="var(--ink)" />
         <text x={9} y={-1} fontSize={11} className="figure map-halo fill-ink">
           {format.integer(passed)}

@@ -36,7 +36,7 @@ export function BriefSheet({ brief, map }: { brief: BriefModel; map: ReactNode }
           {neighborhood ? <SheetNeighborhood neighborhood={neighborhood} /> : null}
           {landlord ? <SheetLandlord landlord={landlord} /> : null}
         </div>
-        <div className="contents @min-[42rem]:flex @min-[42rem]:w-51 @min-[42rem]:shrink-0 @min-[42rem]:flex-col @min-[42rem]:justify-between @min-[42rem]:gap-2.5">
+        <div className="contents @min-[42rem]:flex @min-[42rem]:w-51 @min-[42rem]:shrink-0 @min-[42rem]:flex-col @min-[42rem]:justify-between @min-[42rem]:gap-2">
           <figure className="order-first">
             {map}
             <figcaption className="mt-1 text-micro text-ink-2">{brief.map.caption}</figcaption>

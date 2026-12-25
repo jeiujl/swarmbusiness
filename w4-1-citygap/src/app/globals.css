@@ -8,6 +8,8 @@
  */
 
 @custom-variant night (&:where([data-theme="night"], [data-theme="night"] *));
+/* A phone held sideways: no room for the title block. */
+@custom-variant low (@media (max-height: 31.24rem));
 
 /* The attribute also works on any element, so a sheet of paper can stay light at night. */
 :root,
@@ -157,6 +159,8 @@
 }
 
 @theme inline {
+  --breakpoint-xs: 22.5rem;
+
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -225,8 +229,9 @@
     border-color: var(--rule);
   }
 
+  /* Follows the text size a person set in the browser. */
   html {
-    font-size: 16px;
+    font-size: 100%;
     background: var(--paper);
     -webkit-text-size-adjust: 100%;
   }
@@ -306,15 +311,8 @@
   scrollbar-color: var(--rule-strong) transparent;
 }
 
-/*
- * The map. While it moves, one group sets --unit (one screen pixel in map units), --type and --mark,
- * so lettering and marks keep their size without React drawing anything.
- */
+/* The map. */
 @layer components {
-  .map-mark {
-    transform: scale(var(--mark));
-  }
-
   .map-halo {
     paint-order: stroke;
     stroke: var(--halo);
@@ -323,17 +321,21 @@
   }
 
   .map-label {
-    opacity: 0;
-    transition: opacity 140ms;
+    transition:
+      opacity 140ms,
+      display 140ms allow-discrete;
   }
-  .map-label[data-shown="true"] {
-    opacity: 1;
-  }
-  .map-label[data-shown="true"][data-quiet="true"] {
+  .map-label[data-quiet="true"] {
     opacity: 0.4;
   }
-  .map-label[data-selected="true"] {
-    opacity: 1;
+  .map-label[data-shown="false"] {
+    display: none;
+    opacity: 0;
+  }
+  @starting-style {
+    .map-label {
+      opacity: 0;
+    }
   }
 
   /* The citywide run: a line crosses the sheet and each storefront it passes takes its result. */
@@ -347,6 +349,20 @@
   .sweep-out {
     animation: sweep-out 90ms linear both;
     animation-delay: calc(var(--at) * var(--sweep));
+  }
+}
+
+/*
+ * High contrast mode repaints every background. What is chosen shows in the system's own colors, and
+ * drawn checkboxes give way to the system's. Outside of the layers, so that it beats utilities.
+ */
+@media (forced-colors: active) {
+  input:is([type="checkbox"], [type="radio"]) {
+    appearance: auto;
+  }
+  :is([aria-pressed="true"], [aria-selected="true"]) {
+    background: Highlight;
+    color: HighlightText;
   }
 }
 

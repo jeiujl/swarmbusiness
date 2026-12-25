@@ -15,7 +15,7 @@ export function resultOf({ uses, winner }: VacancySimulation): StorefrontResult 
 export const OPEN_SQUARE = "M-3.7 -3.7H3.7V3.7H-3.7Z";
 
 /**
- * The drawn mark of one storefront, centred on 0,0. A hollow vermilion square before it is simulated,
+ * The drawn mark of one storefront, centered on 0,0. A hollow vermilion square before it is simulated,
  * then the shape of its best business type, or a hollow ink square when nothing works.
  */
 export function StorefrontMark({ result }: { result?: StorefrontResult }) {

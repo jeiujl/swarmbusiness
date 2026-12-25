@@ -4,13 +4,13 @@ import * as format from "@/lib/format";
 import type { MapMetric } from "@/lib/state";
 import type { CategoryId } from "@/lib/types";
 
-/** How each neighborhood is coloured for the metric on the map, and the legend that explains it. */
+/** How each neighborhood is colored for the metric on the map, and the legend that explains it. */
 
 export type MetricCategory = CategoryId | "all";
 
 interface MetricDef {
   label: string;
-  /** One line under the control that says what the colour means. */
+  /** One line under the control that says what the color means. */
   hint: string;
   ramp: "heat" | "tone";
   /** Opportunity and leakage can be narrowed to one spending category. */
@@ -84,7 +84,7 @@ function roundest(target: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, Math.round(target)));
 }
 
-/** How far a break may move towards its neighbours to land on a round number. */
+/** How far a break may move towards its neighbors to land on a round number. */
 const ROUNDING_ROOM = 0.35;
 
 /**
@@ -116,7 +116,7 @@ export function pickBreaks(values: readonly number[], classCount = 5): number[] 
 
 export type RampStep = 1 | 2 | 3 | 4 | 5;
 
-/** Spreads fewer than five classes over the whole ramp, so the extremes keep their colours. */
+/** Spreads fewer than five classes over the whole ramp, so the extremes keep their colors. */
 function rampStep(index: number, classCount: number): RampStep {
   return (classCount === 1 ? 3 : 1 + Math.round((index * 4) / (classCount - 1))) as RampStep;
 }
@@ -137,7 +137,7 @@ export interface Choropleth {
   classes: MapClass[];
   /** Neighborhoods that already have enough shops in the chosen category. */
   full: string[];
-  /** CSS colour for each neighborhood. */
+  /** CSS color for each neighborhood. */
   fill: Record<string, string>;
 }
 
@@ -189,7 +189,7 @@ export function buildChoropleth(
   };
 }
 
-/** The coloured map in words, for someone who cannot see it. */
+/** The colored map in words, for someone who cannot see it. */
 export function describeChoropleth(
   model: CityModel,
   { metric, category, title }: Choropleth,

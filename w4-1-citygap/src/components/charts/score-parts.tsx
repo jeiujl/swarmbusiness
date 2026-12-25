@@ -1,5 +1,6 @@
 import { cn } from "@/components/ui";
 import * as format from "@/lib/format";
+import { PLOT } from "./plot";
 
 export interface ScorePart {
   id: string;
@@ -29,7 +30,7 @@ export function ScoreParts({
           <dd className="contents">
             <span
               aria-hidden="true"
-              className="h-2 bg-sunk"
+              className={cn("h-2 bg-sunk", PLOT)}
               style={{ width: `${(outOf / longest) * 100}%` }}
             >
               <span

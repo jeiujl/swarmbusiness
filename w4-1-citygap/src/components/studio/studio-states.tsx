@@ -17,7 +17,7 @@ export function LoadingSheet() {
             <p className="text-caption text-ink-2">Modeling every neighborhood and storefront</p>
           </div>
           <div aria-hidden="true" className="mt-3 h-1.75 overflow-hidden border border-ink">
-            <div className="loading-rule h-full bg-ink" />
+            <div className="loading-rule h-full bg-ink forced-colors:bg-[CanvasText]" />
           </div>
         </div>
       </BlankSheet>

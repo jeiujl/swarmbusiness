@@ -8,14 +8,22 @@ interface Problems {
 }
 
 /**
- * Every test also fails when the page logs an error, throws, or asks for something that is not
- * there. Import `test` from here, not from Playwright.
+ * Every test also fails when the page logs an error, throws, asks for something that is not there,
+ * or talks to another server: CityGap needs no key, and what a person imports stays in the browser.
+ * Import `test` from here, not from Playwright.
  */
 export const test = base.extend<{ problems: Problems }>({
   problems: [
-    async ({ page }, use) => {
+    async ({ page, baseURL }, use) => {
       const found: string[] = [];
       let notFoundIsFine = false;
+      const home = new URL(baseURL ?? "").origin;
+      page.on("request", (request) => {
+        const { protocol, origin } = new URL(request.url());
+        if (protocol.startsWith("http") && origin !== home) {
+          found.push(`request to another server: ${request.url()}`);
+        }
+      });
       page.on("console", (message) => {
         /* Chromium logs the status of a missing page as an error too. */
         const missing = message.text().includes("status of 404");

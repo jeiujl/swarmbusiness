@@ -115,7 +115,7 @@ export function BottomSheet({
         {...dragHandlers}
         className="relative flex h-5 w-full shrink-0 touch-none items-center justify-center after:absolute after:inset-x-0 after:-top-3 after:-bottom-3 focus-visible:-outline-offset-2"
       >
-        <span className="h-1 w-9 rounded-full bg-rule-strong" />
+        <span className="h-1 w-9 rounded-full bg-rule-strong forced-colors:bg-[CanvasText]" />
       </button>
       <div
         ref={content}

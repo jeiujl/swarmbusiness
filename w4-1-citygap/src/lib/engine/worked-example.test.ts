@@ -53,6 +53,24 @@ describe("a neighborhood worked by hand", () => {
     expect(groceries.score.total).toBeCloseTo(45.3516, 4);
   });
 
+  it("counts how many new shops the spending left over is enough for", () => {
+    const withCafe = smallCity({
+      businesses: [{ category: "restaurants", segment: "cafe", sizeTier: "small" }],
+    });
+    const { missing } = buildCityModel(withCafe.dataset, withCafe.geometry, roundAssumptions())
+      .neighborhoods.midtown;
+    const coffee = missing.find(({ use }) => use === "coffee")!;
+    /*
+     * 10,000 households × $4,000 + 1,000 workers × $1,000 = $41,000,000, × 50% close to home
+     * × 20% for coffee = $4,100,000, less the $500,000 one café can sell = $3,600,000
+     */
+    expect(coffee.recoverable).toBeCloseTo(3_600_000, 4);
+    /* ÷ $1,250,000 for a full shop of 1,250 sq ft at $1,000 = 2.88, so two shops */
+    expect(coffee.stores).toBe(2);
+    expect(coffee.reason).toContain("the one café here can serve 12% of it");
+    expect(coffee.reason).toContain("The other $3.6M is enough for 2 coffee shops");
+  });
+
   it("raises spending with income by the category's elasticity", () => {
     const richer = smallCity({ neighborhood: { households: 1_000, medianHouseholdIncome: 168_000 } });
     const row = buildCityModel(richer.dataset, richer.geometry, roundAssumptions()).neighborhoods.midtown

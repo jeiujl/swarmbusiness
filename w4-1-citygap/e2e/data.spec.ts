@@ -45,7 +45,7 @@ for (const name of readdirSync(SAMPLES).filter((file) => /\.(csv|json)$/.test(fi
 test("a file that cannot be read says what is wrong and keeps the current data", async ({
   page,
 }) => {
-  await chooseFile(page, { name: "listings.csv", content: "colour,shape\nred,round\n" });
+  await chooseFile(page, { name: "listings.csv", content: "color,shape\nred,round\n" });
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(notice(page, NOTICE)).toBeVisible();
 });

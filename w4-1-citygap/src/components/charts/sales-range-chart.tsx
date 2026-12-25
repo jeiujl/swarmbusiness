@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn, Figures } from "@/components/ui";
 import * as format from "@/lib/format";
+import { PLOT } from "./plot";
 
 export interface SalesLimit {
   label: string;
@@ -9,8 +10,9 @@ export interface SalesLimit {
   binding: boolean;
 }
 
-/** Longer bars are cut at this many times the high case, and drawn with a break. */
-const LONGEST = 1.7;
+/** Bars longer than this many times the high case would squeeze the range, so they are cut and drawn with a break. */
+const BREAK_FROM = 2.5;
+const CUT_AT = 1.7;
 
 /**
  * Why sales land where they do: what demand supports, what the space can sell, and the projected
@@ -28,7 +30,8 @@ export function SalesRangeChart({
   base: number;
   high: number;
 }) {
-  const axis = Math.min(high * LONGEST, Math.max(high, ...limits.map(({ value }) => value))) || 1;
+  const longest = Math.max(high, ...limits.map(({ value }) => value));
+  const axis = (longest > high * BREAK_FROM ? high * CUT_AT : longest) || 1;
   const at = (value: number) => `${Math.min(1, value / axis) * 100}%`;
   return (
     <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
@@ -83,7 +86,7 @@ function Row({
       <dt>{label}</dt>
       <dd className="contents">
         <span className="text-right">{value}</span>
-        <span aria-hidden="true" className="col-span-2 mt-1 block">
+        <span aria-hidden="true" className={cn("col-span-2 mt-1 block", PLOT)}>
           {children}
         </span>
       </dd>

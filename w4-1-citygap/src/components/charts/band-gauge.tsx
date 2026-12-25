@@ -1,4 +1,6 @@
+import { cn } from "@/components/ui";
 import * as format from "@/lib/format";
+import { PLOT } from "./plot";
 
 /** One share against the range that is healthy for it, for example rent as a share of sales. */
 export function BandGauge({
@@ -21,7 +23,7 @@ export function BandGauge({
     <div
       role="img"
       aria-label={`${label}: ${format.percent(value, 1)}. Healthy is ${limit(low)} to ${limit(high)}.`}
-      className="relative h-11"
+      className={cn("relative h-11", PLOT)}
     >
       <span className="absolute inset-x-0 top-2.5 h-px bg-rule-strong" />
       <span

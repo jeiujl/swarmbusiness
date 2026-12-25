@@ -1,5 +1,13 @@
-import { quantity } from "../format";
-import type { ExplainInput, ExplainLine, ExplainTable, ValueUnit } from "../types";
+import { integer, quantity } from "../format";
+import type {
+  CategoryModel,
+  ExplainInput,
+  ExplainLine,
+  ExplainTable,
+  SpendingProfile,
+  ValueUnit,
+} from "../types";
+import type { Assumptions } from "./assumptions";
 import { scale, sum } from "./math";
 
 /** Building blocks for "How this was calculated". Sums are written with the figures people see. */
@@ -39,7 +47,38 @@ export const cents = (value: number) => quantity(value, "price");
 export const pct = (value: number) => quantity(value, "percent");
 export const num = (value: number) => quantity(value, "ratio");
 export const count = (value: number) => quantity(value, "count");
+export const meters = (value: number) => integer(value);
 export const tenth = (value: number) => num(Math.round(value * 10) / 10);
+
+/** From the data where the neighborhood has a spending row, from the settings where it has none. */
+export function spendingInput(
+  label: string,
+  { category, spendPerHousehold }: CategoryModel,
+  spending: SpendingProfile | undefined,
+): ExplainInput {
+  return spending?.perHousehold[category] === undefined
+    ? assumed(label, spendPerHousehold, "money", "No figure in the data for this neighborhood")
+    : fromData(label, spendPerHousehold, "money");
+}
+
+/** How a neighborhood's income moves its spending. Without an income there is nothing to work out. */
+export function incomeLines(
+  label: string,
+  { category, incomeAdjustment }: CategoryModel,
+  income: number,
+  { incomeAdjustmentBounds: { min, max }, referenceIncome, categories }: Assumptions,
+): ExplainLine[] {
+  if (!(income > 0)) return [];
+  const { incomeElasticity } = categories[category];
+  return [
+    line(
+      `${label}, kept between ${num(min)} and ${num(max)}`,
+      `min(${num(max)}, max(${num(min)}, (${usd(income)} ÷ ${usd(referenceIncome)}) ^ ${num(incomeElasticity)}))`,
+      incomeAdjustment,
+      "ratio",
+    ),
+  ];
+}
 
 /** `scale` written out and multiplied by its weight. Beyond either end it earns all or nothing. */
 export function scaledSum(

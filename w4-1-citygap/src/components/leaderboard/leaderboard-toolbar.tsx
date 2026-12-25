@@ -1,7 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { Button, Segmented } from "@/components/ui";
+import { Button, cn, Segmented } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
 import {
@@ -10,8 +10,9 @@ import {
   type RankedRow,
 } from "@/lib/report/leaderboard-view";
 import { exportNeighborhoodGaps, exportRows } from "./export-actions";
-import { SortControl } from "./filter-panel";
 import { useLeaderboardStore } from "./leaderboard-store";
+import { countRows } from "./row-parts";
+import { SortControl } from "./sort-control";
 import type { LeaderboardData } from "./use-leaderboard";
 
 const SCOPES: { value: LeaderboardScope; label: string }[] = [
@@ -35,7 +36,7 @@ export function LeaderboardToolbar({
   const scope = useLeaderboardStore((state) => state.scope);
   const setScope = useLeaderboardStore((state) => state.setScope);
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-2.5 xl:px-6 print:hidden">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-2.5 md:gap-x-4 xl:px-6 print:hidden">
       <Segmented
         label="Rows"
         size="sm"
@@ -45,28 +46,38 @@ export function LeaderboardToolbar({
         className="max-md:w-full"
       />
       <RowCount data={data} scope={scope} />
-      <SortControl className="ml-auto xl:hidden" />
-      <div className="flex flex-wrap items-center gap-2 max-xl:w-full max-xl:flex-row-reverse max-xl:justify-end xl:ml-auto">
-        {picked.length > 0 ? (
+      <SortControl className="max-md:grow md:ml-auto xl:hidden" />
+      {picked.length > 0 ? (
+        <div className="flex items-center gap-2 max-xl:w-full max-xl:flex-row-reverse max-xl:justify-end xl:ml-auto">
           <Button variant="quiet" size="sm" onClick={onClearPicked}>
             Clear selection
           </Button>
-        ) : (
-          <Button variant="quiet" size="sm" onClick={() => exportNeighborhoodGaps(model)}>
+          <Button size="sm" onClick={() => exportRows(model, picked)}>
+            <Download size={14} aria-hidden="true" />
+            Export {format.integer(picked.length)} selected as CSV
+          </Button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 xl:ml-auto">
+          <Button
+            variant="quiet"
+            size="sm"
+            className="max-xl:hidden"
+            onClick={() => exportNeighborhoodGaps(model)}
+          >
             Export neighborhood gaps
           </Button>
-        )}
-        <Button
-          size="sm"
-          disabled={data.shown.length === 0 && picked.length === 0}
-          onClick={() => exportRows(model, picked.length > 0 ? picked : data.shown)}
-        >
-          <Download size={14} aria-hidden="true" />
-          {picked.length > 0
-            ? `Export ${format.integer(picked.length)} selected as CSV`
-            : "Export CSV"}
-        </Button>
-      </div>
+          <Button
+            size="sm"
+            disabled={data.shown.length === 0}
+            onClick={() => exportRows(model, data.shown)}
+            className="max-md:size-9 max-md:pointer-coarse:size-11"
+          >
+            <Download size={14} aria-hidden="true" className="shrink-0" />
+            <span className="max-md:sr-only">Export CSV</span>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -75,13 +86,12 @@ function RowCount({ data, scope }: { data: LeaderboardData; scope: LeaderboardSc
   const clearFilters = useLeaderboardStore((state) => state.clearFilters);
   const { ranked, shown, filters } = data;
   const filtered = activeFilters(filters).length > 0;
-  const noun = scope === "best" ? "storefront" : "pair";
   return (
-    <div className="flex items-center gap-1.5">
+    <div className={cn("flex items-center gap-1.5", filtered && "max-md:w-full")}>
       <p role="status">
         {filtered
-          ? `${format.integer(shown.length)} of ${format.plural(ranked.length, noun)}`
-          : format.plural(ranked.length, noun)}
+          ? `${format.integer(shown.length)} of ${countRows(ranked.length, scope)}`
+          : countRows(ranked.length, scope)}
       </p>
       {filtered ? (
         <Button variant="quiet" size="sm" onClick={clearFilters}>

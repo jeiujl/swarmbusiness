@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CategoryMark, Figures } from "@/components/ui";
+import { CategoryMark, Figures, TextButton } from "@/components/ui";
 import { SEGMENTS, USES } from "@/lib/catalog";
 import * as format from "@/lib/format";
 import type { UseSimulation } from "@/lib/types";
@@ -39,13 +39,9 @@ export function Competitors({ result: { competitors, use } }: { result: UseSimul
         ))}
       </ul>
       {hidden > 0 ? (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className="mt-1.5 rounded-xs py-1 text-caption font-medium underline decoration-rule-strong underline-offset-3 hover:decoration-ink"
-        >
+        <TextButton onClick={() => setAll(true)} className="mt-2.5 text-caption font-medium">
           Show {hidden} more
-        </button>
+        </TextButton>
       ) : null}
     </>
   );

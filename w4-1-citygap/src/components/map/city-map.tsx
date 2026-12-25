@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useRef, type KeyboardEvent } from "react";
+import { PLOT } from "@/components/charts/plot";
+import { cn } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
 import { useDataStore, useUiStore } from "@/lib/state";
@@ -11,12 +13,13 @@ import type { Insets, Point } from "./camera";
 import { CameraGroup } from "./camera-group";
 import { buildChoropleth, describeChoropleth } from "./choropleth";
 import { EdgeReferences } from "./edge-references";
-import { FocusLayer } from "./focus-layer";
+import { Catchment, Rivals } from "./focus-layer";
 import { useHoverStore, type HoverTarget } from "./hover-store";
 import { LabelLayer } from "./label-layer";
 import { Grid, Land, Streets } from "./linework";
 import { MapContext } from "./map-context";
 import { MapTooltip, placeTooltip } from "./map-tooltip";
+import { PinnedGroup } from "./pins";
 import { nearestVacancy, placedVacancies } from "./placed-vacancies";
 import { indexPoints } from "./point-index";
 import { resultKind, useRunPhase, useRunStore } from "./run-store";
@@ -146,7 +149,11 @@ export function CityMap({
             onKeyDown={onKeyDown}
             className="absolute inset-0 cursor-grab touch-none select-none focus-visible:-outline-offset-4 data-[dragging=true]:cursor-grabbing"
           >
-            <svg className="absolute inset-0 size-full" role="img" aria-label={description}>
+            <svg
+              className={cn("absolute inset-0 size-full", PLOT)}
+              role="img"
+              aria-label={description}
+            >
               <CameraGroup>
                 {layers ? <Land layers={layers} /> : null}
                 <AreaLayer
@@ -163,13 +170,18 @@ export function CityMap({
                 <AreaOutlines shapes={shapes} />
                 {layers ? <Water layers={layers} /> : null}
                 <Grid sheet={sheet} />
-                {focus ? <FocusLayer focus={focus} /> : null}
+                {focus ? <Catchment focus={focus} /> : null}
                 {visible.businesses && !focus ? (
                   <BusinessLayer model={model} categories={visibleCategories} />
                 ) : null}
+              </CameraGroup>
+              <PinnedGroup>
+                {focus ? <Rivals focus={focus} /> : null}
                 {visible.vacancies ? <StorefrontLayer model={model} /> : null}
                 <LabelLayer model={model} layers={layers} transit={visible.transit} focus={focus} />
                 <StorefrontFocus model={model} />
+              </PinnedGroup>
+              <CameraGroup>
                 <SweepLine model={model} sheet={sheet} />
               </CameraGroup>
             </svg>

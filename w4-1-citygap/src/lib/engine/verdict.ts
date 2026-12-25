@@ -1,5 +1,5 @@
 import { USES } from "../catalog";
-import { money, moneyPsf, moneyRange, payback, percent, plural, sqft } from "../format";
+import { money, moneyRange, payback, percent, plural, rate, sqft } from "../format";
 import type { UseId, UseSimulation, Vacancy, Verdict } from "../types";
 import type { CityModel } from "./city-model";
 import { highestNetRent, landlordContribution } from "./viability";
@@ -12,19 +12,16 @@ import { highestNetRent, landlordContribution } from "./viability";
  * weak      cannot pay the asking rent
  */
 
-/** Net rents below this many dollars a square foot are a token, so the verdict does not quote them. */
-const TOKEN_RENT = 5;
-
 export function writeVerdict(
   model: CityModel,
   vacancy: Vacancy,
   uses: UseSimulation[],
   winner: UseId | null,
 ): Verdict {
-  const perUse = uses.map((result) => ({ use: result.use, line: useLine(result) }));
+  const perUse = uses.map((result) => ({ use: result.use, line: useLine(model, result) }));
   const best = uses[0];
-  if (best.viability === "blocked") return { ...nothingFits(vacancy), perUse };
-  if (winner === null) return { ...nothingPays(vacancy, uses), perUse };
+  if (best.viability === "blocked") return { ...nothingFits(model, vacancy, uses), perUse };
+  if (winner === null) return { ...nothingPays(model, vacancy, uses), perUse };
   return {
     headline: `${capitalize(USES[winner].phrase)} is the best ${
       best.viability === "strong" ? "fit for this space" : `option here, ${mainCondition(best)}`
@@ -91,7 +88,7 @@ function safety(model: CityModel, vacancy: Vacancy, result: UseSimulation): stri
   }.`;
   if (hasFlag(result, "rent-heavy")) {
     const comfortable = highestNetRent(model.assumptions, vacancy, result, "strong");
-    return comfortable >= TOKEN_RENT
+    return comfortable >= model.assumptions.uplift.tokenRentPsf
       ? `${facts} At ${rate(comfortable)} a square foot instead of ${rate(vacancy.askingRentPsf)}, it would be a comfortable deal.`
       : `${facts} It would take a lower rent and help with the fit-out to make that comfortable.`;
   }
@@ -141,11 +138,16 @@ function comparison(uses: UseSimulation[]): string {
 /* ------------------------------ No recommendation ----------------------------- */
 
 /** Every open type needs a lower rent. Says how much lower, and for whom. */
-function nothingPays(vacancy: Vacancy, uses: UseSimulation[]): Pick<Verdict, "headline" | "body"> {
+function nothingPays(
+  { assumptions }: CityModel,
+  vacancy: Vacancy,
+  uses: UseSimulation[],
+): Pick<Verdict, "headline" | "body"> {
+  const { tokenRentPsf } = assumptions.uplift;
   const asking = vacancy.askingRentPsf;
   const [closest, next] = uses.filter((result) => result.viability === "weak");
   const highest = closest.uplift.supportableRentPsf;
-  if (highest < TOKEN_RENT) {
+  if (highest < tokenRentPsf) {
     const costs =
       vacancy.additionalRentPsf >= 1
         ? ` on top of the ${rate(vacancy.additionalRentPsf)} a square foot for taxes and maintenance`
@@ -165,7 +167,7 @@ function nothingPays(vacancy: Vacancy, uses: UseSimulation[]): Pick<Verdict, "he
     } below the asking rent.`,
   ];
   if (hasFlag(closest, "zoning-conditional")) sentences.push(NEEDS_APPROVAL);
-  if (next && next.uplift.supportableRentPsf >= Math.max(TOKEN_RENT, asking / 2)) {
+  if (next && next.uplift.supportableRentPsf >= Math.max(tokenRentPsf, asking / 2)) {
     const { use, uplift } = next;
     sentences.push(
       `${capitalize(USES[use].phrase)} could pay up to ${rate(uplift.supportableRentPsf)}.`,
@@ -177,24 +179,46 @@ function nothingPays(vacancy: Vacancy, uses: UseSimulation[]): Pick<Verdict, "he
   };
 }
 
-/** Zoning or size rules out every type. */
-function nothingFits(vacancy: Vacancy): Pick<Verdict, "headline" | "body"> {
+/** Size or zoning rules out every type. A zoning change only helps when one of them would fit. */
+function nothingFits(
+  { assumptions }: CityModel,
+  vacancy: Vacancy,
+  uses: UseSimulation[],
+): Pick<Verdict, "headline" | "body"> {
+  const headline = "None of the business types we tested can open here.";
+  const size = sqft(vacancy.sqft);
+  const barred = uses.filter((result) => !hasFlag(result, "too-small") && !hasFlag(result, "too-large"));
+  if (barred.length > 0) {
+    const reasons =
+      barred.length === uses.length
+        ? "The zoning does not allow any of them"
+        : `The zoning does not allow ${barred.length} of them, and ${size} is the wrong size for the others`;
+    return {
+      headline,
+      body: `${reasons}. A zoning change could open it up. Until then, look for an office, a studio or storage.`,
+    };
+  }
+  const [smallest] = [...uses].sort(
+    (a, b) => assumptions.uses[a.use].size.min - assumptions.uses[b.use].size.min,
+  );
   return {
-    headline: "None of the business types we tested can open here.",
-    body: `The ${sqft(vacancy.sqft)} unit is the wrong size for some of them, or the zoning does not allow them. An office, a studio or storage may still fit, and a zoning change could open it up.`,
+    headline,
+    body: hasFlag(smallest, "too-small")
+      ? `The unit has ${size}. Even ${USES[smallest.use].phrase}, the smallest of them, needs ${sqft(assumptions.uses[smallest.use].size.min)}. Look for a smaller format, such as a takeout counter or a repair shop.`
+      : `At ${size} the unit is too large for all of them. Look for one large tenant, or divide it into several units.`,
   };
 }
 
 /* ------------------------------- One line per type ----------------------------- */
 
-function useLine(result: UseSimulation): string {
+function useLine({ assumptions }: CityModel, result: UseSimulation): string {
   const { viability, flags, revenue, uplift } = result;
   const decisive = flags.find(({ severity, code }) => severity === "stop" || code === "no-sales");
   if (decisive) return decisive.message;
   const traffic = `${capitalize(visits(result))} a day`;
   const range = moneyRange(revenue.low, revenue.high);
   if (viability === "weak") {
-    return uplift.supportableRentPsf >= TOKEN_RENT
+    return uplift.supportableRentPsf >= assumptions.uplift.tokenRentPsf
       ? `${traffic}, enough to pay ${rate(uplift.supportableRentPsf)} a square foot but not the asking rent.`
       : `${traffic}, too few to pay more than a token rent.`;
   }
@@ -217,11 +241,6 @@ function visits(result: UseSimulation): string {
 
 function months(result: UseSimulation): string {
   return payback(result.economics.paybackMonths).toLowerCase();
-}
-
-/** 29 → "$29", 26.5 → "$26.50" */
-function rate(value: number): string {
-  return moneyPsf(value).replace(/\.00$/, "");
 }
 
 function capitalize(text: string): string {

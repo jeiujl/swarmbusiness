@@ -23,10 +23,13 @@ const ROWS = 6;
 const TORONTO = { u: -860, v: -480, cell: 230 };
 const MARGIN = 1.08;
 
+/** Only Toronto has a drawn basemap. Other cities keep the grid, the names and their own shapes. */
+export const isToronto = (model: CityModel) => model.projection === TORONTO_PROJECTION;
+
 export function sheetOf(model: CityModel): Sheet {
   const city = shapesOf(model).bounds;
   let { u, v, cell } = TORONTO;
-  if (model.projection !== TORONTO_PROJECTION) {
+  if (!isToronto(model)) {
     const width = city[2] - city[0];
     const height = city[3] - city[1];
     cell = Math.max((width * MARGIN) / COLUMNS, (height * MARGIN) / ROWS);

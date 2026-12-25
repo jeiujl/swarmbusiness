@@ -1,4 +1,4 @@
-import type { ValueUnit } from "./types";
+import type { Vacancy, ValueUnit } from "./types";
 
 /** Number formatting. Every figure in the product goes through here so units stay consistent. */
 
@@ -64,11 +64,16 @@ export function moneyPsf(value: number): string {
   return `${sign(value)}$${twoDecimals.format(Math.abs(value))}`;
 }
 
+/** The same inside a sentence: 58 → "$58", 46.99 → "$46.99" */
+export function rate(value: number): string {
+  return moneyPsf(value).replace(/\.00$/, "");
+}
+
 /** 0.364 → "36%" */
-export function percent(value: number, digits: 0 | 1 = 0): string {
+export function percent(value: number, digits: 0 | 1 | 2 = 0): string {
   if (!Number.isFinite(value)) return "n/a";
   const scaled = Math.abs(value * 100);
-  const text = digits === 1 ? oneDecimal.format(scaled) : whole.format(scaled);
+  const text = [whole, oneDecimal, twoDecimals][digits].format(scaled);
   const isZero = Number(text.replace(/,/g, "")) === 0;
   return `${isZero ? "" : sign(value)}${text}%`;
 }
@@ -88,6 +93,16 @@ export function moneyChange(value: number): string {
 /** 9600 → "9,600 sq ft" */
 export function sqft(value: number): string {
   return `${integer(value)}${NBSP}sq${NBSP}ft`;
+}
+
+/** "728 Scarborough Golf Club Rd, Unit 2" */
+export function address(vacancy: Pick<Vacancy, "address" | "unit">): string {
+  return vacancy.unit ? `${vacancy.address}, ${vacancy.unit}` : vacancy.address;
+}
+
+/** A width, such as the frontage of a unit. */
+export function feet(value: number): string {
+  return `${integer(value)}${NBSP}ft`;
 }
 
 /** 450 → "450 m", 1430 → "1.4 km" */
@@ -191,4 +206,17 @@ export function quantity(value: number, unit: ValueUnit): string {
     case "text":
       return integer(value);
   }
+}
+
+/** An input or an answer in an explanation. Some are words, and some do not exist. */
+export function explained({ value, unit }: { value: number | string | null; unit: ValueUnit }): string {
+  if (value === null) return unit === "months" ? "Never" : "None";
+  return typeof value === "number" ? quantity(value, unit) : value;
+}
+
+const dayInWords = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long" });
+
+/** The local calendar day: "December 25, 2026" */
+export function longDate(date: Date): string {
+  return dayInWords.format(date);
 }

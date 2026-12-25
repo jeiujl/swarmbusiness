@@ -1,1 +1,1 @@
-export { loadBasemap, loadBuiltInGeometry, loadDemoDataset } from "./demo";
+export { loadBasemap, loadBuiltInGeometry, loadDemoDataset, loadStations } from "./demo";

@@ -1,14 +1,27 @@
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import { CATEGORY_IDS, type CategoryId, type UseId } from "../types";
+import { persist } from "zustand/middleware";
+import { CATEGORY_IDS, USE_IDS, type CategoryId, type UseId } from "../types";
+import {
+  browserStorage,
+  isFlag,
+  isListOf,
+  isOneOf,
+  isRecordOf,
+  isText,
+  stillValid,
+  type Checks,
+} from "./browser-storage";
 import { UI_STORAGE_KEY } from "./storage-keys";
 
 /** What the person has chosen to look at. Kept in localStorage so a reload picks up where they left off. */
 
-export type MapMetric = "opportunity" | "leakage" | "income" | "population";
-export type Theme = "day" | "night";
+const METRICS = ["opportunity", "leakage", "income", "population"] as const;
+const THEMES = ["day", "night"] as const;
+
+export type MapMetric = (typeof METRICS)[number];
+export type Theme = (typeof THEMES)[number];
 
 export interface MapLayers {
   businesses: boolean;
@@ -17,7 +30,7 @@ export interface MapLayers {
   contours: boolean;
 }
 
-/** Position of the map sheet: the centre in map units and the zoom factor, 1 being the whole city. */
+/** Position of the map sheet: the center in map units and the zoom factor, 1 being the whole city. */
 export interface MapView {
   u: number;
   v: number;
@@ -78,6 +91,27 @@ const DEFAULTS: PersistedUi = {
   panelOpen: true,
 };
 
+const isId = (value: unknown) => value === null || isText(value);
+
+function isView(value: unknown): value is MapView {
+  const { u, v, zoom } = (value ?? {}) as Partial<MapView>;
+  return Number.isFinite(u) && Number.isFinite(v) && Number.isFinite(zoom) && Number(zoom) > 0;
+}
+
+const CHECKS: Checks<PersistedUi> = {
+  theme: isOneOf(THEMES),
+  metric: isOneOf(METRICS),
+  metricCategory: isOneOf([...CATEGORY_IDS, "all"]),
+  layers: isRecordOf(isFlag),
+  visibleCategories: isListOf(isOneOf(CATEGORY_IDS)),
+  neighborhoodId: isId,
+  vacancyId: isId,
+  activeUse: isOneOf([...USE_IDS, null]),
+  shortlist: isListOf(isText),
+  view: (value) => value === null || isView(value),
+  panelOpen: isFlag,
+};
+
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
@@ -122,7 +156,9 @@ export const useUiStore = create<UiState>()(
     {
       name: UI_STORAGE_KEY,
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      /* `merge` checks every value, so what still fits from another version is kept. */
+      migrate: (saved) => saved as PersistedUi,
+      storage: browserStorage(),
       /* The server has no localStorage. `AppBoot` rehydrates after the first paint. */
       skipHydration: true,
       partialize: (state): PersistedUi =>
@@ -130,7 +166,7 @@ export const useUiStore = create<UiState>()(
           Object.keys(DEFAULTS).map((key) => [key, state[key as keyof PersistedUi]]),
         ) as unknown as PersistedUi,
       merge: (saved, current) => {
-        const past = (saved ?? {}) as Partial<PersistedUi>;
+        const past = stillValid(saved, CHECKS);
         return { ...current, ...past, layers: { ...current.layers, ...past.layers } };
       },
     },

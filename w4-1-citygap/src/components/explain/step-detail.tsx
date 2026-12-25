@@ -1,13 +1,8 @@
+import { cn, TextButton } from "@/components/ui";
 import * as format from "@/lib/format";
 import type { ExplainInput, ExplainStep } from "@/lib/types";
 import { SourceTable } from "./source-table";
 import { WorkedSum } from "./worked-sum";
-
-/** An input or an answer as people see it. */
-export function shown({ value, unit }: ExplainInput): string {
-  if (value === null) return unit === "months" ? "Never" : "None";
-  return typeof value === "number" ? format.quantity(value, unit) : value;
-}
 
 /** One step in full: the formula, every input with its source, and the sums to type into a calculator. */
 export function StepDetail({
@@ -28,13 +23,16 @@ export function StepDetail({
           {step.inputs.map((input) => (
             <div
               key={input.label}
-              className="col-span-3 grid grid-cols-subgrid items-baseline border-b border-rule-soft py-1"
+              className={cn(
+                "col-span-3 grid grid-cols-subgrid items-baseline border-b border-rule-soft py-1",
+                input.step && onGoTo && "pointer-coarse:py-3.5",
+              )}
             >
               <dt>
                 {input.label}
                 {input.note ? <span className="block text-ink-3">{input.note}</span> : null}
               </dt>
-              <dd className="figure text-right">{shown(input)}</dd>
+              <dd className="figure text-right">{format.explained(input)}</dd>
               <dd className="w-17 text-ink-3">
                 <Source input={input} steps={steps} onGoTo={onGoTo} />
               </dd>
@@ -68,12 +66,6 @@ function Source({
   const index = steps.findIndex((step) => step.id === input.step);
   if (index < 0 || !onGoTo) return "Worked out";
   return (
-    <button
-      type="button"
-      onClick={() => onGoTo(steps[index].id)}
-      className="rounded-xs underline decoration-rule-strong underline-offset-3 hover:text-ink hover:decoration-ink"
-    >
-      Step {index + 1}
-    </button>
+    <TextButton onClick={() => onGoTo(steps[index].id)}>Step {index + 1}</TextButton>
   );
 }

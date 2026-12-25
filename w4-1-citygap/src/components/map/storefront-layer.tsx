@@ -5,9 +5,14 @@ import { cn } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
 import { useDataStore, useUiStore } from "@/lib/state";
 import { useHoverStore } from "./hover-store";
+import { Pin } from "./pins";
 import { placedVacancies, type PlacedVacancy } from "./placed-vacancies";
 import { resultKind, sweepShare, SWEEP_MS, useRunPhase, useRunStore } from "./run-store";
+import { markScale } from "./sizes";
 import { OPEN_SQUARE, resultOf, StorefrontMark, type StorefrontResult } from "./storefront-mark";
+
+/** Radius of the area around a mark, so that it is 24 px across where marks are smallest. */
+const TARGET = 15;
 
 /** Every vacant storefront. The mark is drawn small, but the pointer finds it from 12 px away. */
 export const StorefrontLayer = memo(function StorefrontLayer({ model }: { model: CityModel }) {
@@ -28,45 +33,37 @@ export const StorefrontLayer = memo(function StorefrontLayer({ model }: { model:
         const simulation = shown?.[id];
         const hidden = filter !== null && simulation && resultKind(simulation) !== filter;
         return (
-          <g
+          <Pin
             key={id}
+            at={at}
+            sizeAt={markScale}
             data-vacancy-id={id}
             className={cn("cursor-pointer transition-opacity duration-150", hidden && "opacity-15")}
-            style={markPosition(at)}
           >
-            <circle r={12} fill="none" pointerEvents="none" />
-            <g className="map-mark">
-              {sweeping ? (
-                <g
-                  className="sweep-out"
-                  style={{ "--at": sweepShare(model, at[0]) } as React.CSSProperties}
-                >
-                  <StorefrontMark />
-                </g>
-              ) : null}
+            <circle r={TARGET} fill="none" pointerEvents="none" />
+            {sweeping ? (
               <g
-                key={sweeping ? "arriving" : "still"}
-                className={sweeping ? "sweep-in" : undefined}
-                style={
-                  sweeping
-                    ? ({ "--at": sweepShare(model, at[0]) } as React.CSSProperties)
-                    : undefined
-                }
+                className="sweep-out"
+                style={{ "--at": sweepShare(model, at[0]) } as React.CSSProperties}
               >
-                <StorefrontMark result={simulation && resultOf(simulation)} />
+                <StorefrontMark />
               </g>
+            ) : null}
+            <g
+              key={sweeping ? "arriving" : "still"}
+              className={sweeping ? "sweep-in" : undefined}
+              style={
+                sweeping ? ({ "--at": sweepShare(model, at[0]) } as React.CSSProperties) : undefined
+              }
+            >
+              <StorefrontMark result={simulation && resultOf(simulation)} />
             </g>
-          </g>
+          </Pin>
         );
       })}
     </g>
   );
 });
-
-/** Keeps a mark the same size on screen at every zoom. `--unit` is one pixel in map units. */
-export function markPosition([u, v]: readonly [number, number]): React.CSSProperties {
-  return { transform: `translate(${u.toFixed(2)}px, ${v.toFixed(2)}px) scale(var(--unit))` };
-}
 
 /** The storefront under the pointer and the selected one, drawn again above all the others. */
 export function StorefrontFocus({ model }: { model: CityModel }) {
@@ -103,7 +100,7 @@ function Emphasis({
   selected?: boolean;
 }) {
   return (
-    <g style={markPosition(item.at)}>
+    <Pin at={item.at}>
       <circle
         r={selected ? 13 : 11}
         fill="var(--paper-raised)"
@@ -117,6 +114,6 @@ function Emphasis({
           <path d={OPEN_SQUARE} fill="var(--signal)" stroke="var(--signal)" strokeWidth={1.8} />
         )}
       </g>
-    </g>
+    </Pin>
   );
 }

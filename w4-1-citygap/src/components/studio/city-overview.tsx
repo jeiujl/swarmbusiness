@@ -1,7 +1,8 @@
 "use client";
 
 import { useHoverStore } from "@/components/map/hover-store";
-import { Button, CategoryMark } from "@/components/ui";
+import { PLOT, SWATCH } from "@/components/charts/plot";
+import { Button, CategoryMark, cn } from "@/components/ui";
 import { CATEGORIES, USES } from "@/lib/catalog";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
@@ -38,7 +39,7 @@ function SpendingBar({ summary }: { summary: CityModel["summary"] }) {
   const share = (value: number) => `${(demand > 0 ? value / demand : 0) * 100}%`;
   return (
     <div className="mt-4">
-      <div aria-hidden="true" className="flex h-5 border border-ink">
+      <div aria-hidden="true" className={cn("flex h-5 border border-ink", PLOT)}>
         <div className="bg-ink" style={{ width: share(captured) }} />
         <div className="border-l-2 border-paper bg-signal" style={{ width: share(recoverable) }} />
       </div>
@@ -54,7 +55,7 @@ function SpendingBar({ summary }: { summary: CityModel["summary"] }) {
 function SpendingRow({ swatch, label, value }: { swatch: string; label: string; value: number }) {
   return (
     <div className="flex min-h-6 items-center gap-2">
-      <span aria-hidden="true" className={`size-2.5 border border-ink ${swatch}`} />
+      <span aria-hidden="true" className={cn("size-2.5 border border-ink", swatch, SWATCH)} />
       <dt className="text-ink-2">{label}</dt>
       <dd className="figure ml-auto">{format.money(value)}</dd>
     </div>
@@ -85,7 +86,7 @@ function FeaturedStorefront({ model }: { model: CityModel }) {
   );
 }
 
-/** Winnable spending by category. Choosing one colours the map by it. */
+/** Winnable spending by category. Choosing one colors the map by it. */
 function WinnableByCategory({ model }: { model: CityModel }) {
   const shown = useUiStore((state) =>
     state.metric === "opportunity" ? state.metricCategory : "all",
@@ -120,7 +121,7 @@ function WinnableByCategory({ model }: { model: CityModel }) {
               <span className="truncate">{CATEGORIES[category].shortLabel}</span>
               <span aria-hidden="true">
                 <span
-                  className="block h-2 bg-signal"
+                  className="block h-2 bg-signal forced-color-adjust-none"
                   style={{ width: `${(byCategory[category].recoverable / most) * 100}%` }}
                 />
               </span>

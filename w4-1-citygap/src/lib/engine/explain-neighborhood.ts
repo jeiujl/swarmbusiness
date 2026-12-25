@@ -1,4 +1,4 @@
-import { CATEGORIES, SEGMENTS, SIZE_TIER_LABELS } from "../catalog";
+import { CATEGORIES, SEGMENTS, SIZE_TIER_LABELS, USES } from "../catalog";
 import {
   CATEGORY_IDS,
   type CategoryId,
@@ -16,16 +16,19 @@ import {
   count,
   derived,
   fromData,
+  incomeLines,
   largestFirst,
   line,
   num,
   pct,
   scaledSum,
+  spendingInput,
   tenth,
   usd,
 } from "./explain-parts";
 import { ratio, sum } from "./math";
-import { businessCapacity } from "./neighborhood-model";
+import { measureRoom, type RoomRival } from "./missing";
+import { businessCapacity } from "./supply";
 
 export const SCORE_LABELS: Record<ScoreComponentId, string> = {
   gap: "Size of the winnable gap",
@@ -47,12 +50,10 @@ export function explainCategory(
   const row = model.neighborhoods[neighborhoodId]?.categories[category];
   if (!area || !row) return [];
   const { assumptions } = model;
-  const { worker, referenceIncome, incomeAdjustmentBounds: bounds } = assumptions;
+  const { worker, referenceIncome } = assumptions;
   const settings = assumptions.categories[category];
   const localDemand = row.demand * row.localShare;
   const perWorker = annualWorkerSpend(assumptions);
-  const hasSpending = model.spendingById.get(neighborhoodId)?.perHousehold[category] !== undefined;
-  const hasIncome = area.medianHouseholdIncome > 0;
 
   return [
     {
@@ -64,9 +65,7 @@ export function explainCategory(
           : "Households × spending per household × income adjustment.",
       inputs: [
         fromData("Households", area.households, "count"),
-        hasSpending
-          ? fromData("Spending per household", row.spendPerHousehold, "money")
-          : assumed("Spending per household", row.spendPerHousehold, "money", "No figure in the data for this neighborhood"),
+        spendingInput("Spending per household", row, model.spendingById.get(neighborhoodId)),
         fromData("Median household income", area.medianHouseholdIncome, "money"),
         assumed("Income that leaves spending unchanged", referenceIncome, "money"),
         assumed("How strongly spending follows income", settings.incomeElasticity, "ratio"),
@@ -80,16 +79,7 @@ export function explainCategory(
           : []),
       ],
       lines: [
-        ...(hasIncome
-          ? [
-              line(
-                `Income adjustment, kept between ${num(bounds.min)} and ${num(bounds.max)}`,
-                `min(${num(bounds.max)}, max(${num(bounds.min)}, (${usd(area.medianHouseholdIncome)} ÷ ${usd(referenceIncome)}) ^ ${num(settings.incomeElasticity)}))`,
-                row.incomeAdjustment,
-                "ratio",
-              ),
-            ]
-          : []),
+        ...incomeLines("Income adjustment", row, area.medianHouseholdIncome, assumptions),
         line(
           "Residents",
           `${count(area.households)} × ${usd(row.spendPerHousehold)} × ${num(row.incomeAdjustment)}`,
@@ -192,12 +182,14 @@ export function explainCategory(
       ],
       result: derived("Leakage", row.leakage, "percent"),
     },
+    explainRoom(model, neighborhoodId, row),
     {
       id: "score",
       title: `Opportunity score for ${CATEGORIES[category].phrase}`,
       formula: "Five parts, each worth a set number of points. Together they make 100.",
       inputs: [
         derived("Winnable spending", row.recoverable, "money", "gap"),
+        assumed("Sales a medium business can handle", settings.capacity.medium, "money"),
         derived("Winnable part of what is spent close to home", ratio(row.recoverable, localDemand), "percent", "gap"),
         derived("Supply against demand close to home", row.saturation, "percent", "gap"),
         fromData("Population growth over five years", area.growthRate, "percent"),
@@ -209,6 +201,74 @@ export function explainCategory(
   ];
 }
 
+/** How many new shops the winnable spending is enough for, for the business type we test. */
+function explainRoom(
+  { dataset, assumptions }: CityModel,
+  neighborhoodId: string,
+  row: CategoryModel,
+): ExplainStep {
+  const local = dataset.businesses.filter(
+    (business) => business.neighborhoodId === neighborhoodId && business.category === row.category,
+  );
+  const { use, demand, rivals, served, winnable, storeSales, stores } = measureRoom(row, local, assumptions);
+  const { shareOfCategory, size } = assumptions.uses[use];
+  const { plural } = USES[use];
+  const localDemand = row.demand * row.localShare;
+  const salesPsf = storeSales / size.ideal;
+  return {
+    id: "room",
+    title: `Room for new ${plural}`,
+    formula: `What people would spend at ${plural} close to home, less what the shops here can serve of it, divided by what one full store sells. Only whole stores count as room.`,
+    inputs: [
+      derived("Spent close to home", localDemand, "money", "captured"),
+      assumed(`Share of it spent at ${plural}`, shareOfCategory, "percent"),
+      derived("Winnable spending, all shops", row.recoverable, "money", "gap"),
+      assumed("Usual size", size.ideal, "sqft"),
+      assumed("Sales per sq ft of a full store that size", salesPsf, "money-psf"),
+    ],
+    ...(rivals.length > 0 ? { table: roomTable(row.category, rivals) } : null),
+    lines: [
+      line(`Spent at ${plural}`, `${usd(localDemand)} × ${pct(shareOfCategory)}`, demand, "money"),
+      line(
+        "Left for a new shop, at most the winnable spending",
+        `min(${usd(row.recoverable)}, max(0, ${usd(demand)} − ${usd(served)}))`,
+        winnable,
+        "money",
+      ),
+      line("One full store sells", `${count(size.ideal)} × ${cents(salesPsf)}`, storeSales, "money"),
+      line("Stores it is enough for", `${usd(winnable)} ÷ ${usd(storeSales)}`, stores, "count"),
+    ],
+    result: derived("Stores it is enough for", stores, "count"),
+  };
+}
+
+function roomTable(category: CategoryId, rivals: RoomRival[]): ExplainTable {
+  const groups = new Map<string, { capacity: number; directness: number }>();
+  for (const { business, capacity, directness } of rivals) {
+    const label = business.segment ? SEGMENTS[business.segment].label : CATEGORIES[category].label;
+    const group = groups.get(label);
+    if (group) group.capacity += capacity;
+    else groups.set(label, { capacity, directness });
+  }
+  return largestFirst(
+    {
+      rowHeading: "Shops here",
+      columns: [
+        { label: "Can sell", unit: "money" },
+        { label: "Competes", unit: "percent" },
+        { label: "Serves", unit: "money" },
+      ],
+      rows: [...groups].map(([label, { capacity, directness }]) => ({
+        label,
+        values: [capacity, directness, capacity * directness],
+      })),
+      totalLabel: "Served by shops here",
+    },
+    ROWS_SHOWN,
+    (hidden) => `${hidden} other formats`,
+  );
+}
+
 function scoreLines(
   { score, categories }: Assumptions,
   row: CategoryModel,
@@ -218,18 +278,27 @@ function scoreLines(
   const { weights, ranges } = score;
   const medium = categories[row.category].capacity.medium;
   const sums: Record<ScoreComponentId, string> = {
-    /* Written in dollars: the range counts medium shops, so its end is that many shops' sales. */
-    gap: scaledSum(row.recoverable, { from: 0, to: ranges.gap.to * medium }, weights.gap, usd),
+    /* The range counts medium shops, so its end is that many shops' sales. */
+    gap: scaledSum(
+      row.recoverable,
+      { from: 0, to: ranges.gap.to * medium },
+      weights.gap,
+      (value) => (value === row.recoverable ? usd(value) : `(${num(ranges.gap.to)} × ${usd(medium)})`),
+    ),
     leakage: scaledSum(ratio(row.recoverable, localDemand), ranges.leakage, weights.leakage, pct),
     growth: scaledSum(raw(row, "growth"), ranges.growth, weights.growth, pct),
     vacancy: scaledSum(raw(row, "vacancy"), ranges.vacancy, weights.vacancy, count),
     competition: scaledSum(row.saturation, ranges.competition, weights.competition, pct),
   };
-  const details: Partial<Record<ScoreComponentId, string>> = {
-    gap: `${SCORE_LABELS.gap}, full points at ${num(ranges.gap.to)} medium shops' sales`,
+  const earnedAt: Record<ScoreComponentId, string> = {
+    gap: `at ${num(ranges.gap.to)} medium shops' sales`,
+    leakage: `from ${pct(ranges.leakage.to)}`,
+    growth: `from ${pct(ranges.growth.to)}`,
+    vacancy: `from ${count(ranges.vacancy.to)}`,
+    competition: `at ${pct(ranges.competition.to)} or less, none from ${pct(ranges.competition.from)}`,
   };
   const parts = row.score.components.map(({ id, points }) =>
-    line(details[id] ?? SCORE_LABELS[id], sums[id], points, "score"),
+    line(`${SCORE_LABELS[id]}, all ${num(weights[id] * 100)} points ${earnedAt[id]}`, sums[id], points, "score"),
   );
   return [
     ...parts,

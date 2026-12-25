@@ -1,3 +1,4 @@
+import { address } from "../format";
 import type { LeaderboardRow, VacancySimulation } from "../types";
 import type { CityModel } from "./city-model";
 import { simulateVacancy } from "./storefront";
@@ -58,7 +59,7 @@ export function buildLeaderboard(
         vacancyId: vacancy.id,
         use: result.use,
         isBestFit: result.use === simulation.winner,
-        address: vacancy.unit ? `${vacancy.address}, ${vacancy.unit}` : vacancy.address,
+        address: address(vacancy),
         neighborhoodId: vacancy.neighborhoodId,
         neighborhoodName: area?.name ?? "Unassigned",
         district: area?.district ?? "Unassigned",

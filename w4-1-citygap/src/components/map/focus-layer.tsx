@@ -1,18 +1,18 @@
 "use client";
 
 import { CATEGORY_MARKS } from "@/components/ui";
+import { Pin } from "./pins";
+import { FAR } from "./sheet";
 import type { StorefrontFocusData } from "./storefront-focus";
-import { markPosition } from "./storefront-layer";
 
-const BEYOND = "M-9000 -9000H9000V9000H-9000Z";
+const BEYOND = `M${-FAR} ${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
 
 function circlePath([u, v]: readonly [number, number], radius: number): string {
   return `M${u - radius} ${v}a${radius} ${radius} 0 1 0 ${radius * 2} 0a${radius} ${radius} 0 1 0 ${-radius * 2} 0Z`;
 }
 
-/** The catchment of the storefront in focus: how far it reaches and who already competes there. */
-export function FocusLayer({ focus }: { focus: StorefrontFocusData }) {
-  const { at, half, limit, rivals } = focus;
+/** The catchment of the storefront in focus, with everything beyond it held back. */
+export function Catchment({ focus: { at, half, limit } }: { focus: StorefrontFocusData }) {
   return (
     <g pointerEvents="none">
       <path
@@ -40,8 +40,16 @@ export function FocusLayer({ focus }: { focus: StorefrontFocusData }) {
           vectorEffect="non-scaling-stroke"
         />
       </g>
-      {rivals.map(({ business, at: place, direct }) => (
-        <g key={business.id} style={markPosition(place)}>
+    </g>
+  );
+}
+
+/** Who already competes there. Shops that only overlap a little are drawn smaller. */
+export function Rivals({ focus: { rivals } }: { focus: StorefrontFocusData }) {
+  return (
+    <g pointerEvents="none">
+      {rivals.map(({ business, at, direct }) => (
+        <Pin key={business.id} at={at}>
           <path
             d={CATEGORY_MARKS[business.category]}
             transform={`scale(${direct ? 1 : 0.62})`}
@@ -52,7 +60,7 @@ export function FocusLayer({ focus }: { focus: StorefrontFocusData }) {
             strokeLinejoin="round"
             paintOrder="stroke"
           />
-        </g>
+        </Pin>
       ))}
     </g>
   );

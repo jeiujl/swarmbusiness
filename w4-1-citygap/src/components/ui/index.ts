@@ -6,6 +6,7 @@ export * from "./disclosure";
 export * from "./figures";
 export * from "./glyph";
 export * from "./kbd";
+export * from "./move-to";
 export * from "./panel";
 export * from "./toast";
 export * from "./use-media-query";

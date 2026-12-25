@@ -207,8 +207,10 @@ export interface DatasetSource {
   kind: "demo" | "import";
   /** Shown in the badge when `kind` is "import". */
   filename?: string;
-  /** Tables that came from the file. The others are still modeled demo data. */
+  /** Tables that came from a file or were left empty by it. The others are still modeled demo data. */
   importedTables?: TableId[];
+  /** The files behind each imported table. */
+  tableFiles?: Partial<Record<TableId, string[]>>;
   /** ISO timestamp. */
   importedAt?: string;
 }

@@ -5,17 +5,18 @@ import * as format from "@/lib/format";
 import { METERS_PER_UNIT } from "@/lib/geo";
 import type { MapPoint, UseSimulation, Vacancy } from "@/lib/types";
 import { boundsOf, drawingOf, intersects, parsePath, type Bounds, type Chunk } from "./drawing";
-import { placeLabels, pointLabelOptions, type PointLabelBox, type Rect } from "./labels";
+import { placeLabels, pointLabelOptions, quietest, type PointLabelBox, type Rect } from "./labels";
 import { NorthArrow } from "./north-arrow";
 import { scaleBar } from "./scale-bar";
 import { shapesOf } from "./shapes";
+import { isToronto } from "./sheet";
 import { textWidth } from "./text-width";
 import type { BasemapLayers } from "./use-basemap";
 
 export interface MiniMapProps {
   model: CityModel;
   vacancy: Vacancy;
-  /** Drawn when present. Other cities have none. */
+  /** Toronto's streets and transit. Left out for a storefront in any other city. */
   layers?: BasemapLayers | null;
   /** Adds the catchment ring and the competitors for this business type. */
   result?: UseSimulation;
@@ -27,6 +28,9 @@ export interface MiniMapProps {
 }
 
 const NAMED_COMPETITORS = 4;
+/** Room the north arrow and the scale bar take in a corner, in pixels. */
+const ARROW_ROOM = { width: 34, height: 42 };
+const SCALE_ROOM = { beside: 24, height: 34 };
 const TEXT = 11;
 const FIGURES = "var(--font-plex-mono), monospace";
 
@@ -132,13 +136,14 @@ function trackRects(
 export function MiniMap({
   model,
   vacancy,
-  layers,
+  layers: basemap,
   result,
   radiusM = 900,
   width = 320,
   height = 240,
   className,
 }: MiniMapProps) {
+  const layers = isToronto(model) ? basemap : null;
   const center = model.projection.toMap([vacancy.lng, vacancy.lat]);
   const scale = (Math.min(width, height) / 2 / radiusM) * METERS_PER_UNIT;
   const toPixels = ([u, v]: MapPoint): MapPoint => [
@@ -174,18 +179,40 @@ export function MiniMap({
     const [x, y] = toPixels(at);
     return { left: x - reach, right: x + reach, top: y - reach, bottom: y + reach };
   };
-  const taken: Rect[] = [
-    { left: 0, right: 24 + bar.width, top: height - 34, bottom: height },
-    { left: width - 34, right: width, top: 0, bottom: 42 },
-    around(center, 9),
-    ...[...stations, ...competitors].map(({ at }) => around(at, 5)),
-  ];
+  const marks = [...stations, ...competitors].map(({ at }) => around(at, 5));
+  const tracks = trackRects(layers, crop, toPixels);
+  const drawn = [...marks, ...tracks];
+  const corners = (room: { width: number; height: number }) => {
+    const [left, right] = [0, width - room.width].map((x) => ({ left: x, right: x + room.width }));
+    const [top, bottom] = [0, height - room.height].map((y) => ({
+      top: y,
+      bottom: y + room.height,
+    }));
+    return { left, right, top, bottom };
+  };
+  const forArrow = corners(ARROW_ROOM);
+  const arrow = quietest(
+    [
+      { ...forArrow.right, ...forArrow.top },
+      { ...forArrow.left, ...forArrow.top },
+    ],
+    drawn,
+  );
+  const forScale = corners({ width: bar.width + SCALE_ROOM.beside, height: SCALE_ROOM.height });
+  const scaleMark = quietest(
+    [
+      { ...forScale.left, ...forScale.bottom },
+      { ...forScale.right, ...forScale.bottom },
+      { ...(arrow.left > 0 ? forScale.left : forScale.right), ...forScale.top },
+    ],
+    drawn,
+  );
+  const taken: Rect[] = [arrow, scaleMark, around(center, 9), ...marks];
   const beside = (text: string, at: MapPoint, look: LabelLook = PLAIN) => ({
     options: pointLabelOptions(text, at, { size: look.size, clear: look.clear, from: 0 }).map(
       (box): MiniLabel => ({ ...box, text, look }),
     ),
   });
-  const tracks = trackRects(layers, crop, toPixels);
   const labels = placeLabels(
     [
       beside(vacancy.address, center, ADDRESS),
@@ -306,10 +333,15 @@ export function MiniMap({
         );
       })}
 
-      <g transform={`translate(${width - 18} 22)`} color="var(--ink)">
+      <g transform={`translate(${arrow.left + 16} ${arrow.top + 22})`} color="var(--ink)">
         <NorthArrow rotationDeg={model.projection.rotationDeg} />
       </g>
-      <ScaleMark x={12} y={height - 12} meters={bar.meters} length={bar.width} />
+      <ScaleMark
+        x={scaleMark.left + SCALE_ROOM.beside / 2}
+        y={scaleMark.bottom - SCALE_ROOM.beside / 2}
+        meters={bar.meters}
+        length={bar.width}
+      />
       <rect
         x={0.5}
         y={0.5}

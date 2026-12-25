@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { loadDemoFromDisk } from "../../../scripts/load-demo";
 import { USES } from "../catalog";
-import { moneyPsf, moneyRange } from "../format";
-import { buildCityModel, simulateAllNow } from ".";
+import { moneyRange, rate } from "../format";
+import { ASSUMPTIONS, buildCityModel, simulateAllNow } from ".";
 
 const { dataset, geometry } = loadDemoFromDisk();
 const model = buildCityModel(dataset, geometry);
@@ -50,8 +50,8 @@ describe("everything the engine writes", () => {
     for (const { uses, winner, verdict } of simulations) {
       if (winner || uses[0].viability === "blocked") continue;
       const highest = uses[0].uplift.supportableRentPsf;
-      const quoted = moneyPsf(highest).replace(/\.00$/, "");
-      if (highest >= 5) expect(verdict.body).toContain(`pay up to ${quoted} a square foot`);
+      const quoted = rate(highest);
+      if (highest >= ASSUMPTIONS.uplift.tokenRentPsf) expect(verdict.body).toContain(`pay up to ${quoted} a square foot`);
       else expect(verdict.headline).toContain("at any rent");
       for (const { uplift, viability } of uses.slice(1)) {
         if (viability === "weak") {

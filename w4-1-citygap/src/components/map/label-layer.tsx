@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
 import { useUiStore } from "@/lib/state";
@@ -15,9 +15,10 @@ import {
   type LabelBox,
   type PointLabelBox,
 } from "./labels";
-import { useCameraFrame, useMapController } from "./map-context";
+import { Pin } from "./pins";
 import { placedVacancies } from "./placed-vacancies";
 import { shapesOf } from "./shapes";
+import { typeScale } from "./sizes";
 import type { StorefrontFocusData } from "./storefront-focus";
 import type { BasemapLayers } from "./use-basemap";
 import { WATER_NAMES, waterBox } from "./water-names";
@@ -195,12 +196,11 @@ function focusNames({ vacancy, at, half, limit, rivals }: StorefrontFocusData): 
   ];
 }
 
-function reveal(labels: SVGGElement, scale: number) {
-  for (const { dataset } of labels.children as HTMLCollectionOf<SVGGElement>) {
-    const shown = scale >= Number(dataset.from) ? "true" : "false";
-    if (dataset.shown !== shown) dataset.shown = shown;
-  }
-}
+const LARGEST_TYPE = typeScale(Infinity);
+
+/** How far a name extends from its place, at most, in pixels. */
+const reachOf = ({ dx, dy, width, height }: LabelBox) =>
+  Math.max(Math.abs(dx) + width / 2, Math.abs(dy) + height / 2) * LARGEST_TYPE;
 
 /** Names on the sheet. They fade in one by one as the map gets close enough to carry them. */
 export const LabelLayer = memo(function LabelLayer({
@@ -214,7 +214,6 @@ export const LabelLayer = memo(function LabelLayer({
   transit: boolean;
   focus: StorefrontFocusData | null;
 }) {
-  const group = useRef<SVGGElement>(null);
   const selectedId = useUiStore((state) => state.neighborhoodId);
   const labels = useMemo(() => {
     const all = [
@@ -233,25 +232,24 @@ export const LabelLayer = memo(function LabelLayer({
       return planned ? [{ ...item, ...planned }] : [];
     });
   }, [model, layers, transit, focus]);
-  const controller = useMapController();
-  useCameraFrame(({ scale }) => reveal(group.current!, scale));
-  useLayoutEffect(() => reveal(group.current!, controller.camera().scale), [labels, controller]);
   return (
-    <g ref={group} pointerEvents="none" textAnchor="middle">
-      {labels.map(({ key, areaId, from, box, draw }) => (
-        <g
-          key={key}
-          className="map-label"
-          data-from={from}
-          data-selected={areaId && areaId === selectedId ? "true" : undefined}
-          data-quiet={focus && areaId && areaId !== selectedId ? "true" : undefined}
-          style={{
-            transform: `translate(${box.u.toFixed(2)}px, ${box.v.toFixed(2)}px) scale(calc(var(--unit) * var(--type)))`,
-          }}
-        >
-          {draw(box)}
-        </g>
-      ))}
+    <g pointerEvents="none" textAnchor="middle">
+      {labels.map(({ key, areaId, from, box, draw }) => {
+        const selected = areaId !== undefined && areaId === selectedId;
+        return (
+          <Pin
+            key={key}
+            at={[box.u, box.v]}
+            from={selected ? 0 : from}
+            reach={reachOf(box)}
+            sizeAt={typeScale}
+            className="map-label"
+            data-quiet={focus && areaId && !selected ? "true" : undefined}
+          >
+            {draw(box)}
+          </Pin>
+        );
+      })}
     </g>
   );
 });

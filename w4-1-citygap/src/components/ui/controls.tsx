@@ -34,6 +34,7 @@ export function Segmented<T extends string>({
             "relative flex flex-1 cursor-pointer items-center justify-center gap-1.5 font-medium whitespace-nowrap text-ink-2",
             "border-l border-rule-strong transition-colors duration-100 first:rounded-l-xs first:border-l-0 last:rounded-r-xs hover:bg-hover hover:text-ink",
             "has-checked:bg-ink has-checked:text-on-ink",
+            "forced-colors:has-checked:bg-[Highlight] forced-colors:has-checked:text-[HighlightText]",
             "has-focus-visible:z-10 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
             size === "sm" ? "h-7 px-2 text-caption" : "h-8 px-2.5 text-body",
             "pointer-coarse:h-11",
@@ -87,7 +88,7 @@ export function Checkbox({
           size={12}
           strokeWidth={3}
           aria-hidden="true"
-          className="pointer-events-none relative text-on-ink opacity-0 peer-checked:opacity-100"
+          className="pointer-events-none relative text-on-ink opacity-0 peer-checked:opacity-100 forced-colors:hidden"
         />
       </span>
       {children}
@@ -123,6 +124,7 @@ export function Switch({
           "relative h-4.5 w-8 shrink-0 cursor-pointer appearance-none rounded-full border border-rule-strong bg-sunk transition-colors duration-150",
           "before:absolute before:top-1/2 before:left-0.5 before:size-3 before:-translate-y-1/2 before:rounded-full before:bg-ink-3 before:transition-transform before:duration-150",
           "checked:border-ink checked:bg-ink checked:before:translate-x-3.5 checked:before:bg-on-ink",
+          "forced-colors:before:hidden",
         )}
       />
     </label>

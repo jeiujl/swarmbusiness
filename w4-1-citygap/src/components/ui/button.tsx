@@ -5,11 +5,12 @@ import { cn } from "./cn";
 type Variant = "primary" | "secondary" | "quiet" | "danger";
 type Size = "sm" | "md" | "lg";
 
+/* The clear borders are for high contrast mode, which paints them and drops the backgrounds. */
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-ink text-on-ink hover:bg-ink-2 active:bg-ink",
-  secondary: "border border-rule-strong text-ink hover:bg-hover active:bg-pressed",
-  quiet: "text-ink-2 hover:bg-hover hover:text-ink active:bg-pressed",
-  danger: "border border-danger text-danger hover:bg-danger-wash",
+  primary: "border-transparent bg-ink text-on-ink hover:bg-ink/85 active:bg-ink",
+  secondary: "border-rule-strong text-ink hover:bg-hover active:bg-pressed",
+  quiet: "border-transparent text-ink-2 hover:bg-hover hover:text-ink active:bg-pressed",
+  danger: "border-danger text-danger hover:bg-danger-wash",
 };
 
 const SIZES: Record<Size, string> = {
@@ -31,8 +32,9 @@ export function buttonClass({
   className,
 }: { variant?: Variant; size?: Size; className?: string } = {}): string {
   return cn(
-    "relative inline-flex shrink-0 select-none items-center justify-center rounded-sm font-medium whitespace-nowrap",
+    "relative inline-flex shrink-0 select-none items-center justify-center rounded-sm border font-medium whitespace-nowrap",
     "transition-colors duration-100 disabled:pointer-events-none disabled:opacity-45",
+    "aria-disabled:pointer-events-none aria-disabled:opacity-45",
     VARIANTS[variant],
     SIZES[size],
     TOUCH_TARGET[size],

@@ -13,6 +13,7 @@ import { resolveGeometry } from "../geo/geometry";
 import { projectionFor } from "../geo/projection";
 import type { Dataset, LeaderboardRow, VacancySimulation } from "../types";
 import { clearSavedImport, readSavedImport, saveImport } from "./saved-import";
+import { useUiStore } from "./ui-store";
 
 /**
  * The dataset on screen and everything computed from it. Not persisted, apart from an imported
@@ -33,14 +34,22 @@ export interface BatchState {
 
 const IDLE_BATCH: BatchState = { status: "idle", done: 0, total: 0, simulations: {}, rows: [] };
 
+const BROKEN_IMPORT =
+  "The dataset saved in this browser cannot be read. It may come from an older version of CityGap. Return to the demo data, then import your file again.";
+const NO_DEMO = "The demo dataset could not be downloaded. Check your connection, then try again.";
+
 export interface DataState {
   status: "loading" | "ready" | "error";
+  /** What went wrong and what to do about it, ready to show. */
   error: string | null;
   model: CityModel | null;
   batch: BatchState;
   /** Loads the saved import if there is one, otherwise the demo. Safe to call more than once. */
   init: () => Promise<void>;
-  /** Replaces the dataset. `saved` is false when the browser had no room to keep it. */
+  /**
+   * Replaces the dataset. `saved` is false when the browser had no room to keep it. Rejects, and
+   * keeps what is on screen, when the dataset cannot be modeled.
+   */
   importDataset: (dataset: Dataset) => Promise<{ saved: boolean }>;
   resetToDemo: () => Promise<void>;
   /** Simulates every storefront. Resolves when done. A second call while running joins the first. */
@@ -69,15 +78,26 @@ export const useDataStore = create<DataState>((set, get) => {
 
   async function load() {
     set({ status: "loading", error: null });
+    const saved = await readSavedImport();
     try {
-      await show((await readSavedImport()) ?? (await loadDemoDataset()));
+      await show(saved ?? (await loadDemoDataset()));
     } catch (cause) {
-      initializing = null;
-      set({
-        status: "error",
-        error: cause instanceof Error ? cause.message : "The dataset could not be loaded.",
-      });
+      fail(saved ? BROKEN_IMPORT : NO_DEMO, cause);
     }
+  }
+
+  function fail(error: string, cause: unknown) {
+    console.warn(error, cause);
+    initializing = null;
+    set({ status: "error", error });
+  }
+
+  /** Another dataset starts with the whole city, because what was selected may not exist in it. */
+  async function replace(dataset: Dataset) {
+    await show(dataset);
+    const ui = useUiStore.getState();
+    ui.clearSelection();
+    ui.setView(null);
   }
 
   return {
@@ -89,13 +109,18 @@ export const useDataStore = create<DataState>((set, get) => {
     init: () => (initializing ??= load()),
 
     importDataset: async (dataset) => {
-      await show(dataset);
+      await replace(dataset);
       return { saved: await saveImport(dataset) };
     },
 
     resetToDemo: async () => {
-      await clearSavedImport();
-      await show(await loadDemoDataset());
+      try {
+        const demo = await loadDemoDataset();
+        await clearSavedImport();
+        await replace(demo);
+      } catch (cause) {
+        fail(NO_DEMO, cause);
+      }
     },
 
     runBatch: () => {

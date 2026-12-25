@@ -4,7 +4,7 @@ CityGap finds the businesses a neighborhood is missing and tests them inside a v
 
 It is written for commercial real estate brokers, franchise developers, local investors and lenders, and city economic-development offices.
 
-The app ships with Toronto: 112 neighborhoods, about 3,000 businesses and 237 vacant storefronts. **The figures are modeled for demonstration. They are not official statistics, and the storefronts are not real listings.** You need no API key, account or database.
+The app ships with Toronto: 112 neighborhoods, about 3,400 businesses and 242 vacant storefronts. **The figures are modeled for demonstration. They are not official statistics, and the storefronts are not real listings.** You need no API key, account or database.
 
 ## Start
 
@@ -64,7 +64,7 @@ docs/              Handbooks
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit together, and the Next.js rules that matter here
 - [docs/MODEL.md](docs/MODEL.md): what the model assumes and how it computes each figure
 - [docs/DATA.md](docs/DATA.md): tables, columns, file formats and import rules
-- [docs/DESIGN.md](docs/DESIGN.md): colour, type, layout and wording
+- [docs/DESIGN.md](docs/DESIGN.md): color, type, layout and wording
 
 ## Connect real data
 
@@ -77,10 +77,10 @@ The model reads one object, a `Dataset` with four tables (`src/lib/types.ts`). I
 | --- | --- |
 | `neighborhoods` | Statistics Canada Census Profile, or your city's own neighborhood profiles |
 | `spending` | Statistics Canada Survey of Household Spending, or a licensed household-expenditure product |
-| `businesses` | Municipal business licences, or a points-of-interest dataset |
+| `businesses` | Municipal business licenses, or a points-of-interest dataset |
 | `vacancies` | A brokerage listings export, or a business improvement area's vacancy survey |
 
-Another city works without a boundary file. A neighborhood that has only a centre point and an area is drawn as a circle of that size.
+Another city works without a boundary file. A neighborhood that has only a center point and an area is drawn as a circle of that size.
 
 Every setting the model uses is in `src/lib/engine/assumptions.ts`. Review them for your market before you rely on a result.
 
@@ -105,7 +105,7 @@ E2E_BASE_URL=http://localhost:3000 npm run test:e2e
 
 CityGap is a standard Next.js app with no environment variables. Any host that runs Node.js can serve it with `npm run build` and `npm start`. On Vercel, set the root directory to this folder and keep the defaults.
 
-## Data and licences
+## Data and licenses
 
 Neighborhood outlines, streets, rivers, railways, transit lines, stations and business districts are drawn from [City of Toronto Open Data](https://open.toronto.ca): Neighbourhoods, Toronto Centreline, Business Improvement Areas, TTC Routes and Schedules, and TTC Subway Station Usage. The City's 2021 Neighbourhood Profiles set the rough scale of the modeled demographics. Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/).
 
@@ -113,11 +113,11 @@ The shoreline and contours come from [Terrain Tiles](https://registry.opendata.a
 
 Business names, storefronts, rents, spending and forecasts are invented by the seed scripts. Addresses are illustrative.
 
-Fraunces, Inter and IBM Plex Mono are used under the SIL Open Font License. The licence texts are in [licenses/](licenses).
+Fraunces, Inter and IBM Plex Mono are used under the SIL Open Font License. The license texts are in [licenses/](licenses).
 
 ## Known limitations
 
-- The model uses planning assumptions, not measured behaviour. Treat results as a reason to look closer, not as a forecast.
+- The model uses planning assumptions, not measured behavior. Treat results as a reason to look closer, not as a forecast.
 - Distance is measured in a straight line. Rivers, rail corridors and highways do not slow anyone down.
 - Each neighborhood spreads its people over about 48 sample points, so results within a block of a border are approximate.
 - Online shopping is not modeled separately. It is part of the spending that leaves a neighborhood.

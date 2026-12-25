@@ -1,16 +1,26 @@
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import {
   DEFAULT_SORT,
   DESCENDING_FIRST,
   NO_FILTERS,
+  SORT_KEYS,
   type LeaderboardFilters,
   type LeaderboardScope,
   type LeaderboardSort,
   type SortKey,
 } from "@/lib/report/leaderboard-view";
+import {
+  browserStorage,
+  isFlag,
+  isOneOf,
+  isText,
+  stillValid,
+  type Checks,
+} from "@/lib/state/browser-storage";
+import { USE_IDS } from "@/lib/types";
 
 /** Which rows are listed and in what order, kept in this browser so a reload shows the same list. */
 interface LeaderboardChoices {
@@ -26,6 +36,22 @@ interface LeaderboardState extends LeaderboardChoices {
   /** Sorts by a column, most useful rows first. Choosing the same column again reverses it. */
   sortBy: (key: SortKey) => void;
 }
+
+const isLimit = (value: unknown) => value === null || Number.isFinite(value);
+
+const FILTER_CHECKS: Checks<LeaderboardFilters> = {
+  query: isText,
+  use: isOneOf([...USE_IDS, "any"]),
+  place: isText,
+  fit: isOneOf(["any", "workable", "strong"]),
+  minSqft: isLimit,
+  maxSqft: isLimit,
+  maxRentPsf: isLimit,
+  maxPaybackMonths: isLimit,
+  minDaysVacant: isLimit,
+  shortlistOnly: isFlag,
+};
+const SORT_CHECKS: Checks<LeaderboardSort> = { key: isOneOf(SORT_KEYS), descending: isFlag };
 
 export const useLeaderboardStore = create<LeaderboardState>()(
   persist(
@@ -47,13 +73,20 @@ export const useLeaderboardStore = create<LeaderboardState>()(
     {
       name: "citygap-leaderboard",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      /* `merge` checks every value, so what still fits from another version is kept. */
+      migrate: (saved) => saved as LeaderboardChoices,
+      storage: browserStorage(),
       /* The server has no localStorage. `LeaderboardScreen` rehydrates after the first paint. */
       skipHydration: true,
       partialize: ({ scope, filters, sort }): LeaderboardChoices => ({ scope, filters, sort }),
       merge: (saved, current) => {
         const past = (saved ?? {}) as Partial<LeaderboardChoices>;
-        return { ...current, ...past, filters: { ...current.filters, ...past.filters } };
+        return {
+          ...current,
+          scope: past.scope === "pairs" ? "pairs" : "best",
+          filters: { ...current.filters, ...stillValid(past.filters, FILTER_CHECKS) },
+          sort: { ...current.sort, ...stillValid(past.sort, SORT_CHECKS) },
+        };
       },
     },
   ),

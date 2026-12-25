@@ -1,14 +1,14 @@
 "use client";
 
-import { ArrowDownUp, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
-import { Button, Checkbox, cn, Dialog, IconButton, Select, TextField } from "@/components/ui";
+import { Button, Checkbox, Dialog, Select, TextField } from "@/components/ui";
 import * as format from "@/lib/format";
-import { activeFilters, type LeaderboardScope } from "@/lib/report/leaderboard-view";
-import { COLUMNS } from "./columns";
+import { activeFilters } from "@/lib/report/leaderboard-view";
 import { chosenOption, optionsOf, type SelectFilterId } from "./filter-options";
 import { FilterOptions } from "./filter-strip";
 import { useLeaderboardStore } from "./leaderboard-store";
+import { countRows } from "./row-parts";
 import type { LeaderboardData } from "./use-leaderboard";
 
 /** The filters on small screens: search stays in view, the rest opens over the list. */
@@ -19,7 +19,7 @@ export function FilterPanel({ data }: { data: LeaderboardData }) {
   return (
     <search
       aria-label="Filters"
-      className="sticky top-0 z-20 flex items-center gap-2 border-y border-rule-strong bg-paper px-4 py-2 print:hidden"
+      className="sticky top-0 z-20 flex items-center gap-2 border-y border-rule-strong bg-paper px-4 py-2 print:hidden [&_::-webkit-search-cancel-button]:grayscale"
     >
       <TextField
         type="search"
@@ -68,7 +68,7 @@ function FilterDialog({
             Clear filters
           </Button>
           <Button variant="primary" onClick={onClose}>
-            Show {countOf(shown.length, scope)}
+            Show {countRows(shown.length, scope)}
           </Button>
         </>
       }
@@ -98,38 +98,5 @@ function FilterDialog({
         </Checkbox>
       </div>
     </Dialog>
-  );
-}
-
-function countOf(count: number, scope: LeaderboardScope): string {
-  return format.plural(count, scope === "best" ? "storefront" : "pair");
-}
-
-/** Takes the place of the column headings, which a list does not have. */
-export function SortControl({ className }: { className?: string }) {
-  const sort = useLeaderboardStore((state) => state.sort);
-  const sortBy = useLeaderboardStore((state) => state.sortBy);
-  return (
-    <div className={cn("flex items-center gap-1", className)}>
-      <Select
-        label="Sort by"
-        hideLabel
-        value={sort.key}
-        onChange={(event) => {
-          const column = COLUMNS.find(({ key }) => key === event.target.value);
-          if (column) sortBy(column.key);
-        }}
-        className="w-46"
-      >
-        {COLUMNS.map(({ key, heading }) => (
-          <option key={key} value={key}>
-            By {heading.toLowerCase()}
-          </option>
-        ))}
-      </Select>
-      <IconButton label="Reverse the order" onClick={() => sortBy(sort.key)}>
-        <ArrowDownUp size={15} aria-hidden="true" />
-      </IconButton>
-    </div>
   );
 }

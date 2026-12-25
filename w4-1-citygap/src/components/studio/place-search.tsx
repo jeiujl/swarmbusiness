@@ -4,6 +4,7 @@ import { MapPin, Search, X } from "lucide-react";
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn, IconButton } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
+import * as format from "@/lib/format";
 import { useUiStore } from "@/lib/state";
 import { findPlaces, placesOf, type Place } from "./places";
 
@@ -16,7 +17,8 @@ export function PlaceSearch({ model, className }: { model: CityModel; className?
   const [active, setActive] = useState(-1);
   const places = useMemo(() => placesOf(model), [model]);
   const found = useMemo(() => findPlaces(places, text), [places, text]);
-  const showList = open && text.trim() !== "";
+  const query = text.trim();
+  const showList = open && query !== "";
   const optionId = (index: number) => `${id}-${index}`;
 
   function choose({ kind, id: placeId }: Place) {
@@ -132,12 +134,19 @@ export function PlaceSearch({ model, className }: { model: CityModel; className?
             </li>
           ))}
         </ul>
-        {found.length === 0 ? (
-          <p role="status" className="px-3 py-2.5 text-body text-ink-2">
-            Nothing matches “{text.trim()}”. Try a street, such as Queen, or a neighborhood.
+        {showList && found.length === 0 ? (
+          <p className="px-3 py-2.5 text-body text-ink-2">
+            Nothing matches “{query}”. Try a street, such as Queen, or a neighborhood.
           </p>
         ) : null}
       </div>
+      <p role="status" className="sr-only">
+        {!showList
+          ? ""
+          : found.length === 0
+            ? `Nothing matches ${query}`
+            : format.plural(found.length, "match", "matches")}
+      </p>
     </div>
   );
 }

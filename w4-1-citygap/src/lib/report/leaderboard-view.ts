@@ -276,7 +276,7 @@ export interface LeaderboardSummary {
   storefronts: number;
   strong: number;
   workable: number;
-  /** The type that leads most often among the strong storefronts, or the workable ones if none is strong. */
+  /** Wins most often among the strong storefronts, or among the workable ones if none is strong. */
   leader: { use: UseId; count: number } | null;
   /** Unmet spending the strong storefronts would win, each with its best type in the selection. */
   unmetWon: number;
@@ -285,18 +285,30 @@ export interface LeaderboardSummary {
   caveat: string | null;
 }
 
-const FIT_ORDER: Record<Viability, number> = { strong: 0, workable: 1, weak: 2, blocked: 3 };
-
-function strongestType(rows: RankedRow[]): LeaderboardSummary["leader"] {
-  const counts = new Map<UseId, number>();
-  for (const row of rows) counts.set(row.use, (counts.get(row.use) ?? 0) + 1);
-  let leader: LeaderboardSummary["leader"] = null;
-  for (const [use, count] of counts) if (!leader || count > leader.count) leader = { use, count };
-  return leader;
-}
-
 /** What is true of the storefronts on screen. A storefront listed several times counts once. */
 export function summarizeRows(rows: RankedRow[]): LeaderboardSummary {
+  const all = bestRowOfEach(rows);
+  const strong = all.filter((row) => row.viability === "strong");
+  const workable = all.filter((row) => row.viability === "workable");
+  const leader = leadingType(strong.length > 0 ? strong : workable);
+  const unmetWon = strong.reduce((total, row) => total + row.unmetCaptured, 0);
+  return {
+    storefronts: all.length,
+    strong: strong.length,
+    workable: workable.length,
+    leader,
+    unmetWon,
+    text: describe(all, strong, workable, leader, unmetWon),
+    caveat:
+      strong.length > 1
+        ? "Neighboring storefronts share households, so part of this total is counted more than once."
+        : null,
+  };
+}
+
+const FIT_ORDER: Record<Viability, number> = { strong: 0, workable: 1, weak: 2, blocked: 3 };
+
+function bestRowOfEach(rows: RankedRow[]): RankedRow[] {
   const best = new Map<string, RankedRow>();
   for (const row of rows) {
     const known = best.get(row.vacancyId);
@@ -308,69 +320,98 @@ export function summarizeRows(rows: RankedRow[]): LeaderboardSummary {
       best.set(row.vacancyId, row);
     }
   }
-  const all = [...best.values()];
-  const strong = all.filter((row) => row.viability === "strong");
-  const workable = all.filter((row) => row.viability === "workable");
-  const leader = strongestType(strong.length > 0 ? strong : workable);
-  const unmetWon = strong.reduce((total, row) => total + row.unmetCaptured, 0);
-  return {
-    storefronts: all.length,
-    strong: strong.length,
-    workable: workable.length,
-    leader,
-    unmetWon,
-    ...describe(all.length, strong.length, workable.length, leader, unmetWon),
-  };
+  return [...best.values()];
+}
+
+/**
+ * null when two types win equally often, because then neither leads. A filter can hide the type
+ * that wins a storefront, and what is left there does not count as a win.
+ */
+function leadingType(rows: RankedRow[]): LeaderboardSummary["leader"] {
+  const wins = new Map<UseId, number>();
+  for (const row of rows) if (row.isBestFit) wins.set(row.use, (wins.get(row.use) ?? 0) + 1);
+  const [first, second] = [...wins].sort((a, b) => b[1] - a[1]);
+  if (!first || first[1] === second?.[1]) return null;
+  return { use: first[0], count: first[1] };
 }
 
 function describe(
-  storefronts: number,
-  strong: number,
-  workable: number,
+  all: RankedRow[],
+  strong: RankedRow[],
+  workable: RankedRow[],
   leader: LeaderboardSummary["leader"],
   unmetWon: number,
-): Pick<LeaderboardSummary, "text" | "caveat"> {
-  if (storefronts === 0) return { text: "No storefront matches these filters.", caveat: null };
-  const leading = leader ? USES[leader.use].phrase : "";
+): string {
+  if (all.length === 0) return "No storefront matches these filters.";
+  const won = `would win about ${format.money(unmetWon)} a year in unmet spending`;
+  return all.every((row) => row.use === all[0].use)
+    ? describeOneType(phraseOf(all[0]), all.length, strong.length, workable.length, won)
+    : describeTypes(all.length, strong, workable, leader, won);
+}
 
+/** Every row has the same type, so the sentences are about that type and claim nothing about others. */
+function describeOneType(
+  type: string,
+  total: number,
+  strong: number,
+  workable: number,
+  won: string,
+): string {
+  const fit = `a strong fit for ${type}`;
   if (strong === 0) {
-    const none =
-      storefronts === 1
-        ? "This storefront has no strong fit."
-        : `None of these ${format.integer(storefronts)} storefronts has a strong fit.`;
-    if (workable === 0) return { text: none, caveat: null };
-    return {
-      text: `${none} ${
-        workable === 1
-          ? `${storefronts === 1 ? "It is" : "One is"} workable as ${leading}.`
-          : `${format.integer(workable)} are workable, most often as ${leading}.`
-      }`,
-      caveat: null,
-    };
+    const none = total === 1 ? `This storefront is not ${fit}.` : `${noneOf(total)} is ${fit}.`;
+    return workable === 0 ? none : `${none} ${someAre(workable, total)} workable.`;
   }
-
   if (strong === 1) {
-    const which =
-      storefronts === 1
-        ? "This storefront has"
-        : `One of ${format.integer(storefronts)} storefronts has`;
-    return {
-      text: `${which} a strong fit. As ${leading} it would win about ${format.money(unmetWon)} a year in unmet spending.`,
-      caveat: null,
-    };
+    const one = total === 1 ? "This storefront" : `One of ${format.integer(total)} storefronts`;
+    return `${one} is ${fit}. It ${won}.`;
   }
+  return `${someOf(strong, total)} are ${fit}. Together they ${won}.`;
+}
 
-  const share =
-    strong === storefronts
-      ? `All ${format.integer(storefronts)} storefronts have a strong fit.`
-      : `${format.integer(strong)} of ${format.integer(storefronts)} storefronts have a strong fit.`;
-  const lead =
-    leader && leader.count === strong
-      ? `The best type is ${leading} in every one.`
-      : `The best type is most often ${leading}, in ${format.integer(leader?.count ?? 0)}.`;
-  return {
-    text: `${share} ${lead} Together the strong ones would win about ${format.money(unmetWon)} a year in unmet spending.`,
-    caveat:
-      "Storefronts close to each other draw on the same households, so part of this total is counted more than once.",
-  };
+function describeTypes(
+  total: number,
+  strong: RankedRow[],
+  workable: RankedRow[],
+  leader: LeaderboardSummary["leader"],
+  won: string,
+): string {
+  const leading = leader && USES[leader.use].phrase;
+  if (strong.length === 0) {
+    const none = `${noneOf(total)} has a strong fit.`;
+    if (workable.length === 0) return none;
+    if (workable.length === 1) return `${none} One is workable as ${phraseOf(workable[0])}.`;
+    const often = leading ? `, most often as ${leading}` : "";
+    return `${none} ${someAre(workable.length, total)} workable${often}.`;
+  }
+  if (strong.length === 1) {
+    return `One of ${format.integer(total)} storefronts has a strong fit. As ${phraseOf(strong[0])} it ${won}.`;
+  }
+  const lead = !leader
+    ? ""
+    : leader.count === strong.length
+      ? ` The best type is ${leading} in every one.`
+      : ` Among them, ${leading} wins most often, in ${format.integer(leader.count)}.`;
+  return `${someOf(strong.length, total)} have a strong fit.${lead} Together they ${won}.`;
+}
+
+function phraseOf(row: RankedRow): string {
+  return USES[row.use].phrase;
+}
+
+function noneOf(total: number): string {
+  return total === 2 ? "Neither storefront" : `None of these ${format.integer(total)} storefronts`;
+}
+
+/** After a sentence that names the total: "It is", "One is", "3 are", "Both are" or "All are". */
+function someAre(count: number, total: number): string {
+  if (total === 1) return "It is";
+  if (count === 1) return "One is";
+  if (count < total) return `${format.integer(count)} are`;
+  return total === 2 ? "Both are" : "All are";
+}
+
+function someOf(count: number, total: number): string {
+  if (count < total) return `${format.integer(count)} of ${format.integer(total)} storefronts`;
+  return total === 2 ? "Both storefronts" : `All ${format.integer(total)} storefronts`;
 }

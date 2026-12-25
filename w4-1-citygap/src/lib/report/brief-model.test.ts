@@ -95,6 +95,7 @@ describe("the brief for a storefront with a winner", () => {
       { category: "groceries" },
     ]);
     expect(map.use).toBe("grocery");
+    expect(map.caption).toContain("Dark marks are food shops.");
   });
 });
 
@@ -104,9 +105,10 @@ describe("the brief for a storefront without a winner", () => {
   it("recommends nothing and features the type that comes closest", () => {
     for (const { vacancyId, uses } of losers()) {
       const { verdict, comparison, map } = brief(vacancyId);
-      expect(verdict.outcome).toBe("none");
+      const ruledOut = uses.every(({ viability }) => viability === "blocked");
+      expect(verdict.outcome).toBe(ruledOut ? "ruled-out" : "none");
       expect([...comparison.rows, ...comparison.extras].some((row) => row.winner)).toBe(false);
-      expect(map.use).toBe(uses[0].use);
+      expect(map.use).toBe(ruledOut ? null : uses[0].use);
     }
   });
 
@@ -114,8 +116,8 @@ describe("the brief for a storefront without a winner", () => {
     for (const { vacancyId } of losers()) {
       const { verdict, landlord } = brief(vacancyId);
       const rent = landlord?.rows[0]?.leased.value;
-      if (rent === undefined) expect(verdict.headline).toContain("at any rent");
-      else expect(verdict.body).toContain(`up to ${format.moneyExact(rent as number)} `);
+      if (rent === undefined) expect(verdict.headline).toMatch(/at any rent|can open here/);
+      else expect(verdict.body).toContain(`up to ${format.rate(rent as number)} `);
     }
   });
 });

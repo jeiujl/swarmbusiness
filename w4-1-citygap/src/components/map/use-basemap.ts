@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { toast } from "@/components/ui";
 import { loadBasemap } from "@/lib/data";
 import type { Basemap, Station } from "@/lib/geo";
+import { useDataStore } from "@/lib/state";
+import { isToronto } from "./sheet";
 
 export interface BasemapLayers {
   basemap: Basemap;
@@ -12,10 +14,12 @@ export interface BasemapLayers {
 
 let loading: Promise<BasemapLayers> | null = null;
 
-/** Toronto's drawn layers, loaded once per visit. null until they arrive, or if they cannot load. */
+/** Toronto's drawn layers, loaded once per visit. null until they arrive, and for any other city. */
 export function useBasemap(): BasemapLayers | null {
+  const elsewhere = useDataStore(({ model }) => model !== null && !isToronto(model));
   const [layers, setLayers] = useState<BasemapLayers | null>(null);
   useEffect(() => {
+    if (elsewhere) return;
     let current = true;
     loading ??= loadBasemap();
     loading.then(
@@ -34,6 +38,6 @@ export function useBasemap(): BasemapLayers | null {
     return () => {
       current = false;
     };
-  }, []);
-  return layers;
+  }, [elsewhere]);
+  return elsewhere ? null : layers;
 }

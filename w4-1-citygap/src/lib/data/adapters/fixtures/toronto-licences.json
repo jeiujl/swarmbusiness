@@ -1,0 +1,33 @@
+{
+  "help": "https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/help_show?name=datastore_search",
+  "success": true,
+  "result": {
+    "include_total": true,
+    "limit": 100,
+    "records_format": "objects",
+    "resource_id": "169e90ba-3ae0-43dd-8b2f-919e87002f50",
+    "total": 10,
+    "total_was_estimated": false,
+    "fields": [
+      { "id": "Licence No.", "type": "text" },
+      { "id": "Category", "type": "text" },
+      { "id": "Operating Name", "type": "text" },
+      { "id": "Endorsements", "type": "text" },
+      { "id": "Licence Address Line 1", "type": "text" },
+      { "id": "Licence Address Line 3", "type": "text" },
+      { "id": "Cancel Date", "type": "date" }
+    ],
+    "records": [
+      { "Licence No.": "B71-0000001", "Category": "EATING OR DRINKING ESTABLISHMENT", "Operating Name": "CAFÉ LINDEN", "Endorsements": "EATING/DRINKING;", "Licence Address Line 1": "2978 DUNDAS ST W", "Licence Address Line 3": "M6P 1Y8", "Cancel Date": null },
+      { "Licence No.": "B71-0000002", "Category": "EATING OR DRINKING ESTABLISHMENT", "Operating Name": "MCALPINE & SONS II", "Endorsements": "EATING/DRINKING;", "Licence Address Line 1": "486 KEELE ST, #2", "Licence Address Line 3": "M6P 2K9", "Cancel Date": null },
+      { "Licence No.": "B71-0000003", "Category": "EATING OR DRINKING ESTABLISHMENT", "Operating Name": "THE SWITCHBACK TAPROOM", "Endorsements": "EATING/DRINKING;", "Licence Address Line 1": "2850 DUNDAS ST W", "Licence Address Line 3": "M6P 1Y6", "Cancel Date": "2024-05-31" },
+      { "Licence No.": "B73-0000004", "Category": "TAKE-OUT OR RETAIL FOOD ESTABLISHMENT", "Operating Name": "SALIH SHAWARMA", "Endorsements": "TAKE-OUT OR RETAIL FOOD;EATING/DRINKING;", "Licence Address Line 1": "2790 DUNDAS ST W", "Licence Address Line 3": "M6P 1Y3", "Cancel Date": null },
+      { "Licence No.": "B73-0000005", "Category": "TAKE-OUT OR RETAIL FOOD ESTABLISHMENT", "Operating Name": "PACIFIC VARIETY", "Endorsements": "CIGARS, CIGARETTES & TOBACCO;TAKE-OUT OR RETAIL FOOD;", "Licence Address Line 1": "300 PACIFIC AVE", "Licence Address Line 3": "M6P 2P6", "Cancel Date": null },
+      { "Licence No.": "B73-0000006", "Category": "TAKE-OUT OR RETAIL FOOD ESTABLISHMENT", "Operating Name": "HALDANE", "Endorsements": "CIGARS, CIGARETTES & TOBACCO;TAKE-OUT OR RETAIL FOOD;", "Licence Address Line 1": "390 PACIFIC AVE", "Licence Address Line 3": "M6P 2R1", "Cancel Date": null },
+      { "Licence No.": "B73-0000007", "Category": "TAKE-OUT OR RETAIL FOOD ESTABLISHMENT", "Operating Name": "GREENVALE FRUIT & PRODUCE", "Endorsements": "TAKE-OUT OR RETAIL FOOD;", "Licence Address Line 1": "3012 DUNDAS ST W", "Licence Address Line 3": "M6P 1Z4", "Cancel Date": null },
+      { "Licence No.": "B65-0000008", "Category": "HOLISTIC CENTRE", "Operating Name": "QUIET HOUR WELLNESS", "Endorsements": "HOLISTIC CENTRE OWNER;", "Licence Address Line 1": "2888 DUNDAS ST W, 2ND FL", "Licence Address Line 3": "M6P 1Y8", "Cancel Date": null },
+      { "Licence No.": "B12-0000009", "Category": "PET SHOP", "Operating Name": "THE FEATHERED NEST", "Endorsements": "BIRDS AND/OR ANIMALS;", "Licence Address Line 1": "2900 DUNDAS ST W", "Licence Address Line 3": "M6P 1Y8", "Cancel Date": null },
+      { "Licence No.": "B71-0000010", "Category": "EATING OR DRINKING ESTABLISHMENT", "Operating Name": "ROLLING PLATE FOOD TRUCK", "Endorsements": "EATING/DRINKING;", "Licence Address Line 1": "NO FIXED ADDRESS", "Licence Address Line 3": null, "Cancel Date": null }
+    ]
+  }
+}

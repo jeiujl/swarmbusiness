@@ -44,7 +44,7 @@ test("the map draws the whole city and says that its data is modeled", async ({ 
   await expect(storefrontMarker(page, DEMO_STOREFRONT.id)).toBeAttached();
 });
 
-test("each of the four measures colours the map its own way", async ({ page }) => {
+test("each of the four measures colors the map its own way", async ({ page }) => {
   await openMap(page);
   const settings = await mapSettings(page);
   const seen = new Set<string>();
@@ -54,8 +54,8 @@ test("each of the four measures colours the map its own way", async ({ page }) =
     await expect(choice).toBeChecked();
     await expect
       .poll(async () => {
-        const colours = await fills(page);
-        return new Set(colours).size > 2 && !seen.has(colours.join());
+        const colors = await fills(page);
+        return new Set(colors).size > 2 && !seen.has(colors.join());
       })
       .toBe(true);
     seen.add((await fills(page)).join());

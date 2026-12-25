@@ -2,6 +2,7 @@ import { METERS_PER_UNIT } from "../geo/projection";
 import type { Business, UseId, Vacancy } from "../types";
 import type { CityModel } from "./city-model";
 import { clamp, distanceWeight, sum } from "./math";
+import { competitionWith } from "./supply";
 
 /** Distances from one storefront to everything around it, measured once for every business type. */
 export interface Surroundings {
@@ -145,16 +146,6 @@ function emptyArea(neighborhoodId: string): CatchmentArea {
     residentDemand: 0,
     workerDemand: 0,
   };
-}
-
-/** How directly an existing business competes with a business type. 1 is head to head, 0 not at all. */
-export function competitionWith(
-  { assumptions }: Pick<CityModel, "assumptions">,
-  use: UseId,
-  business: Business,
-): number {
-  const { competesWith, defaultCompetition } = assumptions.uses[use];
-  return business.segment ? (competesWith[business.segment] ?? 0) : defaultCompetition;
 }
 
 /** Riders who pass the door each day. Falls off quickly with distance from the stop. */

@@ -10,7 +10,7 @@ const share = (value: number) => format.percent(value);
 const MEASURES: { id: ProfileMeasure; label: string; show: (value: number) => string }[] = [
   { id: "population", label: "People", show: format.integer },
   { id: "households", label: "Households", show: format.integer },
-  { id: "householdSize", label: "People in each", show: (value) => format.quantity(value, "score") },
+  { id: "householdSize", label: "People per household", show: (value) => format.quantity(value, "score") },
   { id: "medianHouseholdIncome", label: "Median household income", show: format.moneyExact },
   { id: "renterShare", label: "Households that rent", show: share },
   { id: "onePersonShare", label: "People living alone, share of households", show: share },

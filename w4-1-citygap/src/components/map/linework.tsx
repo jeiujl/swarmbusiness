@@ -1,10 +1,11 @@
 "use client";
 
-import { memo, type SVGProps } from "react";
+import { memo, useRef, type SVGProps } from "react";
 import { TORONTO_PROJECTION, type Station } from "@/lib/geo";
 import type { MapLayers } from "@/lib/state";
 import { drawingOf, type Chunk, type Drawing } from "./drawing";
-import { ScaleFade } from "./scale-fade";
+import { useCameraFrame } from "./map-context";
+import { presence, ScaleFade } from "./scale-fade";
 import { FAR, type Sheet } from "./sheet";
 import type { BasemapLayers } from "./use-basemap";
 
@@ -19,11 +20,19 @@ const DETAIL = {
   streetWidths: 2.3,
 };
 
-export function Lines({ chunks, ...stroke }: { chunks: Chunk[] } & SVGProps<SVGGElement>) {
+export function Lines({
+  chunks,
+  growing = false,
+  ...stroke
+}: {
+  chunks: Chunk[];
+  /** The width is in map units instead of pixels. */
+  growing?: boolean;
+} & SVGProps<SVGGElement>) {
   return (
     <g fill="none" strokeLinejoin="round" strokeLinecap="round" {...stroke}>
       {chunks.map(({ d }, i) => (
-        <path key={i} d={d} vectorEffect="non-scaling-stroke" />
+        <path key={i} d={d} vectorEffect={growing ? undefined : "non-scaling-stroke"} />
       ))}
     </g>
   );
@@ -49,7 +58,7 @@ export const Land = memo(function Land({ layers }: { layers: BasemapLayers }) {
   );
 });
 
-/** Terrain, streets and transit, drawn over the coloured neighborhoods. */
+/** Terrain, streets and transit, drawn over the colored neighborhoods. */
 export const Streets = memo(function Streets({
   layers,
   visible,
@@ -114,27 +123,31 @@ const STREETS = [
   { road: "minor", width: 0.66 },
   { road: "arterial", width: 0.94 },
 ] as const;
-const KERBS = "1.3px";
+/** Both kerbs of a street together, in pixels. */
+const KERBS = 1.3;
 
 /** All kerbs go first, so that crossings stay open. */
 const StreetWidths = memo(function StreetWidths({ roads }: { roads: Drawing["roads"] }) {
+  const kerbs = useRef<SVGGElement>(null);
+  useCameraFrame(({ scale }) => {
+    if (presence(scale, DETAIL.streetWidths) === 0) return;
+    kerbs.current!.style.setProperty("--kerbs", `${(KERBS / scale).toFixed(3)}px`);
+  });
   return (
     <>
+      <g ref={kerbs}>
+        {STREETS.map(({ road, width }) => (
+          <Lines
+            key={road}
+            chunks={roads[road]}
+            growing
+            stroke="var(--line-kerb)"
+            style={{ strokeWidth: `calc(${width}px + var(--kerbs))` }}
+          />
+        ))}
+      </g>
       {STREETS.map(({ road, width }) => (
-        <Lines
-          key={road}
-          chunks={roads[road]}
-          stroke="var(--line-kerb)"
-          style={{ strokeWidth: `calc(${width} * var(--unit-px) + ${KERBS})` }}
-        />
-      ))}
-      {STREETS.map(({ road, width }) => (
-        <Lines
-          key={road}
-          chunks={roads[road]}
-          stroke="var(--street)"
-          style={{ strokeWidth: `calc(${width} * var(--unit-px))` }}
-        />
+        <Lines key={road} chunks={roads[road]} growing stroke="var(--street)" strokeWidth={width} />
       ))}
     </>
   );

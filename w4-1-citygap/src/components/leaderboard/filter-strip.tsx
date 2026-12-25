@@ -18,7 +18,7 @@ export function FilterStrip({ data }: { data: LeaderboardData }) {
   return (
     <search
       aria-label="Filters"
-      className="sticky top-0 z-20 grid h-12 grid-cols-[minmax(0,1.5fr)_minmax(0,1.35fr)_minmax(0,1.4fr)_repeat(5,minmax(0,1.05fr))_auto] border-y border-rule-strong bg-paper pl-2 xl:pl-3 print:hidden"
+      className="sticky top-0 z-20 grid h-12 grid-cols-[minmax(0,1.5fr)_minmax(0,1.35fr)_minmax(0,1.4fr)_repeat(5,minmax(0,1.05fr))_auto] border-y border-rule-strong bg-paper pl-2 xl:pl-3 print:hidden [&_::-webkit-search-cancel-button]:grayscale"
     >
       <Cell label="Search" htmlFor={searchId} active={active.includes("query")}>
         <input

@@ -2,7 +2,7 @@
 
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { memo, useRef, type ReactNode } from "react";
-import { Checkbox, cn, UseIcon } from "@/components/ui";
+import { cn, UseIcon } from "@/components/ui";
 import { USES } from "@/lib/catalog";
 import * as format from "@/lib/format";
 import type { LeaderboardScope, LeaderboardSort, RankedRow } from "@/lib/report/leaderboard-view";
@@ -11,6 +11,7 @@ import { useLeaderboardStore } from "./leaderboard-store";
 import {
   BriefLink,
   fitLabel,
+  PickBox,
   rentUplift,
   rowKey,
   SaveButton,
@@ -28,11 +29,11 @@ const WIDTHS = [
   "w-12 print:hidden",
   "w-14 min-[88rem]:w-15",
   "",
-  "w-34 min-[88rem]:w-40 min-[108rem]:w-[12%]",
+  "w-35.5 min-[88rem]:w-45 min-[108rem]:w-[12%] print:w-44",
   "w-43 min-[88rem]:w-44 min-[108rem]:w-[13%]",
-  "w-24 min-[88rem]:w-32 min-[108rem]:w-[14%]",
+  "w-22 min-[88rem]:w-32 min-[108rem]:w-[12%]",
   "w-34 min-[88rem]:w-38 min-[108rem]:w-[10%]",
-  "w-25 min-[88rem]:w-26 min-[108rem]:w-[8%]",
+  "w-24 min-[88rem]:w-26 min-[108rem]:w-[8%]",
   "w-16 min-[88rem]:w-20 min-[108rem]:w-[6%]",
   "w-19 min-[88rem]:w-21 min-[108rem]:w-[6%]",
   "w-17 min-[88rem]:w-20 min-[108rem]:w-[6%]",
@@ -66,7 +67,7 @@ export function LeaderboardTable({
     <table
       aria-label="Opportunity leaderboard"
       aria-rowcount={rows.length + 1}
-      className="w-full table-fixed border-separate border-spacing-0 print:min-w-[70rem]"
+      className="w-full table-fixed border-separate border-spacing-0 print:min-w-[75rem]"
     >
       <colgroup>
         {WIDTHS.map((width, i) => (
@@ -79,7 +80,7 @@ export function LeaderboardTable({
             <span className="sr-only">Select for export</span>
           </HeadCell>
           {COLUMNS.map((column) => (
-            <SortHeader key={column.key} column={column} sort={sort} />
+            <SortHeader key={column.key} column={column} sort={sort} fixed={complete} />
           ))}
           <HeadCell className={LAST}>
             <span className="sr-only">Save or open the brief</span>
@@ -130,7 +131,7 @@ function HeadCell({
     <th
       scope="col"
       className={cn(
-        "sticky top-12 z-10 print:static border-b border-ink bg-paper pt-2 pb-1.5 align-bottom text-caption font-medium text-ink-2",
+        "sticky top-12 z-10 border-b border-ink bg-paper pt-2 pb-1.5 align-bottom text-caption font-medium text-ink-2 print:static print:bg-transparent",
         className,
       )}
       {...props}
@@ -140,31 +141,50 @@ function HeadCell({
   );
 }
 
-function SortHeader({ column, sort }: { column: Column; sort: LeaderboardSort }) {
+function SortHeader({
+  column,
+  sort,
+  fixed,
+}: {
+  column: Column;
+  sort: LeaderboardSort;
+  /** Plain text for paper. Browsers leave buttons out of the headings they repeat on every page. */
+  fixed: boolean;
+}) {
   const sortBy = useLeaderboardStore((state) => state.sortBy);
   const sorted = sort.key === column.key;
   const Arrow = sort.descending ? ArrowDown : ArrowUp;
   const arrow = sorted ? <Arrow size={13} aria-hidden="true" className="mb-0.5 shrink-0" /> : null;
+  const className = cn(
+    "flex min-h-6 w-full items-end gap-1 text-balance hover:text-ink",
+    column.numeric ? "justify-end text-right" : "text-left",
+    sorted && "text-ink",
+  );
+  const content = (
+    <>
+      {/* Beside figures the arrow goes first, so the heading keeps their right edge. */}
+      {column.numeric ? arrow : null}
+      {column.heading}
+      {column.numeric ? null : arrow}
+    </>
+  );
   return (
     <HeadCell
       aria-sort={sorted ? (sort.descending ? "descending" : "ascending") : undefined}
       className={PADDING}
     >
-      <button
-        type="button"
-        title={column.hint}
-        onClick={() => sortBy(column.key)}
-        className={cn(
-          "flex min-h-6 w-full items-end gap-1 text-balance hover:text-ink",
-          column.numeric ? "justify-end text-right" : "text-left",
-          sorted && "text-ink",
-        )}
-      >
-        {/* Beside figures the arrow goes first, so the heading keeps their right edge. */}
-        {column.numeric ? arrow : null}
-        {column.heading}
-        {column.numeric ? null : arrow}
-      </button>
+      {fixed ? (
+        <span className={className}>{content}</span>
+      ) : (
+        <button
+          type="button"
+          title={column.hint}
+          onClick={() => sortBy(column.key)}
+          className={className}
+        >
+          {content}
+        </button>
+      )}
     </HeadCell>
   );
 }
@@ -189,16 +209,12 @@ const Row = memo(function Row({
       data-row=""
       aria-rowindex={position}
       className={cn(
-        "h-12 break-inside-avoid transition-colors duration-100 hover:bg-hover",
+        "h-12 break-inside-avoid print:h-10 transition-colors duration-100 hover:bg-hover",
         picked && "bg-pressed",
       )}
     >
       <Cell className={FIRST}>
-        <Checkbox checked={picked} onChange={(checked) => onPick(row, checked)}>
-          <span className="sr-only">
-            Select {row.address}, {USES[row.use].label}
-          </span>
-        </Checkbox>
+        <PickBox row={row} picked={picked} onPick={onPick} />
       </Cell>
       <Figure className="text-ink-2">{format.integer(row.place)}</Figure>
       <th
@@ -217,8 +233,11 @@ const Row = memo(function Row({
         </span>
       </th>
       <Cell>
-        <span className="block truncate">{row.neighborhoodName}</span>
-        <span className="block truncate text-caption text-ink-3">{row.district}</span>
+        {/* Two lines high: a name that needs both takes the place of its district. */}
+        <span title={row.neighborhoodName} className="block max-h-10 overflow-hidden">
+          <span className="line-clamp-2">{row.neighborhoodName}</span>
+          <span className="block truncate text-caption text-ink-3">{row.district}</span>
+        </span>
       </Cell>
       <Cell>
         <span className={cn("flex items-center gap-2.5", !recommended && "text-ink-2")}>

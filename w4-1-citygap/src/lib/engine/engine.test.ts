@@ -43,6 +43,18 @@ describe("neighborhood model", () => {
     }
   });
 
+  it("lists missing business types by room for new shops, and none where shops are full", () => {
+    for (const { missing, categories } of Object.values(model.neighborhoods)) {
+      const rooms = missing.map(({ stores }) => stores);
+      expect(rooms).toEqual([...rooms].sort((a, b) => b - a));
+      for (const { category, recoverable } of missing) {
+        expect(categories[category].status).not.toBe("saturated");
+        expect(recoverable).toBeGreaterThan(0);
+        expect(recoverable).toBeLessThanOrEqual(categories[category].recoverable);
+      }
+    }
+  });
+
   it("builds every score from its listed parts", () => {
     for (const result of Object.values(model.neighborhoods)) {
       const scores = [result.score, ...Object.values(result.categories).map((row) => row.score)];

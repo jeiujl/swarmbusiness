@@ -17,7 +17,7 @@ export function AppHeader() {
   const toggleTheme = useUiStore((state) => state.toggleTheme);
   return (
     <header className="relative z-20 h-(--header) shrink-0 border-b border-rule-strong bg-paper print:hidden">
-      <div className="flex h-13 items-center gap-1.5 pr-1.5 pl-3 md:gap-6 md:pr-3 md:pl-4">
+      <div className="flex h-13 items-center gap-1.5 pr-1.5 pl-3 max-xs:gap-0.5 max-xs:pr-1 max-xs:pl-2 md:gap-6 md:pr-3 md:pl-4">
         <Link
           href="/"
           className="flex h-full items-center gap-2 font-serif text-title font-semibold tracking-tight"

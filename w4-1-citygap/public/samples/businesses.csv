@@ -1,0 +1,438 @@
+﻿id,name,category,segment,size_tier,neighborhood,lat,lng,address
+roncesvalles-groceries-1,Nowak Foods,groceries,supermarket,medium,roncesvalles,43.64945,-79.4501,343 Roncesvalles Ave
+roncesvalles-groceries-2,Red Pepper Fruit Market,groceries,greengrocer,small,roncesvalles,43.63986,-79.44113,1586 Queen St W
+roncesvalles-groceries-3,Roncesvalles Convenience,groceries,convenience,small,roncesvalles,43.64033,-79.43874,1518 Queen St W
+roncesvalles-groceries-4,Dufferin Food Mart,groceries,supermarket,medium,roncesvalles,43.64261,-79.42894,386 Dufferin St
+roncesvalles-restaurants-1,Thursday Coffee,restaurants,cafe,small,roncesvalles,43.64113,-79.4348,1416 Queen St W
+roncesvalles-restaurants-2,The Wooden Nickel,restaurants,bar,medium,roncesvalles,43.64215,-79.44728,103 Roncesvalles Ave
+roncesvalles-restaurants-3,Ticket Stub Café,restaurants,cafe,small,roncesvalles,43.63919,-79.4446,1690 Queen St W
+roncesvalles-restaurants-4,Placki House,restaurants,restaurant,small,roncesvalles,43.64166,-79.43218,1344 Queen St W
+roncesvalles-restaurants-5,Roncesvalles Avenue Coffee Bar,restaurants,cafe,small,roncesvalles,43.65019,-79.45039,371 Roncesvalles Ave
+roncesvalles-restaurants-6,Streetcar Loop Coffee,restaurants,cafe,small,roncesvalles,43.64086,-79.43661,1 Lansdowne Ave
+roncesvalles-restaurants-7,Tinto Café,restaurants,cafe,small,roncesvalles,43.64182,-79.43137,1324 Queen St W
+roncesvalles-restaurants-8,Café Planty,restaurants,cafe,small,roncesvalles,43.64396,-79.44797,157 Roncesvalles Ave
+roncesvalles-restaurants-9,Paczki Window Bakery,restaurants,bakery-cafe,small,roncesvalles,43.64876,-79.44983,323 Roncesvalles Ave
+roncesvalles-restaurants-10,Restaurant 1702,restaurants,restaurant,medium,roncesvalles,43.63911,-79.44504,1702 Queen St W
+roncesvalles-restaurants-11,Old Friend Coffee,restaurants,cafe,small,roncesvalles,43.64164,-79.44708,85 Roncesvalles Ave
+roncesvalles-restaurants-12,Café Saul,restaurants,cafe,small,roncesvalles,43.64316,-79.44767,135 Roncesvalles Ave
+roncesvalles-restaurants-13,Slow Kettle,restaurants,cafe,small,roncesvalles,43.65641,-79.45125,1515 Bloor St W
+roncesvalles-restaurants-14,Roncesvalles and Marion Bakehouse,restaurants,bakery-cafe,small,roncesvalles,43.64135,-79.44697,75 Roncesvalles Ave
+roncesvalles-restaurants-15,Saltbox Seafood,restaurants,restaurant,small,roncesvalles,43.63954,-79.44276,1644 Queen St W
+roncesvalles-restaurants-16,Lamplight Coffee,restaurants,cafe,small,roncesvalles,43.65071,-79.45059,393 Roncesvalles Ave
+roncesvalles-restaurants-17,Blue Thermos,restaurants,cafe,small,roncesvalles,43.63935,-79.44618,15 Roncesvalles Ave
+roncesvalles-restaurants-18,Fresh Cut Fries,restaurants,takeout,small,roncesvalles,43.65038,-79.45016,11 Neepawa Ave
+roncesvalles-fitness-1,Weekend Warrior Studio,fitness,studio,small,roncesvalles,43.64155,-79.43274,1364 Queen St W
+roncesvalles-fitness-2,Mak Taekwondo,fitness,martial-arts,small,roncesvalles,43.64268,-79.44192,79 Sorauren Ave
+roncesvalles-fitness-3,Tall Posture Pilates,fitness,studio,small,roncesvalles,43.65329,-79.45033,2166 Dundas St W
+roncesvalles-fitness-4,Clean Technique Karate,fitness,martial-arts,small,roncesvalles,43.65232,-79.45119,435 Roncesvalles Ave
+roncesvalles-clinics-1,Stefaniuk Physiotherapy,clinics,physio,small,roncesvalles,43.641,-79.44678,147 Marion St
+roncesvalles-clinics-2,Salon Krystyna,clinics,salon,small,roncesvalles,43.64219,-79.42954,1264 Queen St W
+roncesvalles-clinics-3,Majewski Barbers,clinics,barber,small,roncesvalles,43.63977,-79.44216,1 Callender St
+roncesvalles-clinics-4,Good Lens Optometry,clinics,optical,small,roncesvalles,43.64204,-79.43029,1294 Queen St W
+roncesvalles-laundry-1,Roncesvalles Dry Cleaning,laundry,dry-cleaner,small,roncesvalles,43.6424,-79.44737,111 Roncesvalles Ave
+roncesvalles-laundry-2,Spotless Sleeve Cleaners,laundry,dry-cleaner,small,roncesvalles,43.64015,-79.43968,1544 Queen St W
+roncesvalles-laundry-3,Kaminski Custom Tailors,laundry,tailor,small,roncesvalles,43.64589,-79.44872,223 Roncesvalles Ave
+roncesvalles-pharmacy-1,Zaidi Pharmacy,pharmacy,pharmacy,small,roncesvalles,43.63892,-79.446,3 Roncesvalles Ave
+roncesvalles-pharmacy-2,Roncesvalles Avenue Drug Mart,pharmacy,pharmacy,small,roncesvalles,43.64626,-79.44886,231 Roncesvalles Ave
+roncesvalles-childcare-1,Roncesvalles Child Care Centre,childcare,daycare,small,roncesvalles,43.64565,-79.44862,215 Roncesvalles Ave
+roncesvalles-childcare-2,Primary Colours Preschool,childcare,preschool,small,roncesvalles,43.6498,-79.44468,363 Sorauren Ave
+little-portugal-groceries-1,Pennyweight Pantry,groceries,small-grocer,small,little-portugal,43.64953,-79.43173,1493 Dundas St W
+little-portugal-groceries-2,Mercearia Beira Alta,groceries,small-grocer,medium,little-portugal,43.64979,-79.43587,1625 Dundas St W
+little-portugal-groceries-3,La Despensa de Gladys,groceries,small-grocer,small,little-portugal,43.64973,-79.43498,1595 Dundas St W
+little-portugal-groceries-4,Quintal Fruit Market,groceries,greengrocer,small,little-portugal,43.6494,-79.42734,1353 Dundas St W
+little-portugal-groceries-5,Whistling Kettle Foods,groceries,small-grocer,small,little-portugal,43.64307,-79.42519,1164 Queen St W
+little-portugal-groceries-6,Supermercado Beira Mar,groceries,supermarket,medium,little-portugal,43.64955,-79.43202,1503 Dundas St W
+little-portugal-groceries-7,Ossington Foods,groceries,supermarket,medium,little-portugal,43.64976,-79.43155,1488 Dundas St W
+little-portugal-restaurants-1,Dundas and Dovercourt Bakehouse,restaurants,bakery-cafe,small,little-portugal,43.64935,-79.42565,1299 Dundas St W
+little-portugal-restaurants-2,Bifanas do Zé,restaurants,takeout,small,little-portugal,43.64957,-79.42539,1282 Dundas St W
+little-portugal-restaurants-3,Dundas and Brock Coffee,restaurants,cafe,small,little-portugal,43.64988,-79.43718,1671 Dundas St W
+little-portugal-restaurants-4,Café Porto Covo,restaurants,cafe,small,little-portugal,43.64945,-79.42911,1407 Dundas St W
+little-portugal-restaurants-5,O Forno do Bairro,restaurants,restaurant,medium,little-portugal,43.64946,-79.42954,1415 Dundas St W
+little-portugal-restaurants-6,Churrasqueira Lagoa Azul,restaurants,restaurant,small,little-portugal,43.64967,-79.42867,1404 Dundas St W
+little-portugal-restaurants-7,Wren Coffee Bar,restaurants,cafe,small,little-portugal,43.65295,-79.42874,1013 College St
+little-portugal-restaurants-8,Adega Santa Luzia,restaurants,restaurant,small,little-portugal,43.64609,-79.43401,143 Brock Ave
+little-portugal-restaurants-9,Pico Grill,restaurants,restaurant,medium,little-portugal,43.65256,-79.4318,1083 College St
+little-portugal-restaurants-10,Ossington Sushi,restaurants,restaurant,medium,little-portugal,43.65276,-79.43039,1047 College St
+little-portugal-fitness-1,Forty Five Minutes,fitness,studio,small,little-portugal,43.64262,-79.42739,1222 Queen St W
+little-portugal-fitness-2,Queen West Yoga,fitness,studio,small,little-portugal,43.64288,-79.42459,1149 Queen St W
+little-portugal-fitness-3,Pulse and Plank,fitness,studio,small,little-portugal,43.65229,-79.43332,1119 College St
+little-portugal-clinics-1,Boyko Chiropractic,clinics,physio,small,little-portugal,43.65276,-79.43069,1053 College St
+little-portugal-clinics-2,Dundas West Chiropractic,clinics,physio,small,little-portugal,43.64966,-79.42834,1396 Dundas St W
+little-portugal-clinics-3,Salon Rosario,clinics,salon,small,little-portugal,43.64961,-79.42652,1324 Dundas St W
+little-portugal-clinics-4,Ossington Barbershop,clinics,barber,small,little-portugal,43.64963,-79.4333,1541 Dundas St W
+little-portugal-clinics-5,Dundas West Optometry,clinics,optical,small,little-portugal,43.64958,-79.43249,1517 Dundas St W
+little-portugal-laundry-1,Wash Day Laundromat,laundry,laundromat,medium,little-portugal,43.64971,-79.4302,1446 Dundas St W
+little-portugal-laundry-2,Ready by Five Cleaners,laundry,dry-cleaner,small,little-portugal,43.6427,-79.42698,1210 Queen St W
+little-portugal-laundry-3,Cárdenas Cleaners,laundry,dry-cleaner,small,little-portugal,43.64939,-79.4315,628 Dufferin St
+little-portugal-pharmacy-1,College Street Drug Mart,pharmacy,pharmacy,small,little-portugal,43.65271,-79.4299,1041 College St
+little-portugal-pharmacy-2,Resendes Pharmacy,pharmacy,pharmacy,small,little-portugal,43.64981,-79.43623,1639 Dundas St W
+little-portugal-childcare-1,Outdoor Nursery School,childcare,preschool,small,little-portugal,43.65242,-79.43269,1111 College St
+little-portugal-childcare-2,Escola Magalhães Saturday School,childcare,after-school,medium,little-portugal,43.64367,-79.42258,108 Dovercourt Rd
+dufferin-grove-groceries-1,Bus Stop Convenience,groceries,convenience,small,dufferin-grove,43.65294,-79.43147,1076 College St
+dufferin-grove-groceries-2,Dovercourt Road Food Market,groceries,small-grocer,medium,dufferin-grove,43.66093,-79.42943,746 Dovercourt Rd
+dufferin-grove-groceries-3,Mercearia Santo Cristo,groceries,small-grocer,small,dufferin-grove,43.65901,-79.43881,1183 Bloor St W
+dufferin-grove-groceries-4,Peixaria Mar Alto,groceries,specialty-food,small,dufferin-grove,43.65839,-79.4418,1265 Bloor St W
+dufferin-grove-groceries-5,Dufferin Grove Convenience,groceries,convenience,small,dufferin-grove,43.65955,-79.4361,1137 Bloor St W
+dufferin-grove-groceries-6,Ice Cold Convenience,groceries,convenience,small,dufferin-grove,43.65006,-79.43634,1626 Dundas St W
+dufferin-grove-groceries-7,Radish and Rhubarb,groceries,greengrocer,small,dufferin-grove,43.65038,-79.4408,1762 Dundas St W
+dufferin-grove-groceries-8,Penny Candy Variety,groceries,convenience,small,dufferin-grove,43.6535,-79.42764,966 College St
+dufferin-grove-restaurants-1,Shiro House,restaurants,restaurant,medium,dufferin-grove,43.65919,-79.43788,1165 Bloor St W
+dufferin-grove-restaurants-2,Teff House,restaurants,restaurant,medium,dufferin-grove,43.65325,-79.42885,998 College St
+dufferin-grove-restaurants-3,Bake Oven in the Park,restaurants,bakery-cafe,small,dufferin-grove,43.65818,-79.43447,951 Dufferin St
+dufferin-grove-restaurants-4,Piri Piri Counter,restaurants,takeout,small,dufferin-grove,43.65771,-79.42817,598 Dovercourt Rd
+dufferin-grove-restaurants-5,Churrasqueira Dom Dinis,restaurants,restaurant,small,dufferin-grove,43.66025,-79.43287,1071 Bloor St W
+dufferin-grove-fitness-1,Overhang Climbing,fitness,recreation,medium,dufferin-grove,43.65025,-79.43921,1728 Dundas St W
+dufferin-grove-clinics-1,Dufferin Grove Sports Medicine,clinics,physio,small,dufferin-grove,43.65253,-79.43336,1128 College St
+dufferin-grove-clinics-2,Neat Neck Barbers,clinics,barber,small,dufferin-grove,43.65071,-79.44065,1302 College St
+dufferin-grove-clinics-3,Ximena Hair and Nails,clinics,salon,small,dufferin-grove,43.65008,-79.43671,1632 Dundas St W
+dufferin-grove-clinics-4,Velvet Comb,clinics,salon,small,dufferin-grove,43.65934,-79.43714,1151 Bloor St W
+dufferin-grove-clinics-5,Serpa Optical,clinics,optical,small,dufferin-grove,43.65165,-79.43657,1213 College St
+dufferin-grove-clinics-6,Moura Chiropractic,clinics,physio,small,dufferin-grove,43.65857,-79.44099,1235 Bloor St W
+dufferin-grove-clinics-7,College Street Beauty Bar,clinics,salon,small,dufferin-grove,43.65188,-79.43662,1206 College St
+dufferin-grove-laundry-1,Rubber Duck Laundromat,laundry,laundromat,small,dufferin-grove,43.65737,-79.44668,1369 Bloor St W
+dufferin-grove-laundry-2,Old Fridge Appliance Repair,laundry,repair,medium,dufferin-grove,43.65117,-79.43895,1259 College St
+dufferin-grove-laundry-3,Nakshi Alterations,laundry,tailor,small,dufferin-grove,43.65303,-79.43096,1064 College St
+dufferin-grove-pharmacy-1,Dela Cruz Family Pharmacy,pharmacy,pharmacy,medium,dufferin-grove,43.65993,-79.43432,1119 Bloor St W
+dufferin-grove-childcare-1,Sunflower Room Early Learning,childcare,daycare,small,dufferin-grove,43.65304,-79.43019,1048 College St
+dufferin-grove-childcare-2,Dufferin Grove Nursery School,childcare,preschool,small,dufferin-grove,43.65907,-79.43525,980 Dufferin St
+dovercourt-village-groceries-1,Praça Nova Supermarket,groceries,supermarket,large,dovercourt-village,43.66013,-79.43485,1114 Bloor St W
+dovercourt-village-groceries-2,Tienda Los Andes,groceries,small-grocer,medium,dovercourt-village,43.66843,-79.43204,1047 Dovercourt Rd
+dovercourt-village-groceries-3,Picnic Basket Provisions,groceries,small-grocer,medium,dovercourt-village,43.66505,-79.43099,892 Dovercourt Rd
+dovercourt-village-restaurants-1,Plumb Line Coffee,restaurants,cafe,small,dovercourt-village,43.66208,-79.42595,898 Bloor St W
+dovercourt-village-restaurants-2,Alfama Table,restaurants,restaurant,small,dovercourt-village,43.66134,-79.42928,974 Bloor St W
+dovercourt-village-restaurants-3,Taberna do Norte,restaurants,bar,medium,dovercourt-village,43.66275,-79.4229,816 Bloor St W
+dovercourt-village-restaurants-4,Cataplana Kitchen,restaurants,restaurant,medium,dovercourt-village,43.66257,-79.42371,840 Bloor St W
+dovercourt-village-restaurants-5,Clothesline Coffee,restaurants,cafe,small,dovercourt-village,43.66453,-79.43043,883 Dovercourt Rd
+dovercourt-village-restaurants-6,The Slow Dance,restaurants,bar,medium,dovercourt-village,43.66299,-79.42181,796 Bloor St W
+dovercourt-village-fitness-1,Yoga with Doris,fitness,studio,small,dovercourt-village,43.66746,-79.43164,1003 Dovercourt Rd
+dovercourt-village-fitness-2,Third Degree Karate,fitness,martial-arts,small,dovercourt-village,43.667,-79.43145,983 Dovercourt Rd
+dovercourt-village-fitness-3,Correia Karate,fitness,martial-arts,small,dovercourt-village,43.66219,-79.42546,884 Bloor St W
+dovercourt-village-fitness-4,Dovercourt Barre,fitness,studio,small,dovercourt-village,43.6642,-79.43029,867 Dovercourt Rd
+dovercourt-village-fitness-5,Wall of Windows Yoga,fitness,studio,small,dovercourt-village,43.66417,-79.43061,850 Dovercourt Rd
+dovercourt-village-clinics-1,Gutiérrez and Sivapalan Dental,clinics,dental,medium,dovercourt-village,43.6617,-79.42827,208 Delaware Ave
+dovercourt-village-clinics-2,Paredes Chiropractic,clinics,physio,small,dovercourt-village,43.66489,-79.43058,897 Dovercourt Rd
+dovercourt-village-clinics-3,Geary Hair Studio,clinics,salon,small,dovercourt-village,43.66676,-79.43169,976 Dovercourt Rd
+dovercourt-village-laundry-1,Barros Appliance Repair,laundry,repair,medium,dovercourt-village,43.6688,-79.4322,1063 Dovercourt Rd
+dovercourt-village-laundry-2,Dovercourt Coin Wash,laundry,laundromat,small,dovercourt-village,43.66579,-79.4313,926 Dovercourt Rd
+dovercourt-village-laundry-3,Raposo Cleaners,laundry,dry-cleaner,small,dovercourt-village,43.6664,-79.43155,958 Dovercourt Rd
+dovercourt-village-pharmacy-1,Bloor Street West Village Pharmacy,pharmacy,pharmacy,medium,dovercourt-village,43.66178,-79.42733,930 Bloor St W
+dovercourt-village-pharmacy-2,Arnica Pharmacy,pharmacy,pharmacy,small,dovercourt-village,43.66229,-79.42502,874 Bloor St W
+dovercourt-village-pharmacy-3,Dovercourt Pharmacy,pharmacy,pharmacy,small,dovercourt-village,43.66063,-79.43261,1056 Bloor St W
+dovercourt-village-childcare-1,Busy Fingers Early Learning,childcare,daycare,small,dovercourt-village,43.6648,-79.43088,880 Dovercourt Rd
+dovercourt-village-childcare-2,Cooperative Nursery School on the Park,childcare,preschool,small,dovercourt-village,43.66336,-79.43028,820 Dovercourt Rd
+wallace-emerson-groceries-1,The Weekday Grocer,groceries,supermarket,large,wallace-emerson,43.6644,-79.45665,1655 Dupont St
+wallace-emerson-groceries-2,Daily Basket Foods,groceries,supermarket,medium,wallace-emerson,43.65951,-79.43787,1190 Bloor St W
+wallace-emerson-groceries-3,Mercado Atlântida,groceries,supermarket,medium,wallace-emerson,43.6594,-79.43844,1204 Bloor St W
+wallace-emerson-restaurants-1,Fork in the Road,restaurants,restaurant,small,wallace-emerson,43.65863,-79.44214,1294 Bloor St W
+wallace-emerson-restaurants-2,Pelau Pot,restaurants,restaurant,small,wallace-emerson,43.65983,-79.43628,1140 Bloor St W
+wallace-emerson-restaurants-3,Bar Marinheiro,restaurants,bar,medium,wallace-emerson,43.66865,-79.43992,1176 Dupont St
+wallace-emerson-restaurants-4,Mughlai Paratha Counter,restaurants,takeout,small,wallace-emerson,43.6623,-79.44415,813 Lansdowne Ave
+wallace-emerson-restaurants-5,El Comal Azul,restaurants,restaurant,large,wallace-emerson,43.6712,-79.43998,1423 Dufferin St
+wallace-emerson-restaurants-6,Bacalhau & Batata,restaurants,restaurant,small,wallace-emerson,43.65803,-79.44501,1360 Bloor St W
+wallace-emerson-restaurants-7,Asados La Finca,restaurants,restaurant,small,wallace-emerson,43.66825,-79.44043,1189 Dupont St
+wallace-emerson-restaurants-8,Taberna Rua Direita,restaurants,restaurant,medium,wallace-emerson,43.66335,-79.44528,694 Lansdowne Ave
+wallace-emerson-fitness-1,Bloor West Dance Centre,fitness,studio,small,wallace-emerson,43.6597,-79.43692,1166 Bloor St W
+wallace-emerson-fitness-2,Bloordale Dance Centre,fitness,studio,small,wallace-emerson,43.65868,-79.44266,681 Lansdowne Ave
+wallace-emerson-fitness-3,Long Spine Pilates,fitness,studio,small,wallace-emerson,43.65889,-79.44096,1268 Bloor St W
+wallace-emerson-fitness-4,Laleh Pilates,fitness,studio,small,wallace-emerson,43.65857,-79.44243,1302 Bloor St W
+wallace-emerson-fitness-5,Wallace Emerson Barre,fitness,studio,small,wallace-emerson,43.65896,-79.44309,536 Lansdowne Ave
+wallace-emerson-fitness-6,Bloordale Barre,fitness,studio,small,wallace-emerson,43.65909,-79.43999,1244 Bloor St W
+wallace-emerson-clinics-1,Wallace Emerson Family Practice,clinics,medical,medium,wallace-emerson,43.66217,-79.44442,652 Lansdowne Ave
+wallace-emerson-clinics-2,Gutiérrez Sports Rehab,clinics,physio,small,wallace-emerson,43.65897,-79.44061,1258 Bloor St W
+wallace-emerson-clinics-3,Bifocal Brothers,clinics,optical,small,wallace-emerson,43.65937,-79.44874,82 Symington Ave
+wallace-emerson-laundry-1,Rafiq's Laundromat,laundry,laundromat,medium,wallace-emerson,43.66901,-79.44752,1054 Lansdowne Ave
+wallace-emerson-laundry-2,Resendes & Sons Cleaners,laundry,dry-cleaner,small,wallace-emerson,43.65742,-79.44788,1424 Bloor St W
+wallace-emerson-pharmacy-1,Chaudhry Drug Mart,pharmacy,pharmacy,small,wallace-emerson,43.66082,-79.44351,759 Lansdowne Ave
+wallace-emerson-pharmacy-2,Get Well Pharmacy,pharmacy,pharmacy,medium,wallace-emerson,43.66439,-79.43749,1178 Dufferin St
+wallace-emerson-pharmacy-3,Bloordale Village Pharmacy,pharmacy,pharmacy,small,wallace-emerson,43.6596,-79.43741,1176 Bloor St W
+wallace-emerson-pharmacy-4,Lansdowne Compounding Pharmacy,pharmacy,pharmacy,small,wallace-emerson,43.66128,-79.44369,775 Lansdowne Ave
+wallace-emerson-childcare-1,Wallace Emerson Child Care Centre,childcare,daycare,small,wallace-emerson,43.6711,-79.45034,1663 Davenport Rd
+wallace-emerson-childcare-2,Bloor West Day Nursery,childcare,daycare,medium,wallace-emerson,43.65825,-79.44389,1342 Bloor St W
+wallace-emerson-childcare-3,Sandbox Early Learning,childcare,daycare,small,wallace-emerson,43.65809,-79.44472,1356 Bloor St W
+wallace-emerson-childcare-4,Pumpkin Patch Child Care,childcare,daycare,small,wallace-emerson,43.6654,-79.452,1525 Dupont St
+the-junction-groceries-1,Plenty Foods,groceries,supermarket,medium,the-junction,43.66023,-79.47979,516 Annette St
+the-junction-groceries-2,Freight Shed Provisions,groceries,small-grocer,small,the-junction,43.67699,-79.47128,187 Weston Rd
+the-junction-restaurants-1,Switchman's Coffee,restaurants,cafe,small,the-junction,43.66528,-79.46344,2823 Dundas St W
+the-junction-restaurants-2,Railpath Espresso,restaurants,cafe,small,the-junction,43.66535,-79.47183,3073 Dundas St W
+the-junction-restaurants-3,Brakeman's Diner,restaurants,restaurant,small,the-junction,43.66527,-79.4661,2901 Dundas St W
+the-junction-restaurants-4,Roundhouse Kitchen,restaurants,restaurant,medium,the-junction,43.66563,-79.47015,3024 Dundas St W
+the-junction-restaurants-5,Caboose Bakery,restaurants,bakery-cafe,small,the-junction,43.66534,-79.47122,3065 Dundas St W
+the-junction-restaurants-6,Level Crossing Tavern,restaurants,bar,medium,the-junction,43.6625,-79.46354,282 Keele St
+the-junction-fitness-1,Tenth Round Boxing,fitness,martial-arts,small,the-junction,43.66588,-79.46496,390 Keele St
+the-junction-fitness-2,Heel Hook Grappling,fitness,martial-arts,small,the-junction,43.66528,-79.46665,2913 Dundas St W
+the-junction-clinics-1,West Toronto Optical,clinics,optical,small,the-junction,43.66598,-79.46456,395 Keele St
+the-junction-clinics-2,Weisz Chiropractic,clinics,physio,small,the-junction,43.66525,-79.46465,2861 Dundas St W
+the-junction-laundry-1,Coal and Leather Shoe Repair,laundry,repair,medium,the-junction,43.6654,-79.47813,3243 Dundas St W
+the-junction-childcare-1,Little Red Engine Child Care,childcare,daycare,medium,the-junction,43.67778,-79.47231,239 Weston Rd
+the-junction-childcare-2,Junction Children's Centre,childcare,daycare,small,the-junction,43.66559,-79.46695,2922 Dundas St W
+high-park-groceries-1,Sugar Bush Candy Kitchen,groceries,specialty-food,small,high-park,43.65516,-79.45878,1728 Bloor St W
+high-park-groceries-2,Vistula Foods,groceries,small-grocer,small,high-park,43.65139,-79.47435,2169 Bloor St W
+high-park-groceries-3,Two Pears Fruit Market,groceries,greengrocer,small,high-park,43.63874,-79.44722,14 The Queensway
+high-park-groceries-4,Bloor Street West Fruit and Flowers,groceries,greengrocer,small,high-park,43.65605,-79.45299,1547 Bloor St W
+high-park-groceries-5,Lakeside Provision Market,groceries,supermarket,medium,high-park,43.64956,-79.48271,2393 Bloor St W
+high-park-groceries-6,Horseradish Deli,groceries,specialty-food,small,high-park,43.65543,-79.45747,1668 Bloor St W
+high-park-groceries-7,Lam Foods,groceries,supermarket,large,high-park,43.65525,-79.45831,1690 Bloor St W
+high-park-groceries-8,The Lentil Jar,groceries,small-grocer,medium,high-park,43.65508,-79.45912,1734 Bloor St W
+high-park-groceries-9,Tsampa Food Shop,groceries,small-grocer,medium,high-park,43.6489,-79.48535,2456 Bloor St W
+high-park-restaurants-1,Kawa & Szarlotka,restaurants,cafe,medium,high-park,43.65022,-79.45074,362 Roncesvalles Ave
+high-park-restaurants-2,Holubtsi Table,restaurants,restaurant,small,high-park,43.64915,-79.45032,304 Roncesvalles Ave
+high-park-restaurants-3,Krystyna's Place,restaurants,restaurant,small,high-park,43.64617,-79.44916,246 Roncesvalles Ave
+high-park-restaurants-4,Janek & Co. Coffee,restaurants,cafe,small,high-park,43.65616,-79.45258,2331 Dundas St W
+high-park-restaurants-5,Raccoon Coffee Roasters,restaurants,cafe,small,high-park,43.655,-79.45946,1740 Bloor St W
+high-park-restaurants-6,Bloor Street West Pizzeria,restaurants,restaurant,small,high-park,43.65032,-79.47929,2305 Bloor St W
+high-park-restaurants-7,Gimbap on Yonge,restaurants,takeout,small,high-park,43.64951,-79.45046,310 Roncesvalles Ave
+high-park-restaurants-8,Borscht Bowl,restaurants,restaurant,medium,high-park,43.65095,-79.45102,394 Roncesvalles Ave
+high-park-restaurants-9,Two Pots Kitchen,restaurants,restaurant,small,high-park,43.65085,-79.47685,2235 Bloor St W
+high-park-restaurants-10,Goldenrod Coffee,restaurants,cafe,medium,high-park,43.65632,-79.45322,1556 Bloor St W
+high-park-restaurants-11,Cherry Blossom Weekend Coffee,restaurants,cafe,medium,high-park,43.65587,-79.45535,1608 Bloor St W
+high-park-restaurants-12,Doenjang House,restaurants,restaurant,small,high-park,43.65506,-79.45993,15 Keele St
+high-park-restaurants-13,Kolach Bakery,restaurants,bakery-cafe,small,high-park,43.64729,-79.44959,272 Roncesvalles Ave
+high-park-restaurants-14,High Park Sandwich Shop,restaurants,takeout,small,high-park,43.65531,-79.45804,1684 Bloor St W
+high-park-restaurants-15,Pierogi Window,restaurants,takeout,small,high-park,43.64795,-79.48609,2487 Bloor St W
+high-park-restaurants-16,Piekarnia Klosy,restaurants,bakery-cafe,small,high-park,43.65263,-79.45163,456 Roncesvalles Ave
+high-park-restaurants-17,Momo on King,restaurants,takeout,small,high-park,43.65549,-79.45566,1631 Bloor St W
+high-park-restaurants-18,Tea Cake Room,restaurants,bakery-cafe,small,high-park,43.64554,-79.44892,240 Roncesvalles Ave
+high-park-restaurants-19,Twelve Momo,restaurants,takeout,small,high-park,43.65478,-79.45904,1711 Bloor St W
+high-park-restaurants-20,Party Size Pizza,restaurants,takeout,small,high-park,43.64203,-79.48023,164 South Kingsway
+high-park-restaurants-21,Two Twenty Two,restaurants,restaurant,small,high-park,43.64463,-79.44857,222 Roncesvalles Ave
+high-park-restaurants-22,High Park Fish and Chips,restaurants,takeout,small,high-park,43.66112,-79.46481,203 Humberside Ave
+high-park-restaurants-23,Keele Tavern,restaurants,bar,medium,high-park,43.65095,-79.47642,2225 Bloor St W
+high-park-fitness-1,Keele Dance Centre,fitness,studio,small,high-park,43.65923,-79.45319,2446 Dundas St W
+high-park-fitness-2,Roncesvalles Avenue Racquet Club,fitness,recreation,medium,high-park,43.6426,-79.44778,112 Roncesvalles Ave
+high-park-clinics-1,Bloor Street West Physio,clinics,physio,small,high-park,43.64863,-79.48565,2462 Bloor St W
+high-park-clinics-2,The Colour Room,clinics,salon,small,high-park,43.65321,-79.46753,1956 Bloor St W
+high-park-clinics-3,Roncesvalles Medical Centre,clinics,medical,medium,high-park,43.63941,-79.44654,16 Roncesvalles Ave
+high-park-clinics-4,Hair by Committee,clinics,salon,small,high-park,43.65065,-79.4778,2259 Bloor St W
+high-park-clinics-5,Reid Physiotherapy,clinics,physio,small,high-park,43.63972,-79.44666,26 Roncesvalles Ave
+high-park-clinics-6,Windermere Chiropractic,clinics,physio,small,high-park,43.64853,-79.47965,333 Windermere Ave
+high-park-clinics-7,Seoul Vision Eyewear,clinics,optical,small,high-park,43.65145,-79.47549,2198 Bloor St W
+high-park-clinics-8,High Park Family Practice,clinics,medical,medium,high-park,43.65594,-79.45355,1555 Bloor St W
+high-park-laundry-1,Hong Cleaners,laundry,dry-cleaner,small,high-park,43.64992,-79.48107,2345 Bloor St W
+high-park-laundry-2,Cotton Cycle,laundry,laundromat,medium,high-park,43.65056,-79.47821,2269 Bloor St W
+high-park-laundry-3,Jin's Dry Cleaning,laundry,dry-cleaner,small,high-park,43.64852,-79.45008,292 Roncesvalles Ave
+high-park-laundry-4,Wool and Silk Cleaners,laundry,dry-cleaner,small,high-park,43.64972,-79.482,2377 Bloor St W
+high-park-laundry-5,Inseam Tailoring,laundry,tailor,small,high-park,43.65584,-79.45401,1573 Bloor St W
+high-park-laundry-6,Fluff Cycle Laundry,laundry,laundromat,small,high-park,43.65624,-79.45363,1564 Bloor St W
+high-park-laundry-7,Gentle Spin Laundry,laundry,laundromat,small,high-park,43.65105,-79.47593,2213 Bloor St W
+high-park-laundry-8,Dundas West Watch and Jewellery Repair,laundry,repair,medium,high-park,43.65561,-79.45245,2303 Dundas St W
+high-park-pharmacy-1,Chung Drug Mart,pharmacy,pharmacy,medium,high-park,43.65504,-79.45776,1695 Bloor St W
+high-park-pharmacy-2,Jankowski & Ueda Pharmacy,pharmacy,pharmacy,small,high-park,43.64128,-79.44727,74 Roncesvalles Ave
+high-park-pharmacy-3,Harbour Light Pharmacy,pharmacy,pharmacy,small,high-park,43.65165,-79.45129,416 Roncesvalles Ave
+high-park-pharmacy-4,Keele Drug Mart,pharmacy,pharmacy,small,high-park,43.65558,-79.45671,1642 Bloor St W
+high-park-pharmacy-5,Family First Pharmacy,pharmacy,pharmacy,small,high-park,43.65154,-79.47367,2139 Bloor St W
+high-park-childcare-1,Grenadier Pond Child Care,childcare,daycare,small,high-park,43.66079,-79.46281,242 Keele St
+high-park-childcare-2,Violin Case Music School,childcare,after-school,medium,high-park,43.65293,-79.47031,36 Clendenan Ave
+high-park-childcare-3,Circle Time Preschool,childcare,preschool,small,high-park,43.65168,-79.47448,2184 Bloor St W
+high-park-childcare-4,Little Mountain Early Learning,childcare,daycare,medium,high-park,43.64259,-79.4501,144 Sunnyside Ave
+bloor-west-village-groceries-1,Mr. Sun Convenience,groceries,convenience,small,bloor-west-village,43.65835,-79.48822,1 Baby Point Rd
+bloor-west-village-groceries-2,Vesna Foods,groceries,small-grocer,small,bloor-west-village,43.65589,-79.48737,278 Jane St
+bloor-west-village-groceries-3,Jane Grocery,groceries,small-grocer,small,bloor-west-village,43.65311,-79.48625,146 Jane St
+bloor-west-village-groceries-4,Runnymede Fresh Market,groceries,supermarket,large,bloor-west-village,43.6495,-79.48476,12 Jane St
+bloor-west-village-groceries-5,The Night Grocer,groceries,small-grocer,small,bloor-west-village,43.6655,-79.48944,3511 Dundas St W
+bloor-west-village-groceries-6,Lysenko & Sons Foods,groceries,supermarket,medium,bloor-west-village,43.65882,-79.4851,697 Annette St
+bloor-west-village-groceries-7,Garden Gate Foods,groceries,supermarket,medium,bloor-west-village,43.65064,-79.4793,2300 Bloor St W
+bloor-west-village-restaurants-1,Ferry Dock Espresso,restaurants,cafe,small,bloor-west-village,43.65631,-79.48754,302 Jane St
+bloor-west-village-restaurants-2,Lviv Courtyard Coffee,restaurants,cafe,small,bloor-west-village,43.65983,-79.48166,588 Annette St
+bloor-west-village-restaurants-3,Idalina's Pizza,restaurants,takeout,small,bloor-west-village,43.65763,-79.48809,376 Jane St
+bloor-west-village-restaurants-4,Postmark Café,restaurants,cafe,small,bloor-west-village,43.64977,-79.48317,2406 Bloor St W
+bloor-west-village-restaurants-5,Makowiec Bakery,restaurants,bakery-cafe,small,bloor-west-village,43.64987,-79.48272,2392 Bloor St W
+bloor-west-village-restaurants-6,Pickled Beet Kitchen,restaurants,restaurant,medium,bloor-west-village,43.64952,-79.48428,2434 Bloor St W
+bloor-west-village-restaurants-7,Varenyky House,restaurants,restaurant,small,bloor-west-village,43.65103,-79.47749,2252 Bloor St W
+bloor-west-village-restaurants-8,Nid's Fish and Chips,restaurants,takeout,small,bloor-west-village,43.65553,-79.48723,264 Jane St
+bloor-west-village-restaurants-9,Miss Agnes Tea Room,restaurants,cafe,small,bloor-west-village,43.65882,-79.48858,424 Jane St
+bloor-west-village-restaurants-10,Medivnyk Bakery,restaurants,bakery-cafe,small,bloor-west-village,43.65517,-79.48708,242 Jane St
+bloor-west-village-restaurants-11,Jane Sandwich Shop,restaurants,takeout,small,bloor-west-village,43.65693,-79.4878,318 Jane St
+bloor-west-village-fitness-1,Capoeira Roda Viva,fitness,martial-arts,small,bloor-west-village,43.66285,-79.4898,517 Jane St
+bloor-west-village-fitness-2,Annette Jiu-Jitsu,fitness,martial-arts,small,bloor-west-village,43.65832,-79.48733,773 Annette St
+bloor-west-village-fitness-3,Bloor West Barre,fitness,studio,small,bloor-west-village,43.6502,-79.48123,2350 Bloor St W
+bloor-west-village-fitness-4,Boiler House Cycle,fitness,studio,small,bloor-west-village,43.65931,-79.48817,46 Montye Ave
+bloor-west-village-fitness-5,Kobayashi Jiu-Jitsu,fitness,martial-arts,small,bloor-west-village,43.65837,-79.48795,401 Jane St
+bloor-west-village-fitness-6,Low Lunge Yoga,fitness,studio,small,bloor-west-village,43.65867,-79.48807,409 Jane St
+bloor-west-village-clinics-1,Runnymede Nails,clinics,salon,small,bloor-west-village,43.65603,-79.48699,265 Jane St
+bloor-west-village-clinics-2,Pin Curl Salon,clinics,salon,small,bloor-west-village,43.65082,-79.47848,2276 Bloor St W
+bloor-west-village-clinics-3,Runnymede Chiropractic,clinics,physio,small,bloor-west-village,43.65902,-79.48822,421 Jane St
+bloor-west-village-clinics-4,Neves Pediatrics,clinics,medical,large,bloor-west-village,43.65675,-79.48728,319 Jane St
+bloor-west-village-clinics-5,Honey Blonde Hair Studio,clinics,salon,small,bloor-west-village,43.657,-79.48738,331 Jane St
+bloor-west-village-laundry-1,Bloor West Phone Repair,laundry,repair,medium,bloor-west-village,43.65772,-79.48768,375 Jane St
+bloor-west-village-pharmacy-1,Alder & Finch Pharmacy Jane,pharmacy,pharmacy,small,bloor-west-village,43.65412,-79.48665,204 Jane St
+bloor-west-village-childcare-1,Bloor West Children's Centre,childcare,daycare,small,bloor-west-village,43.65001,-79.48213,2374 Bloor St W
+bloor-west-village-childcare-2,Polka Dot Child Care,childcare,daycare,medium,bloor-west-village,43.64931,-79.48487,2446 Bloor St W
+bloor-west-village-childcare-3,Drum Kit Music School,childcare,after-school,medium,bloor-west-village,43.65867,-79.48687,744 Annette St
+corso-italia-groceries-1,Dufferin and St. Clair Food Mart,groceries,supermarket,medium,corso-italia,43.67772,-79.44337,1181 St Clair Ave W
+corso-italia-groceries-2,Alimentari Da Franca,groceries,small-grocer,small,corso-italia,43.67818,-79.44276,1160 St Clair Ave W
+corso-italia-groceries-3,Mercato Adriatico,groceries,supermarket,medium,corso-italia,43.67583,-79.4533,1476 St Clair Ave W
+corso-italia-groceries-4,Honest Cut Meats,groceries,specialty-food,small,corso-italia,43.67635,-79.44965,1335 St Clair Ave W
+corso-italia-groceries-5,Paper Bag Grocery,groceries,supermarket,medium,corso-italia,43.6745,-79.45792,1667 St Clair Ave W
+corso-italia-restaurants-1,Trattoria Vecchio Mulino,restaurants,restaurant,small,corso-italia,43.67572,-79.45381,1482 St Clair Ave W
+corso-italia-restaurants-2,Pisco Room,restaurants,bar,medium,corso-italia,43.67645,-79.4492,1327 St Clair Ave W
+corso-italia-restaurants-3,Iannuzzi's Table,restaurants,restaurant,small,corso-italia,43.67751,-79.44431,1205 St Clair Ave W
+corso-italia-restaurants-4,Espresso Bar Tirreno,restaurants,cafe,medium,corso-italia,43.67861,-79.44074,1106 St Clair Ave W
+corso-italia-restaurants-5,Sabores de Viseu,restaurants,restaurant,medium,corso-italia,43.67347,-79.46262,1795 St Clair Ave W
+corso-italia-restaurants-6,Caledonia and Norman Shawarma,restaurants,takeout,small,corso-italia,43.67878,-79.45603,121 Caledonia Rd
+corso-italia-restaurants-7,Pupusas al Paso,restaurants,takeout,small,corso-italia,43.6737,-79.4616,1777 St Clair Ave W
+corso-italia-restaurants-8,Caffè Quarto di Finale,restaurants,cafe,small,corso-italia,43.67325,-79.4636,1801 St Clair Ave W
+corso-italia-fitness-1,Corso Italia Gymnastics,fitness,recreation,medium,corso-italia,43.67769,-79.44497,1222 St Clair Ave W
+corso-italia-fitness-2,St. Clair West Cycle Studio,fitness,studio,small,corso-italia,43.67983,-79.45682,170 Caledonia Rd
+corso-italia-fitness-3,Hip Opener,fitness,studio,small,corso-italia,43.67939,-79.43736,1000 St Clair Ave W
+corso-italia-clinics-1,Even Keel Rehab,clinics,physio,small,corso-italia,43.67741,-79.44477,1217 St Clair Ave W
+corso-italia-clinics-2,Corso Optical,clinics,optical,small,corso-italia,43.67412,-79.43694,1330 Davenport Rd
+corso-italia-clinics-3,Salone Rosa Antica,clinics,salon,small,corso-italia,43.67607,-79.45084,1355 St Clair Ave W
+corso-italia-clinics-4,St. Clair West Chiropractic,clinics,physio,small,corso-italia,43.67925,-79.43793,1024 St Clair Ave W
+corso-italia-clinics-5,Ortega Dentistry,clinics,dental,medium,corso-italia,43.67696,-79.44693,1269 St Clair Ave W
+corso-italia-laundry-1,St. Clair Avenue West Laundry,laundry,laundromat,medium,corso-italia,43.67324,-79.46511,1886 St Clair Ave W
+corso-italia-laundry-2,Hanger Room Cleaners,laundry,dry-cleaner,small,corso-italia,43.67375,-79.46283,1820 St Clair Ave W
+corso-italia-laundry-3,Calabrese Cleaners,laundry,dry-cleaner,small,corso-italia,43.67622,-79.45023,1345 St Clair Ave W
+corso-italia-pharmacy-1,Wainwright Pharmacy,pharmacy,pharmacy,large,corso-italia,43.67723,-79.44712,1272 St Clair Ave W
+corso-italia-pharmacy-2,Jeyaratnam Family Pharmacy,pharmacy,pharmacy,small,corso-italia,43.67481,-79.45798,1666 St Clair Ave W
+corso-italia-pharmacy-3,Rhee & Vu Pharmacy,pharmacy,pharmacy,small,corso-italia,43.67413,-79.4611,1766 St Clair Ave W
+corso-italia-pharmacy-4,Old Weston Road Medical Pharmacy,pharmacy,pharmacy,small,corso-italia,43.67345,-79.46283,329 Old Weston Rd
+corso-italia-pharmacy-5,Arruda & Babic Pharmacy,pharmacy,pharmacy,small,corso-italia,43.67951,-79.43683,988 St Clair Ave W
+corso-italia-childcare-1,St. Clair West Montessori,childcare,preschool,small,corso-italia,43.67405,-79.46149,1774 St Clair Ave W
+corso-italia-childcare-2,St. Clair and Laughton Children's Centre,childcare,daycare,small,corso-italia,43.6747,-79.45849,1680 St Clair Ave W
+corso-italia-childcare-3,Girassol Child Care Centre,childcare,daycare,medium,corso-italia,43.67429,-79.46032,1742 St Clair Ave W
+corso-italia-childcare-4,Little Otters Child Care,childcare,daycare,medium,corso-italia,43.67056,-79.4535,1867 Davenport Rd
+wychwood-groceries-1,Three Shelves Grocery,groceries,small-grocer,small,wychwood,43.67993,-79.43491,932 St Clair Ave W
+wychwood-groceries-2,Bayanihan Food Mart,groceries,small-grocer,small,wychwood,43.6806,-79.42545,628 Christie St
+wychwood-groceries-3,Blue Door Grocery,groceries,small-grocer,small,wychwood,43.68003,-79.43444,922 St Clair Ave W
+wychwood-groceries-4,Quick Dinner Grocer,groceries,small-grocer,medium,wychwood,43.68116,-79.42909,776 St Clair Ave W
+wychwood-groceries-5,The Pasta Drawer,groceries,specialty-food,small,wychwood,43.68148,-79.4276,736 St Clair Ave W
+wychwood-groceries-6,Tin and Twine Grocer,groceries,small-grocer,small,wychwood,43.68056,-79.43194,852 St Clair Ave W
+wychwood-groceries-7,Popsicle Variety,groceries,convenience,small,wychwood,43.68083,-79.42915,779 St Clair Ave W
+wychwood-restaurants-1,Abena's Place,restaurants,restaurant,small,wychwood,43.68247,-79.42257,584 St Clair Ave W
+wychwood-restaurants-2,Casa Ayacucho,restaurants,restaurant,small,wychwood,43.68132,-79.42686,711 St Clair Ave W
+wychwood-restaurants-3,Lumpia & Pancit,restaurants,takeout,small,wychwood,43.68233,-79.42336,624 St Clair Ave W
+wychwood-restaurants-4,Carmel Table,restaurants,restaurant,small,wychwood,43.68004,-79.43285,865 St Clair Ave W
+wychwood-fitness-1,Red Line Ride,fitness,studio,small,wychwood,43.68237,-79.42314,596 St Clair Ave W
+wychwood-fitness-2,Barefoot Studio,fitness,studio,small,wychwood,43.6816,-79.42703,720 St Clair Ave W
+wychwood-clinics-1,Cárdenas Physiotherapy,clinics,physio,small,wychwood,43.68286,-79.42058,546 St Clair Ave W
+wychwood-clinics-2,The Hair Parlour,clinics,salon,small,wychwood,43.67175,-79.43342,1141 Dovercourt Rd
+wychwood-clinics-3,Francis & Zervas Opticians,clinics,optical,small,wychwood,43.68224,-79.42211,597 St Clair Ave W
+wychwood-laundry-1,Chalk Stripe Tailors,laundry,tailor,small,wychwood,43.68174,-79.42638,704 St Clair Ave W
+wychwood-childcare-1,Hillcrest Village Cooperative Preschool,childcare,preschool,small,wychwood,43.68143,-79.42637,701 St Clair Ave W
+wychwood-childcare-2,Applesauce Child Care,childcare,daycare,small,wychwood,43.68077,-79.43096,826 St Clair Ave W
+wychwood-childcare-3,Hillcrest Village Child Care,childcare,daycare,small,wychwood,43.68028,-79.43176,837 St Clair Ave W
+wychwood-childcare-4,Jumping Beans Child Care,childcare,daycare,small,wychwood,43.68034,-79.43292,886 St Clair Ave W
+oakwood-village-groceries-1,Hello Convenience,groceries,convenience,small,oakwood-village,43.68881,-79.43916,403 Oakwood Ave
+oakwood-village-groceries-2,Marlow Market Oakwood,groceries,supermarket,medium,oakwood-village,43.69766,-79.44036,1529 Eglinton Ave W
+oakwood-village-restaurants-1,Marisqueira Ria Formosa,restaurants,restaurant,small,oakwood-village,43.69773,-79.44004,1489 Eglinton Ave W
+oakwood-village-restaurants-2,Mento Coffee Room,restaurants,cafe,small,oakwood-village,43.69706,-79.44311,1609 Eglinton Ave W
+oakwood-village-restaurants-3,Il Cortile Grill,restaurants,restaurant,medium,oakwood-village,43.69552,-79.44222,626 Oakwood Ave
+oakwood-village-restaurants-4,Scotch Bonnet Kitchen,restaurants,restaurant,small,oakwood-village,43.68549,-79.44593,129 Rogers Rd
+oakwood-village-restaurants-5,Jerk Pan,restaurants,takeout,small,oakwood-village,43.69161,-79.44054,510 Oakwood Ave
+oakwood-village-restaurants-6,Oakwood Village Arms,restaurants,bar,medium,oakwood-village,43.6933,-79.44096,515 Oakwood Ave
+oakwood-village-restaurants-7,Ackee & Saltfish House,restaurants,restaurant,small,oakwood-village,43.69757,-79.44079,1537 Eglinton Ave W
+oakwood-village-restaurants-8,Oxtail & Rice,restaurants,takeout,small,oakwood-village,43.69677,-79.4445,1641 Eglinton Ave W
+oakwood-village-fitness-1,Power Hour Studio,fitness,studio,small,oakwood-village,43.69162,-79.44021,481 Oakwood Ave
+oakwood-village-fitness-2,Soca Sweat Fitness,fitness,studio,small,oakwood-village,43.69038,-79.43969,451 Oakwood Ave
+oakwood-village-fitness-3,Eglinton West Muay Thai,fitness,martial-arts,small,oakwood-village,43.69617,-79.44743,1745 Eglinton Ave W
+oakwood-village-clinics-1,Oakwood Avenue Sports Medicine,clinics,physio,small,oakwood-village,43.69085,-79.43988,465 Oakwood Ave
+oakwood-village-clinics-2,Gentle Bite Dentistry,clinics,dental,medium,oakwood-village,43.69569,-79.44956,1799 Eglinton Ave W
+oakwood-village-clinics-3,Oakwood Village Medical Clinic,clinics,medical,medium,oakwood-village,43.68609,-79.43846,334 Oakwood Ave
+oakwood-village-laundry-1,Blake TV and Appliance,laundry,repair,medium,oakwood-village,43.68511,-79.44571,1989 Dufferin St
+oakwood-village-laundry-2,Eglinton West Coin Laundry,laundry,laundromat,small,oakwood-village,43.69606,-79.44786,1753 Eglinton Ave W
+oakwood-village-laundry-3,De Luca Custom Tailors,laundry,tailor,small,oakwood-village,43.69275,-79.44072,501 Oakwood Ave
+oakwood-village-pharmacy-1,Holland Park Drug Mart,pharmacy,pharmacy,medium,oakwood-village,43.68632,-79.43797,65 Holland Park Ave
+oakwood-village-childcare-1,Miss Paulette's Child Care,childcare,daycare,medium,oakwood-village,43.6958,-79.44904,1785 Eglinton Ave W
+oakwood-village-childcare-2,Eglinton West Early Learning Centre,childcare,daycare,medium,oakwood-village,43.68669,-79.44636,2055 Dufferin St
+oakwood-village-childcare-3,Gym Shoes After School,childcare,after-school,medium,oakwood-village,43.69668,-79.44494,1653 Eglinton Ave W
+fairbank-groceries-1,Cedar Valley Foods,groceries,supermarket,large,fairbank,43.69652,-79.45102,2396 Dufferin St
+fairbank-groceries-2,Sari-Sari Corner,groceries,small-grocer,small,fairbank,43.69455,-79.45611,2028 Eglinton Ave W
+fairbank-restaurants-1,La Fogata Andina,restaurants,restaurant,medium,fairbank,43.69536,-79.4525,1916 Eglinton Ave W
+fairbank-restaurants-2,Little Jamaica Pizzeria,restaurants,restaurant,medium,fairbank,43.69686,-79.44564,1682 Eglinton Ave W
+fairbank-restaurants-3,Dufferin Coffee Bar,restaurants,cafe,medium,fairbank,43.69571,-79.45059,2374 Dufferin St
+fairbank-restaurants-4,Fairbank Bistro,restaurants,restaurant,medium,fairbank,43.69549,-79.45045,1843 Eglinton Ave W
+fairbank-fitness-1,Eglinton West Athletic Club,fitness,gym,medium,fairbank,43.69778,-79.44128,1530 Eglinton Ave W
+fairbank-fitness-2,Dufferin Pilates,fitness,studio,small,fairbank,43.69667,-79.45063,2401 Dufferin St
+fairbank-fitness-3,Aerial Silk Studio,fitness,studio,small,fairbank,43.69544,-79.45214,1904 Eglinton Ave W
+fairbank-clinics-1,Even Steven Barbers,clinics,barber,small,fairbank,43.69785,-79.44096,1520 Eglinton Ave W
+fairbank-clinics-2,Eglinton Avenue West Dental,clinics,dental,medium,fairbank,43.69605,-79.44936,1798 Eglinton Ave W
+fairbank-clinics-3,Little Jamaica Chiropractic,clinics,physio,small,fairbank,43.69696,-79.45112,2406 Dufferin St
+fairbank-clinics-4,Loose Shoulder Physio,clinics,physio,small,fairbank,43.6866,-79.45936,377 Caledonia Rd
+fairbank-laundry-1,Morales Laundry,laundry,laundromat,small,fairbank,43.696,-79.44962,1806 Eglinton Ave W
+fairbank-laundry-2,Jimmy Wisdom Way Cleaners,laundry,dry-cleaner,small,fairbank,43.69684,-79.44738,11 Jimmy Wisdom Way
+fairbank-laundry-3,Spence Appliance Repair,laundry,repair,medium,fairbank,43.69447,-79.45062,147 Dynevor Rd
+fairbank-laundry-4,Fairbank Tailors,laundry,tailor,small,fairbank,43.69673,-79.44628,1698 Eglinton Ave W
+fairbank-pharmacy-1,Tedesco Drug Mart,pharmacy,pharmacy,medium,fairbank,43.69633,-79.44807,1756 Eglinton Ave W
+fairbank-childcare-1,Little Jamaica Child Care Centre,childcare,daycare,medium,fairbank,43.69481,-79.45009,2342 Dufferin St
+fairbank-childcare-2,Kestrel Early Learning Caledonia Road,childcare,daycare,medium,fairbank,43.68776,-79.46019,400 Caledonia Rd
+fairbank-childcare-3,Barros School of Music,childcare,after-school,medium,fairbank,43.69506,-79.45019,2348 Dufferin St
+keelesdale-groceries-1,Mercado Sete Ilhas,groceries,supermarket,medium,keelesdale,43.69074,-79.47185,2537 Eglinton Ave W
+keelesdale-groceries-2,Alimentari Tre Sorelle,groceries,small-grocer,small,keelesdale,43.68363,-79.47201,1657 Keele St
+keelesdale-restaurants-1,Pho Thanh Xuan,restaurants,restaurant,large,keelesdale,43.68204,-79.47128,575 Rogers Rd
+keelesdale-restaurants-2,Churrasqueira Sete Cidades,restaurants,restaurant,medium,keelesdale,43.68203,-79.47409,632 Rogers Rd
+keelesdale-restaurants-3,Tacos El Farolito Rojo,restaurants,takeout,small,keelesdale,43.68215,-79.46805,506 Rogers Rd
+keelesdale-restaurants-4,Bifana Stand,restaurants,takeout,small,keelesdale,43.68232,-79.47058,560 Rogers Rd
+keelesdale-restaurants-5,Frango & Brasa,restaurants,takeout,small,keelesdale,43.69013,-79.47591,2684 Eglinton Ave W
+keelesdale-fitness-1,Walters Jiu-Jitsu,fitness,martial-arts,small,keelesdale,43.69077,-79.47306,2586 Eglinton Ave W
+keelesdale-fitness-2,Eglinton West Jiu-Jitsu,fitness,martial-arts,small,keelesdale,43.69087,-79.4713,2527 Eglinton Ave W
+keelesdale-fitness-3,Keelesdale Muay Thai,fitness,martial-arts,small,keelesdale,43.69658,-79.46826,1483 Castlefield Ave
+keelesdale-fitness-4,Fine Line Pilates,fitness,studio,small,keelesdale,43.69122,-79.47116,2534 Eglinton Ave W
+keelesdale-fitness-5,Rogers and Scott Judo Club,fitness,martial-arts,small,keelesdale,43.682,-79.46747,488 Rogers Rd
+keelesdale-fitness-6,Tango Esquina,fitness,studio,small,keelesdale,43.68214,-79.46987,549 Rogers Rd
+keelesdale-fitness-7,Keelesdale Boxing Club,fitness,martial-arts,small,keelesdale,43.69218,-79.46508,2334 Eglinton Ave W
+keelesdale-fitness-8,Eglinton West Cycle Studio,fitness,studio,small,keelesdale,43.68972,-79.47626,2665 Eglinton Ave W
+keelesdale-clinics-1,Ivory Lane Dental,clinics,dental,medium,keelesdale,43.68291,-79.46204,321 Blackthorn Ave
+keelesdale-laundry-1,Rogers Road Laundry,laundry,laundromat,small,keelesdale,43.68306,-79.46258,424 Rogers Rd
+keelesdale-laundry-2,Ahmadzai Custom Tailors,laundry,tailor,small,keelesdale,43.68958,-79.4769,2683 Eglinton Ave W
+keelesdale-pharmacy-1,Rogers Road Village Pharmacy,pharmacy,pharmacy,medium,keelesdale,43.68209,-79.47354,620 Rogers Rd
+keelesdale-pharmacy-2,Hyssop Pharmacy,pharmacy,pharmacy,medium,keelesdale,43.68225,-79.46518,455 Rogers Rd
+keelesdale-childcare-1,Casa dos Amiguinhos Child Care,childcare,daycare,medium,keelesdale,43.68218,-79.46948,539 Rogers Rd
+keelesdale-childcare-2,Mi Casita Child Care,childcare,daycare,medium,keelesdale,43.68179,-79.47412,605 Rogers Rd
+keelesdale-childcare-3,Keelesdale Children's Centre,childcare,daycare,medium,keelesdale,43.68989,-79.47516,1854 Keele St
+keelesdale-childcare-4,Snowsuit Child Care,childcare,daycare,small,keelesdale,43.69459,-79.47421,82 Beechborough Ave
+rockcliffe-smythe-groceries-1,Rockcliffe Food Market,groceries,small-grocer,small,rockcliffe-smythe,43.68188,-79.49821,992 Jane St
+rockcliffe-smythe-groceries-2,The Long Table Grocer,groceries,supermarket,medium,rockcliffe-smythe,43.66709,-79.49413,2626 St Clair Ave W
+rockcliffe-smythe-groceries-3,St. Clair West Variety,groceries,convenience,small,rockcliffe-smythe,43.66659,-79.49725,2684 St Clair Ave W
+rockcliffe-smythe-groceries-4,Schoolyard Variety,groceries,convenience,small,rockcliffe-smythe,43.66713,-79.49374,2624 St Clair Ave W
+rockcliffe-smythe-groceries-5,St. Clair West Food Market,groceries,small-grocer,small,rockcliffe-smythe,43.66758,-79.49051,2592 St Clair Ave W
+rockcliffe-smythe-groceries-6,Mercearia do Canto,groceries,small-grocer,small,rockcliffe-smythe,43.68164,-79.47706,696 Weston Rd
+rockcliffe-smythe-restaurants-1,Pho Hai Dang,restaurants,restaurant,small,rockcliffe-smythe,43.66781,-79.48808,2569 St Clair Ave W
+rockcliffe-smythe-restaurants-2,Restaurante Vila Franca,restaurants,restaurant,medium,rockcliffe-smythe,43.67783,-79.49616,909 Jane St
+rockcliffe-smythe-restaurants-3,Jane and Pritchard Diner,restaurants,restaurant,small,rockcliffe-smythe,43.66921,-79.4929,702 Jane St
+rockcliffe-smythe-fitness-1,Jane Street Cycle Studio,fitness,studio,small,rockcliffe-smythe,43.67065,-79.4931,727 Jane St
+rockcliffe-smythe-clinics-1,Tewolde Family Practice,clinics,medical,medium,rockcliffe-smythe,43.66753,-79.49073,2596 St Clair Ave W
+rockcliffe-smythe-clinics-2,Pickering Physiotherapy,clinics,physio,small,rockcliffe-smythe,43.68358,-79.48231,884 Weston Rd
+rockcliffe-smythe-laundry-1,Cobblestone Shoe Repair,laundry,repair,medium,rockcliffe-smythe,43.66687,-79.49574,2650 St Clair Ave W
+rockcliffe-smythe-laundry-2,Melnyk Cleaners,laundry,dry-cleaner,small,rockcliffe-smythe,43.66972,-79.50063,130 Foxwell St
+rockcliffe-smythe-laundry-3,Silver Hanger Cleaners,laundry,dry-cleaner,small,rockcliffe-smythe,43.67901,-79.49712,926 Jane St
+rockcliffe-smythe-laundry-4,Rockcliffe Laundry,laundry,laundromat,small,rockcliffe-smythe,43.67344,-79.49429,789 Jane St
+rockcliffe-smythe-pharmacy-1,Woolner Drug Mart,pharmacy,pharmacy,small,rockcliffe-smythe,43.67196,-79.49231,220 Woolner Ave
+rockcliffe-smythe-pharmacy-2,Karim & Warsame Pharmacy,pharmacy,pharmacy,small,rockcliffe-smythe,43.67563,-79.49568,860 Jane St
+rockcliffe-smythe-pharmacy-3,Rockcliffe Village Pharmacy,pharmacy,pharmacy,small,rockcliffe-smythe,43.68378,-79.48206,939 Weston Rd
+rockcliffe-smythe-pharmacy-4,Seven to Eleven Pharmacy,pharmacy,pharmacy,small,rockcliffe-smythe,43.68076,-79.47615,380 Weston Rd
+rockcliffe-smythe-childcare-1,Del Rosario School of Music,childcare,after-school,medium,rockcliffe-smythe,43.67142,-79.49387,752 Jane St
+rockcliffe-smythe-childcare-2,Honeybee Early Learning,childcare,daycare,medium,rockcliffe-smythe,43.66744,-79.49976,43 Scarlett Rd
+mount-dennis-groceries-1,Yard Market Produce,groceries,greengrocer,small,mount-dennis,43.68699,-79.48925,1143 Weston Rd
+mount-dennis-groceries-2,Grant Fine Foods,groceries,small-grocer,small,mount-dennis,43.68753,-79.49126,1190 Weston Rd
+mount-dennis-groceries-3,Reid Produce,groceries,greengrocer,small,mount-dennis,43.68809,-79.49216,1215 Weston Rd
+mount-dennis-groceries-4,Early Paper Variety,groceries,convenience,small,mount-dennis,43.69019,-79.49855,1346 Weston Rd
+mount-dennis-groceries-5,Frutas del Valle,groceries,greengrocer,small,mount-dennis,43.68609,-79.4875,1091 Weston Rd
+mount-dennis-restaurants-1,Hamar Kitchen,restaurants,restaurant,small,mount-dennis,43.69243,-79.50326,1421 Weston Rd
+mount-dennis-restaurants-2,Film Canister Coffee,restaurants,cafe,medium,mount-dennis,43.68443,-79.48467,1006 Weston Rd
+mount-dennis-restaurants-3,Ivy's Tavern,restaurants,bar,medium,mount-dennis,43.68639,-79.48863,1126 Weston Rd
+mount-dennis-clinics-1,Mount Dennis Physio,clinics,physio,small,mount-dennis,43.68776,-79.49118,1189 Weston Rd
+mount-dennis-clinics-2,Lin & Sons Barbershop,clinics,barber,small,mount-dennis,43.69423,-79.50559,1551 Weston Rd
+mount-dennis-laundry-1,Mount Dennis Watch and Jewellery Repair,laundry,repair,medium,mount-dennis,43.69139,-79.5007,1275 Jane St
+mount-dennis-laundry-2,Two Fittings Tailors,laundry,tailor,small,mount-dennis,43.68848,-79.4933,1245 Weston Rd
+mount-dennis-pharmacy-1,Weston Road Compounding Pharmacy,pharmacy,pharmacy,small,mount-dennis,43.69146,-79.50096,1393 Weston Rd
+mount-dennis-childcare-1,Robin Hill Child Care,childcare,daycare,medium,mount-dennis,43.68406,-79.48518,16 Lambton Ave
+the-kingsway-groceries-1,Mriya Delicatessen,groceries,small-grocer,medium,the-kingsway,43.65138,-79.52613,4725 Dundas St W
+the-kingsway-groceries-2,Lemon Crate Fruit Market,groceries,greengrocer,small,the-kingsway,43.64811,-79.50873,2962 Bloor St W
+the-kingsway-groceries-3,North Shore Fishmonger,groceries,specialty-food,small,the-kingsway,43.64696,-79.51395,3074 Bloor St W
+the-kingsway-groceries-4,The Marmalade Shelf,groceries,small-grocer,small,the-kingsway,43.64848,-79.50706,2916 Bloor St W
+the-kingsway-groceries-5,Sweet Pea Produce,groceries,greengrocer,small,the-kingsway,43.64767,-79.5107,3000 Bloor St W
+the-kingsway-restaurants-1,The Crumpet Room,restaurants,cafe,small,the-kingsway,43.64891,-79.51222,968 Royal York Rd
+the-kingsway-restaurants-2,Bubble & Squeak,restaurants,restaurant,small,the-kingsway,43.64914,-79.50413,2846 Bloor St W
+the-kingsway-restaurants-3,Cod & Vinegar,restaurants,restaurant,small,the-kingsway,43.64951,-79.49458,2666 Bloor St W
+the-kingsway-restaurants-4,Eleni's Burgers,restaurants,takeout,small,the-kingsway,43.64761,-79.5113,945 Royal York Rd
+the-kingsway-restaurants-5,Dill & Buckwheat,restaurants,restaurant,small,the-kingsway,43.64802,-79.51148,955 Royal York Rd
+the-kingsway-fitness-1,Counterpunch Boxing,fitness,martial-arts,small,the-kingsway,43.6463,-79.51688,3184 Bloor St W
+the-kingsway-fitness-2,Spring Load Pilates,fitness,studio,small,the-kingsway,43.65037,-79.51284,994 Royal York Rd
+the-kingsway-clinics-1,Wavelength Hair,clinics,salon,small,the-kingsway,43.64779,-79.51016,2992 Bloor St W
+the-kingsway-clinics-2,Old Pole Barbershop,clinics,barber,small,the-kingsway,43.64748,-79.51157,3018 Bloor St W
+the-kingsway-clinics-3,Kingsway Optometry,clinics,optical,small,the-kingsway,43.64899,-79.51904,50 Montgomery Rd
+the-kingsway-laundry-1,Two Hour Laundry,laundry,laundromat,small,the-kingsway,43.65408,-79.51412,1055 Royal York Rd
+the-kingsway-pharmacy-1,Kingsway Compounding Pharmacy,pharmacy,pharmacy,small,the-kingsway,43.64658,-79.51562,3098 Bloor St W
+the-kingsway-pharmacy-2,Thistle Pharmacy,pharmacy,pharmacy,small,the-kingsway,43.6497,-79.49516,2672 Bloor St W
+the-kingsway-childcare-1,Bloor Street West Nursery School,childcare,preschool,small,the-kingsway,43.64685,-79.51449,3088 Bloor St W
+the-kingsway-childcare-2,Practical Life Montessori,childcare,preschool,small,the-kingsway,43.64977,-79.49545,10 Old Mill Trl

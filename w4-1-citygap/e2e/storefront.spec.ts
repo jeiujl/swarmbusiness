@@ -70,18 +70,33 @@ test("every figure can be traced back to its inputs", async ({ page }) => {
   }
 });
 
-test("where nothing can pay the asking rent, the panel says which rent would work", async ({
+const withoutWinner = city.dataset.vacancies.flatMap((vacancy) => {
+  const { winner, uses } = simulateVacancy(city, vacancy.id);
+  if (winner !== null) return [];
+  return [{ vacancy, ruledOut: uses.every(({ viability }) => viability === "blocked") }];
+});
+
+test("where no business can pay the asking rent, the panel says which rent would work", async ({
   page,
 }) => {
-  const hopeless = city.dataset.vacancies.find(
-    ({ id }) => simulateVacancy(city, id).winner === null,
-  );
-  expect(hopeless).toBeDefined();
-  await openMap(page, { vacancyId: hopeless!.id });
+  const { vacancy } = withoutWinner.find(({ ruledOut }) => !ruledOut)!;
+  await openMap(page, { vacancyId: vacancy.id });
   const panel = await details(page);
-  await expect(panel.getByRole("heading", { name: hopeless!.address })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: vacancy.address })).toBeVisible();
   await expect(panel.getByRole("region", { name: "What rent would work" })).toContainText(
-    format.moneyPsf(hopeless!.askingRentPsf),
+    format.moneyPsf(vacancy.askingRentPsf),
   );
+  await expect(panel).not.toContainText("Best fit");
+});
+
+test("where every business type is ruled out, the panel says why for each", async ({ page }) => {
+  const { vacancy } = withoutWinner.find(({ ruledOut }) => ruledOut)!;
+  await openMap(page, { vacancyId: vacancy.id });
+  const panel = await details(page);
+  await expect(panel.getByRole("heading", { name: vacancy.address })).toBeVisible();
+  const table = panel.getByRole("table", { name: "Business types compared" });
+  for (const { flags } of simulateVacancy(city, vacancy.id).uses) {
+    await expect(table).toContainText(flags.find(({ severity }) => severity === "stop")!.message);
+  }
   await expect(panel).not.toContainText("Best fit");
 });

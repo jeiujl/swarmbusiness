@@ -1,4 +1,4 @@
-/** Points to true north on a sheet that has been turned. Centred on 0,0. */
+/** Points to true north on a sheet that has been turned. Centered on 0,0. */
 export function NorthArrow({ rotationDeg, size = 28 }: { rotationDeg: number; size?: number }) {
   const half = size / 2;
   const tip = -half + size * 0.24;
@@ -22,7 +22,7 @@ export function NorthArrow({ rotationDeg, size = 28 }: { rotationDeg: number; si
       <text
         x={Math.sin(turn) * letterAt}
         y={-Math.cos(turn) * letterAt + size * 0.09}
-        fontSize={Math.max(10, size * 0.27)}
+        fontSize={Math.max(11, size * 0.28)}
         fontWeight={600}
         textAnchor="middle"
         fill="currentColor"

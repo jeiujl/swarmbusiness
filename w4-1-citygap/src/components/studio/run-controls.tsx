@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { StorefrontMark } from "@/components/map/storefront-mark";
 import {
   countResults,
@@ -13,40 +14,74 @@ import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
 import { useDataStore } from "@/lib/state";
 
-/** Starts the citywide run and says what it does. */
-export function RunButton({ model, onStart }: { model: CityModel; onStart?: () => void }) {
+/**
+ * Starts the citywide run, and leads on to the leaderboard once it is done. One button stays through
+ * all of it and is never switched off, so the keyboard focus is not lost along the way.
+ */
+export function RunActions({ model, onStart }: { model: CityModel; onStart?: () => void }) {
   const start = useRunStore((state) => state.start);
   const phase = useRunPhase();
   const total = model.dataset.vacancies.length;
   const running = phase === "computing" || phase === "sweeping";
+  const done = phase === "shown";
   return (
-    <>
+    <div className="flex flex-col gap-2">
+      {done ? (
+        <ButtonLink href="/leaderboard" variant="primary" size="lg">
+          Open the leaderboard
+        </ButtonLink>
+      ) : null}
       <Button
-        variant="primary"
-        size="lg"
-        className="w-full"
-        disabled={running || total === 0}
+        variant={done ? "quiet" : "primary"}
+        size={done ? "md" : "lg"}
+        disabled={total === 0}
+        aria-disabled={running}
         onClick={() => {
           onStart?.();
           void start();
         }}
       >
-        {running ? "Simulating" : "Simulate all storefronts"}
+        {running ? "Simulating" : done ? "Simulate again" : "Simulate all storefronts"}
       </Button>
-      <p className="mt-2 text-caption text-ink-2">
-        {total === 0
-          ? "This dataset has no vacant storefronts."
-          : `Finds the best business type for each of the ${format.plural(total, "vacant storefront")}.`}
-      </p>
-      <p role="status" className="sr-only">
-        {running ? `Simulating ${format.plural(total, "storefront")}` : ""}
-      </p>
-    </>
+      {done ? null : (
+        <p className="text-caption text-ink-2">
+          {total === 0
+            ? "This dataset has no vacant storefronts."
+            : `Finds the best business type for each of the ${format.plural(total, "vacant storefront")}.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Says in words what the sweep shows. It stays mounted, because the button that starts a run may not. */
+export function RunStatus({ model }: { model: CityModel }) {
+  const phase = useRunPhase();
+  const storefronts = format.plural(model.dataset.vacancies.length, "storefront");
+  const words = {
+    idle: "",
+    computing: `Simulating ${storefronts}`,
+    sweeping: `Simulating ${storefronts}`,
+    shown: `Simulated ${storefronts}`,
+  };
+  return (
+    <p role="status" className="sr-only">
+      {words[phase]}
+    </p>
   );
 }
 
 /** The legend of the new map: how many storefronts suit each business type. Rows filter the map. */
-export function RunResults({ model, className }: { model: CityModel; className?: string }) {
+export function RunResults({
+  model,
+  className,
+  children,
+}: {
+  model: CityModel;
+  className?: string;
+  /** What to do next, where the rail with its own buttons is not on screen. */
+  children?: ReactNode;
+}) {
   const simulations = useDataStore((state) => state.batch.simulations);
   const progress = useSweepProgress();
   const filter = useRunStore((state) => state.filter);
@@ -84,11 +119,9 @@ export function RunResults({ model, className }: { model: CityModel; className?:
         <FitKey fit="strong" label="Strong fit" />
         <FitKey fit="workable" label="Workable" />
       </dl>
-      <div className={cn("mt-4 flex flex-col gap-2", passed < total && "invisible")}>
-        <ButtonLink href="/leaderboard" variant="secondary">
-          Open the leaderboard
-        </ButtonLink>
-        <Button variant="quiet" onClick={hide}>
+      <div className="mt-4 flex flex-col gap-2">
+        {children}
+        <Button variant="quiet" onClick={hide} className={cn(passed < total && "invisible")}>
           Back to the map of demand
         </Button>
       </div>
@@ -150,7 +183,10 @@ function FitKey({ fit, label }: { fit: "strong" | "workable"; label: string }) {
     <div className="flex items-center gap-1.5">
       <dt
         aria-hidden="true"
-        className={cn("size-3 rounded-full", fit === "strong" ? "bg-signal" : "bg-signal-soft")}
+        className={cn(
+          "size-3 rounded-full forced-color-adjust-none",
+          fit === "strong" ? "bg-signal" : "bg-signal-soft",
+        )}
       />
       <dd>{label}</dd>
     </div>

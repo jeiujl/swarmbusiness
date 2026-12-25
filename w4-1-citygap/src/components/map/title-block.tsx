@@ -5,11 +5,11 @@ import { useRef, type Ref } from "react";
 import { cn, IconButton } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
-import { TORONTO_PROJECTION } from "@/lib/geo";
 import { datasetNotice } from "@/lib/report/notice";
 import { useCameraFrame, useMapController } from "./map-context";
 import { NorthArrow } from "./north-arrow";
 import { scaleBar } from "./scale-bar";
+import { isToronto } from "./sheet";
 
 const ZOOM_STEP = 1.7;
 const BAR_ROOM = 112;
@@ -31,7 +31,7 @@ export function TitleBlock({
     <section
       ref={ref}
       aria-label="About this map"
-      className="absolute right-0 bottom-0 w-79 border-t border-l border-ink bg-paper max-lg:w-70 max-md:hidden"
+      className="absolute right-0 bottom-0 w-79 border-t border-l border-ink bg-paper max-lg:w-70 max-md:hidden low:hidden"
     >
       <div className="flex">
         <div className="min-w-0 flex-1 px-3 pt-2 pb-2.5">
@@ -55,21 +55,21 @@ export function TitleBlock({
   );
 }
 
-/** The dataset notice and, for the drawn Toronto sheet, the licence of its open data. */
+/** The dataset notice and, for the drawn Toronto sheet, the license of its open data. */
 export function SheetSource({ model }: { model: CityModel }) {
   return (
     <>
       <p>{datasetNotice(model.dataset.source)}</p>
-      {model.projection === TORONTO_PROJECTION ? <p>{SHEET_CREDIT}</p> : null}
+      {isToronto(model) ? <p>{SHEET_CREDIT}</p> : null}
     </>
   );
 }
 
-/** Zoom and scale on a phone, which has no title block. They sit just above whatever covers the map. */
+/** Zoom and scale where the title block has no room. They sit just above whatever covers the map. */
 export function PhoneMapControls({ bottom }: { bottom: number }) {
   return (
     <div
-      className="pointer-events-none absolute inset-x-2 flex items-end justify-between transition-[bottom] duration-250 ease-out md:hidden"
+      className="pointer-events-none absolute inset-x-2 flex items-end justify-between transition-[bottom] duration-250 ease-out md:not-low:hidden"
       style={{ bottom: bottom + 10 }}
     >
       <div className="rounded-sm bg-paper/85 px-2 py-1">
@@ -93,7 +93,7 @@ function ScaleRule() {
   return (
     <div className="flex items-center gap-2">
       <div ref={bar} className="flex h-1.75 border border-ink">
-        <div className="w-1/2 bg-ink" />
+        <div className="w-1/2 bg-ink forced-colors:bg-[CanvasText]" />
       </div>
       <span ref={text} className="figure text-micro whitespace-nowrap" />
     </div>

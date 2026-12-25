@@ -13,7 +13,8 @@ import {
 } from "../types";
 import { ASSUMPTIONS, type Assumptions } from "./assumptions";
 import { ratio, sum } from "./math";
-import { buildNeighborhoodModels, businessCapacity } from "./neighborhood-model";
+import { buildNeighborhoodModels } from "./neighborhood-model";
+import { businessCapacity } from "./supply";
 
 /** One sample point standing in for a slice of a neighborhood's people and jobs. */
 export interface ResidentPoint {

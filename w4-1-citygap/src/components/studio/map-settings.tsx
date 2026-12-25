@@ -4,8 +4,8 @@ import { useRunPhase } from "@/components/map/run-store";
 import { SheetSource } from "@/components/map/title-block";
 import { Dialog } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
-import { ColourControls, LayerControls } from "./map-controls";
-import { RunButton, RunResults } from "./run-controls";
+import { ColorControls, LayerControls } from "./map-controls";
+import { RunActions, RunResults } from "./run-controls";
 
 /** Everything that changes the map, in the rail and in the settings sheet of small screens. */
 export function MapSettings({ model }: { model: CityModel }) {
@@ -13,7 +13,7 @@ export function MapSettings({ model }: { model: CityModel }) {
   const results = phase === "sweeping" || phase === "shown";
   return (
     <div className="flex flex-col gap-6">
-      {results ? <RunResults model={model} /> : <ColourControls model={model} />}
+      {results ? <RunResults model={model} /> : <ColorControls model={model} />}
       <LayerControls model={model} />
     </div>
   );
@@ -39,9 +39,9 @@ export function MapSettingsDialog({
       <div className="px-5 pt-4 pb-6">
         <MapSettings model={model} />
         <div className="mt-6 border-t pt-5">
-          <RunButton model={model} onStart={onClose} />
+          <RunActions model={model} onStart={onClose} />
         </div>
-        <div className="mt-5 text-micro text-ink-2 md:hidden">
+        <div className="mt-5 text-micro text-ink-2 md:not-low:hidden">
           <SheetSource model={model} />
         </div>
       </div>

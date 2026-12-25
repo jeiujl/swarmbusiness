@@ -1,7 +1,14 @@
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import {
+  browserStorage,
+  isRecordOf,
+  isText,
+  stillValid,
+  type Checks,
+} from "@/lib/state/browser-storage";
 
 /** What the broker typed on their briefs, kept in this browser. */
 interface BriefFields {
@@ -16,6 +23,12 @@ interface BriefState extends BriefFields {
   setPreparedFor: (vacancyId: string, name: string) => void;
   setNote: (vacancyId: string, note: string) => void;
 }
+
+const CHECKS: Checks<BriefFields> = {
+  preparedBy: isText,
+  preparedFor: isRecordOf(isText),
+  notes: isRecordOf(isText),
+};
 
 /** Forgets the entry when the field is emptied. */
 function write(
@@ -44,7 +57,9 @@ export const useBriefStore = create<BriefState>()(
     {
       name: "citygap-brief",
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      /* `merge` checks every value, so what still fits from another version is kept. */
+      migrate: (saved) => saved as BriefFields,
+      storage: browserStorage(),
       /* The server has no localStorage. `BriefScreen` rehydrates after the first paint. */
       skipHydration: true,
       partialize: ({ preparedBy, preparedFor, notes }): BriefFields => ({
@@ -52,6 +67,7 @@ export const useBriefStore = create<BriefState>()(
         preparedFor,
         notes,
       }),
+      merge: (saved, current) => ({ ...current, ...stillValid(saved, CHECKS) }),
     },
   ),
 );

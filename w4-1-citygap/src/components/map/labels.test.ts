@@ -8,11 +8,12 @@ import {
   placeLabels,
   planLabels,
   pointLabelOptions,
-  typeScale,
+  quietest,
   type AreaLabelBox,
   type LabelBox,
 } from "./labels";
 import { ringsOf } from "./shapes";
+import { typeScale } from "./sizes";
 import { textWidth } from "./text-width";
 
 const box = (u: number, v: number, width = 60, from = 0.2): LabelBox => ({
@@ -40,7 +41,7 @@ describe("planLabels", () => {
     expect(label?.from).toBeCloseTo(0.2, 1);
   });
 
-  it("holds back the less important of two neighbours until both fit", () => {
+  it("holds back the less important of two neighbors until both fit", () => {
     const [first, second] = planLabels([[box(0, 0)], [box(20, 0)]]);
     expect(second!.from).toBeGreaterThan(first!.from);
     expect(20 * second!.from).toBeGreaterThanOrEqual(60 * typeScale(second!.from));
@@ -174,5 +175,21 @@ describe("the 112 Toronto names", () => {
         }
       }
     }
+  });
+});
+
+describe("quietest", () => {
+  const place = (left: number) => ({ left, right: left + 30, top: 0, bottom: 40 });
+  const mark = (x: number) => ({ left: x - 5, right: x + 5, top: 10, bottom: 20 });
+  const [first, second] = [place(200), place(0)];
+
+  it("keeps the first place while it is free", () => {
+    expect(quietest([first, second], [])).toBe(first);
+    expect(quietest([first, second], [mark(15)])).toBe(first);
+  });
+
+  it("moves away from something drawn there, and takes the emptier place when none is free", () => {
+    expect(quietest([first, second], [mark(215)])).toBe(second);
+    expect(quietest([first, second], [mark(210), mark(220), mark(15)])).toBe(second);
   });
 });

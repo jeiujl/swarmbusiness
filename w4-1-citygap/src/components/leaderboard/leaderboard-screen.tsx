@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DatasetError } from "@/components/brief/dataset-error";
-import { Disclosure, useMediaQuery } from "@/components/ui";
+import { PrintPage } from "@/components/brief/print-page";
+import { Button, cn, Disclosure, useMediaQuery } from "@/components/ui";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
 import { sortRows, summarizeRows, type RankedRow } from "@/lib/report/leaderboard-view";
+import { datasetNotice } from "@/lib/report/notice";
 import { useCityModel, useDataStore } from "@/lib/state";
 import { USE_IDS } from "@/lib/types";
-import { EmptyResult, NoStorefronts } from "./empty-result";
+import { EmptyResult, NoStorefronts, NothingCanOpen } from "./empty-result";
+import { exportNeighborhoodGaps } from "./export-actions";
 import { FilterPanel } from "./filter-panel";
 import { FilterStrip } from "./filter-strip";
 import { LeaderboardList } from "./leaderboard-list";
@@ -30,7 +33,7 @@ export function LeaderboardScreen() {
     void useLeaderboardStore.persist.rehydrate();
   }, []);
 
-  if (error) return <DatasetError message={error} />;
+  if (error) return <DatasetError title="The storefronts could not be ranked" message={error} />;
   if (!model) {
     return (
       <>
@@ -52,13 +55,28 @@ function Leaderboard({ model }: { model: CityModel }) {
   const everything = useMemo(() => summarizeRows(data.ranked), [data.ranked]);
   const selection = useMemo(() => summarizeRows(data.shown), [data.shown]);
 
-  if (failed || !done || total === 0) {
+  const problem =
+    total === 0 ? (
+      <NoStorefronts />
+    ) : failed ? (
+      <RunFailed onRetry={retry} />
+    ) : done && everything.storefronts === 0 ? (
+      <NothingCanOpen />
+    ) : null;
+  if (problem) {
     return (
       <>
-        <Heading
-          summary={`Testing ${format.integer(USE_IDS.length)} business types in ${format.plural(total, "storefront")}`}
-        />
-        {failed ? <RunFailed onRetry={retry} /> : total === 0 ? <NoStorefronts /> : <RunProgress />}
+        <Heading />
+        {problem}
+      </>
+    );
+  }
+  if (!done) {
+    const tests = `Testing ${format.integer(USE_IDS.length)} business types in ${format.plural(total, "storefront")}`;
+    return (
+      <>
+        <Heading summary={tests} />
+        <RunProgress />
       </>
     );
   }
@@ -67,12 +85,22 @@ function Leaderboard({ model }: { model: CityModel }) {
       ? selection
       : { ...everything, text: `Without filters, ${lowerFirst(everything.text)}` };
   return (
-    <>
+    /* The night colors are too pale for white paper. */
+    <div
+      data-theme={printing ? "day" : undefined}
+      className="flex flex-1 flex-col text-ink print:[page:leaderboard]"
+    >
+      {/* Ten columns need the long side of the sheet. The name keeps the brief upright. */}
+      <PrintPage name="leaderboard" rules="size: landscape; margin: 10mm" />
       <Heading summary={summary.text} caveat={summary.caveat}>
         <Method model={model} listed={everything.storefronts} compact={compact} />
       </Heading>
+      {/* The badge in the app header does not go to paper. */}
+      {printing ? (
+        <p className="px-4 pb-3 font-medium xl:px-6">{datasetNotice(model.dataset.source)}</p>
+      ) : null}
       <Results model={model} data={data} compact={compact} printing={printing} />
-    </>
+    </div>
   );
 }
 
@@ -85,19 +113,26 @@ function Heading({
   caveat,
   children,
 }: {
-  summary: string;
+  summary?: string;
   caveat?: string | null;
   children?: ReactNode;
 }) {
   return (
-    <header className="grid gap-x-16 gap-y-2 px-4 pt-5 pb-1 xl:grid-cols-[minmax(0,1fr)_25rem] xl:items-end xl:px-6 xl:pt-6 xl:pb-4">
+    <header
+      className={cn(
+        "grid gap-x-16 gap-y-2 px-4 pt-5 xl:grid-cols-[minmax(0,1fr)_25rem] xl:items-end xl:px-6 xl:pt-6 xl:pb-4",
+        children ? "pb-1" : "pb-4",
+      )}
+    >
       <div className="max-w-180">
         <h1 className="text-heading xl:text-display">Opportunity leaderboard</h1>
-        {/* As tall as the longest summary, so the filters below stay put while someone types. */}
-        <div className="mt-1.5 min-h-30 sm:min-h-17">
-          <p className="text-body sm:text-lead">{summary}</p>
-          {caveat ? <p className="mt-1 text-caption text-ink-3">{caveat}</p> : null}
-        </div>
+        {summary ? (
+          /* As tall as the longest summary, so the filters below stay put while someone types. */
+          <div className={cn("mt-1.5 sm:min-h-17", children ? "min-h-25" : null)}>
+            <p className="text-body sm:text-lead">{summary}</p>
+            {caveat ? <p className="mt-1 text-caption text-ink-3">{caveat}</p> : null}
+          </div>
+        ) : null}
       </div>
       {children}
     </header>
@@ -119,7 +154,7 @@ function Method({
   const run = `Simulated ${format.plural(total, "storefront")}`;
   const unlisted = total - listed;
   const note = [
-    `Each was tested with ${format.integer(USE_IDS.length)} business types.`,
+    `${total === 1 ? "It" : "Each"} was tested with ${format.integer(USE_IDS.length)} business types.`,
     unlisted > 0
       ? `Not listed: ${format.integer(unlisted)} where size or zoning rules out every type.`
       : "",
@@ -138,6 +173,10 @@ function Method({
   return (
     <Disclosure title={run} className="border-b-0">
       <p className="text-caption text-ink-2">{note}</p>
+      {/* The toolbar has no room for it on small screens. */}
+      <Button size="sm" className="mt-3" onClick={() => exportNeighborhoodGaps(model)}>
+        Export neighborhood gaps
+      </Button>
     </Disclosure>
   );
 }

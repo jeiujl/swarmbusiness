@@ -1,7 +1,7 @@
 "use client";
 
 import { Bookmark, FileText } from "lucide-react";
-import { ButtonLink, cn, Figures, IconButton, PanelHeader } from "@/components/ui";
+import { ButtonLink, cn, Figures, IconButton, PanelHeader, TextButton } from "@/components/ui";
 import { CONDITION_LABELS, FRONTAGE_LABELS } from "@/lib/catalog";
 import type { CityModel } from "@/lib/engine";
 import * as format from "@/lib/format";
@@ -13,7 +13,7 @@ export function StorefrontHeader({ model, vacancy }: { model: CityModel; vacancy
   return (
     <>
       <PanelHeader
-        title={vacancy.unit ? `${vacancy.address}, ${vacancy.unit}` : vacancy.address}
+        title={format.address(vacancy)}
         actions={<SaveButton vacancyId={vacancy.id} />}
         closeLabel="Close storefront"
         onClose={() => selectVacancy(null)}
@@ -50,13 +50,9 @@ function Place({ model, neighborhoodId }: { model: CityModel; neighborhoodId: st
   const { rank } = model.neighborhoods[area.id];
   return (
     <p className="text-body text-ink-2">
-      <button
-        type="button"
-        onClick={() => selectNeighborhood(area.id)}
-        className="rounded-xs text-left font-medium text-ink underline decoration-rule-strong underline-offset-3 hover:decoration-ink"
-      >
+      <TextButton onClick={() => selectNeighborhood(area.id)} className="font-medium text-ink">
         {area.name}
-      </button>
+      </TextButton>
       , {format.ordinal(rank)} of {format.integer(model.ranking.length)} for opportunity
     </p>
   );
@@ -91,7 +87,7 @@ function Facts({ vacancy }: { vacancy: Vacancy }) {
   const facts = [
     {
       label: "Frontage",
-      value: frontageFt ? `${frontage}, ${format.integer(frontageFt)} ft` : frontage,
+      value: frontageFt ? `${frontage}, ${format.feet(frontageFt)}` : frontage,
     },
     { label: "Condition", value: CONDITION_LABELS[condition] },
     ...(previousUse ? [{ label: "Last use", value: previousUse }] : []),

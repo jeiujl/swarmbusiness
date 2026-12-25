@@ -23,11 +23,14 @@ import {
   count,
   derived,
   fromData,
+  incomeLines,
   largestFirst,
   line,
+  meters,
   num,
   pct,
   scaledSum,
+  spendingInput,
   tenth,
   usd,
 } from "./explain-parts";
@@ -117,8 +120,8 @@ function explainReach({ model, assumptions, settings, vacancy, catchment, homeNa
       "Distance for this business type × travel factor. Where transit is weaker, more trips are by car and people come from farther away.",
     inputs: [
       score === undefined
-        ? assumed("Transit score", transitScore, "count", "Not in the data, so the midpoint is used")
-        : fromData(`Transit score, ${homeName}`, transitScore, "count"),
+        ? assumed("Transit score", transitScore, "count", "Out of 100. Not in the data, so the midpoint is used")
+        : fromData(`Transit score, ${homeName}`, transitScore, "count", "Out of 100"),
       assumed("Extra distance where there is no transit", carBonus, "percent"),
       assumed("Interest halves over", settings.halfDistanceM, "meters"),
       assumed("Nobody comes from beyond", settings.maxDistanceM, "meters"),
@@ -127,13 +130,13 @@ function explainReach({ model, assumptions, settings, vacancy, catchment, homeNa
       line("Travel factor", `1 + ${pct(carBonus)} × (1 − ${count(transitScore)} ÷ 100)`, reach, "ratio"),
       line(
         "Interest halves over",
-        `${count(settings.halfDistanceM)} × ${num(reach)}`,
+        `${meters(settings.halfDistanceM)} × ${num(reach)}`,
         catchment.halfDistanceM,
         "meters",
       ),
       line(
         "Nobody comes from beyond",
-        `${count(settings.maxDistanceM)} × ${num(reach)}`,
+        `${meters(settings.maxDistanceM)} × ${num(reach)}`,
         catchment.maxDistanceM,
         "meters",
       ),
@@ -143,13 +146,10 @@ function explainReach({ model, assumptions, settings, vacancy, catchment, homeNa
 }
 
 function explainDemand(context: Context): ExplainStep {
-  const { model, settings, category, catchment, vacancy, result, homeName } = context;
+  const { model, settings, category, catchment, result } = context;
   const { plural } = USES[result.use];
-  const home = model.neighborhoods[vacancy.neighborhoodId]?.categories[settings.category];
-  const spendEach = (area: CatchmentDetail["areas"][number]) =>
-    ratio(area.residentDemand, area.weightedHouseholds);
-  const homeArea = catchment.areas.find((area) => area.neighborhoodId === vacancy.neighborhoodId);
   const weightedWorkers = sum(catchment.areas.map((area) => area.weightedWorkers));
+  const example = workOutHousehold(context);
   const hasWorkers = settings.workerSpend > 0;
   return {
     id: "demand",
@@ -165,7 +165,9 @@ function explainDemand(context: Context): ExplainStep {
         : null,
       assumed("Share spent close to home", category.localShare, "percent"),
       hasWorkers ? fromData("Workers inside the limit", result.catchment.workers, "count") : null,
+      hasWorkers ? derived("The same workers, counted by distance", weightedWorkers, "count", "reach") : null,
       hasWorkers ? assumed("Spending per nearby worker", settings.workerSpend, "money") : null,
+      ...example.inputs,
     ].filter((input): input is ExplainInput => input !== null),
     ...(catchment.areas.length > 0
       ? {
@@ -179,7 +181,7 @@ function explainDemand(context: Context): ExplainStep {
               ],
               rows: catchment.areas.map((area) => ({
                 label: model.neighborhoodById.get(area.neighborhoodId)?.name ?? area.neighborhoodId,
-                values: [area.weightedHouseholds, spendEach(area), area.residentDemand],
+                values: [area.weightedHouseholds, eachSpends(area), area.residentDemand],
               })),
               totalLabel: "Residents",
             },
@@ -189,25 +191,11 @@ function explainDemand(context: Context): ExplainStep {
         }
       : null),
     lines: [
-      ...(home && homeArea
-        ? [
-            line(
-              `Each household in ${homeName}`,
-              [
-                usd(home.spendPerHousehold),
-                num(home.incomeAdjustment),
-                ...(settings.shareOfCategory < 1 ? [pct(settings.shareOfCategory)] : []),
-                pct(category.localShare),
-              ].join(" × "),
-              spendEach(homeArea),
-              "money",
-            ),
-          ]
-        : []),
+      ...example.lines,
       ...(hasWorkers
         ? [
             line(
-              "Workers, counted by distance",
+              "People who work nearby",
               `${count(weightedWorkers)} × ${usd(settings.workerSpend)}`,
               catchment.workerDemand,
               "money",
@@ -225,6 +213,50 @@ function explainDemand(context: Context): ExplainStep {
   };
 }
 
+/** What one household spends, worked out for the storefront's own neighborhood. The others follow it. */
+function workOutHousehold({
+  model,
+  assumptions,
+  settings,
+  category,
+  catchment,
+  vacancy,
+  homeName,
+}: Context): { inputs: ExplainInput[]; lines: ExplainLine[] } {
+  const id = vacancy.neighborhoodId;
+  const area = model.neighborhoodById.get(id);
+  const row = model.neighborhoods[id]?.categories[settings.category];
+  const reached = catchment.areas.find(({ neighborhoodId }) => neighborhoodId === id);
+  if (!area || !row || !reached) return { inputs: [], lines: [] };
+  const income = area.medianHouseholdIncome;
+  return {
+    inputs: [
+      spendingInput(`Spending per household, ${homeName}`, row, model.spendingById.get(id)),
+      fromData(`Median household income, ${homeName}`, income, "money"),
+      assumed("Income that leaves spending unchanged", assumptions.referenceIncome, "money"),
+      assumed("How strongly spending follows income", category.incomeElasticity, "ratio"),
+    ],
+    lines: [
+      ...incomeLines(`Income adjustment in ${homeName}`, row, income, assumptions),
+      line(
+        `Each household in ${homeName}`,
+        [
+          usd(row.spendPerHousehold),
+          num(row.incomeAdjustment),
+          ...(settings.shareOfCategory < 1 ? [pct(settings.shareOfCategory)] : []),
+          pct(category.localShare),
+        ].join(" × "),
+        eachSpends(reached),
+        "money",
+      ),
+    ],
+  };
+}
+
+function eachSpends({ residentDemand, weightedHouseholds }: CatchmentDetail["areas"][number]): number {
+  return ratio(residentDemand, weightedHouseholds);
+}
+
 function explainSupply({ catchment, settings }: Context): ExplainStep {
   const { rivals, halfDistanceM } = catchment;
   const hasUnknown = rivals.some(({ business }) => !business.segment);
@@ -234,7 +266,7 @@ function explainSupply({ catchment, settings }: Context): ExplainStep {
   );
   return {
     id: "supply",
-    title: "What shops already serve",
+    title: "What shops here can serve",
     formula:
       "Sales each shop can handle × how directly it competes × how much of its pull reaches this address. 100% competes head to head.",
     inputs: [
@@ -260,7 +292,7 @@ function explainSupply({ catchment, settings }: Context): ExplainStep {
                 detail: `${business.segment ? `${SEGMENTS[business.segment].label}, ` : ""}${format.quantity(distanceM, "meters")}`,
                 values: [capacity, directness, proximity, competing],
               })),
-              totalLabel: "Already served",
+              totalLabel: "Together they can serve",
             },
             RIVALS_SHOWN,
             (hidden) => `${hidden} other shops`,
@@ -268,34 +300,40 @@ function explainSupply({ catchment, settings }: Context): ExplainStep {
           lines: [
             line(
               `How much of ${largest.business.name} reaches here`,
-              `0.5 ^ (${count(largest.distanceM)} ÷ ${count(halfDistanceM)})`,
+              `0.5 ^ (${meters(largest.distanceM)} ÷ ${meters(halfDistanceM)})`,
               largest.proximity,
               "percent",
             ),
           ],
         }
       : null),
-    result: derived("Already served", catchment.supply, "money"),
+    result: derived("Shops here can serve", catchment.supply, "money"),
   };
 }
 
-function explainUnmet({ catchment, result }: Context): ExplainStep {
+function explainUnmet({ catchment, result, served }: Context): ExplainStep {
   const { demand, supply } = catchment;
   return {
     id: "unmet",
     title: "Unmet spending",
     formula:
       supply > demand
-        ? "Spending within reach − what shops already serve. The shops can serve more than people spend, so nothing is unmet."
-        : "Spending within reach − what shops already serve.",
+        ? "Spending within reach − what shops here serve of it. They could serve more than people spend, so nothing is unmet."
+        : "Spending within reach − what shops here serve of it.",
     inputs: [
       derived("Spending within reach", demand, "money", "demand"),
-      derived("Already served", supply, "money", "supply"),
+      derived("Shops here can serve", supply, "money", "supply"),
     ],
     lines: [
       line(
-        "Unmet spending, never below zero",
-        `max(0, ${usd(demand)} − ${usd(supply)})`,
+        "Already served, the smaller of the two",
+        `min(${usd(demand)}, ${usd(supply)})`,
+        served,
+        "money",
+      ),
+      line(
+        "Unmet spending",
+        `${usd(demand)} − ${usd(served)}`,
         result.catchment.unmetSpend,
         "money",
       ),
@@ -320,7 +358,7 @@ function explainSales(context: Context): ExplainStep {
     inputs: [
       derived("Unmet spending", result.catchment.unmetSpend, "money", "unmet"),
       assumed("Share of it one store wins", settings.unmetCapture, "percent"),
-      derived("Spending already served", served, "money", "supply"),
+      derived("Spending already served", served, "money", "unmet"),
       assumed("Share won from shops here", settings.competitorCapture, "percent"),
       assumed(
         `Frontage, ${FRONTAGE_LABELS[frontageType].toLowerCase()}`,
@@ -329,7 +367,7 @@ function explainSales(context: Context): ExplainStep {
         frontageType === "main-street" ? undefined : "A main street unit is 1",
       ),
       assumed("How much sales depend on frontage", settings.streetReliance, "percent"),
-      fromData("Space leased", result.leasedSqft, "sqft"),
+      spaceLeased(context),
       assumed("Ideal size", settings.size.ideal, "sqft"),
       ...(hasTransit
         ? [
@@ -365,7 +403,7 @@ function explainSales(context: Context): ExplainStep {
         ? [
             line(
               `Riders passing the door, halving every ${format.quantity(assumptions.transit.halfDistanceM, "meters")}`,
-              `${count(stop.dailyRiders)} × 0.5 ^ (${count(stop.distanceM)} ÷ ${count(assumptions.transit.halfDistanceM)})`,
+              `${count(stop.dailyRiders)} × 0.5 ^ (${meters(stop.distanceM)} ÷ ${meters(assumptions.transit.halfDistanceM)})`,
               riders,
               "count",
             ),
@@ -388,7 +426,15 @@ function explainSales(context: Context): ExplainStep {
   };
 }
 
-function explainRevenue({ settings, result, fromUnmet }: Context): ExplainStep {
+/** The whole unit, or as much of a larger one as this type would take. */
+function spaceLeased({ vacancy, result: { leasedSqft } }: Context): ExplainInput {
+  return leasedSqft < vacancy.sqft
+    ? assumed("Space leased", leasedSqft, "sqft", `The most this type takes. The unit has ${format.sqft(vacancy.sqft)}`)
+    : fromData("Space leased", leasedSqft, "sqft");
+}
+
+function explainRevenue(context: Context): ExplainStep {
+  const { settings, result, fromUnmet } = context;
   const { revenue, leasedSqft, capture } = result;
   const { salesPsf, size, revenueBand } = settings;
   const fullPsf = fullStoreSalesPsf(settings, leasedSqft);
@@ -400,7 +446,7 @@ function explainRevenue({ settings, result, fromUnmet }: Context): ExplainStep {
       "The smaller of what demand supports and what the floor space can sell. The low and high cases cover how well the store is run.",
     inputs: [
       derived("Demand supports", revenue.demandCeiling, "money", "sales"),
-      fromData("Space leased", leasedSqft, "sqft"),
+      spaceLeased(context),
       assumed(`Sales per sq ft of a full store at ${format.sqft(size.min)}`, salesPsf.smallest, "money-psf"),
       assumed(`Sales per sq ft of a full store at ${format.sqft(size.max)}`, salesPsf.largest, "money-psf"),
       assumed("Low case", revenueBand.low, "percent"),
@@ -443,7 +489,7 @@ function explainRevenue({ settings, result, fromUnmet }: Context): ExplainStep {
 
 function explainTraffic({ settings, result, catchment, fromTransit }: Context): ExplainStep {
   const { footTraffic: visits, revenue } = result;
-  const local = visits.total - visits.fromTransit;
+  const others = visits.total - visits.fromTransit;
   return {
     id: "traffic",
     title: "Visits a day",
@@ -461,12 +507,18 @@ function explainTraffic({ settings, result, catchment, fromTransit }: Context): 
         visits.total,
         "count",
       ),
-      ...(revenue.demandCeiling > 0
+      ...(fromTransit > 0
         ? [
             line(
               "Transit riders",
               `${count(visits.total)} × ${usd(fromTransit)} ÷ ${usd(revenue.demandCeiling)}`,
               visits.fromTransit,
+              "count",
+            ),
+            line(
+              "Everyone else",
+              `${count(visits.total)} − ${count(visits.fromTransit)}`,
+              others,
               "count",
             ),
           ]
@@ -475,13 +527,13 @@ function explainTraffic({ settings, result, catchment, fromTransit }: Context): 
         ? [
             line(
               "Residents",
-              `${count(local)} × ${usd(catchment.residentDemand)} ÷ ${usd(catchment.demand)}`,
+              `${count(others)} × ${usd(catchment.residentDemand)} ÷ ${usd(catchment.demand)}`,
               visits.fromResidents,
               "count",
             ),
             line(
               "People who work nearby",
-              `${count(local)} × ${usd(catchment.workerDemand)} ÷ ${usd(catchment.demand)}`,
+              `${count(others)} × ${usd(catchment.workerDemand)} ÷ ${usd(catchment.demand)}`,
               visits.fromWorkers,
               "count",
             ),
@@ -494,7 +546,8 @@ function explainTraffic({ settings, result, catchment, fromTransit }: Context): 
 
 /* ------------------------------- Rent and payback ------------------------------- */
 
-function explainRent({ vacancy, result }: Context): ExplainStep {
+function explainRent(context: Context): ExplainStep {
+  const { vacancy, result } = context;
   const { rent, revenue, leasedSqft } = result;
   return {
     id: "rent",
@@ -503,7 +556,7 @@ function explainRent({ vacancy, result }: Context): ExplainStep {
     inputs: [
       fromData("Asking rent per sq ft", vacancy.askingRentPsf, "money-psf"),
       fromData("Additional rent per sq ft", vacancy.additionalRentPsf, "money-psf", "Property tax, insurance and maintenance"),
-      fromData("Space leased", leasedSqft, "sqft"),
+      spaceLeased(context),
       derived("Base case sales", revenue.base, "money", "revenue"),
       assumed("Healthy range, bottom", rent.healthyLow, "percent"),
       assumed("Healthy range, top", rent.healthyHigh, "percent"),
@@ -523,7 +576,8 @@ function explainRent({ vacancy, result }: Context): ExplainStep {
   };
 }
 
-function explainPayback({ assumptions, settings, vacancy, result }: Context): ExplainStep {
+function explainPayback(context: Context): ExplainStep {
+  const { assumptions, settings, vacancy, result } = context;
   const { fitOut, economics, rent, revenue, leasedSqft } = result;
   const { annualCashFlow: cash, marginBeforeRent, paybackMonths } = economics;
   const { condition } = vacancy;
@@ -536,6 +590,7 @@ function explainPayback({ assumptions, settings, vacancy, result }: Context): Ex
       assumed("Fit-out per sq ft for a finished shell", settings.fitOutPsf, "money-psf"),
       assumed(`Condition, ${CONDITION_LABELS[condition].toLowerCase()}`, assumptions.condition[condition], "percent"),
       assumed("Cash margin before rent", marginBeforeRent, "percent", "After stock, staff and every cost except rent"),
+      spaceLeased(context),
       derived("Base case sales", revenue.base, "money", "revenue"),
       derived("Rent for the year", rent.annual, "money", "rent"),
     ],
@@ -560,19 +615,18 @@ function explainPayback({ assumptions, settings, vacancy, result }: Context): Ex
   };
 }
 
-function explainLimits({ assumptions, settings, vacancy, result }: Context): ExplainStep {
+function explainLimits(context: Context): ExplainStep {
+  const { assumptions, settings, vacancy, result } = context;
   const { viability } = assumptions;
   const { revenue, fitOut, leasedSqft, economics, rent } = result;
   const additional = vacancy.additionalRentPsf;
-  const limit = (label: string, fit: "strong" | "workable", months: number, ceiling: string) => {
-    const years = num(months / 12);
-    return line(
+  const limit = (label: string, fit: "strong" | "workable", months: number, ceiling: string) =>
+    line(
       label,
-      `min(${usd(revenue.base)} × ${ceiling}, ${usd(revenue.base)} × ${pct(economics.marginBeforeRent)} − ${usd(fitOut.total)} ÷ ${years}) ÷ ${count(leasedSqft)} − ${cents(additional)}`,
+      `min(${usd(revenue.base)} × ${ceiling}, ${usd(revenue.base)} × ${pct(economics.marginBeforeRent)} − ${usd(fitOut.total)} ÷ ${num(months)} × 12) ÷ ${count(leasedSqft)} − ${cents(additional)}`,
       highestNetRent(assumptions, vacancy, result, fit),
       "money-psf",
     );
-  };
   return {
     id: "limits",
     title: "Rent this business could pay",
@@ -581,6 +635,8 @@ function explainLimits({ assumptions, settings, vacancy, result }: Context): Exp
       derived("Base case sales", revenue.base, "money", "revenue"),
       derived("Fit-out", fitOut.total, "money", "payback"),
       assumed("Healthy range, top", settings.rentRatio.high, "percent"),
+      assumed("Cash margin before rent", economics.marginBeforeRent, "percent"),
+      spaceLeased(context),
       fromData("Additional rent per sq ft", additional, "money-psf"),
     ],
     lines: [
@@ -589,7 +645,7 @@ function explainLimits({ assumptions, settings, vacancy, result }: Context): Exp
         "The most it could pay",
         "workable",
         viability.workablePayback,
-        `${pct(rent.healthyHigh)} × ${num(viability.rentStretch)}`,
+        `${pct(rent.healthyHigh)} × ${pct(viability.rentStretch)}`,
       ),
     ],
     result: derived(
@@ -600,7 +656,8 @@ function explainLimits({ assumptions, settings, vacancy, result }: Context): Exp
   };
 }
 
-function explainLandlord({ model, assumptions, settings, vacancy, result }: Context): ExplainStep {
+function explainLandlord(context: Context): ExplainStep {
+  const { model, assumptions, settings, vacancy, result } = context;
   const { uplift: terms } = assumptions;
   const { uplift, leasedSqft } = result;
   const asking = vacancy.askingRentPsf;
@@ -608,8 +665,8 @@ function explainLandlord({ model, assumptions, settings, vacancy, result }: Cont
   const discount = vacancyDiscount(assumptions, vacancy);
   const vacantPsf = vacantValuePerSqft(model, vacancy);
   const leasedPsf = leasedValuePerSqft(assumptions, result.use, uplift.achievableRentPsf);
-  const rest = vacancy.sqft - leasedSqft;
-  const keeps = pct(1 - terms.nonRecoverable);
+  const isDivided = leasedSqft < vacancy.sqft;
+  const keeps = `(1 − ${pct(terms.nonRecoverable)})`;
   const yieldWhenVacant = terms.baseCapRate + terms.vacantYieldPremium;
   const above = uplift.achievableRentPsf > asking;
   const agreed = line(
@@ -641,6 +698,7 @@ function explainLandlord({ model, assumptions, settings, vacancy, result }: Cont
             ),
           ]),
       fromData("Asking rent per sq ft", asking, "money-psf"),
+      spaceLeased(context),
       fromData("Days vacant", vacancy.daysVacant, "count"),
       assumed("Value lost per year of vacancy", terms.vacancyDiscountPerYear, "percent", `At most ${pct(terms.maxVacancyDiscount)}`),
       assumed("Rent lost to costs a tenant does not cover", terms.nonRecoverable, "percent"),
@@ -671,8 +729,8 @@ function explainLandlord({ model, assumptions, settings, vacancy, result }: Cont
       ),
       line(
         "Value once leased",
-        rest > 0
-          ? `${cents(leasedPsf)} × ${count(leasedSqft)} + ${cents(vacantPsf)} × ${count(rest)}`
+        isDivided
+          ? `${cents(leasedPsf)} × ${count(leasedSqft)} + ${cents(vacantPsf)} × (${count(vacancy.sqft)} − ${count(leasedSqft)})`
           : `${cents(leasedPsf)} × ${count(leasedSqft)}`,
         uplift.valueLeased,
         "money",
@@ -715,7 +773,7 @@ function explainFit(context: Context): ExplainStep {
     "space-fit": spaceSum(context),
   };
   const parts: ExplainLine[] = fitComponents.map(({ id, points }) =>
-    line(FIT_LABELS[id], sums[id], points, "score"),
+    line(`${FIT_LABELS[id]}, ${pointsRule(id, context)}`, sums[id], points, "score"),
   );
   return {
     id: "fit",
@@ -729,7 +787,10 @@ function explainFit(context: Context): ExplainStep {
       derived("Unmet spending won", capture.unmetCaptured, "money", "revenue"),
       derived("Rent as a share of sales", rent.ratio, "percent", "rent"),
       derived("Unmet share of spending within reach", ratio(catchment.unmetSpend, catchment.reachableDemand), "percent", "unmet"),
+      spaceLeased(context),
+      assumed("Smallest size", settings.size.min, "sqft"),
       assumed("Ideal size", settings.size.ideal, "sqft"),
+      assumed("Largest size", settings.size.max, "sqft"),
     ],
     lines: [
       ...parts,
@@ -739,6 +800,29 @@ function explainFit(context: Context): ExplainStep {
     ],
     result: derived("Fit score", result.fitScore, "score"),
   };
+}
+
+/** What earns the points of one part, for example "all 36 points at 18 months or less, none from 84". */
+function pointsRule(id: FitComponentId, { assumptions: { fit }, settings, vacancy, result }: Context): string {
+  const points = fit.weights[id] * 100;
+  const all = `all ${num(points)} points`;
+  const { low, high } = settings.rentRatio;
+  switch (id) {
+    case "economics":
+      return `${all} at ${num(fit.payback.best)} months or less, none from ${num(fit.payback.worst)}`;
+    case "unmet-spend":
+      return `${all} from ${usd(fit.unmetSpend.to)}, none below ${usd(fit.unmetSpend.from)}`;
+    case "rent-health":
+      return `${all} at ${pct(low)} or less, ${num(points * fit.rent.atCeiling)} at ${pct(high)}, none from ${pct(high * fit.rent.zeroAt)}`;
+    case "competition":
+      return `${all} when ${pct(fit.unmetShare.to)} is unmet`;
+    case "space-fit": {
+      const rule = `${all} at the ideal size, ${num(points * fit.space.atEdge)} at the smallest and largest`;
+      return vacancy.zoning.conditional.includes(result.use)
+        ? `${rule}, and ${pct(fit.space.needsApproval)} of that until the zoning is approved`
+        : rule;
+    }
+  }
 }
 
 function logSum(value: number, { from, to }: { from: number; to: number }, weight: number): string {
@@ -751,28 +835,29 @@ function logSum(value: number, { from, to }: { from: number; to: number }, weigh
 function rentSum({ assumptions, result }: Context): string {
   const { atCeiling, zeroAt } = assumptions.fit.rent;
   const { ratio: share, healthyLow: low, healthyHigh: high } = result.rent;
-  const points = num(assumptions.fit.weights["rent-health"] * 100);
+  const all = num(assumptions.fit.weights["rent-health"] * 100);
+  const atTop = num(assumptions.fit.weights["rent-health"] * 100 * atCeiling);
   const none = high * zeroAt;
-  if (share <= low) return `1 × ${points}`;
-  if (!(share < none)) return `0 × ${points}`;
+  if (share <= low) return `1 × ${all}`;
+  if (!(share < none)) return `0 × ${all}`;
   return share <= high
-    ? `(${num(atCeiling)} + ${num(1 - atCeiling)} × (${pct(high)} − ${pct(share)}) ÷ (${pct(high)} − ${pct(low)})) × ${points}`
-    : `${num(atCeiling)} × (${pct(none)} − ${pct(share)}) ÷ (${pct(none)} − ${pct(high)}) × ${points}`;
+    ? `${atTop} + (${all} − ${atTop}) × (${pct(high)} − ${pct(share)}) ÷ (${pct(high)} − ${pct(low)})`
+    : `${atTop} × (${pct(none)} − ${pct(share)}) ÷ (${pct(none)} − ${pct(high)})`;
 }
 
 function spaceSum({ assumptions, settings, vacancy, result }: Context): string {
   const { atEdge, needsApproval } = assumptions.fit.space;
   const { size } = settings;
   const unit = vacancy.sqft;
-  const points = num(assumptions.fit.weights["space-fit"] * 100);
-  const approval = vacancy.zoning.conditional.includes(result.use) ? ` × ${num(needsApproval)}` : "";
-  if (unit < size.min) return `0 × ${points}`;
-  if (result.leasedSqft < unit) {
-    return `${num(atEdge)} × ${count(result.leasedSqft)} ÷ ${count(unit)}${approval} × ${points}`;
-  }
+  const all = num(assumptions.fit.weights["space-fit"] * 100);
+  const least = num(assumptions.fit.weights["space-fit"] * 100 * atEdge);
+  const approval = vacancy.zoning.conditional.includes(result.use) ? ` × ${pct(needsApproval)}` : "";
+  if (unit < size.min) return `0 × ${all}`;
+  if (result.leasedSqft < unit) return `${least} × ${count(result.leasedSqft)} ÷ ${count(unit)}${approval}`;
+  if (unit > size.max) return `1 × ${least}${approval}`;
   const edge = unit < size.ideal ? size.min : size.max;
-  if (unit > size.max) return `${num(atEdge)}${approval} × ${points}`;
-  return `(${num(atEdge)} + ${num(1 - atEdge)} × ln(${count(unit)} ÷ ${count(edge)}) ÷ ln(${count(size.ideal)} ÷ ${count(edge)}))${approval} × ${points}`;
+  const between = `${least} + (${all} − ${least}) × ln(${count(unit)} ÷ ${count(edge)}) ÷ ln(${count(size.ideal)} ÷ ${count(edge)})`;
+  return approval ? `(${between})${approval}` : between;
 }
 
 /* --------------------------------- Without a site ------------------------------- */

@@ -2,10 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { toast } from "@/components/ui";
 import { USES } from "@/lib/catalog";
 import type { CityModel } from "@/lib/engine";
-import * as format from "@/lib/format";
 import { useDataStore, useUiStore, type BatchState } from "@/lib/state";
 import { USE_IDS, type UseId, type VacancySimulation } from "@/lib/types";
 import { shapesOf } from "./shapes";
@@ -64,7 +62,6 @@ export const useRunStore = create<RunState>((set, get) => ({
       await wait(SWEEP_MS);
     }
     set({ phase: "shown" });
-    toast(`Simulated ${format.plural(model.dataset.vacancies.length, "storefront")}`);
   },
 }));
 

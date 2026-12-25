@@ -1,6 +1,7 @@
 import { cn, UseIcon } from "@/components/ui";
 import * as format from "@/lib/format";
 import type { UseId } from "@/lib/types";
+import { PLOT } from "./plot";
 
 export interface RentRung {
   use: UseId;
@@ -24,7 +25,7 @@ export function RentLadder({ rungs, askingPsf }: { rungs: RentRung[]; askingPsf:
               {rung?.label ?? "Asking rent"}
             </dt>
             <dd className="contents">
-              <span aria-hidden="true" className="relative h-3">
+              <span aria-hidden="true" className={cn("relative h-3", PLOT)}>
                 <span
                   className={cn("block h-full", rung ? "bg-ink" : "border border-ink")}
                   style={{ width: at(rent) }}

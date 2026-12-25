@@ -41,28 +41,29 @@ export function buildNeighborhoods(): Neighborhood[] {
   });
 }
 
-/** Household make-up moves spending before income does. */
 export function buildSpending(neighborhoods: Neighborhood[]): SpendingProfile[] {
-  return neighborhoods.map((area) => {
-    const under5 = calibration[area.id].age.under5;
-    const size = area.householdSize / 2.4;
-    const young = area.ageMix.adult25to44 / 0.32;
-    const senior = area.ageMix.senior65plus / 0.17;
-    const factors: Record<CategoryId, number> = {
-      groceries: 0.45 + 0.55 * size,
-      restaurants: 0.62 + 0.38 * young,
-      fitness: 0.58 + 0.42 * young,
-      clinics: 0.7 + 0.3 * senior,
-      laundry: 0.55 + 0.45 * ((area.renterShare ?? 0.48) / 0.48),
-      pharmacy: 0.55 + 0.45 * senior,
-      childcare: 0.12 + 0.88 * ((under5 * area.householdSize) / 0.11),
-    };
-    const amounts = CATEGORY_IDS.map(
-      (category) => [category, toNearest(MARKET[category].spend * factors[category], 10)] as const,
-    );
-    return {
-      neighborhoodId: area.id,
-      perHousehold: Object.fromEntries(amounts) as Record<CategoryId, number>,
-    };
-  });
+  return neighborhoods.map((area) => spendingOf(area, calibration[area.id].age.under5));
+}
+
+/** Household make-up moves spending before income does. */
+export function spendingOf(area: Neighborhood, under5: number): SpendingProfile {
+  const size = area.householdSize / 2.4;
+  const young = area.ageMix.adult25to44 / 0.32;
+  const senior = area.ageMix.senior65plus / 0.17;
+  const factors: Record<CategoryId, number> = {
+    groceries: 0.45 + 0.55 * size,
+    restaurants: 0.62 + 0.38 * young,
+    fitness: 0.58 + 0.42 * young,
+    clinics: 0.7 + 0.3 * senior,
+    laundry: 0.55 + 0.45 * ((area.renterShare ?? 0.48) / 0.48),
+    pharmacy: 0.55 + 0.45 * senior,
+    childcare: 0.12 + 0.88 * ((under5 * area.householdSize) / 0.11),
+  };
+  const amounts = CATEGORY_IDS.map(
+    (category) => [category, toNearest(MARKET[category].spend * factors[category], 10)] as const,
+  );
+  return {
+    neighborhoodId: area.id,
+    perHousehold: Object.fromEntries(amounts) as Record<CategoryId, number>,
+  };
 }

@@ -36,6 +36,9 @@ test("a recipient and a note go on the sheet and are still there after a reload"
   page,
 }) => {
   const sheet = await openBrief(page, DEMO_STOREFRONT.id);
+  /* On a phone the fields are folded away, so that the sheet itself starts on the first screen. */
+  const unfold = page.getByRole("button", { name: "Names and note" });
+  if (await unfold.isVisible()) await unfold.click();
   await page.getByLabel("Prepared for").fill("Junction Food Partners");
   await page.getByRole("textbox", { name: /^Note/ }).fill("The rear lane fits a five-ton truck.");
   await expect(sheet).toContainText("Junction Food Partners");
@@ -48,7 +51,7 @@ test("a recipient and a note go on the sheet and are still there after a reload"
   await expect(other).not.toContainText("Junction Food Partners");
 });
 
-test("the brief prints on one page without the app around it, in day colours at night", async ({
+test("the brief prints on one page without the app around it, in day colors at night", async ({
   page,
 }) => {
   const sheet = await openBrief(page, DEMO_STOREFRONT.id);

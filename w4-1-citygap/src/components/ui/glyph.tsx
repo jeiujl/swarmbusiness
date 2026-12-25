@@ -13,9 +13,9 @@ import { cn } from "./cn";
 
 /**
  * One drawn mark per spending category, used on the map, in legends and in tables.
- * Shape carries the category so colour stays free to mean opportunity.
+ * Shape carries the category so color stays free to mean opportunity.
  *
- * Each path is centred on 0,0 and fits a 10 × 10 box.
+ * Each path is centered on 0,0 and fits a 10 × 10 box.
  */
 export const CATEGORY_MARKS: Record<CategoryId, string> = {
   /* square */

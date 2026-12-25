@@ -1,4 +1,5 @@
 import type { MapPoint } from "@/lib/types";
+import { typeScale } from "./sizes";
 import { textWidth } from "./text-width";
 
 /**
@@ -11,7 +12,7 @@ export interface LabelBox {
   /** Map position the label belongs to. */
   u: number;
   v: number;
-  /** Centre of the box relative to that position, in pixels. */
+  /** Center of the box relative to that position, in pixels. */
   dx: number;
   dy: number;
   /** Size in pixels at `typeScale` 1. */
@@ -33,11 +34,6 @@ const STEPS = 46;
 const SCALES = Array.from({ length: STEPS }, (_, i) => FIRST_SCALE * 2 ** (i / STEPS_PER_DOUBLING));
 /** Clear pixels kept between two labels. */
 const GAP = 5;
-
-/** Type grows a little as the map comes closer, much more slowly than the map does. */
-export function typeScale(scale: number): number {
-  return Math.min(1.3, Math.max(1, 1 + 0.1 * Math.log2(Math.max(scale, 0.01) / 0.8)));
-}
 
 function overlap(a: LabelBox, b: LabelBox, scale: number): boolean {
   const type = typeScale(scale);
@@ -276,6 +272,12 @@ export function boxRect(box: LabelBox, toPixels: (point: MapPoint) => MapPoint):
     top: y + box.dy - box.height / 2,
     bottom: y + box.dy + box.height / 2,
   };
+}
+
+/** The first of these places that nothing is drawn in, or else the least crowded one. */
+export function quietest(places: readonly Rect[], drawn: readonly Rect[]): Rect {
+  const crowd = places.map((place) => drawn.filter((other) => touches(place, other)).length);
+  return places[crowd.indexOf(Math.min(...crowd))];
 }
 
 export interface PictureLabels<T extends LabelBox> {

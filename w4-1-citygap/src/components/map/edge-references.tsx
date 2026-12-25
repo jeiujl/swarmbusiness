@@ -38,7 +38,7 @@ export function EdgeReferences({ sheet }: { sheet: Sheet }) {
 
 const LEAST_ROOM = 22;
 
-/** Centres each reference on the part of its row or column that is in view. */
+/** Centers each reference on the part of its row or column that is in view. */
 function place(strip: HTMLElement, start: number, step: number, length: number, axis: "X" | "Y") {
   Array.from(strip.children as HTMLCollectionOf<HTMLElement>).forEach(({ style }, i) => {
     const from = Math.max(0, start + i * step);

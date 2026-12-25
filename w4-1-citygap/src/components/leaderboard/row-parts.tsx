@@ -3,8 +3,8 @@
 import { Bookmark, FileText } from "lucide-react";
 import Link from "next/link";
 import { writeSelection } from "@/components/studio/selection-link";
-import { cn, IconButton } from "@/components/ui";
-import { VIABILITY_LABELS } from "@/lib/catalog";
+import { Checkbox, cn, IconButton } from "@/components/ui";
+import { USES, VIABILITY_LABELS } from "@/lib/catalog";
 import * as format from "@/lib/format";
 import type { LeaderboardScope, RankedRow } from "@/lib/report/leaderboard-view";
 import { useUiStore } from "@/lib/state";
@@ -16,8 +16,22 @@ export function rowKey({ vacancyId, use }: RankedRow): string {
   return `${vacancyId}/${use}`;
 }
 
+/** "241 storefronts", or "1,235 pairs" when a storefront can be listed more than once. */
+export function countRows(count: number, scope: LeaderboardScope): string {
+  return format.plural(count, scope === "best" ? "storefront" : "pair");
+}
+
 /** Opens the storefront on the map, with this business type in focus. */
-export function StorefrontLink({ row, className }: { row: RankedRow; className?: string }) {
+export function StorefrontLink({
+  row,
+  className,
+  children = row.address,
+}: {
+  row: RankedRow;
+  className?: string;
+  /** The start of the address, where the rest stands elsewhere. */
+  children?: string;
+}) {
   const selection = {
     vacancyId: row.vacancyId,
     neighborhoodId: row.neighborhoodId,
@@ -27,9 +41,10 @@ export function StorefrontLink({ row, className }: { row: RankedRow; className?:
     <Link
       href={`/${writeSelection("", selection)}`}
       title="Open on the map"
+      aria-label={children === row.address ? undefined : row.address}
       className={cn("underline-offset-3 hover:underline", className)}
     >
-      {row.address}
+      {children}
     </Link>
   );
 }
@@ -59,12 +74,35 @@ const FIT_FILL: Record<Viability, string> = {
 
 export function ScoreBar({ row, className }: { row: RankedRow; className?: string }) {
   return (
-    <span aria-hidden="true" className={cn("block h-1.5", className)}>
+    <span aria-hidden="true" className={cn("block h-1.5 forced-color-adjust-none", className)}>
       <span
         className={cn("block h-full", FIT_FILL[row.viability])}
         style={{ width: `${row.opportunity}%` }}
       />
     </span>
+  );
+}
+
+/** Picks a row for the export. The box keeps to the margin while its target reaches past it. */
+export function PickBox({
+  row,
+  picked,
+  onPick,
+}: {
+  row: RankedRow;
+  picked: boolean;
+  onPick: (row: RankedRow, picked: boolean) => void;
+}) {
+  return (
+    <Checkbox
+      checked={picked}
+      onChange={(checked) => onPick(row, checked)}
+      className="-mx-1 w-6 justify-center pointer-coarse:-mx-3.5 pointer-coarse:w-11"
+    >
+      <span className="sr-only">
+        Select {row.address}, {USES[row.use].label}
+      </span>
+    </Checkbox>
   );
 }
 

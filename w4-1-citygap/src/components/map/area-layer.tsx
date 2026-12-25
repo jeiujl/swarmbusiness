@@ -6,7 +6,7 @@ import type { Choropleth } from "./choropleth";
 import { useHoverStore } from "./hover-store";
 import type { CityShapes } from "./shapes";
 
-/** The neighborhoods, coloured by the metric in use. */
+/** The neighborhoods, colored by the metric in use. */
 export const AreaLayer = memo(function AreaLayer({
   shapes,
   choropleth,
@@ -75,7 +75,7 @@ export function AreaOutlines({ shapes }: { shapes: CityShapes }) {
   );
 }
 
-/** A band of wash along the inside, as on hand-coloured maps, tells it from a transit line. */
+/** A band of wash along the inside, as on hand-colored maps, tells it from a transit line. */
 function Boundary({ d }: { d: string }) {
   const id = useId();
   return (

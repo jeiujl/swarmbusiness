@@ -109,12 +109,24 @@ describe("unusual data", () => {
       expect(result.leasedSqft).toBeLessThanOrEqual(model.assumptions.uses[result.use].size.max);
     }
     expect(only(simulations).verdict.headline).toBe("None of the business types we tested can open here.");
+    expect(only(simulations).verdict.body).toMatch(/^At 200,000\ssq\sft the unit is too large for all of them\./);
   });
 
   it("rules everything out in a unit too small for any type", () => {
     const { simulations } = expectSound(smallCity({ vacancy: { sqft: 120 } }));
     expect(only(simulations).uses.every(({ viability }) => viability === "blocked")).toBe(true);
     expect(only(simulations).winner).toBeNull();
+    expect(only(simulations).verdict.body).toMatch(/^The unit has 120\ssq\sft\. Even a coffee shop, the smallest of them, needs 450\ssq\sft\./);
+  });
+
+  it("suggests a zoning change only where one of the types would fit", () => {
+    const verdictAt = (sqft: number) => {
+      const zoning = { code: "E", note: "Workshops only", prohibited: [...USE_IDS], conditional: [] };
+      return only(expectSound(smallCity({ vacancy: { sqft, zoning } })).simulations).verdict.body;
+    };
+    expect(verdictAt(5_000)).toMatch(/^The zoning does not allow any of them\. A zoning change could open it up\./);
+    expect(verdictAt(1_250)).toMatch(/^The zoning does not allow 4 of them, and 1,250\ssq\sft is the wrong size for the others\. A zoning/);
+    expect(verdictAt(240)).not.toContain("zoning");
   });
 
   it("handles free rent without dividing by it", () => {

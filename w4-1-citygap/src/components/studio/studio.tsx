@@ -13,11 +13,14 @@ import { BottomSheet } from "./bottom-sheet";
 import { CityOverview } from "./city-overview";
 import { MapSettings, MapSettingsDialog } from "./map-settings";
 import { PlaceSearch } from "./place-search";
-import { RunButton, RunResults } from "./run-controls";
+import { RunActions, RunResults, RunStatus } from "./run-controls";
 import { sheetHeights, type SheetLevel } from "./sheet-levels";
 import { SidePanel } from "./side-panel";
 import { FailedSheet, LoadingSheet } from "./studio-states";
 import { useSelectionInUrl } from "./use-selection-in-url";
+
+/** What the search field covers of the map where there is no rail, in pixels. */
+const SEARCH_ROOM = 60;
 
 /** The map studio: controls on the left, the sheet in the middle, what you selected on the right. */
 export function Studio() {
@@ -76,14 +79,17 @@ function Workspace({ model }: { model: CityModel }) {
             <MapSettings model={model} />
           </div>
           <div className="border-t px-4 pt-3.5 pb-4">
-            <RunButton model={model} />
+            <RunActions model={model} />
           </div>
         </section>
       )}
       <div ref={area} className="relative min-w-0 flex-1">
         <CityMap
           model={model}
-          insets={phone ? { top: 60, bottom: heights[level === "full" ? "half" : level] } : {}}
+          insets={{
+            top: compact ? SEARCH_ROOM : 0,
+            bottom: phone ? heights[level === "full" ? "half" : level] : 0,
+          }}
         />
         {compact ? (
           <>
@@ -113,6 +119,7 @@ function Workspace({ model }: { model: CityModel }) {
           {details}
         </SidePanel>
       )}
+      <RunStatus model={model} />
       <p role="status" className="sr-only">
         {vacancy || neighborhood ? `${(vacancy?.address ?? neighborhood?.name) || ""} opened` : ""}
       </p>
@@ -124,7 +131,11 @@ function Workspace({ model }: { model: CityModel }) {
 function Overview({ model, compact }: { model: CityModel; compact: boolean }) {
   const phase = useRunPhase();
   if (compact && (phase === "sweeping" || phase === "shown")) {
-    return <RunResults model={model} className="px-5 pt-5 pb-8 max-md:pt-1" />;
+    return (
+      <RunResults model={model} className="px-5 pt-5 pb-8 max-md:pt-1">
+        <RunActions model={model} />
+      </RunResults>
+    );
   }
   return <CityOverview model={model} />;
 }

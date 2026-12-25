@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui";
-import * as format from "@/lib/format";
 import {
   clearFilter,
   FILTER_NAMES,
@@ -10,6 +9,7 @@ import {
   type LeaderboardScope,
 } from "@/lib/report/leaderboard-view";
 import { useLeaderboardStore } from "./leaderboard-store";
+import { countRows } from "./row-parts";
 import type { LeaderboardData } from "./use-leaderboard";
 
 /** Says which filter keeps everything out, and switches it off. */
@@ -43,7 +43,7 @@ export function EmptyResult({ data, scope }: { data: LeaderboardData; scope: Lea
               <span>
                 {FILTER_NAMES[filter]}
                 <span className="block text-caption text-ink-3">
-                  {format.plural(count, scope === "best" ? "storefront" : "pair")} without it
+                  {countRows(count, scope)} without it
                 </span>
               </span>
               <Button size="sm" onClick={() => setFilters(clearFilter(filters, filter))}>
@@ -62,12 +62,26 @@ export function EmptyResult({ data, scope }: { data: LeaderboardData; scope: Lea
 
 export function NoStorefronts() {
   return (
-    <section className="flex max-w-xl flex-col items-start gap-4 px-4 py-14 xl:px-6">
-      <div>
-        <h2 className="text-heading">This dataset has no vacant storefronts</h2>
-        <p className="mt-1.5 text-body text-ink-2">
-          Import a table of storefronts and they are ranked here.
-        </p>
+    <NothingToRank title="This dataset has no vacant storefronts">
+      Import a table of storefronts and they are ranked here.
+    </NothingToRank>
+  );
+}
+
+export function NothingCanOpen() {
+  return (
+    <NothingToRank title="No business type can open in these storefronts">
+      Size or zoning rules out every type. Check both columns in the table you imported.
+    </NothingToRank>
+  );
+}
+
+function NothingToRank({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col items-start gap-4 border-t border-ink px-4 py-14 xl:px-6">
+      <div className="max-w-lg">
+        <h2 className="text-heading">{title}</h2>
+        <p className="mt-1.5 text-body text-ink-2">{children}</p>
       </div>
       <ButtonLink href="/data" variant="primary">
         Open the data page

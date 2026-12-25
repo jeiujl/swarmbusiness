@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { cn } from "@/components/ui";
 import * as format from "@/lib/format";
+import { PLOT, SWATCH } from "./plot";
 
 export interface SplitPart {
   id: string;
   label: string;
   value: number;
-  /** A colour token, such as "var(--tone-5)". */
+  /** A color token, such as "var(--tone-5)". */
   color: string;
 }
 
@@ -34,7 +35,7 @@ export function SplitBar({
   });
   return (
     <div className={className}>
-      <div aria-hidden="true" className="flex h-3 gap-0.5">
+      <div aria-hidden="true" className={cn("flex h-3 gap-0.5", PLOT)}>
         {parts
           .filter((part) => part.value > 0)
           .map((part) => (
@@ -59,7 +60,7 @@ export function SplitBar({
             <dt className="flex items-baseline gap-2 text-body text-ink-2">
               <span
                 aria-hidden="true"
-                className="size-2 shrink-0"
+                className={cn("size-2 shrink-0", SWATCH)}
                 style={{ background: part.color }}
               />
               {part.label}

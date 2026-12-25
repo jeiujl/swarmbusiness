@@ -1,4 +1,5 @@
 import type { MapView } from "@/lib/state";
+import type { MapPoint } from "@/lib/types";
 import type { Bounds } from "./drawing";
 
 /**
@@ -42,18 +43,23 @@ export interface Stage {
   sheet: Bounds;
   /** The title block in the bottom right corner. */
   corner?: Size;
+  /** Side of the city that faces the title block. */
+  southEast?: readonly MapPoint[];
 }
 
-/** Pixels per unit where 25 metres is 18 pixels. Closer than this, the linework has nothing to add. */
+/** Pixels per unit where 25 meters is 18 pixels. Closer than this, the linework has nothing to add. */
 export const MAX_SCALE = 18;
 const CITY_MARGIN = 10;
 /** Share of the spare height that goes above the city. The rest is lake, where the title block sits. */
 const SPARE_ABOVE = 0.24;
 const MAX_SPARE_ABOVE = 96;
-/** On a tall narrow screen the whole city would be a thin band, so start closer to the centre. */
+/** On a tall narrow screen the whole city would be a thin band, so start closer to the center. */
 const TALL_START = { aspect: 0.8, fill: 0.86 };
 /** How far past the edge of the sheet a person can drag, as a share of the screen. */
 const SLACK = 0.12;
+const CORNER_GAP = 14;
+/** How much smaller a target may get to keep it out from under the title block. */
+const SMALLEST_FIT = 0.7;
 
 export function freeArea({ size, insets }: Pick<Stage, "size" | "insets">) {
   return {
@@ -64,17 +70,33 @@ export function freeArea({ size, insets }: Pick<Stage, "size" | "insets">) {
   };
 }
 
-/** The scale at which the whole city just fits. Zoom 1 in the store. */
+/** Where the title block starts, with a little air around it. null when there is none. */
+function cornerEdge({ size, corner }: Stage): Point | null {
+  if (!corner?.width) return null;
+  return {
+    x: size.width - corner.width - CORNER_GAP,
+    y: size.height - corner.height - CORNER_GAP,
+  };
+}
+
+/** The scale at which the whole city just fits beside the title block. Zoom 1 in the store. */
 export function cityScale(stage: Stage): number {
   const free = freeArea(stage);
   const [minU, minV, maxU, maxV] = stage.city;
-  return Math.max(
-    0.02,
-    Math.min(
-      (free.width - CITY_MARGIN * 2) / (maxU - minU),
-      (free.height - CITY_MARGIN * 2) / (maxV - minV),
-    ),
+  let scale = Math.min(
+    (free.width - CITY_MARGIN * 2) / (maxU - minU),
+    (free.height - CITY_MARGIN * 2) / (maxV - minV),
   );
+  const edge = cornerEdge(stage);
+  if (edge) {
+    /* With the city in the top left corner, each point has to end left of the block or above it. */
+    const width = edge.x - free.left - CITY_MARGIN;
+    const height = edge.y - free.top - CITY_MARGIN;
+    for (const [u, v] of stage.southEast ?? []) {
+      scale = Math.min(scale, Math.max(width / (u - minU), height / (v - minV)));
+    }
+  }
+  return Math.max(0.02, scale);
 }
 
 export function wholeCity(stage: Stage): Camera {
@@ -83,10 +105,22 @@ export function wholeCity(stage: Stage): Camera {
   const [minU, minV, maxU, maxV] = stage.city;
   const spare = Math.max(0, free.height - (maxV - minV) * scale);
   const top = Math.max(CITY_MARGIN, Math.min(spare / 2, spare * SPARE_ABOVE, MAX_SPARE_ABOVE));
-  return {
+  const camera = {
     scale,
     x: free.left + free.width / 2 - ((minU + maxU) / 2) * scale,
     y: free.top + top - minV * scale,
+  };
+  const edge = cornerEdge(stage);
+  const covered =
+    edge &&
+    stage.southEast?.some(
+      ([u, v]) => u * scale + camera.x > edge.x && v * scale + camera.y > edge.y,
+    );
+  if (!covered) return camera;
+  return {
+    scale,
+    x: free.left + CITY_MARGIN - minU * scale,
+    y: free.top + CITY_MARGIN - minV * scale,
   };
 }
 
@@ -123,46 +157,45 @@ export function fitCamera(
   const [minU, minV, maxU, maxV] = bounds;
   const free = freeArea(stage);
   const around = Math.min(free.width, free.height) * margin * 2;
-  const scale = Math.min(
+  const fitted = Math.min(
     maxScale,
     (free.width - around) / Math.max(1, maxU - minU),
     (free.height - around) / Math.max(1, maxV - minV),
   );
-  const centred = {
-    scale,
-    x: free.left + free.width / 2 - ((minU + maxU) / 2) * scale,
-    y: free.top + free.height / 2 - ((minV + maxV) / 2) * scale,
-  };
-  return keepOnSheet(clearOfCorner(centred, bounds, round, stage), stage);
+  for (let share = 1; ; share -= 0.05) {
+    const { camera, clear } = clearOfCorner(stage, bounds, fitted * share, round);
+    if (clear || share <= SMALLEST_FIT) return keepOnSheet(camera, stage);
+  }
 }
 
-const CORNER_GAP = 14;
-
-/** Moves a fitted target up or left, as far as there is room, until the title block is clear of it. */
+/** Centers a target, then moves it up or left, as far as there is room, until the title block is clear of it. */
 function clearOfCorner(
-  camera: Camera,
-  [minU, minV, maxU, maxV]: Bounds,
-  round: boolean,
   stage: Stage,
-): Camera {
-  if (!stage.corner?.width) return camera;
+  [minU, minV, maxU, maxV]: Bounds,
+  scale: number,
+  round: boolean,
+): { camera: Camera; clear: boolean } {
   const free = freeArea(stage);
-  const edgeX = stage.size.width - stage.corner.width - CORNER_GAP;
-  const edgeY = stage.size.height - stage.corner.height - CORNER_GAP;
-  const halfWidth = ((maxU - minU) / 2) * camera.scale;
-  const halfHeight = ((maxV - minV) / 2) * camera.scale;
-  let { x, y } = camera;
-  /* The first pass uses the direction that needs less, the second whatever is still missing. */
-  for (let pass = 0; pass < 2; pass++) {
-    const toEdgeX = edgeX - (x + ((minU + maxU) / 2) * camera.scale);
-    const toEdgeY = edgeY - (y + ((minV + maxV) / 2) * camera.scale);
-    const reach = (half: number, away: number) =>
-      round ? Math.sqrt(Math.max(0, half ** 2 - Math.max(0, away) ** 2)) : half;
-    const needLeft = reach(halfWidth, toEdgeY) - toEdgeX;
-    const needUp = reach(halfHeight, toEdgeX) - toEdgeY;
-    if (needLeft <= 0 || needUp <= 0) break;
-    const roomLeft = Math.max(0, edgeX - toEdgeX - halfWidth - free.left - CORNER_GAP);
-    const roomUp = Math.max(0, edgeY - toEdgeY - halfHeight - free.top - CORNER_GAP);
+  const edge = cornerEdge(stage);
+  const halfWidth = ((maxU - minU) / 2) * scale;
+  const halfHeight = ((maxV - minV) / 2) * scale;
+  let x = free.left + free.width / 2;
+  let y = free.top + free.height / 2;
+  const camera = () => ({
+    scale,
+    x: x - ((minU + maxU) / 2) * scale,
+    y: y - ((minV + maxV) / 2) * scale,
+  });
+  const reach = (half: number, away: number) =>
+    round ? Math.sqrt(Math.max(0, half ** 2 - Math.max(0, away) ** 2)) : half;
+  for (let pass = 0; ; pass++) {
+    const needLeft = edge ? reach(halfWidth, edge.y - y) - (edge.x - x) : 0;
+    const needUp = edge ? reach(halfHeight, edge.x - x) - (edge.y - y) : 0;
+    if (needLeft <= 0 || needUp <= 0) return { camera: camera(), clear: true };
+    if (pass === 2) return { camera: camera(), clear: Math.min(needLeft, needUp) <= CORNER_GAP };
+    /* The first pass uses the direction that needs less, the second whatever is still missing. */
+    const roomLeft = Math.max(0, x - halfWidth - free.left - CORNER_GAP);
+    const roomUp = Math.max(0, y - halfHeight - free.top - CORNER_GAP);
     const missingLeft = Math.max(0, needLeft - roomLeft);
     const missingUp = Math.max(0, needUp - roomUp);
     if (missingLeft < missingUp || (missingLeft === missingUp && needLeft < needUp)) {
@@ -171,7 +204,6 @@ function clearOfCorner(
       y -= Math.min(needUp, roomUp);
     }
   }
-  return { ...camera, x, y };
 }
 
 export function clampScale(scale: number, stage: Stage): number {

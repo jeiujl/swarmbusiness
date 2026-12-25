@@ -5,7 +5,7 @@ import { textWidth } from "./text-width";
 /** Lettering for Toronto's water and shore, set by hand like the names on a chart. */
 export interface WaterName {
   text: string;
-  /** Centre of the text in map units. */
+  /** Center of the text in map units. */
   at: MapPoint;
   size: number;
   /** Degrees, to run along the water. */

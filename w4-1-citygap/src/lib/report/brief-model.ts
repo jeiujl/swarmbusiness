@@ -1,6 +1,7 @@
 import { CATEGORIES, CONDITION_LABELS, FRONTAGE_LABELS, USES, VIABILITY_LABELS } from "../catalog";
 import { simulateVacancy, type CityModel } from "../engine";
 import * as format from "../format";
+import { METERS_PER_UNIT } from "../geo";
 import {
   CATEGORY_IDS,
   USE_IDS,
@@ -77,6 +78,8 @@ export interface BriefVerdict {
 
 /** What the locator map shows. */
 export interface BriefMap {
+  width: number;
+  height: number;
   /** The business type whose reach and competitors are drawn. null draws the storefront alone. */
   use: UseId | null;
   /** Distance from the storefront to the nearest edge of the picture. */
@@ -260,10 +263,17 @@ function buildVerdict(simulation: VacancySimulation): BriefVerdict {
 
 /** Wide enough to hold the ring with some street around it. */
 const MAP_RADIUS_M = 900;
+const MAP_FRAME = { width: 204, height: 160 };
 
-function buildMap(property: BriefProperty, featured: UseSimulation | null): BriefMap {
+function buildMap(
+  model: CityModel,
+  vacancy: Vacancy,
+  property: BriefProperty,
+  featured: UseSimulation | null,
+): BriefMap {
   if (!featured) {
     return {
+      ...MAP_FRAME,
       use: null,
       radiusM: MAP_RADIUS_M,
       caption: `${property.address} and the streets around it.`,
@@ -271,14 +281,35 @@ function buildMap(property: BriefProperty, featured: UseSimulation | null): Brie
   }
   const { halfDistanceM } = featured.catchment;
   const radiusM = Math.max(MAP_RADIUS_M, halfDistanceM * 1.2);
-  const showsRivals = featured.competitors.some((rival) => rival.distanceM <= radiusM);
+  const showsRivals = featured.competitors.some(({ businessId }) => {
+    const rival = model.businessById.get(businessId);
+    return rival !== undefined && isInFrame(model, vacancy, rival, radiusM);
+  });
+  const { phrase, rivalPlural } = USES[featured.use];
+  const ring = `${format.distance(halfDistanceM)} ring`;
   return {
+    ...MAP_FRAME,
     use: featured.use,
     radiusM,
-    caption: `Interest in ${USES[featured.use].phrase} halves by the ${format.distance(
-      halfDistanceM,
-    )} ring.${showsRivals ? ` Dark marks are ${USES[featured.use].rivalPlural}.` : ""}`,
+    /* Two lines under the picture at most: the page has no room for a third. */
+    caption: showsRivals
+      ? `Interest halves by the ${ring}. Dark marks are ${rivalPlural}.`
+      : `Interest in ${phrase} halves by the ${ring}.`,
   };
+}
+
+/** The frame is wider than it is high, so its corners reach further than the radius. */
+function isInFrame(
+  { projection }: CityModel,
+  center: Vacancy,
+  place: { lng: number; lat: number },
+  radiusM: number,
+): boolean {
+  const [u0, v0] = projection.toMap([center.lng, center.lat]);
+  const [u, v] = projection.toMap([place.lng, place.lat]);
+  const { width, height } = MAP_FRAME;
+  const reach = radiusM / METERS_PER_UNIT / Math.min(width, height);
+  return Math.abs(u - u0) <= reach * width && Math.abs(v - v0) <= reach * height;
 }
 
 function buildUseRow(
@@ -446,8 +477,7 @@ const LOWEST_USEFUL_RENT = 5;
 
 function rentNeeded(vacancy: Vacancy, { use, uplift, leasedSqft }: UseSimulation): BriefLandlord {
   const asking = vacancy.askingRentPsf;
-  /* Whole dollars, rounded down like the verdict, so both quote the same rent. */
-  const highest = Math.floor(uplift.supportableRentPsf);
+  const highest = uplift.supportableRentPsf;
   const income = highest * leasedSqft;
   const columns = { today: "Empty", leased: "Leased", change: "Change" };
   if (highest < LOWEST_USEFUL_RENT) {
@@ -456,7 +486,7 @@ function rentNeeded(vacancy: Vacancy, { use, uplift, leasedSqft }: UseSimulation
     return {
       title: "For the landlord, a lower rent alone does not solve this",
       summary:
-        highest > 0
+        highest >= 0.01
           ? `${tenant} could pay ${format.moneyPsf(highest)} at most on top of the ${upkeep}.`
           : `${tenant} could not even cover the ${upkeep}.`,
       columns,
@@ -465,7 +495,7 @@ function rentNeeded(vacancy: Vacancy, { use, uplift, leasedSqft }: UseSimulation
   }
   const difference = highest / asking - 1;
   return {
-    title: `For the landlord, a lease at ${format.moneyExact(highest)} brings in ${format.money(income)} a year`,
+    title: `For the landlord, a lease at ${format.rate(highest)} brings in ${format.money(income)} a year`,
     summary: null,
     columns,
     rows: [
@@ -551,7 +581,7 @@ export function buildBrief(
     },
     property,
     verdict: buildVerdict(simulation),
-    map: buildMap(property, featured),
+    map: buildMap(model, vacancy, property, featured),
     comparison: buildComparison(vacancy, simulation),
     neighborhood: buildNeighborhood(model, vacancy, featured),
     landlord: featured ? buildLandlord(vacancy, featured, simulation.winner !== null) : null,

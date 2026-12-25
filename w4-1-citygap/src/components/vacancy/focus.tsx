@@ -215,7 +215,7 @@ function FitOut({ vacancy, result }: { vacancy: Vacancy; result: UseSimulation }
   return (
     <Detail title="Fit-out" figure={format.money(fitOut.total)}>
       <p className="text-body text-ink-2">
-        {format.moneyPsf(fitOut.psf)} a square foot, starting from{" "}
+        {format.rate(fitOut.psf)} a square foot, starting from{" "}
         {CONDITION_PHRASES[vacancy.condition]}.{" "}
         {economics.paybackMonths === null
           ? `Costs and rent would run ${format.money(-cash)} a year above sales, so it is never repaid.`

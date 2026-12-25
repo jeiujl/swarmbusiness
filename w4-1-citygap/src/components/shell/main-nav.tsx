@@ -22,9 +22,9 @@ function NavLinks({ pathname }: { pathname: string | null }) {
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative flex min-w-11 items-center justify-center px-2 text-body text-ink-2 transition-colors duration-100 hover:text-ink md:px-2.5",
+              "relative flex min-w-11 items-center justify-center px-2 text-body text-ink-2 transition-colors duration-100 hover:text-ink max-xs:min-w-0 max-xs:px-1 md:px-2.5",
               "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 md:after:inset-x-2.5",
-              active && "font-medium text-ink after:bg-ink",
+              active && "font-medium text-ink after:bg-ink forced-colors:after:bg-[Highlight]",
             )}
           >
             {label}

@@ -17,7 +17,7 @@ export function LandlordOutcome({
   if (highest <= 0) {
     return (
       <p className="text-body text-ink-2">
-        Nothing. This business could not cover the {format.moneyPsf(vacancy.additionalRentPsf)} of
+        Nothing. This business could not cover the {format.rate(vacancy.additionalRentPsf)} of
         additional rent, let alone pay any net rent.
       </p>
     );
@@ -65,8 +65,8 @@ export function LandlordOutcome({
       </table>
       <p className="mt-2 text-caption text-ink-2">
         {comfortable > 0
-          ? `This tenant could pay up to ${format.moneyPsf(comfortable)} net comfortably, and ${format.moneyPsf(highest)} at a stretch.`
-          : `This tenant could pay ${format.moneyPsf(highest)} net at a stretch, but no rent would be comfortable.`}
+          ? `This tenant could pay up to ${format.rate(comfortable)} net comfortably, and ${format.rate(highest)} at a stretch.`
+          : `This tenant could pay ${format.rate(highest)} net at a stretch, but no rent would be comfortable.`}
       </p>
     </>
   );

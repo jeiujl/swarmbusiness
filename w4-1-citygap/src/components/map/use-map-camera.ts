@@ -80,6 +80,7 @@ export function useMapCamera(
         width: titleBlock.current?.offsetWidth ?? 0,
         height: titleBlock.current?.offsetHeight ?? 0,
       },
+      southEast: shapesOf(model).southEast,
     };
   });
 

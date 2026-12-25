@@ -6,6 +6,7 @@ import { CategoryMark, cn } from "@/components/ui";
 import * as format from "@/lib/format";
 import type { CategoryId } from "@/lib/types";
 import { ChartTip } from "./chart-tip";
+import { PLOT, SWATCH } from "./plot";
 
 export interface DemandSupplyRow {
   category: CategoryId;
@@ -39,9 +40,10 @@ export function DemandSupplyChart({
 }) {
   const id = useId();
   const axis = Math.max(...rows.map((row) => row.demand), 1);
+  const hasFull = rows.some((row) => row.full);
   return (
     <div>
-      <Legend hasFull={rows.some((row) => row.full)} />
+      <Legend hasFull={hasFull} />
       <div aria-hidden="true" className={cn(COLUMNS, "border-b pb-1.5 text-micro text-ink-3")}>
         <span>A year</span>
         <span className="text-right">Winnable</span>
@@ -57,7 +59,6 @@ export function DemandSupplyChart({
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={`${id}-${row.category}`}
-                aria-label={describe(row)}
                 onClick={() => onToggle(row.category)}
                 className="group/tip relative block w-full py-2 text-left transition-colors duration-100 hover:bg-hover"
               >
@@ -66,16 +67,22 @@ export function DemandSupplyChart({
                     <CategoryMark
                       category={row.category}
                       size={9}
-                      className={row.full ? "text-sage" : "text-ink"}
+                      className={cn(row.full ? "text-sage" : "text-ink", "forced-colors:text-[CanvasText]")}
                     />
                     <span className="truncate">{row.label}</span>
                   </span>
                   {row.full ? (
-                    <span className="text-right text-caption text-sage-ink">Full</span>
+                    <span className="text-right text-caption text-sage-ink">
+                      Full<Spoken>,</Spoken>
+                    </span>
                   ) : (
-                    <span className="figure text-right text-body">{format.money(row.winnable)}</span>
+                    <span className="figure text-right text-body">
+                      {format.money(row.winnable)} <Spoken>winnable,</Spoken>
+                    </span>
                   )}
-                  <span className="figure text-right text-body">{format.percent(row.leakage)}</span>
+                  <span className="figure text-right text-body">
+                    {format.percent(row.leakage)} <Spoken>leaves.</Spoken>
+                  </span>
                   <ChevronDown
                     size={14}
                     aria-hidden="true"
@@ -85,6 +92,10 @@ export function DemandSupplyChart({
                     )}
                   />
                 </span>
+                <Spoken>
+                  People here spend {format.money(row.demand)} a year and shops here win{" "}
+                  {format.money(row.captured)} of it.
+                </Spoken>
                 <Bar row={row} axis={axis} />
                 <ChartTip
                   rows={[
@@ -105,25 +116,26 @@ export function DemandSupplyChart({
           );
         })}
       </ul>
+      {hasFull ? (
+        <p className="mt-2.5 text-caption text-ink-2">
+          Full means the shops here have room for everyone who shops close to home.
+        </p>
+      ) : null}
     </div>
   );
 }
 
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_4rem_3rem_1.25rem] gap-x-2";
 
-function describe({ label, demand, captured, winnable, leakage, full }: DemandSupplyRow): string {
-  const chance = full
-    ? "Shops here have room for everyone."
-    : `A new shop could win ${format.money(winnable)}.`;
-  return `${label}. People here spend ${format.money(demand)} a year and shops here win ${format.money(
-    captured,
-  )} of it, so ${format.percent(leakage)} leaves. ${chance} Show the arithmetic.`;
+/** What the column headings and the bar say, for people who hear the row instead of seeing it. */
+function Spoken({ children }: { children: ReactNode }) {
+  return <span className="sr-only">{children}</span>;
 }
 
 function Bar({ row, axis }: { row: DemandSupplyRow; axis: number }) {
   const width = (value: number) => `${(value / axis) * 100}%`;
   return (
-    <span aria-hidden="true" className="mt-1.5 block h-3">
+    <span aria-hidden="true" className={cn("mt-1.5 block h-3", PLOT)}>
       <span
         className="relative block h-full min-w-1 border border-ink"
         style={{ width: width(row.demand) }}
@@ -148,7 +160,7 @@ function Bar({ row, axis }: { row: DemandSupplyRow; axis: number }) {
 }
 
 function Legend({ hasFull }: { hasFull: boolean }) {
-  const swatch = "mr-1.5 inline-block h-2 w-3.5 align-middle";
+  const swatch = cn("mr-1.5 inline-block h-2 w-3.5 align-middle", SWATCH);
   return (
     <ul className="mt-3 mb-4 flex flex-wrap gap-x-4 gap-y-1 text-caption text-ink-2">
       <li>

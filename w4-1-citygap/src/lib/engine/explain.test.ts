@@ -61,14 +61,41 @@ function expectRedoable(steps: ExplainStep[], where: string) {
   }
 }
 
-function expectTraceable(steps: ExplainStep[]) {
-  const seen = new Map<string, number[]>();
-  for (const step of steps) {
-    for (const input of step.inputs) {
-      if (input.source !== "derived" || input.value === null) continue;
-      expect(seen.has(input.step ?? ""), `${step.id}: ${input.label} does not say where it comes from`).toBe(true);
+/** The figures in a text as people see it, without their signs and units. */
+const figuresIn = (text: string) => (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((figure) => Number(figure.replace(/,/g, "")));
+
+/** Every figure in a sum is on screen before it is used: as an input, in a table, in an earlier answer or in a rule. */
+function expectTraceable(steps: ExplainStep[], where: string) {
+  const reached = new Set<string>();
+  /* Months in a year, days in a year, halving, and the whole of something. */
+  const shown = new Set([12, 365, 0.5, 0, 1]);
+  const read = (value: number | string | null | undefined, unit: ValueUnit = "text") => {
+    const text = typeof value === "number" ? quantity(value, unit) : (value ?? "");
+    for (const figure of figuresIn(text)) shown.add(figure);
+  };
+  for (const { id, formula, inputs, table, lines = [] } of steps) {
+    read(formula);
+    for (const { label, value, unit, note, source, step } of inputs) {
+      read(label);
+      read(value, unit);
+      read(note);
+      if (source === "derived" && value !== null) {
+        expect(reached.has(step ?? ""), `${where}, ${id}: ${label} does not say where it comes from`).toBe(true);
+      }
     }
-    seen.set(step.id, []);
+    for (const { label, detail, values } of table?.rows ?? []) {
+      read(label);
+      read(detail);
+      values.forEach((value, i) => read(value, table?.columns[i].unit));
+    }
+    read(table?.total.value, table?.columns.at(-1)?.unit);
+    for (const { label, worked, value, unit } of lines) {
+      read(label);
+      const unknown = figuresIn(worked).filter((figure) => !shown.has(figure));
+      expect(unknown, `${where}, ${label}: ${worked}`).toEqual([]);
+      read(value, unit);
+    }
+    reached.add(id);
   }
 }
 
@@ -105,9 +132,10 @@ describe("how a storefront was calculated", () => {
   });
 
   it("says where every figure comes from", () => {
-    const vacancy = model.vacancyById.get("2950-dundas-st-w")!;
-    for (const result of simulateVacancy(model, vacancy.id).uses) {
-      expectTraceable(explainUse(model, vacancy, result));
+    for (const vacancy of dataset.vacancies.filter((_, i) => i % 4 === 2)) {
+      for (const result of simulateVacancy(model, vacancy.id).uses) {
+        expectTraceable(explainUse(model, vacancy, result), `${vacancy.address}, ${result.use}`);
+      }
     }
   });
 });
@@ -118,7 +146,7 @@ describe("how a neighborhood was calculated", () => {
       for (const category of CATEGORY_IDS) {
         const steps = explainCategory(model, id, category);
         expectRedoable(steps, `${name}, ${category}`);
-        expectTraceable(steps);
+        expectTraceable(steps, `${name}, ${category}`);
         const results = Object.fromEntries(steps.map((step) => [step.id, step.result.value]));
         const row = model.neighborhoods[id].categories[category];
         expect(results).toMatchObject({
@@ -128,8 +156,11 @@ describe("how a neighborhood was calculated", () => {
           gap: row.leakage,
           score: row.score.total,
         });
+        const listed = model.neighborhoods[id].missing.find((entry) => entry.category === category);
+        if (listed) expect(Math.floor(results.room as number)).toBe(listed.stores);
       }
       expectRedoable(explainScore(model, id), name);
+      expectTraceable(explainScore(model, id), name);
     }
   });
 });

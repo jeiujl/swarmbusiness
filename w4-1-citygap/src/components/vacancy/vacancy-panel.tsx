@@ -24,7 +24,7 @@ export function VacancyPanel({ model, vacancy }: { model: CityModel; vacancy: Va
     <article className="@container">
       <StorefrontHeader model={model} vacancy={vacancy} />
       <Verdict {...verdict} />
-      {winner === null ? <RentThatWorks vacancy={vacancy} uses={uses} /> : null}
+      {winner === null ? <RentThatWorks model={model} vacancy={vacancy} uses={uses} /> : null}
       <PanelSection
         title="Open a business here"
         aside={<p className="text-caption text-ink-3">Select a row for its details and map</p>}

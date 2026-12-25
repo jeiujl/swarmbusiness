@@ -28,14 +28,17 @@ export async function loadBuiltInGeometry(): Promise<GeometryIndex> {
   return indexGeometry(areas.default as unknown as BuiltInArea[]);
 }
 
+/** Subway, light rail and GO stations of Toronto. */
+export async function loadStations(): Promise<Station[]> {
+  const stations = await import("../../data/geo/stations.json");
+  return stations.default as unknown as Station[];
+}
+
 /** Drawn layers under the neighborhoods: lake, rivers, roads, rail, transit and contours. */
 export async function loadBasemap(): Promise<{ basemap: Basemap; stations: Station[] }> {
   const [basemap, stations] = await Promise.all([
     import("../../data/geo/basemap.json"),
-    import("../../data/geo/stations.json"),
+    loadStations(),
   ]);
-  return {
-    basemap: basemap.default as unknown as Basemap,
-    stations: stations.default as unknown as Station[],
-  };
+  return { basemap: basemap.default as unknown as Basemap, stations };
 }

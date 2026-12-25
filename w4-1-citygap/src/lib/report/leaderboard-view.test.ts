@@ -227,6 +227,16 @@ describe("sortRows", () => {
 });
 
 describe("summarizeRows", () => {
+  /** One row per storefront, each with its best type, unless told otherwise. */
+  const list = (...rows: Partial<LeaderboardRow>[]) =>
+    rankRows(
+      rows.map((overrides, i) =>
+        row({ rank: i + 1, vacancyId: `storefront-${i}`, isBestFit: true, ...overrides }),
+      ),
+      "pairs",
+    );
+  const textFor = (...rows: Partial<LeaderboardRow>[]) => summarizeRows(list(...rows)).text;
+
   it("counts a storefront once, with its best type", () => {
     const summary = summarizeRows(pairs);
     expect(summary).toMatchObject({
@@ -241,33 +251,56 @@ describe("summarizeRows", () => {
     );
   });
 
-  it("warns that a total across storefronts counts shared households twice", () => {
-    const rows = rankRows(
-      [
-        row({ rank: 1, vacancyId: "a", use: "gym", isBestFit: true, unmetCaptured: 2_000_000 }),
-        row({ rank: 2, vacancyId: "b", use: "gym", isBestFit: true, unmetCaptured: 1_500_000 }),
-        row({ rank: 3, vacancyId: "c", use: "coffee", isBestFit: true, unmetCaptured: 500_000 }),
-      ],
-      "best",
+  it("names the type that wins most often, and warns that shared households count twice", () => {
+    const summary = summarizeRows(
+      list(
+        { use: "gym", unmetCaptured: 2_000_000 },
+        { use: "gym", unmetCaptured: 1_500_000 },
+        { use: "coffee", unmetCaptured: 500_000 },
+        { use: "coffee", viability: "weak" },
+      ),
     );
-    const summary = summarizeRows(rows);
     expect(summary.text).toBe(
-      "All 3 storefronts have a strong fit. The best type is most often a gym, in 2. Together the strong ones would win about $4.0M a year in unmet spending.",
+      "3 of 4 storefronts have a strong fit. Among them, a gym wins most often, in 2. Together they would win about $4.0M a year in unmet spending.",
     );
     expect(summary.caveat).toMatch(/counted more than once/);
-    expect(summarizeRows(rows.slice(0, 2)).text).toContain("The best type is a gym in every one.");
+  });
+
+  it("names no leading type when two win equally often", () => {
+    expect(summarizeRows(list({ use: "gym" }, { use: "coffee" }))).toMatchObject({
+      leader: null,
+      text: "Both storefronts have a strong fit. Together they would win about $2.0M a year in unmet spending.",
+    });
+    expect(
+      textFor({ use: "gym", viability: "workable" }, { use: "coffee", viability: "workable" }),
+    ).toBe("Neither storefront has a strong fit. Both are workable.");
+  });
+
+  it("does not call a type the best where a filter hides a better one", () => {
+    const summary = summarizeRows(
+      list({ use: "gym", isBestFit: false }, { use: "gym", isBestFit: false }, { use: "coffee" }),
+    );
+    expect(summary.leader).toEqual({ use: "coffee", count: 1 });
+  });
+
+  it("speaks about the type itself when only one is listed", () => {
+    expect(textFor({ use: "gym" }, { use: "gym", viability: "weak" }, { use: "gym" })).toBe(
+      "2 of 3 storefronts are a strong fit for a gym. Together they would win about $2.0M a year in unmet spending.",
+    );
+    expect(textFor({ use: "gym" })).toBe(
+      "This storefront is a strong fit for a gym. It would win about $1.0M a year in unmet spending.",
+    );
+    expect(textFor({ use: "gym", viability: "workable" })).toBe(
+      "This storefront is not a strong fit for a gym. It is workable.",
+    );
   });
 
   it("does not claim a total when nothing is strong", () => {
     const [, workable, weak] = best;
     expect(summarizeRows([workable, weak])).toMatchObject({
-      text: "None of these 2 storefronts has a strong fit. One is workable as a gym.",
+      text: "Neither storefront has a strong fit. One is workable as a gym.",
       caveat: null,
     });
-    expect(summarizeRows([workable]).text).toBe(
-      "This storefront has no strong fit. It is workable as a gym.",
-    );
-    expect(summarizeRows([weak]).text).toBe("This storefront has no strong fit.");
     expect(summarizeRows([]).text).toBe("No storefront matches these filters.");
   });
 });

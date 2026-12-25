@@ -129,7 +129,7 @@ describe("projectionFor", () => {
     expect(projectionFor([MISSISSAUGA_CITY_HALL])).toBe(TORONTO_PROJECTION);
   });
 
-  it("gives another city its own sheet, centred and north up", () => {
+  it("gives another city its own sheet, centered and north up", () => {
     const other: LngLat = [-79.8311, 43.2357];
     const projection = projectionFor([HAMILTON_CITY_HALL, other]);
     expect(projection).not.toBe(TORONTO_PROJECTION);

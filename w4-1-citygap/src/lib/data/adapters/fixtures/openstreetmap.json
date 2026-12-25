@@ -1,0 +1,58 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API",
+  "osm3s": {
+    "timestamp_osm_base": "2026-01-05T14:00:00Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+    {
+      "type": "node", "id": 1001, "lat": 43.66551, "lon": -79.46823,
+      "tags": { "amenity": "cafe", "cuisine": "coffee_shop", "name": "Lantern Yard Coffee", "addr:housenumber": "2966", "addr:street": "Dundas Street West", "opening_hours": "Mo-Su 07:00-18:00" }
+    },
+    {
+      "type": "way", "id": 1002, "center": { "lat": 43.66498, "lon": -79.46591 }, "nodes": [1, 2, 3, 4, 1],
+      "tags": { "building": "retail", "shop": "supermarket", "name": "Quayle & Daughters Market" }
+    },
+    {
+      "type": "node", "id": 1003, "lat": 43.66572, "lon": -79.46951,
+      "tags": { "leisure": "fitness_centre", "sport": "yoga", "name": "Slow Tide Yoga" }
+    },
+    {
+      "type": "node", "id": 1004, "lat": 43.66541, "lon": -79.47012,
+      "tags": { "leisure": "fitness_centre", "name": "Ironbark Strength" }
+    },
+    {
+      "type": "node", "id": 1005, "lat": 43.66533, "lon": -79.47058,
+      "tags": { "leisure": "sports_centre", "sport": "boxing;kickboxing", "name": "Southpaw Boxing Hall" }
+    },
+    {
+      "type": "node", "id": 1006, "lat": 43.6661, "lon": -79.4649,
+      "tags": { "healthcare": "dentist", "amenity": "dentist", "name": "Pacific Avenue Dental" }
+    },
+    {
+      "type": "node", "id": 1007, "lat": 43.66602, "lon": -79.46377,
+      "tags": { "shop": "hairdresser", "hairdresser": "barber", "name": "Nico's Chair" }
+    },
+    {
+      "type": "relation", "id": 1008, "center": { "lat": 43.66634, "lon": -79.46302 },
+      "tags": { "type": "multipolygon", "amenity": "pharmacy", "healthcare": "pharmacy", "name": "Keele & Annette Pharmacy", "addr:housenumber": "412", "addr:street": "Annette Street" }
+    },
+    {
+      "type": "node", "id": 1009, "lat": 43.66518, "lon": -79.4669,
+      "tags": { "shop": "laundry", "self_service": "yes", "name": "Second Spin Laundry" }
+    },
+    {
+      "type": "node", "id": 1010, "lat": 43.66527, "lon": -79.4675,
+      "tags": { "amenity": "fast_food" }
+    },
+    {
+      "type": "node", "id": 1011, "lat": 43.66509, "lon": -79.4661,
+      "tags": { "shop": "books", "name": "Margin Notes Books" }
+    },
+    {
+      "type": "way", "id": 1012, "nodes": [5, 6, 7, 5],
+      "tags": { "amenity": "restaurant", "name": "Casa Beirado" }
+    }
+  ]
+}
