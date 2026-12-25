@@ -50,7 +50,8 @@ sim().send("Remind me to call Mom at 6");      // anywhere else
 | `launch` | `{ messageId, from }`: that bubble should fly in from `from` (viewport pixels) |
 | `immersive` | full-screen Messages, on small screens |
 | `phoneInView`, `dock` | whether the big phone is visible; whether the dock is open as a thread |
-| `drawer` | `{ open, section }`, section is `memory`, `nudges`, `calendar` or `tasks` |
+| `tray` | the companion beside the big phone is out (1280 and up) |
+| `drawer` | the companion as a sheet: `{ open, section }`, section is `memory`, `nudges`, `calendar` or `tasks` |
 | `focus` | `{ on: "message" \| "item", id, n }`: scroll to it and highlight it |
 | `undo` | `{ label }` while the last removal can be taken back |
 
@@ -60,9 +61,11 @@ sim().send("Remind me to call Mom at 6");      // anywhere else
 | `send(text, { from?, scenario?, auto? })`, `play(id, from?)` | send a text. A new text finishes the current reply first |
 | `typeAndSend(text, opts)`, `interrupt()` | type into the composer letter by letter; stop doing that |
 | `setDraft`, `react(messageId, tapback)`, `toggleTask(key)`, `forgetMemory(key)`, `cancelNudge(key)`, `undoLast()`, `reset()` | things done by hand |
-| `setDrawer(open, section?)`, `focusItem(id)`, `focusMessage(id)`, `clearFocus()`, `clearLaunch()`, `setImmersive(on)`, `setPhoneInView(on)`, `setDock(open)`, `setPace(n)` | UI |
+| `setTray(open)`, `setDrawer(open, section?)`, `focusItem(id)`, `focusMessage(id)`, `clearFocus()`, `clearLaunch()`, `setImmersive(on)`, `setPhoneInView(on)`, `setDock(open)`, `setPace(n)` | UI |
 
 From outside the phone, use `textFromPage(text, { el, scenario })` or `playFromPage(id, el)` from `@/lib/sim/page`. They work out which thread is on screen (full-screen Messages, the phone, or the dock) and where the bubble leaves from. `<UnsentText text="…" scenario="dinner" />` is the ready-made button.
+
+The same file has `showCompanion(section?)` and `showItem(id)`, which open the companion wherever it fits: the tray if the phone is on screen and the window is wide enough, the sheet otherwise.
 
 Always select the smallest slice of state you need. `useSim((s) => s)` re-renders on every keystroke.
 
@@ -92,11 +95,27 @@ Always select the smallest slice of state you need. `useSim((s) => s)` re-render
 | `PhoneFrame` | `components/phone/PhoneFrame` | the hardware on its own, with any children as the screen |
 | `StaticThread` | `components/phone/StaticThread` | a read-only thread from `Message[]`, for sections and shared pages |
 | `MessageCard` | `components/phone/cards/MessageCard` | one card, `{ card, now }` |
-| `CompanionTray` | `components/drawer/CompanionTray` | the hero, once. Slides out from behind the phone from 1280 up |
+| `CompanionTray` | `components/drawer/CompanionTray` | the hero, once. Slides out from behind the phone from 1280 up. Fills its slot; its first `--tray-tuck` (40px) sits under the phone |
 | `CompanionSheet` | `components/drawer/CompanionSheet` | the shell, once. Every other case: side sheet, or bottom sheet on small screens |
 | `CompanionButton` | `components/drawer/CompanionButton` | opens the drawer and counts what's new |
 | `ShareStudio` | `components/share/ShareStudio` | the `#share` section |
 | `Shell` | `components/shell/Shell` | the root layout. Everything that floats above every page |
+
+### Shared helpers
+
+| Helper | From | Does |
+| --- | --- | --- |
+| `goToShare()` | `lib/share/open` | closes whatever is open and scrolls to the share studio |
+| `myCode()`, `arrivedFrom()` | `lib/share/referral` | the visitor's referral code; the code they arrived with, sent along with a waitlist sign-up. Browser only |
+
+### Routes
+
+| Route | |
+| --- | --- |
+| `POST /api/waitlist` | `{ email, source?, ref?, website? }` (`website` is a honeypot) → `200 { ok: true, stored }`. `stored: false` means nothing is connected and the interface must say so. Errors are `{ ok: false, error }` with 400, 413, 415 or 429 |
+| `GET /api/contact` | the TextPilot contact card, `text/vcard` |
+| `/s/[data]` | a shared conversation, replayed from its inputs |
+| `/r/[code]` | a referral link, forwards to `/?ref=code` |
 
 ### Page anchors
 

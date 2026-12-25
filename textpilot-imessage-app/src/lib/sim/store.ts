@@ -41,6 +41,9 @@ export type SimState = {
   phoneInView: boolean;
   /** The dock is open as a small thread, rather than a pill. */
   dock: boolean;
+  /** The companion beside the big phone, on wide screens. */
+  tray: boolean;
+  /** The companion as a sheet over the page, everywhere else. */
   drawer: { open: boolean; section: DrawerSection };
   /** Something to scroll to and highlight. `n` goes up so the same target can be asked for twice. */
   focus: { on: "message" | "item"; id: string; n: number } | null;
@@ -66,14 +69,18 @@ export type SimState = {
   setDock: (open: boolean) => void;
   /** 1 is natural, 0 is instant. Pitch mode runs a little faster than life. */
   setPace: (pace: number) => void;
+  setTray: (open: boolean) => void;
   setDrawer: (open: boolean, section?: DrawerSection) => void;
   focusMessage: (id: string) => void;
-  /** Opens the drawer at a memory, nudge, event or task. */
+  /** Highlights a memory, nudge, event or task. Use `showItem` from page.ts to open the companion as well. */
   focusItem: (id: string) => void;
   clearFocus: () => void;
   /** The flown-in bubble has arrived. */
   clearLaunch: () => void;
 };
+
+export const sectionOf = (w: World, itemId: string): DrawerSection =>
+  w.memories.some((x) => x.id === itemId) ? "memory" : w.nudges.some((x) => x.id === itemId) ? "nudges" : w.events.some((x) => x.id === itemId) ? "calendar" : "tasks";
 
 /* ------------------------------------------------------------ the runner */
 
@@ -272,6 +279,7 @@ export const useSim = create<SimState>()((set, get) => {
     immersive: false,
     phoneInView: false,
     dock: false,
+    tray: false,
     drawer: { open: false, section: "memory" },
 
     boot({ date = new Date(), pace: speed } = {}) {
@@ -375,6 +383,10 @@ export const useSim = create<SimState>()((set, get) => {
       pace = Math.max(0, next);
     },
 
+    setTray(tray) {
+      set({ tray });
+    },
+
     setDrawer(open, section) {
       set((s) => ({ drawer: { open, section: section ?? s.drawer.section } }));
     },
@@ -384,9 +396,7 @@ export const useSim = create<SimState>()((set, get) => {
     },
 
     focusItem(id) {
-      const w = get().world;
-      const section: DrawerSection = w.memories.some((x) => x.id === id) ? "memory" : w.nudges.some((x) => x.id === id) ? "nudges" : w.events.some((x) => x.id === id) ? "calendar" : "tasks";
-      set((s) => ({ drawer: { open: true, section }, focus: { on: "item", id, n: (s.focus?.n ?? 0) + 1 } }));
+      set((s) => ({ drawer: { ...s.drawer, section: sectionOf(s.world, id) }, focus: { on: "item", id, n: (s.focus?.n ?? 0) + 1 } }));
     },
 
     clearFocus() {

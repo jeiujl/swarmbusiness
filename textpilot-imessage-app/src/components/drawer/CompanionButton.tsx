@@ -1,8 +1,8 @@
 "use client";
 
 // STUB
-import { sim } from "@/lib/sim/store";
+import { showCompanion } from "@/lib/sim/page";
 
 export function CompanionButton({ className }: { className?: string }) {
-  return <button type="button" className={className} onClick={() => sim().setDrawer(true)}>What it remembers</button>;
+  return <button type="button" className={className} onClick={() => showCompanion()}>What it remembers</button>;
 }
