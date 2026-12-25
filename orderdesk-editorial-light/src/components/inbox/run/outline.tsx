@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Check } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Button, Kbd, Progress, Quoted } from "@/components/ui";
+import { Button, Progress, Quoted } from "@/components/ui";
 import { count } from "@/lib/format";
 import { briefOf, GROUP_LABEL, GROUPS, unanswered, wordsOf, type RunGroup, type RunQuestion } from "./questions";
 
@@ -21,14 +21,16 @@ export function Outline({
 }) {
   const left = unanswered(list).length;
   const here = useRef<HTMLButtonElement>(null);
-  useEffect(() => here.current?.scrollIntoView({ block: "nearest" }), [current?.id]);
+  useEffect(() => {
+    here.current?.scrollIntoView({ block: "nearest" });
+  }, [current?.id]);
 
   return (
     <nav aria-label="Questions" className="pb-6">
       <div className="sticky top-0 z-1 bg-inherit px-4 pt-4 pb-3">
         <p role="status" className="flex items-baseline justify-between gap-3">
           <span className="font-semibold">{left === 0 ? "All answered" : `${count(left)} left`}</span>
-          <span className="text-small text-ink-3">of {count(list.length)}</span>
+          <span className="text-small text-ink-3">{left === 0 ? count(list.length) : `of ${count(list.length)}`}</span>
         </p>
         <Progress label="Questions answered" value={list.length - left} max={list.length} className="mt-2" />
       </div>
@@ -36,7 +38,6 @@ export function Outline({
         const questions = list.filter((question) => question.group === group);
         if (questions.length === 0) return null;
         const open = unanswered(questions).length;
-        const active = current?.group === group;
         return (
           <section key={group} aria-label={GROUP_LABEL[group]} className="mt-3">
             <div className="flex min-h-8 items-center justify-between gap-2 px-4">
@@ -52,7 +53,6 @@ export function Outline({
                   onClick={() => onAcceptAll(group)}
                 >
                   Accept all
-                  {active ? <Kbd keys="shift+a" className="touch:hidden" /> : null}
                 </Button>
               ) : null}
             </div>

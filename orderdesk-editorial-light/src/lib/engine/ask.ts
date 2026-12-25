@@ -25,12 +25,12 @@ export interface AskWord {
   role: Role;
   /** The word that says what kind of thing it is. */
   head: boolean;
+  /** Taken from the line above or the heading, because this one leaves it out. */
+  lent: boolean;
 }
 
 export interface Ask {
   words: AskWord[];
-  /** The heading the line stands under. */
-  heading: Token[];
   /** Everything any of its words may stand for. */
   means: Set<Meaning>;
   hasNoun: boolean;
@@ -74,7 +74,7 @@ function nameByBend(words: AskWord[]) {
   if (!bend) return;
   const degrees = bend.token.means.filter((m) => m.startsWith("@degrees="));
   bend.role = "noun";
-  words.push({ token: { ...bend.token, kind: "fact", means: degrees }, role: "fact", head: false });
+  words.push({ token: { ...bend.token, kind: "fact", means: degrees }, role: "fact", head: false, lent: false });
 }
 
 /** The noun that says what kind of thing is asked for: the last one, or what stands right behind it. */
@@ -85,27 +85,36 @@ function headOf(words: AskWord[]): AskWord | undefined {
   return after?.role === "unknown" && after.token.at === head!.token.next ? after : head;
 }
 
-export function askOf(tokens: Token[], atoms: Atom[], index: CatalogIndex, heading: Token[] = []): Ask {
+export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: Token[] = []): Ask {
   const words: AskWord[] = [];
   let purpose = false;
-  for (const token of tokens) {
-    if (PURPOSE.has(token.value) && words.length > 0) purpose = true;
+  const add = (token: Token, isLent: boolean) => {
     const role = roleOf(token, index);
-    if (role) words.push({ token, role: purpose && role !== "part" ? "support" : role, head: false });
+    if (role) words.push({ token, role: purpose && role !== "part" ? "support" : role, head: false, lent: isLent });
+  };
+  // Borrowed words go where people would have put them: sizes in front, the thing itself last.
+  const names = (token: Token) => token.kind === "word";
+  const front = lent.filter((token) => !names(token));
+  const back = lent.filter(names);
+  for (const token of front) add(token, true);
+  for (const token of own) {
+    if (PURPOSE.has(token.value) && words.length > front.length) purpose = true;
+    add(token, false);
   }
+  purpose = false;
+  for (const token of back) add(token, true);
   if (!words.some((word) => word.role === "noun")) nameByBend(words);
   const head = headOf(words);
   if (head) head.head = true;
-  const literal = tokens.map((token) => literalOf(atoms.slice(token.at, token.next))).filter(Boolean).join(" ");
-  const playing = (word: AskWord) => word.role[0] + (word.token.means.join("|") || word.token.value);
+  const literal = [...front, ...own, ...back].map((token) => literalOf(atoms.slice(token.at, token.next))).filter(Boolean).join(" ");
+  const playing = (word: AskWord) => (word.lent ? "+" : "") + word.role[0] + (word.token.means.join("|") || word.token.value);
 
   return {
     words,
-    heading,
     means: new Set(words.flatMap(({ token }) => token.means)),
     hasNoun: words.some((word) => word.role === "noun"),
     parts: words.filter((word) => word.role === "part"),
     literal,
-    key: `${literal} / ${words.map(playing).join(" ")} / ${heading.map((t) => t.means.join("|")).join(" ")}`,
+    key: `${literal} / ${words.map(playing).join(" ")}`,
   };
 }

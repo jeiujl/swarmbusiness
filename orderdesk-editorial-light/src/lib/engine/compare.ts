@@ -57,6 +57,8 @@ const SOFT = { score: -2.5, fit: 0.75 };
 const BESIDE_A_NUMBER: Record<AskWord["role"], number> = {
   part: 0.7, code: 0.15, noun: 0.6, feature: 0.2, fact: 0.6, brand: 0.5, number: 0.2, unknown: 0, support: 0,
 };
+/** A borrowed word was our guess, so an item that answers otherwise is let off half the doubt. */
+const LENT = 0.5;
 const SOFT_FACTS = new Set(["lengthFt", "weightLb", "percent", "deep", "kaic", "frame", "spaces", "circuits", "va", "btu", "tons"]);
 
 /** Ratings that are a ceiling: the item is right for anything below. */
@@ -80,7 +82,15 @@ function covers(item: Item, name: string, asked: string, accepted: Set<string>):
   return false;
 }
 
-const sidesOf = (token: Token) => token.means.find((m) => m.startsWith("@dims="))?.slice(6).split("x") ?? [];
+/**
+ * "1/2 x 10 emt" is a size and a length, and answers to both. An item that has
+ * its own dimensions says itself what they are.
+ */
+function answersBySide(item: Item, token: Token): boolean {
+  if (item.facts.has("dims")) return false;
+  const sides = token.means.find((m) => m.startsWith("@dims="))?.slice(6).split("x") ?? [];
+  return sides.length > 0 && new Set(sides).size === sides.length && sides.every((side) => item.keys.has(numberKey(side)));
+}
 
 /** How an item answers one fact, going by every attribute the words could state. */
 function factVerdict(item: Item, token: Token): Verdict {
@@ -97,14 +107,8 @@ function factVerdict(item: Item, token: Token): Verdict {
     if (covers(item, nameOf(key), valueOf(key), accepted)) return "covers";
     verdict = "contradicts";
   }
-  if (verdict === "contradicts") {
-    const sides = sidesOf(token);
-    // "1/2 x 10 emt" is a size and a length.
-    return sides.length > 0 && sides.every((side) => item.keys.has(numberKey(side))) ? "matches" : verdict;
-  }
-  if (plainWord) return "matches";
-  const sides = sidesOf(token);
-  return sides.length > 0 && sides.every((side) => item.keys.has(numberKey(side))) ? "matches" : verdict;
+  if (plainWord && verdict === "silent") return "matches";
+  return answersBySide(item, token) ? "matches" : verdict;
 }
 
 /** How plainly the item says one of the things a token may stand for, 0 when it does not. */
@@ -156,14 +160,14 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
   let missed = false;
   const verdicts: Verdict[] = [];
   const hit = bestHit(ask, position);
-  const miss = (role: AskWord["role"], points: number, share: number) => {
-    score += points;
-    fit *= hit ? 1 - (1 - share) * BESIDE_A_NUMBER[role] : share;
-    missed = true;
-  };
 
-  for (const { token, role, head } of ask.words) {
+  for (const { token, role, head, lent } of ask.words) {
     const { match, miss: cost, fit: share } = WORTH[role];
+    const miss = (as: AskWord["role"], points: number, left: number) => {
+      score += points;
+      fit *= 1 - (1 - left) * (hit ? BESIDE_A_NUMBER[as] : lent ? LENT : 1);
+      missed = true;
+    };
     if (role === "part") {
       const found = token.hits.find((h) => h.item === position);
       verdicts.push(found ? "matches" : "contradicts");
@@ -197,12 +201,6 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
     } else if (role === "support") score += cost;
     else if (head) miss(role, HEAD_MISS.score, HEAD_MISS.fit);
     else miss(role, cost, share);
-  }
-
-  for (const token of ask.heading) {
-    const verdict = token.kind === "fact" ? factVerdict(item, token) : strength(item, token) > 0 ? "matches" : "silent";
-    if (verdict === "matches") score += token.kind === "fact" ? 3 : 1.5;
-    else if (verdict === "contradicts") score -= 2;
   }
 
   let special = 0;

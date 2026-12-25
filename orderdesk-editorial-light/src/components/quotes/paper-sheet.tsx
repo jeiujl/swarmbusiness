@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
+import { useSheet } from "./use-sheet";
 
 /** A Letter page at 96 dots to the inch. */
 const PAGE_WIDTH = 816;
@@ -17,26 +18,21 @@ const DESK_CSS = `
 
 /**
  * The quote on screen, drawn by the same code and the same styles as the HTML
- * file. It lives in a shadow root, so the app's styles cannot change what the
- * customer will get, and shrinks as a whole when there is less room than a page.
+ * file. It shrinks as a whole when there is less room than a page.
  */
 export function PaperSheet({ html }: { html: string }) {
-  const host = useRef<HTMLDivElement>(null);
+  const host = useSheet(html, DESK_CSS);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = host.current!;
-    const root = element.shadowRoot ?? element.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${DESK_CSS}</style>${html}`;
-  }, [html]);
-
-  useEffect(() => {
-    const element = host.current!;
-    const fit = new ResizeObserver(([{ contentRect }]) => {
-      element.style.setProperty("--sheet-zoom", String(Math.min(1, contentRect.width / PAGE_WIDTH)));
-    });
-    fit.observe(element);
-    return () => fit.disconnect();
-  }, []);
+    const fit = (width: number) =>
+      element.style.setProperty("--sheet-zoom", String(Math.min(1, width / PAGE_WIDTH)));
+    // Once now, before anything is painted, and then whenever the room changes.
+    fit(element.clientWidth);
+    const room = new ResizeObserver(([{ contentRect }]) => fit(contentRect.width));
+    room.observe(element);
+    return () => room.disconnect();
+  }, [host]);
 
   return <div ref={host} className="mx-auto w-full max-w-[816px]" />;
 }

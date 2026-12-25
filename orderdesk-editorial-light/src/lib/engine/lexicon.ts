@@ -144,7 +144,7 @@ run: marcha
 start: arranque
 hardstart: hard start, kick start, kickstart, hard starts
 motor: motors, mtr, mtrs, motr, motores
-condenserfan: condenser fan, cond fan, condensor fan, condensing fan, outdoor fan
+condenserfan: condenser fan, cond fan, condensor fan, condensing fan, outdoor fan, de condensador, de condensadora, de abanico, abanico, de ventilador
 blower: blwr, blowers
 inducer: inducers, draft inducer, combustion blower, draft blower
 fanblade: fan blade, fan blades

@@ -71,7 +71,7 @@ export class Desk {
     this.main = page.locator("main");
   }
 
-  /** Opens an address and waits until React has taken over, so that the first click counts. */
+  /** Opens an address and waits until React has taken over, so that the first click or key counts. */
   async go(path: string) {
     await this.page.goto(path);
     await this.ready();
@@ -79,9 +79,15 @@ export class Desk {
 
   async ready() {
     await this.page.waitForFunction(() => {
-      const main = document.querySelector("main");
-      return main != null && Object.keys(main).some((key) => key.startsWith("__reactProps$"));
+      const taken = (el: Element) => Object.keys(el).some((key) => key.startsWith("__reactProps$"));
+      // Pages with filters in the address arrive empty and are filled in by the browser.
+      const parts = [...document.querySelectorAll("main :is(h1, h2, button, input, textarea)")];
+      return parts.length > 0 && parts.every(taken);
     });
+    // Shortcuts are registered right after the first paint.
+    await this.page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))),
+    );
   }
 
   /** Sends a shortcut the way a person types it: "g i", "mod+k", "shift+p", "?". */
@@ -116,7 +122,7 @@ export class Desk {
 
   /** Sets one filter over a list: filter("Owner", "Everyone"). */
   async filter(name: string, choice: string) {
-    await this.main.getByRole("button", { name: startsWith(name) }).first().click();
+    await this.main.getByRole("button", { name: new RegExp(`^${name}\\b`) }).first().click();
     await this.dialog(name).getByRole("radio", { name: startsWith(choice) }).check();
     await this.press("esc");
     await expect(this.dialog(name)).toBeHidden();

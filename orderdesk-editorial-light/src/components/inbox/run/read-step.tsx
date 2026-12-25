@@ -3,13 +3,13 @@
 import clsx from "clsx";
 import { Check } from "lucide-react";
 import { useMemo } from "react";
-import { Button, Kbd, Progress, Quoted, Skeleton } from "@/components/ui";
+import { Landing, Step } from "@/components/shell/task";
+import { Button, KeyHint, Progress, Quoted, Skeleton } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { count, decimal, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
 import { docOf, useDesk, type OpenOrder } from "@/lib/store";
 import { CHANNEL_ICON } from "../words";
-import { Landing, Step } from "./frame";
 import { unanswered, type RunKind, type RunQuestion } from "./questions";
 import { APPROVE, DECIDE, go } from "./session";
 
@@ -22,6 +22,11 @@ const FOUND: { kinds: RunKind[]; words: string }[] = [
   { kinds: ["price", "allow"], words: "under the floor" },
   { kinds: ["no-match"], words: "not in our catalog" },
 ];
+
+/** Milliseconds down to a tenth. Under that, a clock in a browser cannot tell. */
+const took = (ms: number) => (ms < 0.1 ? "under 0.1 ms" : `${decimal(ms)} ms`);
+
+const linesIn = ({ result: { lines } }: OpenOrder) => (lines.length > 0 ? plural(lines.length, "line") : null);
 
 /** What came out of one request: "2 to check, 1 short". */
 function resultOf(open: OpenOrder, questions: RunQuestion[]): { words: string; settled: boolean } {
@@ -51,6 +56,11 @@ export function ReadStep({
   const lines = read.reduce((sum, open) => sum + open.result.lines.length, 0);
   const ms = read.reduce((sum, open) => sum + open.result.ms, 0);
   const left = unanswered(list);
+  const waiting = read.filter((open) => open.readiness.kind === "waiting").length;
+  const rest =
+    waiting === 0
+      ? "the rest is settled"
+      : `${waiting === 1 ? "one order waits" : `${count(waiting)} orders wait`} on a manager, and the rest is settled`;
 
   const next = left.length > 0 ? DECIDE : APPROVE;
   const label = left.length > 0 ? `Answer ${plural(left.length, "question")}` : "Go to approval";
@@ -72,10 +82,10 @@ export function ReadStep({
 
   return (
     <Step
-      status={reading ? null : <Kbd keys="enter" className="touch:hidden" />}
       actions={
         <Button variant="primary" disabled={reading} onClick={() => go(next)}>
           {label}
+          <KeyHint keys="enter" onInk />
         </Button>
       }
     >
@@ -91,7 +101,7 @@ export function ReadStep({
           <p className="mt-1.5 max-w-[68ch] text-ink-2">
             {left.length === 0
               ? `${plural(lines, "line")} found, and nothing in them needs you.`
-              : `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person, and the rest is settled.`}
+              : `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person${waiting === 0 ? " and" : ","} ${rest}.`}
           </p>
         )}
         <ul aria-label="Requests in this run" className="mt-8 border-t border-line">
@@ -106,18 +116,18 @@ export function ReadStep({
                 style={open ? landing(i) : undefined}
                 className={clsx(
                   "grid min-h-12 items-center gap-x-4 gap-y-0.5 border-b border-line py-2",
-                  "grid-cols-[1rem_minmax(0,1fr)_5rem_minmax(0,17rem)_4.5rem]",
+                  "grid-cols-[1rem_minmax(0,1fr)_5rem_minmax(0,17rem)_6rem]",
                   "@max-[46rem]:grid-cols-[1rem_minmax(0,1fr)_auto]",
                   open && "animate-settle",
                 )}
               >
                 {Channel ? <Channel aria-hidden="true" className="size-4 text-ink-3" /> : <span />}
-                <p className="truncate">
+                <p className="truncate @max-[30rem]:line-clamp-2 @max-[30rem]:whitespace-normal">
                   <span className="font-medium">{open ? accountName({ doc: open.doc, open }) : (doc?.from?.name ?? "")}</span>{" "}
                   <Quoted className="ml-1.5">{doc?.title}</Quoted>
                 </p>
                 <p className="text-right whitespace-nowrap text-ink-2">
-                  {open ? plural(open.result.lines.length, "line") : <Skeleton className="ml-auto h-4 w-12" />}
+                  {open ? linesIn(open) : <Skeleton className="ml-auto h-4 w-12" />}
                 </p>
                 <p className="flex items-center gap-1.5 @max-[46rem]:col-start-2">
                   {result ? (
@@ -130,7 +140,7 @@ export function ReadStep({
                   )}
                 </p>
                 <p className="text-right text-small whitespace-nowrap text-ink-3">
-                  {open ? `${decimal(open.result.ms)} ms` : null}
+                  {open ? took(open.result.ms) : null}
                 </p>
               </li>
             );

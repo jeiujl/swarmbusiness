@@ -3,6 +3,7 @@ import { ERP_LAYOUTS, erpFile } from "@/lib/export/erp";
 import { quoteFileName } from "@/lib/export/filenames";
 import { quoteStatus } from "@/lib/quotes";
 import { quoteAnswer, quoteRow } from "@/server/api/answers";
+import { QUOTE, QUOTE_EMAIL, QUOTE_NEWS, RELEASE } from "@/server/api/examples";
 import { block, id, line, Quote, QuoteId, QuoteOnFile, QuoteStatus, QuoteSummary } from "@/server/api/schemas";
 import { json, KB, MB } from "@/server/http/body";
 import { pageFrom, pageOf, pageQuery, readCursor } from "@/server/http/cursor";
@@ -66,7 +67,7 @@ export const postQuote = operation({
   description:
     "Keeps the number it was given there. Storing the same quote again changes nothing, and picks up what has happened to it since. A later revision is filed on top of the earlier ones. The sums are checked, and a quote that does not add up is refused.",
   access: "write",
-  body: json(Quote, { maxBytes: 2 * MB }),
+  body: json(Quote, { maxBytes: 2 * MB, example: QUOTE }),
   work: "whole",
   repeatable: true,
   reply: {
@@ -249,7 +250,7 @@ export const postEvent = operation({
   params: QuotePath,
   body: json(
     z.strictObject({ kind: z.enum(REPORTED), note: block(1000).optional() }).meta({ id: "QuoteNews" }),
-    { maxBytes: 16 * KB },
+    { maxBytes: 16 * KB, example: QUOTE_NEWS },
   ),
   work: "whole",
   reply: onFile,
@@ -286,6 +287,7 @@ export const postSend = operation({
         revision: OnlyRevision,
       })
       .meta({ id: "QuoteEmail" }),
+    { example: QUOTE_EMAIL },
   ),
   work: "steps",
   repeatable: true,
@@ -313,6 +315,7 @@ export const postRelease = operation({
   body: json(z.strictObject({ revision: OnlyRevision }).meta({ id: "ReleaseOrder" }), {
     optional: true,
     maxBytes: KB,
+    example: RELEASE,
   }),
   work: "steps",
   reply: {

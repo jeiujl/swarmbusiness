@@ -2,7 +2,7 @@ import { Document, Image as Picture, Page, StyleSheet, Text, View, type Styles }
 import type { ReactNode } from "react";
 import { formInks } from "@/lib/export/color";
 import { PDF } from "@/lib/export/pdf-theme";
-import { printable } from "@/lib/export/text-fit";
+import { printable, textWidth } from "@/lib/export/text-fit";
 import type { Brand } from "@/lib/types";
 
 /**
@@ -23,6 +23,8 @@ export type PdfStyle = Styles[string];
 
 /** Digits of equal width, for anything that lines up in a column, drawn in a little because they are cut wide. */
 export const FIGURES: PdfStyle = { fontFeatureSettings: ["tnum"], letterSpacing: -0.25 };
+
+const ITALIC: PdfStyle = { fontStyle: "italic" };
 
 const PAPER = { side: 45, top: 36, bottom: 58 } as const;
 
@@ -163,6 +165,20 @@ export function Heading({ children, note }: { children: string; note?: string })
   );
 }
 
+/** Short points, one under the other. */
+export function Bullets({ items }: { items: string[] }) {
+  return (
+    <View style={{ marginBottom: 6 }}>
+      {items.map((item) => (
+        <View key={item} style={{ flexDirection: "row", marginBottom: 2 }} wrap={false}>
+          <Text style={[paper.label, { width: 11 }]}>{"\u2022"}</Text>
+          <Text style={{ flex: 1, maxWidth: 480 }}>{printable(item)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function Paragraph({ children, quiet = false }: { children: string; quiet?: boolean }) {
   return (
     <Text
@@ -175,8 +191,11 @@ export function Paragraph({ children, quiet = false }: { children: string; quiet
   );
 }
 
-/** Two or three figures that answer the question the document was opened for. */
+/** Two to four figures that answer the question the document was opened for, as large as the widest allows. */
 export function KeyFigures({ items }: { items: { label: string; value: string; note?: string }[] }) {
+  const room = PAPER_WIDTH / items.length - 24;
+  const widest = Math.max(...items.map(({ value }) => textWidth(printable(value), 1, 600)));
+  const fontSize = Math.min(16, room / widest);
   return (
     <View style={{ flexDirection: "row", marginTop: 4, marginBottom: 8 }} wrap={false}>
       {items.map(({ label, value, note }, i) => (
@@ -191,7 +210,7 @@ export function KeyFigures({ items }: { items: { label: string; value: string; n
           }}
         >
           <Text style={paper.label}>{printable(label)}</Text>
-          <Text style={{ fontSize: 16, lineHeight: "21pt", fontWeight: 600, letterSpacing: -0.2 }}>
+          <Text style={{ fontSize, lineHeight: "21pt", fontWeight: 600, letterSpacing: -0.2 }}>
             {printable(value)}
           </Text>
           {note ? <Text style={paper.quiet}>{printable(note)}</Text> : null}
@@ -203,7 +222,12 @@ export function KeyFigures({ items }: { items: { label: string; value: string; n
 
 export interface PdfColumn<Row> {
   header: string;
+  /** Each line of it stands apart from the next. */
   value: (row: Row) => string;
+  /** A second, quieter line. */
+  under?: (row: Row) => string | undefined;
+  /** Someone's own words, which are set in italics. */
+  said?: (row: Row) => boolean | undefined;
   /** Share of the table's width, as with CSS flex. Defaults to 1. */
   flex?: number;
   align?: "left" | "right";
@@ -248,15 +272,26 @@ export function DataTable<Row>({
       </View>
       {rows.length === 0 ? <Text style={[paper.quiet, { paddingVertical: 6 }]}>{empty}</Text> : null}
       {rows.map((row, i) => (
-        <View key={i} style={line} wrap={false}>
-          {columns.map((column, at) => (
-            <Text
-              key={column.header}
-              style={[cell(column, at), column.align === "right" ? FIGURES : {}, column.strong ? paper.strong : {}]}
-            >
-              {printable(column.value(row))}
-            </Text>
-          ))}
+        // The last row stays with the total, which would mean nothing alone on a new page.
+        <View key={i} style={line} wrap={false} minPresenceAhead={total && i === rows.length - 1 ? 21 : 0}>
+          {columns.map((column, at) => {
+            const under = column.under?.(row);
+            const style = [
+              column.align === "right" ? FIGURES : {},
+              column.strong ? paper.strong : {},
+              column.said?.(row) ? ITALIC : {},
+            ];
+            return (
+              <View key={column.header} style={cell(column, at)}>
+                {column.value(row).split("\n").map((line, n) => (
+                  <Text key={n} style={[...style, { marginTop: n > 0 ? 3 : 0 }]}>
+                    {printable(line)}
+                  </Text>
+                ))}
+                {under ? <Text style={paper.quiet}>{printable(under)}</Text> : null}
+              </View>
+            );
+          })}
         </View>
       ))}
       {total && rows.length > 0 ? (
@@ -272,12 +307,12 @@ export function DataTable<Row>({
   );
 }
 
-/** Small print: sources, assumptions, what was left out. */
+/** Small print: sources, assumptions, what was left out. Kept together. */
 export function Notes({ items }: { items: string[] }) {
   return (
-    <View style={{ marginTop: 8, paddingTop: 6, borderTopWidth: 0.75, borderTopColor: PDF.line }}>
+    <View style={{ marginTop: 8, paddingTop: 6, borderTopWidth: 0.75, borderTopColor: PDF.line }} wrap={false}>
       {items.map((item) => (
-        <Text key={item} style={[paper.quiet, { marginBottom: 2, maxWidth: 460 }]} wrap={false}>
+        <Text key={item} style={[paper.quiet, { marginBottom: 2, maxWidth: 460 }]}>
           {printable(item)}
         </Text>
       ))}

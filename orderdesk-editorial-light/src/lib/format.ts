@@ -4,6 +4,12 @@
  */
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const usdFine = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
 const usdWhole = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -23,6 +29,8 @@ const oneDecimal = new Intl.NumberFormat("en-US", {
 
 /** $1,284.50 */
 export const money = (value: number) => usd.format(value);
+/** $18.40, and $0.3127 for wire by the foot, where the fractions of a cent count */
+export const unitCost = (value: number) => (Math.abs(value) < 1 ? usdFine : usd).format(value);
 /** $1,285 */
 export const moneyWhole = (value: number) => usdWhole.format(value);
 /** $84.2K */

@@ -19,6 +19,7 @@ import type { BranchId, CategoryId, Sku, Uom } from "@/lib/types";
 /* ------------------------------------------------------------------ */
 
 export interface PriceTable {
+  /** What stood between the cells. Empty for a workbook, whose cells are apart already. */
   delimiter: string;
   /** Column names, or "Column A" and so on when the file has none. */
   header: string[];
@@ -65,7 +66,7 @@ export const PRICE_FIELDS: PriceFieldInfo[] = [
     id: "cost",
     label: "Cost",
     note: "What we pay, before our margin.",
-    need: "always",
+    need: "new",
     names: [
       "cost", "net cost", "your cost", "our cost", "unit cost", "dealer cost", "distributor cost",
       "new cost", "your net", "net price", "net", "into stock", "dealer net", "your price", "unit price", "price",
@@ -74,7 +75,7 @@ export const PRICE_FIELDS: PriceFieldInfo[] = [
   {
     id: "unit",
     label: "Price is per",
-    note: "E, C and M, or a selling unit such as BX. One selling unit when left out.",
+    note: "E, C, M or a unit such as BX. Each when left out.",
     need: "optional",
     names: [
       "uom", "u m", "um", "price uom", "pricing uom", "price per", "price unit", "pricing unit",
@@ -91,7 +92,7 @@ export const PRICE_FIELDS: PriceFieldInfo[] = [
   {
     id: "brand",
     label: "Maker",
-    note: "Settles which item is meant when two makers share a number.",
+    note: "Tells two makers with the same number apart.",
     need: "new",
     names: ["maker", "brand", "manufacturer", "mfr", "mfg", "mfr name", "vendor", "supplier"],
   },
@@ -105,7 +106,7 @@ export const PRICE_FIELDS: PriceFieldInfo[] = [
   {
     id: "category",
     label: "Category",
-    note: "Decides the margin rule for a new item. Read from the description when left out.",
+    note: "Sets the margin rule. Read from the description if left out.",
     need: "optional",
     names: ["category", "product category", "class", "product class", "group", "product group", "department", "commodity"],
   },
@@ -130,6 +131,11 @@ export const PRICE_FIELDS: PriceFieldInfo[] = [
 
 /** Which column holds each field. Absent means the file does not have it. */
 export type ColumnMap = Partial<Record<PriceField, number>>;
+
+/** A part number, and something to update it with. */
+export const canCheck = (columns: ColumnMap): boolean =>
+  columns.part !== undefined &&
+  Object.keys(columns).some((field) => /^(cost|list|lead|stock\..+)$/.test(field));
 
 const wordsIn = (text: string) =>
   text
@@ -156,10 +162,8 @@ const soundsLikeHeader = (cells: string[]) => {
 const letterFor = (i: number): string =>
   (i >= 26 ? letterFor(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
 
-/** Splits a file into columns and finds where the table starts. */
-export function readPriceTable(text: string): PriceTable {
-  const delimiter = sniffDelimiter(text);
-  const all = parseCsvRows(text, delimiter);
+/** Finds where the table starts and what its columns are called. */
+function tableOf(all: CsvRow[], delimiter: string): PriceTable {
   const at = all.slice(0, 15).findIndex(({ cells }) => soundsLikeHeader(cells));
   const width = Math.max(0, ...all.slice(0, 200).map(({ cells }) => cells.length));
   const names = at >= 0 ? all[at].cells : [];
@@ -171,6 +175,19 @@ export function readPriceTable(text: string): PriceTable {
     rows: all.slice(at + 1),
   };
 }
+
+/** The table in a CSV, a TSV or rows copied out of a spreadsheet. */
+export function readPriceTable(text: string): PriceTable {
+  const delimiter = sniffDelimiter(text);
+  return tableOf(parseCsvRows(text, delimiter), delimiter);
+}
+
+/** The table in a workbook, from the cells of its sheet. */
+export const priceTableOf = (sheet: string[][]): PriceTable =>
+  tableOf(
+    sheet.flatMap((cells, i) => (cells.some((cell) => cell.trim() !== "") ? [{ row: i + 1, cells }] : [])),
+    "",
+  );
 
 /* ------------------------------------------------------------------ */
 /* Finding our item                                                    */
@@ -345,11 +362,11 @@ function readLead(text: string): number | null {
 /** What a spreadsheet does to part numbers it takes for a number or a date. */
 function mangled(part: string): string | null {
   const what = /^\d(\.\d+)?E\+\d+$/i.test(part)
-    ? "a rounded number"
+    ? "rounded this part number off"
     : /^\d{1,2}-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)$/i.test(part)
-      ? "a date"
+      ? "made a date of this part number"
       : null;
-  return what && `A spreadsheet turned this part number into ${what}. Export it again with the column set to text.`;
+  return what && `A spreadsheet ${what}. Export it with the column set to text.`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -414,6 +431,8 @@ export interface PriceRow {
   kind: PriceRowKind;
   /** The part number as written. */
   part: string;
+  /** The description as written. Empty when the file has none. */
+  said: string;
   before: Sku | null;
   /** The item as the file would leave it. Null when the row is rejected. */
   after: Sku | null;
@@ -473,8 +492,9 @@ export function checkPriceFile(
     // Reports printed to CSV repeat their headings on every page.
     if (table.hasHeader && wordsIn(part) === heading) return [];
 
+    const said = cell("description").replace(/\s+/g, " ");
     const reject = (reason: string, before: Sku | null = null): PriceRow[] => [
-      { row, kind: "rejected", part, before, after: null, changes: [], move: null, notes: [reason], hold: false },
+      { row, kind: "rejected", part, said, before, after: null, changes: [], move: null, notes: [reason], hold: false },
     ];
 
     if (!part) return reject("No part number in this row.");
@@ -500,12 +520,11 @@ export function checkPriceFile(
     let base = before;
     if (!base) {
       if (!amount) return reject("New to us, and the row has no cost.");
-      const description = cell("description").replace(/\s+/g, " ");
-      if (!description) return reject("New to us, and the row has no description.");
+      if (!said) return reject("New to us, and the row has no description.");
       const maker = brand || options.brand;
       if (!maker) return reject("New to us, and the row does not say who makes it.");
       const named = namedCategory(cell("category"));
-      const category = named ?? guessCategory(`${description} ${maker}`, book);
+      const category = named ?? guessCategory(`${said} ${maker}`, book);
       if (!category) return reject("New to us, and we cannot tell which category prices it.");
       const label = CATEGORIES.find((c) => c.id === category)!.label;
       if (!named) notes.push(`Category read from the description: ${label}.`);
@@ -516,7 +535,7 @@ export function checkPriceFile(
         id: `${codeFor(maker, book)}-${part.toUpperCase().replace(/[\s/]+/g, "-")}`,
         mpn: part,
         brand: book.skus.find((sku) => madeBy(sku, maker))?.brand ?? maker,
-        description,
+        description: said,
         kind: wordsIn(label).replace(/s$/, ""),
         category,
         attrs: {},
@@ -559,7 +578,7 @@ export function checkPriceFile(
     }
 
     if (!before) {
-      return [{ row, kind: "new", part, before, after, changes: [], move: null, notes, hold: false }];
+      return [{ row, kind: "new", part, said, before, after, changes: [], move: null, notes, hold: false }];
     }
 
     const changes: PriceChange[] = [];
@@ -569,7 +588,7 @@ export function checkPriceFile(
     if (BRANCHES.some(({ id }) => after.stock[id] !== before.stock[id])) changes.push("stock");
     if (changes.length === 0) {
       return cost || list || lead || BRANCHES.some(({ id }) => cell(`stock.${id}`))
-        ? [{ row, kind: "same", part, before, after, changes, move: null, notes, hold: false }]
+        ? [{ row, kind: "same", part, said, before, after, changes, move: null, notes, hold: false }]
         : reject("Nothing in this row to update.", before);
     }
 
@@ -577,7 +596,7 @@ export function checkPriceFile(
     const jump = move === null ? null : moveNote(move);
     if (jump) notes.unshift(jump);
     const hold = move !== null && (move + 1 >= FAR_OFF || move + 1 <= 1 / FAR_OFF);
-    return [{ row, kind: "changed", part, before, after, changes, move, notes, hold }];
+    return [{ row, kind: "changed", part, said, before, after, changes, move, notes, hold }];
   });
 }
 

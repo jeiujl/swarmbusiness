@@ -38,3 +38,13 @@ export function Kbd({
     </span>
   );
 }
+
+/**
+ * The shortcut inside the button it belongs to, so people learn it on the job.
+ * Only where there is a keyboard, and not part of the button's name.
+ */
+export const KeyHint = ({ keys, onInk }: { keys: string; onInk?: boolean }) => (
+  <span aria-hidden="true" className="inline-flex touch:hidden">
+    <Kbd keys={keys} onInk={onInk} />
+  </span>
+);

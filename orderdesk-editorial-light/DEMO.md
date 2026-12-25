@@ -16,8 +16,8 @@ Open http://localhost:3000 in Chrome, Edge, Safari or Firefox, in a window at le
 
 Two minutes before you share your screen:
 
-1. Click the name at the bottom left and choose **Reset the demo**. Every order, quote and setting goes back to how it shipped.
-2. Make sure the name says **Renee Kowalczyk**. She is on inside sales in Rockford. Dale Brandt is the sales manager.
+1. Click the name at the bottom left, choose **Reset the demo** and confirm. Every order, quote and setting goes back to how it shipped.
+2. Make sure the name says **Renee Kowalczyk**. She is on inside sales in Rockford. Dale Brandt is her branch manager.
 3. If you want your lines in front of you, press `shift+p` for pitch mode. More about that below.
 
 ## The ten minutes
@@ -26,7 +26,7 @@ The company is Pecatonica Supply, a made-up distributor with branches in Rockfor
 
 ### 1. The problem, one minute
 
-Open the **Workbench**. Point at the five requests on the page.
+Open the **Workbench**. Point at the five requests on the right.
 
 > "These are five ways an order reaches your counter: a foreman typing on his phone, a scanned form, another maker's part numbers, a no-heat call at six in the morning, and a buyer who names his own prices. Somebody at your place turns each one into an order by hand. How long does that take?"
 
@@ -34,7 +34,7 @@ Wait for the answer. You will want it for the calculator.
 
 ### 2. From message to order, two minutes
 
-Click the first sample.
+Click the first one, **Typed on a phone**.
 
 What happens: the message stays on the left, exactly as it was written. The lines appear on the right in five short steps: read, match, stock, substitute, margin. Click any line, and the words it came from light up on the left.
 
@@ -46,7 +46,7 @@ Click the confidence number on a line and read one of the reasons aloud.
 
 ### 3. A short item, one minute
 
-Open the third sample, the one with another maker's part numbers.
+Press `n` for the start page again and open the third one, **Other makers' numbers**.
 
 > "He gave us part numbers from a brand you do not stock. We found the same thing in your catalog. And this line is out at all three branches, so here is one that does the same job, with what is different about it and what it does to the price."
 
@@ -54,7 +54,7 @@ Accept the substitute with the button on the line, or press `s`.
 
 ### 4. A price under the floor, two minutes
 
-Open the fifth sample, the buyer who names prices.
+Press `n` and open the fifth one, **A buyer naming prices**.
 
 > "This is where the money goes. He asked for a price that is under your floor. A busy person types it in. Here the line stops, and shows the floor, what you would lose, and what he paid last time."
 
@@ -70,7 +70,7 @@ Press the one button at the bottom of the order. It says **Approve order**, or h
 
 > "That is the whole job. One click, and the quote is written."
 
-Open the quote. Download the PDF and open it. Then choose **ERP file** and pick the layout they use.
+Press **Open quote**. Download the PDF and open it. Then choose **ERP file** and pick the layout they use.
 
 > "Your customer sees this. Nothing on it mentions cost, margin or what we changed our mind about. And this file goes into your system: Epicor, Infor, NetSuite, or a plain spreadsheet."
 
@@ -86,7 +86,7 @@ Decide a few lines, approve what is ready, and show the time it took next to the
 
 Open **ROI**. Type in the number they gave you at the start.
 
-> "I do not want you to believe my number. Put in yours. Every figure here opens up and shows the sum behind it. Turn on Be cautious and it halves everything that depends on your customers."
+> "I do not want you to believe my number. Put in yours. Every figure here opens up and shows the sum behind it. And if it still looks high, turn on Be cautious: that takes half off."
 
 Download the business case with their company name on it, and send it after the call.
 
@@ -94,11 +94,11 @@ Download the business case with their company name on it, and send it after the 
 
 | Sample | What it is | What to look at |
 |---|---|---|
-| 1 | An email typed on a phone | Typing mistakes, half part numbers and slang quantities still find the right item |
-| 2 | A scanned purchase form | The scan mixed up 0 and O, 1 and I, 5 and S. The part numbers come out right |
-| 3 | Another maker's part numbers | Cross references, and a substitute for what is short at every branch |
-| 4 | A no-heat call at 6 AM | Needed today, picked up at the counter, with an item at another branch |
-| 5 | A buyer who names prices | Prices under the floor, one under cost, and an old price that is no longer good |
+| Typed on a phone | An email from a foreman | Misspelled words, half part numbers and counts like "half doz" still find the right item |
+| Scanned purchase request | A bad scan of a form | The scan mixed up 0 and O, 1 and I, 5 and S. The part numbers come out right |
+| Other makers' numbers | A list off the old parts | Cross references to what we stock, and a substitute for what is out at every branch |
+| No heat, 6 AM | A text message | Needed today at another branch, with two of the parts somewhere else |
+| A buyer naming prices | An email from a buyer | Prices under the floor, one under cost, and an old price that is no longer good |
 
 ## Using their own order
 
@@ -147,7 +147,7 @@ curl -s http://localhost:3000/api/v1/health
 
 **Needs setting up.** With no keys, the app sends no email, reads no photos and posts to no ERP, and Connections says so. Each has its own setting in `.env.example`.
 
-**The ERP files** follow the import layouts these systems publish, but we have not loaded them into a customer's system. Expect to adjust a column or two on day one. The mapping can be edited on the quote page.
+**The ERP files** follow the import layouts these systems publish, but we have not loaded them into a customer's system. Expect to adjust a column or two on day one: **ERP file**, then **Change the columns**.
 
 ### How well it reads
 

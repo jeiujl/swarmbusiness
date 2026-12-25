@@ -80,8 +80,8 @@ const ownersFor = ({ me }: FilterContext): Omit<FilterOption, "count">[] => [
   ...REPS.filter((person) => person.id !== me.id).map(({ id, name }) => ({ value: id, label: name })),
 ];
 
-/** On a phone a row of controls scrolls sideways instead of piling up. */
-const ONE_ROW = "max-sm:-mx-5 max-sm:overflow-x-auto max-sm:px-5 max-sm:[scrollbar-width:none]";
+/** On a phone a row of controls scrolls sideways instead of piling up. The room above and below is for focus rings. */
+const ONE_ROW = "max-sm:-mx-5 max-sm:-my-1 max-sm:overflow-x-auto max-sm:px-5 max-sm:py-1 max-sm:[scrollbar-width:none]";
 
 export function Toolbar({
   rows,

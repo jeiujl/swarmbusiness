@@ -1,9 +1,9 @@
 import { BRANCHES, PEOPLE, PERSON_BY_ID } from "@/data/company";
 import { RFQS } from "@/data/rfqs";
 import { asksOn } from "@/lib/asks";
-import { nextStepLabel } from "@/lib/labels";
 import { workingLine } from "@/lib/order";
 import type { Move } from "@/lib/pitch";
+import { called, few } from "@/lib/pitch-speech";
 import { after, PRICE_STOPS, STOCK_STOPS, stops, stopsOn, untouched } from "@/lib/pitch-moves";
 import { openOrder, useDesk, type DeskState, type OpenOrder } from "@/lib/store";
 import type { Channel, IssueCode, MatchMethod, OrderLine, Sku, WorkingLine } from "@/lib/types";
@@ -27,8 +27,8 @@ export interface Part {
   settled: number;
   /** Measured, for the whole request. */
   ms: number;
-  /** The best example of something odd that was read right. */
-  example: { lineId: string; n: number; typed: string; mpn: string; why: string } | null;
+  /** The best example of something odd that was read right. item is how to say it: "six of the Packard C230A". */
+  example: { lineId: string; n: number; typed: string; item: string } | null;
 }
 
 export interface PricePart extends Part {
@@ -66,14 +66,16 @@ export interface Cast {
   scan: Part | null;
   price: PricePart | null;
   swap: SwapPart | null;
-  /** The order that is approved in front of them, and what the button says once the show has done its part. */
-  final: { docId: string; moves: Move[]; button: string } | null;
+  /** The order that is approved in front of them. fixes is what the approve button still takes care of. */
+  final: (Part & { moves: Move[]; fixes: number }) | null;
   /** The rep whose desk it is: whoever has the first request of the show. */
   rep: { id: string; first: string };
   /** Who answers prices under the floor. */
   manager: { id: string; first: string };
   /** Some of those are waiting for an answer. */
   asks: boolean;
+  /** Another maker's number, and the item of ours it means. */
+  cross: { brand: string; mpn: string; item: string } | null;
   catalog: { items: number; crossed: number; swaps: number; accounts: number };
   branches: number;
 }
@@ -96,27 +98,52 @@ const SURPRISE: Record<MatchMethod, number> = {
 };
 
 /** Longer than this cannot be read out. */
-const SAYABLE = 34;
+const SAYABLE = 42;
 
-/** The words that name the item, without the quantity and the price. */
-function itemWords({ source: { start, text, parts } }: OrderLine): string {
-  const words = parts.filter(({ kind }) => kind === "item").map((part) => text.slice(part.start - start, part.end - start));
-  return (words.join(" ") || text).replace(/\s+/g, " ").trim();
+/** Their own words for the line, without the price. */
+function typedOn({ source: { start, text, parts } }: OrderLine): string {
+  const said = parts.filter(({ kind }) => kind !== "price");
+  const from = Math.min(...said.map((part) => part.start)) - start;
+  const to = Math.max(...said.map((part) => part.end)) - start;
+  return (said.length > 0 ? text.slice(from, to) : text).replace(/\s+/g, " ").trim();
 }
 
-function exampleIn({ result, ctx }: OpenOrder): Part["example"] {
+function exampleIn({ result, order, ctx }: OpenOrder): Part["example"] {
   const found = result.lines.flatMap((line, i) => {
-    const item = ctx.book.sku(line.match?.skuId);
-    const typed = itemWords(line);
-    const why = line.match?.evidence[0];
-    if (!item || !why || line.band !== "high" || typed.length > SAYABLE) return [];
+    const sku = ctx.book.sku(line.match?.skuId);
+    const typed = typedOn(line);
+    if (!sku || line.band !== "high" || typed.length > SAYABLE) return [];
     const surprise = SURPRISE[line.match!.method];
-    return surprise > 0 ? [{ surprise, lineId: line.id, n: i + 1, typed, mpn: item.mpn, why }] : [];
+    if (surprise === 0) return [];
+    const { qty, issues } = order.lines[i];
+    // 1,000 ft that became four reels is a story of its own.
+    const counted = qty > 1 && !issues.some(({ code }) => code === "unit-converted");
+    const item = `${counted ? `${few(qty)} of ` : ""}the ${called(sku)}`;
+    // So is a line that is held up by its price.
+    const plain = stops(order.lines[i]).length === 0;
+    return [{ surprise, plain, example: { lineId: line.id, n: i + 1, typed, item } }];
   });
-  const best = found.sort((a, b) => b.surprise - a.surprise || a.n - b.n)[0];
-  if (!best) return null;
-  const { surprise, ...example } = best;
-  return surprise > 0 ? example : null;
+  return (
+    found.sort(
+      (a, b) => Number(b.plain) - Number(a.plain) || b.surprise - a.surprise || a.example.n - b.example.n,
+    )[0]?.example ?? null
+  );
+}
+
+const bare = (text: string): string => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Another maker's number that a customer wrote, and what we stock for it. One on the shelf everywhere, if there is one. */
+function crossIn(samples: OpenOrder[]): Cast["cross"] {
+  const found = samples.flatMap(({ result, ctx }) =>
+    result.lines.flatMap((line) => {
+      const item = ctx.book.sku(line.match?.skuId);
+      if (!item || line.match!.method !== "cross-reference") return [];
+      const theirs = item.replaces.find(({ mpn }) => bare(line.source.text).includes(bare(mpn)));
+      return theirs ? [{ theirs, item, everywhere: Object.values(item.stock).every((onHand) => onHand > 0) }] : [];
+    }),
+  );
+  const best = found.find(({ everywhere }) => everywhere) ?? found[0];
+  return best ? { brand: best.theirs.brand, mpn: best.theirs.mpn, item: called(best.item) } : null;
 }
 
 function partOf(open: OpenOrder): Part {
@@ -215,7 +242,8 @@ export function castFrom(state: DeskState = useDesk.getState()): Cast {
   const price = both ?? prices.sort((a, b) => Number(b.named) - Number(a.named) || b.kept - a.kept)[0] ?? null;
   const swap = swaps.find(({ docId }) => docId === price?.docId) ?? swaps[0] ?? null;
 
-  const last = swap ?? price ?? parts[0] ?? null;
+  const messy = parts.find(({ example, scan }) => example !== null && !scan) ?? parts[0] ?? null;
+  const last = swap ?? price ?? messy;
   const moves: Move[] = [
     ...(price && price.docId === last?.docId ? [`hold ${price.lineId}` as const] : []),
     ...(swap && swap.docId === last?.docId ? [`swap ${swap.lineId}` as const] : []),
@@ -224,7 +252,7 @@ export function castFrom(state: DeskState = useDesk.getState()): Cast {
   const lastOpen = samples.find(({ doc }) => doc.id === last?.docId);
   const ready = lastOpen ? after(lastOpen, moves) : null;
 
-  const first = RFQS.find((rfq) => rfq.id === (price ?? last)?.docId);
+  const first = RFQS.find((rfq) => rfq.id === messy?.docId);
   const rep = PERSON_BY_ID[first?.owner ?? ""] ?? PEOPLE[0];
   const manager = PEOPLE.find(({ role }) => role === "manager") ?? PEOPLE[0];
   const asked = RFQS.filter(({ id, asks }) => asks || state.work[id]);
@@ -232,16 +260,23 @@ export function castFrom(state: DeskState = useDesk.getState()): Cast {
   const total = (of: (sku: Sku) => unknown[]) => skus.reduce((sum, sku) => sum + of(sku).length, 0);
 
   return {
-    messy: parts.find(({ example, scan }) => example !== null && !scan) ?? parts[0] ?? null,
+    messy,
     scan: parts.find(({ scan }) => scan) ?? null,
     price,
     swap,
-    final: ready ? { docId: ready.doc.id, moves, button: nextStepLabel(ready.readiness, ready.order) } : null,
+    final: ready
+      ? {
+          ...parts.find(({ docId }) => docId === ready.doc.id)!,
+          moves,
+          fixes: ready.readiness.kind === "fixes" ? ready.readiness.count : 0,
+        }
+      : null,
     rep: { id: rep.id, first: firstName(rep.name) },
     manager: { id: manager.id, first: firstName(manager.name) },
     asks: asked
       .flatMap(({ id }) => openOrder(state, id) ?? [])
       .some((open) => asksOn(open).some(({ exception }) => exception.status === "waiting")),
+    cross: crossIn(samples),
     catalog: {
       items: skus.length,
       crossed: total((sku) => sku.replaces),

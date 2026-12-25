@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Search, Truck } from "lucide-react";
 import { useState } from "react";
-import { Button, ConfidenceBadge, NumberInput } from "@/components/ui";
+import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
 import { editLine, findSource } from "@/components/workbench/bench";
 import { money } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
@@ -11,7 +11,7 @@ import { useDesk } from "@/lib/store";
 import type { Candidate, Issue, Sku } from "@/lib/types";
 import { candidatesOn, leaveOff, pickItem } from "./actions";
 import { differences } from "./attributes";
-import { IssueFrame, KeyHint } from "./issue-frame";
+import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { whatIf, type LineView } from "./line-view";
 
@@ -50,16 +50,16 @@ export function Candidates({
                 pickItem(view, sku.id);
                 onPick?.();
               }}
-              className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 rounded-control px-2 py-2 text-left transition-colors hover:bg-well"
+              className="flex w-full items-start gap-x-2.5 rounded-control px-2 py-2 text-left transition-colors hover:bg-well"
             >
-              {numbered ? <KeyHint keys={String(i + 1)} /> : <span />}
-              <span className="min-w-0">
+              {numbered ? <KeyHint keys={String(i + 1)} /> : null}
+              <span className="min-w-0 flex-1">
                 <ItemName item={sku} wrap />
                 <span className="block text-small text-pretty text-ink-2">
                   {apart[i].length > 0 ? (
                     <span className="font-medium text-ink">{apart[i].join(", ")}. </span>
                   ) : null}
-                  {candidate.evidence.join(". ")}
+                  {candidate.evidence.map((why) => `${why}.`).join(" ")}
                 </span>
               </span>
               <span className="flex flex-col items-end gap-0.5 text-small whitespace-nowrap">

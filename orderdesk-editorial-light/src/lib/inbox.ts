@@ -264,11 +264,14 @@ export function isOpen(state: Pick<DeskState, "work">, docId: string): boolean {
   return mark ? !mark.approved && !mark.setAside : !findRfq(docId)?.quoted;
 }
 
+/** Everything still open on the desk, whoever it belongs to. */
+export const openIds = (state: Pick<DeskState, "docs" | "work">): string[] =>
+  everyId(state.docs).filter((id) => isOpen(state, id));
+
 /** Everything still open for whoever is signed in, longest wait first. Reads nothing, so it costs nothing. */
 export function newIds(state: DeskState): string[] {
   const me = personOf(state);
-  return everyId(state.docs)
-    .filter((id) => isOpen(state, id))
+  return openIds(state)
     .map((id) => rowFor(state, id, null))
     .filter((row) => isMine(row, me))
     .sort((a, b) => a.doc.receivedAt.localeCompare(b.doc.receivedAt))

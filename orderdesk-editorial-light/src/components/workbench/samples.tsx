@@ -7,14 +7,14 @@ import { lookOf, sheetOf, TONER, type Look } from "./sheet";
 
 const SAMPLES = RFQS.filter((rfq) => rfq.sample).sort((a, b) => a.sample!.order - b.sample!.order);
 
-const PAPER = "rounded-sheet border border-line bg-paper px-3 pt-2.5 font-serif";
+const PAPER = "rounded-sheet border border-line-2 bg-paper px-3 pt-2.5 font-serif";
 
 const STOCK: Record<Look, string> = {
-  email: PAPER,
-  plain: PAPER,
+  email: clsx(PAPER, "whitespace-pre-line"),
+  plain: clsx(PAPER, "whitespace-pre-line"),
   form: clsx(PAPER, "whitespace-pre"),
-  message: "h-auto max-h-24 self-start rounded-panel rounded-tl-sheet border border-line bg-paper px-3 py-2 font-serif",
-  scan: clsx("relative -rotate-1 rounded-sheet bg-line/70 px-3 pt-2.5 font-typed font-bold whitespace-pre", TONER),
+  message: "flex flex-col items-start gap-1.5 font-serif",
+  scan: clsx("relative -rotate-1 rounded-sheet bg-line px-3 pt-2.5 font-typed font-bold whitespace-pre", TONER),
 };
 
 const HOW: Record<Look, string> = {
@@ -25,15 +25,24 @@ const HOW: Record<Look, string> = {
   scan: "scan by email",
 };
 
-/** The top of the document as it came, enough to know it by. */
+/** The top of the document as it came, enough to know it by. The rest of it runs out of sight. */
 function Scrap({ rfq, look }: { rfq: Rfq; look: Look }) {
-  const top = rfq.body.split("\n").filter((line) => line.trim() !== "").slice(0, 6).join("\n");
+  const top = rfq.body.split("\n").filter((line) => line.trim() !== "").slice(0, 7);
   return (
     <div
       aria-hidden="true"
-      className={clsx("order-first h-24 overflow-hidden text-micro whitespace-pre-line text-ink-2", STOCK[look])}
+      className={clsx(
+        "order-first h-25 overflow-hidden mask-[linear-gradient(#000_55%,transparent)] text-micro text-ink-2",
+        STOCK[look],
+      )}
     >
-      {top}
+      {look === "message"
+        ? top.map((said) => (
+            <span key={said} className="rounded-panel rounded-tl-sheet border border-line-2 bg-paper px-2.5 py-1">
+              {said}
+            </span>
+          ))
+        : top.join("\n")}
     </div>
   );
 }
@@ -52,7 +61,7 @@ export function Samples({ className }: { className?: string }) {
             <li key={rfq.id}>
               <Link
                 href={`/rfq/${rfq.id}`}
-                className="group grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)] gap-x-5 rounded-tag max-sm:grid-cols-[minmax(0,8rem)_minmax(0,1fr)] max-sm:gap-x-4"
+                className="group grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 rounded-tag sm:max-md:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)] xl:gap-x-5"
               >
                 <div className="min-w-0">
                   <p className="text-body font-medium text-pretty group-hover:underline group-hover:underline-offset-2">

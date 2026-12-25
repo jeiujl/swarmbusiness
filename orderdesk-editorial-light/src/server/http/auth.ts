@@ -10,7 +10,7 @@ import { ApiProblem } from "@/server/http/problem";
 /** Who is calling, for whom, and what they may do. */
 export interface Caller {
   organization: { id: string; name: string; brand: Brand; deskVersion: number };
-  key: { id: string; name: string; scopes: Scope[] };
+  key: { id: string; name: string; scopes: Scope[]; expiresAt: Date | null };
   /** The person behind the call, when the key or the OrderDesk-Person header names one. */
   person: Person | null;
   /** The name changes are recorded under: the person's, or else the key's. */
@@ -73,7 +73,7 @@ export async function authenticate(db: Db, request: Request): Promise<Caller | n
   const person = await personFor(db, organization.id, key, request.headers.get(PERSON_HEADER));
   return {
     organization,
-    key: { id: key.id, name: key.name, scopes: key.scopes },
+    key: { id: key.id, name: key.name, scopes: key.scopes, expiresAt: key.expiresAt },
     person,
     by: person?.name ?? key.name,
   };

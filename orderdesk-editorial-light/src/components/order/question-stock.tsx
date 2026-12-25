@@ -1,13 +1,13 @@
 "use client";
 
-import { Button } from "@/components/ui";
+import { Button, KeyHint } from "@/components/ui";
 import { money, plural } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
 import { availabilityLabel } from "@/lib/order";
 import { TOUR } from "@/lib/tour";
 import type { Issue, SubstituteOffer, WorkingLine } from "@/lib/types";
 import { shipLate, takeSubstitute } from "./actions";
-import { IssueFrame, KeyHint } from "./issue-frame";
+import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { MarginFigure, StockFigure } from "./line-figures";
 import { whatIf, type LineView } from "./line-view";

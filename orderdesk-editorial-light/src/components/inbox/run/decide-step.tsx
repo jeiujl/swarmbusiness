@@ -1,29 +1,48 @@
 "use client";
 
+import clsx from "clsx";
 import { ListChecks, MailOpen, Undo2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SourceDialog } from "@/components/order/source-dialog";
+import { Landing, Step } from "@/components/shell/task";
 import { announce, Button, Drawer, Kbd } from "@/components/ui";
 import { useBench } from "@/components/workbench/bench";
 import { useCommands, type Command } from "@/lib/commands";
 import { plural } from "@/lib/format";
+import { useDesk } from "@/lib/store";
 import { AcceptAllDialog } from "./accept-all-dialog";
-import { Landing, Step } from "./frame";
 import { Message } from "./message";
 import { Outline } from "./outline";
 import { QuestionView } from "./question-view";
 import { nextOpen, unanswered, type RunGroup, type RunQuestion } from "./questions";
-import { APPROVE, go, show, undoLast, useSession } from "./session";
+import { APPROVE, go, lastSaid, show, undoLast, useSession } from "./session";
 
 function takeBack() {
   const said = undoLast();
   if (said) announce(`Taken back: ${said}`);
 }
 
+const KEYS = [
+  ["enter", "our suggestion"],
+  ["j", "next question"],
+  ["shift+a", "the whole group"],
+];
+
+/** The three keys that make this quick, until the first answer takes their place. */
+const Keys = () => (
+  <p aria-hidden="true" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-small touch:hidden">
+    {KEYS.map(([keys, does]) => (
+      <span key={keys} className="flex items-center gap-1.5">
+        <Kbd keys={keys} /> {does}
+      </span>
+    ))}
+  </p>
+);
+
 /** The questions, one at a time, with the message they are about beside them. */
 export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number }) {
   const at = useSession((s) => s.at);
-  const last = useSession((s) => s.answers.at(-1)?.said ?? null);
+  const last = useSession(lastSaid);
   const dialog = useBench((s) => s.dialog);
   const [accepting, setAccepting] = useState<RunGroup | null>(null);
   const [drawer, setDrawer] = useState<"outline" | "message" | null>(null);
@@ -58,6 +77,12 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
     }, [list, current, last, left]),
   );
 
+  // The line in question is lit in the message, wherever the message is shown.
+  const setActiveLine = useDesk((s) => s.setActiveLine);
+  const lineId = current?.view?.line.id ?? null;
+  useEffect(() => setActiveLine(lineId), [current?.docId, lineId, setActiveLine]);
+  useEffect(() => () => setActiveLine(null), [setActiveLine]);
+
   const outline = (
     <Outline
       list={list}
@@ -72,7 +97,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
   const message = current ? (
     <Message
       open={current.open}
-      lineId={current.view?.line.id ?? null}
+      lineId={lineId}
       onLine={(docId, lineId) => {
         const other = list.find(({ docId: doc, view }) => doc === docId && view?.line.id === lineId);
         if (other) show(other.id);
@@ -92,33 +117,44 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
               <Kbd keys="u" className="touch:hidden" />
             </Button>
           </p>
+        ) : current ? (
+          <Keys />
         ) : null
       }
       actions={
         <Button variant={left === 0 ? "primary" : "secondary"} onClick={() => go(APPROVE)}>
           {left === 0 || ready === 0 ? "Go to approval" : `Approve the ${ready} that ${ready === 1 ? "is" : "are"} ready`}
+          {left === 0 && !current ? <Kbd keys="enter" onInk className="touch:hidden" /> : null}
         </Button>
       }
     >
-      <div className="grid h-full grid-cols-[17rem_minmax(20rem,27rem)_minmax(0,1fr)] @max-[72rem]/decide:grid-cols-[16rem_minmax(0,1fr)] @max-[72rem]/decide:grid-rows-[minmax(10rem,16rem)_minmax(0,1fr)] @max-[54rem]/decide:block @max-[54rem]/decide:overflow-y-auto">
-        <div className="min-h-0 overflow-y-auto border-r border-line bg-desk @max-[72rem]/decide:row-span-2 @max-[54rem]/decide:hidden">
-          {outline}
-        </div>
+      <div className="grid h-full grid-cols-[17rem_minmax(20rem,27rem)_minmax(0,1fr)] @max-[72rem]/decide:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)] @max-[54rem]/decide:block @max-[54rem]/decide:overflow-y-auto">
+        <div className="min-h-0 overflow-y-auto border-r border-line bg-desk @max-[72rem]/decide:hidden">{outline}</div>
         {current ? (
           <section
             aria-label="Their message"
-            className="min-h-0 overflow-y-auto border-r border-line bg-desk px-5 pb-10 @max-[72rem]/decide:border-r-0 @max-[72rem]/decide:border-b @max-[54rem]/decide:hidden"
+            className="min-h-0 overflow-y-auto border-r border-line bg-desk px-5 pb-10 @max-[54rem]/decide:hidden"
           >
             {message}
           </section>
         ) : null}
-        <div className="min-h-0 overflow-y-auto px-8 pt-6 pb-12 @max-[72rem]/decide:col-start-2 @max-[54rem]/decide:overflow-visible max-sm:px-4">
-          <div className="mb-5 hidden flex-wrap items-center gap-2 @max-[54rem]/decide:flex">
+        <div
+          className={clsx(
+            "min-h-0 overflow-y-auto px-8 pt-6 pb-12 @max-[54rem]/decide:overflow-visible max-sm:px-4",
+            !current && "col-span-2",
+          )}
+        >
+          <div className="mb-5 hidden flex-wrap items-center gap-2 @max-[72rem]/decide:flex">
             <Button size="sm" icon={<ListChecks className="size-3.5" />} onClick={() => setDrawer("outline")}>
-              {left === 0 ? "All answered" : `${left} left`}
+              {left === 0 ? "See the answers" : `${left} left`}
             </Button>
             {current ? (
-              <Button size="sm" icon={<MailOpen className="size-3.5" />} onClick={() => setDrawer("message")}>
+              <Button
+                size="sm"
+                icon={<MailOpen className="size-3.5" />}
+                onClick={() => setDrawer("message")}
+                className="hidden! @max-[54rem]/decide:inline-flex!"
+              >
                 Show the message
               </Button>
             ) : null}
@@ -130,22 +166,18 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
               <Landing>{list.length === 0 ? "Nothing needs you" : "Everything is answered"}</Landing>
               <p className="mt-1.5 text-ink-2">
                 {ready > 0
-                  ? `${plural(ready, "order")} can go out now. Pick a question on the left to change its answer.`
-                  : "Pick a question on the left to change its answer."}
+                  ? `${plural(ready, "order")} can go out now. Pick any question to change its answer.`
+                  : "Pick any question to change its answer."}
               </p>
-              <Button variant="primary" className="mt-6" onClick={() => go(APPROVE)}>
-                Go to approval
-                <Kbd keys="enter" onInk className="touch:hidden" />
-              </Button>
             </div>
           )}
         </div>
       </div>
       <Drawer open={drawer === "outline"} onClose={() => setDrawer(null)} title="Questions">
-        <div className="-mx-6 -mt-5 max-sm:-mx-5">{outline}</div>
+        <div className="-m-6 bg-paper max-sm:-m-5">{outline}</div>
       </Drawer>
       <Drawer open={drawer === "message"} onClose={() => setDrawer(null)} title="Their message">
-        {message}
+        <div className="-m-6 min-h-[calc(100%+3rem)] bg-desk p-6 pt-0 max-sm:-m-5 max-sm:p-5 max-sm:pt-0">{message}</div>
       </Drawer>
       <AcceptAllDialog group={accepting} list={list} onClose={() => setAccepting(null)} />
       {dialog?.kind === "source" && current?.view ? <SourceDialog view={current.view} order={current.open} /> : null}

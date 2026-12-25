@@ -6,12 +6,19 @@ import type { Span } from "@/lib/types";
  * the characters alone and never changes them.
  */
 
-/** Two or more spaces, a tab, or a pipe. Two spaces after a full stop are just how some people type. */
-const CELL = /[^\s|](?:[^\t|]*?[^\s|])??(?=(?<![.!?:]) {2,}| {3,}|\t| *\||\s*$)/g;
+/** Two or more spaces, a tab, or a pipe. */
+const CELL = /[^\s|](?:[^\t|]*?[^\s|])??(?= {2,}|\t| *\||\s*$)/g;
+/** The same, but two spaces after a full stop are just how some people type. */
+const SENTENCE = /[^\s|](?:[^\t|]*?[^\s|])??(?=(?<![.!?:]) {2,}| {3,}|\t| *\||\s*$)/g;
 
-/** The cells of one row, judged by that row alone. */
-export const cellsIn = (row: string): Span[] =>
-  [...row.matchAll(CELL)].map(({ index, 0: text }) => ({ start: index, end: index + text.length }));
+const cut = (row: string, at: RegExp): Span[] =>
+  [...row.matchAll(at)].map(({ index, 0: text }) => ({ start: index, end: index + text.length }));
+
+/** The cells of one row, judged by that row alone. Sentences stay whole unless the row has columns anyway. */
+export const cellsIn = (row: string): Span[] => {
+  const sentences = cut(row, SENTENCE);
+  return sentences.length > 1 ? cut(row, CELL) : sentences;
+};
 
 /** "-----", "=====", "___": a line drawn with the keyboard. */
 export const isRule = (row: string): boolean => /^\s*[-_=*~+|][-_=*~+| ]{5,}$/.test(row);

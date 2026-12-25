@@ -1,13 +1,23 @@
 import { CATALOG } from "@/data/catalog";
 import { money } from "@/lib/format";
-import { expect, test, type Desk } from "./support/app";
-import { item, SHORT, SUBSTITUTE } from "./support/world";
+import { roundCents } from "@/lib/pricing";
+import { networkStock } from "@/lib/stock";
+import type { Sku } from "@/lib/types";
+import { expect, startsWith, test, type Desk } from "./support/app";
+import { csvRows } from "./support/files";
+import { ACCOUNT, emailFrom, item, PLENTY, priceFor, REEL, SHORT, SUBSTITUTE } from "./support/world";
 
 /** 750 items that anyone at the counter has to be able to find, however they were asked for. */
+
+const table = (desk: Desk) => desk.main.getByRole("table", { name: "Items" });
+const names = (desk: Desk) => table(desk).getByRole("link");
+const named = (desk: Desk, sku: Sku) => table(desk).getByRole("link", { name: sku.mpn, exact: true });
+const shown = (desk: Desk, words: string) => expect(desk.main.getByRole("status")).toHaveText(words);
 
 async function search(desk: Desk, words: string) {
   await desk.go("/catalog");
   await desk.press("/");
+  await expect(desk.main.getByRole("searchbox")).toBeFocused();
   await desk.page.keyboard.type(words);
 }
 
@@ -19,51 +29,168 @@ for (const [how, words, id] of [
 ]) {
   test(`${how} finds the item: ${words}`, async ({ desk }) => {
     await search(desk, words);
-    await expect(desk.main).toContainText(item(id).mpn);
-    await expect(desk.main).toContainText(item(id).description);
+    await expect(names(desk).first()).toHaveText(item(id).mpn);
+    await expect(table(desk)).toContainText(item(id).description);
   });
 }
 
 test("a search that finds nothing says so and offers a way out", async ({ desk, page }) => {
   await search(desk, "flux capacitor 88mph");
-  await expect(desk.main).toContainText(/no items|nothing/i);
-  await page.getByRole("button", { name: /clear/i }).first().click();
-  await expect(desk.main).toContainText(new RegExp(`\\b${CATALOG.length}\\b`));
+  await expect(desk.main).toContainText('We do not carry "flux capacitor 88mph"');
+  await page.getByRole("button", { name: "Show the whole catalog" }).click();
+  await shown(desk, `${CATALOG.length} items`);
+});
+
+test("filters live in the address: they narrow, survive a reload, and Back returns to them", async ({ desk, page }) => {
+  const maker = PLENTY[0].brand;
+  const theirs = CATALOG.filter(({ brand }) => brand === maker);
+  const out = theirs.filter((sku) => networkStock(sku) === 0);
+
+  await desk.go("/catalog");
+  await desk.main.getByRole("button", { name: startsWith("Maker") }).click();
+  await desk.dialog("Maker").getByRole("checkbox", { name: startsWith(maker) }).check();
+  await desk.press("esc");
+  await shown(desk, `${theirs.length} of ${CATALOG.length} items`);
+  await desk.filter("Stock", "Out at every branch");
+  await shown(desk, `${out.length} of ${CATALOG.length} items`);
+  await expect(page).toHaveURL(/maker=/);
+
+  await page.reload();
+  await desk.ready();
+  await shown(desk, `${out.length} of ${CATALOG.length} items`);
+  await desk.press("g i");
+  await expect(page).toHaveURL(/\/inbox$/);
+  await page.goBack();
+  await shown(desk, `${out.length} of ${CATALOG.length} items`);
+
+  const { name, text } = await desk.save(() => page.getByRole("button", { name: "Download CSV" }).click());
+  expect(name).toBe("catalog-contract-2027-01-12.csv");
+  expect(csvRows(text)).toHaveLength(out.length);
+
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await shown(desk, `${CATALOG.length} items`);
+});
+
+test("prices follow the kind of account, and stock follows the branch", async ({ desk }) => {
+  const [sku] = PLENTY;
+  await desk.go(`/catalog?q=${sku.mpn}`);
+  await expect(table(desk)).toContainText(money(priceFor(sku, 1).tierPrice));
+  await desk.filter("Prices for", "Counter");
+  await expect(table(desk)).toContainText(money(priceFor(sku, 1, { ...ACCOUNT, tier: "counter" }).tierPrice));
+  await desk.filter("Stock from", "Madison");
+  await expect(table(desk).getByRole("columnheader", { name: "In Madison" })).toBeVisible();
+  await expect(table(desk).getByRole("row").nth(1)).toContainText(String(sku.stock.MSN));
 });
 
 test("an item opens in a drawer with an address of its own", async ({ desk, page }) => {
   await desk.go(`/catalog?item=${SHORT.id}`);
-  const drawer = desk.dialog(new RegExp(SHORT.mpn));
+  const drawer = desk.dialog(SHORT.mpn);
   await expect(drawer).toContainText(SHORT.description);
-  await expect(drawer).toContainText(SUBSTITUTE.mpn);
+  await drawer.getByRole("link", { name: startsWith(SUBSTITUTE.mpn) }).first().click();
+  await expect(desk.dialog(SUBSTITUTE.mpn)).toContainText(SUBSTITUTE.description);
+  await expect(page).toHaveURL(new RegExp(`item=${SUBSTITUTE.id}`));
+
   await desk.press("esc");
-  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page).not.toHaveURL(/item=/);
 });
 
-test("a price file is mapped, checked and applied, and the desk uses the new cost", async ({ desk, page }) => {
-  const sku = item("SQD-QO120");
-  const cost = Math.round(sku.cost * 1.4 * 100) / 100;
+test("the list is worked from the keyboard, and what is copied has no cost in it", async ({ desk, page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const [first, second, third] = CATALOG;
   await desk.go("/catalog");
-  await page.getByRole("button", { name: "Import a price file" }).or(page.getByRole("link", { name: "Import a price file" })).click();
-  await expect(page).toHaveURL("/catalog/import");
+  await desk.press("j");
+  await expect(named(desk, first)).toBeFocused();
+  await desk.press("j");
+  await desk.press("enter");
+  await expect(desk.dialog(second.mpn)).toBeVisible();
+  await desk.press("j");
+  await expect(desk.dialog(third.mpn)).toBeVisible();
 
+  await page.getByRole("button", { name: "Copy price and stock" }).click();
+  await desk.toast("Copied").waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain(third.mpn);
+  expect(copied).toContain(money(priceFor(third, 1).tierPrice));
+  expect(copied).not.toContain(money(third.cost));
+
+  await desk.press("esc");
+  await expect(named(desk, third)).toBeFocused();
+});
+
+/* ------------------------------------------------------------------ */
+/* Price files                                                         */
+/* ------------------------------------------------------------------ */
+
+const [DEARER, SLIPPED] = PLENTY;
+const NEW_COST = roundCents(DEARER.cost * 1.1);
+
+/** The way they come: a title on top, names of their own, wire per thousand feet, a slipped comma, a line nobody can use. */
+const VENDOR_FILE = [
+  "Winter price update;;",
+  "Item number;U/M;New cost",
+  `${DEARER.mpn};E;${NEW_COST.toFixed(2)}`,
+  `${SLIPPED.mpn};E;${(SLIPPED.cost * 10).toFixed(2)}`,
+  `${REEL.mpn};M;${(REEL.cost * 2 * 1.05).toFixed(2)}`,
+  "NOT-A-PART;E;12.00",
+].join("\r\n");
+
+async function importFile(desk: Desk, name: string, mimeType: string, content: string) {
+  const { page } = desk;
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /choose a file/i }).click();
-  await (await chooser).setFiles({
-    name: "update.csv",
-    mimeType: "text/csv",
-    buffer: Buffer.from(`Item number;New cost\n${sku.id};${cost.toFixed(2)}\nNOT-A-PART;12,00\n`),
-  });
+  await page.getByRole("button", { name: "Choose a file" }).click();
+  await (await chooser).setFiles({ name, mimeType, buffer: Buffer.from(content) });
+}
 
-  await page.getByRole("button", { name: /check|continue|next/i }).last().click();
-  await expect(desk.main).toContainText(sku.mpn);
-  await expect(desk.main).toContainText("NOT-A-PART");
-  await page.getByRole("button", { name: /^(Apply|Use|Update)/ }).last().click();
+test("a price file is mapped, checked and put to use, and an open order is priced from it", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `10 ${DEARER.mpn}`));
+  const before = priceFor(DEARER, 10);
+  await expect(desk.row(1)).toContainText(money(before.offered));
 
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Catalog/ }).click();
-  await desk.press("/");
-  await page.keyboard.type(sku.mpn);
-  await page.keyboard.press("Escape");
-  await expect(desk.main).toContainText(money(cost));
+  await desk.press("g c");
+  await page.getByRole("link", { name: "Import a price file" }).click();
+  await expect(page).toHaveURL(/\/catalog\/import$/);
+  await importFile(desk, "winter.csv", "text/csv", VENDOR_FILE);
+
+  await expect(desk.main.getByRole("combobox", { name: startsWith("Part number") })).toHaveValue("0");
+  await expect(desk.main.getByRole("combobox", { name: startsWith("Cost") })).toHaveValue("2");
+  await page.getByRole("button", { name: startsWith("Check 4 rows") }).click();
+
+  await expect(desk.main).toContainText("One is so far off that it is not ticked");
+  await expect(desk.main.getByRole("tabpanel")).toContainText(SLIPPED.mpn);
+  await page.getByRole("tab", { name: startsWith("Changed") }).click();
+  await expect(desk.main.getByRole("tabpanel")).toContainText(money(roundCents(REEL.cost * 1.05)));
+  await page.getByRole("tab", { name: startsWith("Left out") }).click();
+  await expect(desk.main.getByRole("tabpanel")).toContainText("NOT-A-PART");
+  await page.getByRole("button", { name: startsWith("Update 2 items") }).click();
+  await expect(desk.main.getByRole("heading", { name: "2 items updated" })).toBeVisible();
+
+  await page.getByRole("link", { name: "See the catalog" }).or(page.getByRole("button", { name: startsWith("See the catalog") })).click();
+  await expect(desk.main).toContainText("Prices from winter.csv");
+  await desk.press("g w");
+  const after = priceFor({ ...DEARER, cost: NEW_COST }, 10);
+  expect(after.offered).toBeGreaterThan(before.offered);
+  await expect(desk.row(1)).toContainText(money(after.offered));
+
+  await desk.press("g c");
+  await page.getByRole("button", { name: "Go back to the demo catalog" }).click();
+  await desk.press("g w");
+  await expect(desk.row(1)).toContainText(money(before.offered));
+});
+
+test("the sample price file shows which open orders it puts under the floor", async ({ desk, page }) => {
+  await desk.go("/catalog/import");
+  await page.getByRole("button", { name: "Use the sample" }).click();
+  await page.getByRole("button", { name: /^Check \d+ rows/ }).click();
+  await page.getByRole("button", { name: /^Update \d+ and add \d+/ }).click();
+  await expect(desk.main.getByRole("heading", { name: /^\d+ items updated, \d+ added$/ })).toBeVisible();
+  await expect(desk.main.getByRole("list", { name: "Prices under the floor" }).getByRole("listitem").first()).toBeVisible();
+  await page.getByRole("button", { name: /^Go through (that order|those \d+ orders)/ }).click();
+  await expect(page).toHaveURL(/\/inbox\/run\?ids=/);
+});
+
+test("a file without columns is refused with a way forward", async ({ desk }) => {
+  await desk.go("/catalog/import");
+  await importFile(desk, "prices.pdf", "application/pdf", "%PDF-1.7");
+  await expect(desk.main.getByRole("alert").or(desk.main.getByRole("status")).filter({ hasText: "prices.pdf is a PDF" })).toContainText("CSV");
 });

@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 /** How much of the workbench the document takes, in percent. Remembered in this browser. */
 
 const KEY = "orderdesk-split";
-export const SPLIT = { min: 28, max: 62, standard: 42 };
+export const SPLIT = { min: 28, max: 62, standard: 40 };
 
 const listeners = new Set<() => void>();
 let width: number | null = null;

@@ -45,3 +45,6 @@ export function unzip(bytes: Buffer): { name: string; bytes: Buffer }[] {
 
 /** Words that belong inside the building. None of them may reach a customer. */
 export const INTERNAL = /\bmargins?\b|\bcosts?\b|\bfloor\b|\bvendor\b|\bexception\b|\bapproved by\b|\brecovered\b|\bon hold\b|credit hold/i;
+
+/** What an HTML file says, in its words and its markup, without how it looks: "margin" is also a word in CSS. */
+export const withoutStyles = (html: string) => html.replace(/<style[\s\S]*?<\/style>/gi, "").replace(/ style="[^"]*"/gi, "");

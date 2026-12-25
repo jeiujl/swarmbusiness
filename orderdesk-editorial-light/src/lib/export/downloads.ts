@@ -5,6 +5,7 @@ import { download } from "@/lib/download";
 import { quoteFileName, quotesName, safeFileName } from "@/lib/export/filenames";
 import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
+import type { Report, Table } from "@/lib/export/report-model";
 import type { Brand, Quote } from "@/lib/types";
 
 /**
@@ -160,4 +161,52 @@ export const downloadErpFile = (quotes: Quote[], layoutId?: string): Promise<boo
           ? `${filename}. ${plural(held, "order")} marked as on hold: see the hold column.`
           : filename,
     });
+  });
+
+/* ------------------------------------------------------------------ */
+/* Reports                                                             */
+/* ------------------------------------------------------------------ */
+
+async function reportHtmlFile(report: Report, brand: Brand): Promise<string> {
+  const [{ reportHtml }, { browserFonts }] = await Promise.all([
+    import("@/lib/export/report-html"),
+    import("@/lib/export/html-fonts"),
+  ]);
+  return reportHtml(report, brand, await browserFonts());
+}
+
+export const downloadReportPdf = (report: Report, brand: Brand): Promise<boolean> =>
+  attempt("The PDF", async () => {
+    const [{ createElement }, { pdfBlob }, { ReportPdf }, { reportFileName }] = await Promise.all([
+      import("react"),
+      import("@/lib/export/pdf-theme"),
+      import("@/lib/export/report-pdf"),
+      import("@/lib/export/reports"),
+    ]);
+    const filename = `${reportFileName(report)}.pdf`;
+    download(filename, await pdfBlob(createElement(ReportPdf, { report, brand })));
+    toast({ title: "PDF saved", body: filename });
+  });
+
+export const downloadReportHtml = (report: Report, brand: Brand): Promise<boolean> =>
+  attempt("The HTML file", async () => {
+    const { reportFileName } = await import("@/lib/export/reports");
+    const filename = `${reportFileName(report)}.html`;
+    download(filename, await reportHtmlFile(report, brand), "text/html");
+    toast({ title: "HTML file saved", body: filename });
+  });
+
+/** One table of a report, with every row it has. */
+export const downloadReportCsv = (report: Report, table: Table): Promise<boolean> =>
+  attempt("The CSV", async () => {
+    const { tableCsv, tableFileName } = await import("@/lib/export/report-csv");
+    const filename = tableFileName(report, table);
+    download(filename, tableCsv(table), "text/csv");
+    toast({ title: `${plural(table.csv.rows.length, "row")} saved`, body: filename });
+  });
+
+export const printReport = (report: Report, brand: Brand): Promise<boolean> =>
+  attempt("The print-out", async () => {
+    const { printHtml } = await import("@/lib/export/print");
+    await printHtml(await reportHtmlFile(report, brand));
   });

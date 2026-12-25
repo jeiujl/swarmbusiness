@@ -1,0 +1,276 @@
+"use client";
+
+import clsx from "clsx";
+import { ChevronRight } from "lucide-react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Landing, Step } from "@/components/shell/task";
+import { Button, Checkbox, Kbd, LinkButton, Quoted, Td, Th } from "@/components/ui";
+import { useCommands, type Command } from "@/lib/commands";
+import { count, money, percent, plural } from "@/lib/format";
+import { useGoTo } from "@/lib/inbox";
+import { accountName } from "@/lib/inbox-filters";
+import { useMe, type OpenOrder } from "@/lib/store";
+import type { WorkingLine } from "@/lib/types";
+import type { Sorted } from "./questions";
+import { approve, leaveOut, leaveOutAll, showOpen, useSession } from "./session";
+
+const idOf = (open: OpenOrder) => open.doc.id;
+const sum = (orders: OpenOrder[], of: (open: OpenOrder) => number) => orders.reduce((total, open) => total + of(open), 0);
+const nameOf = (open: OpenOrder) => accountName({ doc: open.doc, open });
+
+/** What was done to a line, when it is not simply what they asked for. */
+function noteOn(line: WorkingLine): string | null {
+  if (line.sourced) return "Special order";
+  if (line.recovered > 0) return `Held, keeps ${money(line.recovered)}`;
+  if (line.substituted) return "Substitute";
+  if (line.stock && line.stock.short > 0) return `${count(line.stock.short)} ship later`;
+  return null;
+}
+
+function Lines({ open }: { open: OpenOrder }) {
+  return (
+    <ul className="divide-y divide-line">
+      {open.order.lines
+        .filter((line) => !line.removed)
+        .map((line) => (
+          <li key={line.id} className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small">
+            <span className="text-right text-ink-2">{line.sku ? count(line.qty) : null}</span>
+            {line.sku ? (
+              <span className="truncate">
+                <span className="font-medium">{line.sku.mpn}</span>{" "}
+                <span className="text-ink-2">{line.sku.description}</span>
+              </span>
+            ) : (
+              <span className="truncate">
+                <Quoted>{line.source.text}</Quoted> <span className="text-ink-2">The quote says we are sourcing it.</span>
+              </span>
+            )}
+            <span className="flex items-baseline gap-4 text-right">
+              <span className="text-good">{noteOn(line)}</span>
+              {line.sku ? <span className="w-20">{money(line.extended)}</span> : null}
+            </span>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
+function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
+  const [shown, setShown] = useState(false);
+  const { totals } = open.order;
+  const id = idOf(open);
+  const missing = open.order.lines.filter((line) => !line.sku && !line.removed).length;
+  return (
+    <Fragment>
+      <tr className={clsx(out && "text-ink-3")}>
+        <Td>
+          <Checkbox
+            hideLabel
+            label={`Approve ${nameOf(open)}, ${open.doc.title}`}
+            checked={!out}
+            onChange={() => leaveOut(id, !out)}
+            className="align-middle"
+          />
+        </Td>
+        <Td>
+          <button
+            type="button"
+            aria-expanded={shown}
+            onClick={() => setShown(!shown)}
+            className="flex w-full min-w-0 items-center gap-1.5 rounded-tag py-2 text-left"
+          >
+            <ChevronRight aria-hidden="true" className={clsx("size-4 shrink-0 text-ink-3 transition-transform", shown && "rotate-90")} />
+            <span className="min-w-0 truncate" title={open.doc.title}>
+              <span className={clsx("font-medium", out && "text-ink-3")}>{nameOf(open)}</span>{" "}
+              <Quoted
+                className={clsx("ml-1.5 @max-[40rem]:ml-0 @max-[40rem]:line-clamp-2 @max-[40rem]:whitespace-normal", out && "text-ink-3!")}
+              >
+                {open.doc.title}
+              </Quoted>
+              <span className="hidden text-small text-ink-2 @max-[40rem]:block">
+                {plural(totals.lines, "line")}, {percent(totals.marginPct)} margin
+              </span>
+            </span>
+          </button>
+        </Td>
+        <Td align="right" className="@max-[52rem]:hidden">
+          {plural(totals.lines, "line")}
+          {missing > 0 ? <span className="text-ink-3">, {missing} to source</span> : null}
+        </Td>
+        <Td align="right" className="@max-[52rem]:hidden">
+          {percent(totals.marginPct)}
+        </Td>
+        <Td align="right" className="@max-[40rem]:hidden">
+          {totals.recovered > 0 ? <span className={clsx(!out && "text-good")}>{money(totals.recovered)}</span> : <span className="text-ink-3">None</span>}
+        </Td>
+        <Td align="right" className="font-medium">
+          {money(totals.total)}
+        </Td>
+      </tr>
+      {shown ? (
+        <tr>
+          <td />
+          <td colSpan={5} className="border-b border-line bg-desk py-2 pr-4 pl-2">
+            <Lines open={open} />
+          </td>
+        </tr>
+      ) : null}
+    </Fragment>
+  );
+}
+
+/** Orders that are not going out now, with the reason and the way on. */
+function Rest({ title, orders, detail, action }: { title: string; orders: OpenOrder[]; detail: (open: OpenOrder) => ReactNode; action: (open: OpenOrder) => ReactNode }) {
+  if (orders.length === 0) return null;
+  return (
+    <section className="mt-10">
+      <h3 className="font-semibold">
+        {title} <span className="font-normal text-ink-3">{orders.length}</span>
+      </h3>
+      <ul className="mt-2 border-t border-line">
+        {orders.map((open) => (
+          <li key={idOf(open)} className="flex min-h-12 items-center gap-4 border-b border-line px-4 py-1.5">
+            <p className="min-w-0 flex-1 truncate">
+              <span className="font-medium">{nameOf(open)}</span> <Quoted className="ml-1">{open.doc.title}</Quoted>
+            </p>
+            <p className="text-ink-2 @max-[40rem]:hidden">{detail(open)}</p>
+            {action(open)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The orders that can go out, all in one press. */
+export function ApproveStep({ sorted }: { sorted: Sorted }) {
+  const me = useMe();
+  const goTo = useGoTo();
+  const leftOut = useSession((s) => s.leftOut);
+  const { ready, waiting, open, nothing } = sorted;
+  const going = useMemo(() => ready.filter((order) => !leftOut.includes(idOf(order))), [ready, leftOut]);
+  const total = sum(going, ({ order }) => order.totals.total);
+  const subtotal = sum(going, ({ order }) => order.totals.subtotal);
+  const cost = sum(going, ({ order }) => order.totals.cost);
+  const kept = sum(going, ({ order }) => order.totals.recovered);
+  const label = `Approve ${plural(going.length, "order")}`;
+  const all = going.length === ready.length;
+
+  useCommands(
+    useMemo(
+      (): Command[] => [
+        {
+          id: "run.next-step",
+          label,
+          group: "Morning run",
+          keys: "mod+enter",
+          disabled: going.length === 0 ? "No order is ticked" : undefined,
+          run: () => void approve(going.map(idOf)),
+        },
+      ],
+      [label, going],
+    ),
+  );
+
+  const openIt = (order: OpenOrder) => (
+    <Button size="sm" onClick={() => goTo(idOf(order))}>
+      Open
+    </Button>
+  );
+
+  return (
+    <Step
+      status={
+        going.length > 0 ? (
+          <p>
+            <span className="font-medium text-ink">{money(total)}</span>, {percent(subtotal > 0 ? (subtotal - cost) / subtotal : 0)} margin
+          </p>
+        ) : null
+      }
+      actions={
+        <Button variant="primary" disabled={going.length === 0} onClick={() => approve(going.map(idOf))}>
+          {label}
+          <Kbd keys="mod+enter" onInk className="touch:hidden" />
+        </Button>
+      }
+    >
+      <div className="@container mx-auto w-full max-w-[72rem] px-6 pt-10 pb-12 max-sm:px-4 max-sm:pt-6">
+        <Landing>
+          {ready.length === 0 ? "No order is ready yet" : `${plural(ready.length, "order")} ready to go out`}
+        </Landing>
+        <p className="mt-1.5 max-w-[68ch] text-ink-2">
+          {ready.length === 0
+            ? "Answer what is open below, and they come here."
+            : kept > 0
+              ? `Approving files a quote for each. Together they keep ${money(kept)} that their asking prices would have given away.`
+              : "Approving files a quote for each. Nothing is sent to a customer yet."}
+        </p>
+        {ready.length > 0 ? (
+          <table aria-label="Orders ready to approve" className="mt-6 w-full table-fixed border-separate border-spacing-0">
+            <thead>
+              <tr>
+                <th scope="col" className="h-9 w-12 border-b border-line pl-4 text-left">
+                  <Checkbox
+                    hideLabel
+                    label="Approve all of them"
+                    className="align-middle"
+                    checked={all}
+                    indeterminate={!all && going.length > 0}
+                    onChange={() => leaveOutAll(all ? ready.map(idOf) : [])}
+                  />
+                </th>
+                <Th>Request</Th>
+                <Th align="right" className="w-36 @max-[52rem]:hidden">Lines</Th>
+                <Th align="right" className="w-24 @max-[52rem]:hidden">Margin</Th>
+                <Th align="right" className="w-28 @max-[40rem]:hidden">Kept</Th>
+                <Th align="right" className="w-36 @max-[40rem]:w-28">Total</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {ready.map((order) => (
+                <Ready key={idOf(order)} open={order} out={leftOut.includes(idOf(order))} />
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+
+        <Rest
+          title="Still open"
+          orders={open}
+          detail={({ readiness }) =>
+            readiness.kind === "look"
+              ? `${plural(readiness.lineIds.length, "line")} to check`
+              : readiness.kind === "fixes"
+                ? `${plural(readiness.count, "line")} to settle`
+                : null
+          }
+          action={(order) => (
+            <Button size="sm" onClick={() => showOpen(idOf(order))}>
+              Answer
+            </Button>
+          )}
+        />
+        <Rest
+          title="Waiting on a manager"
+          orders={waiting}
+          detail={({ readiness, order }) => {
+            const line = readiness.kind === "waiting" ? order.lines.find(({ id }) => id === readiness.lineIds[0]) : null;
+            return line?.sku ? `${money(line.unitPrice)} for ${line.sku.mpn}` : null;
+          }}
+          action={(order) =>
+            me.role === "manager" ? (
+              <Button size="sm" onClick={() => showOpen(idOf(order))}>
+                Answer
+              </Button>
+            ) : (
+              <LinkButton size="sm" href="/approvals">
+                See it in Approvals
+              </LinkButton>
+            )
+          }
+        />
+        <Rest title="Nothing to quote" orders={nothing} detail={() => "Nothing in it that we carry"} action={openIt} />
+      </div>
+    </Step>
+  );
+}

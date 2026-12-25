@@ -291,9 +291,9 @@ export class Reader {
       const { kind, text } = atoms[i];
       if (token.kind === "unknown" || token.read) return false;
       if (!this.book && token.kind === "word" && token.next === i + 1 && !meaningsOf(text)) return false;
-      // A letter that runs into a figure makes a code: A42, T6.
+      // A letter that runs into a figure makes a code: A42, T6. "x4" is four of them.
       if (kind === "word" && text.length === 1 && token.next === i + 1) {
-        if (!TAILS.has(text) || i === at) return false;
+        if (!TAILS.has(text) || (i === at && text !== "x")) return false;
       }
       i = token.next;
     }

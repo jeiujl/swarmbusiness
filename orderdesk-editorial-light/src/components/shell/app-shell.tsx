@@ -14,7 +14,7 @@ import { useGlobalCommands } from "./use-global-commands";
 import { useRouteFocus } from "./use-route-focus";
 
 /** Screens that take the whole window because the person is in the middle of one task. */
-const FULL_WINDOW = ["/inbox/run"];
+const FULL_WINDOW = ["/inbox/run", "/catalog/import", "/presenter"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const main = useRouteFocus();

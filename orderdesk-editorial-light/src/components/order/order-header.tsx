@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Ellipsis, EyeOff, RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, Fact, Facts, Menu, toast } from "@/components/ui";
+import { Button, Fact, Facts, KeyHint, Menu, toast } from "@/components/ui";
 import { selectFact, turnTo, useBench } from "@/components/workbench/bench";
 import type { FactId } from "@/components/workbench/marks";
 import { BRANCH_BY_ID } from "@/data/company";
@@ -12,7 +12,7 @@ import { daysBetween, plural, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
-import { GUTTER, KeyHint } from "./issue-frame";
+import { GUTTER, TextButton } from "./issue-frame";
 
 /** A value with its words in the document. Pressing it lights them up. */
 function Found({ factId, children }: { factId: FactId; children: ReactNode }) {
@@ -95,21 +95,20 @@ export function OrderHeader({
 
   return (
     <header className={clsx("pt-4 pb-4", GUTTER)}>
-      <div className="flex items-start justify-between gap-4 max-sm:flex-wrap max-sm:gap-y-1">
-        <div className="min-w-0">
-          <h2 className="text-heading font-semibold text-balance">{customer?.name ?? "No account"}</h2>
-          <p className="text-pretty text-ink-2">
-            {customer ? `${TIER_LABEL[tier]} pricing, ${customer.terms}` : "Counter price, due on receipt"}, from{" "}
-            {city}.{customer && how ? <span className="text-ink-3"> {how}.</span> : null}
-          </p>
-        </div>
+      {/* The buttons share a row with the name, and on a phone go under the terms. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 max-sm:grid-cols-1">
+        <h2 className="text-heading font-semibold text-balance">{customer?.name ?? "No account"}</h2>
+        <p className="col-span-full row-start-2 text-pretty text-ink-2">
+          {customer ? `${TIER_LABEL[tier]} pricing, ${customer.terms}` : "Counter price, due on receipt"}, from {city}.
+          {customer && how ? <span className="text-ink-3"> {how}.</span> : null}
+        </p>
         {revealing ? (
-          <Button size="sm" onClick={() => useDesk.getState().skip()}>
+          <Button size="sm" className="max-sm:mt-1 max-sm:justify-self-start" onClick={() => useDesk.getState().skip()}>
             Skip
             <KeyHint keys="." />
           </Button>
         ) : locked ? null : (
-          <div className="flex shrink-0 items-center gap-1 max-sm:-ml-2.5">
+          <div className="flex items-center gap-1 max-sm:mt-1 max-sm:-ml-2.5">
             <AccountPicker docId={doc.id} customer={customer} />
             <Menu
               label="More for this order"
@@ -139,7 +138,10 @@ export function OrderHeader({
           {work.setAside ? (
             <li className="flex gap-2 text-ink-2">
               <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              Set aside as not a request.
+              <span>
+                Set aside as not a request.{" "}
+                <TextButton onClick={() => useDesk.getState().setAside([doc.id], false)}>Put it back</TextButton>
+              </span>
             </li>
           ) : null}
           {notices.map(({ kind, note }) => (

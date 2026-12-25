@@ -22,14 +22,21 @@ function Figures({ after, showStock }: { after: WorkingLine; showStock: boolean 
   const { stock, unitPrice, marginPct, price, sourced } = after;
   const under = price !== null && marginPct < price.floorPct - 1e-9;
   return (
-    <span className="grid shrink-0 grid-cols-[6.5rem_5.5rem_3.5rem] gap-x-3 text-right text-small whitespace-nowrap text-ink-2 @max-[36rem]:col-start-2 @max-[36rem]:mt-1.5 @max-[36rem]:flex @max-[36rem]:gap-x-4">
-      <span className={clsx(stock && stock.short > 0 && "text-check")}>
-        {showStock && stock && !sourced ? stockLabel(stock) : null}
-      </span>
+    <span
+      className={clsx(
+        "grid shrink-0 gap-x-3 text-right text-small whitespace-nowrap text-ink-2 @max-[36rem]:col-start-2 @max-[36rem]:mt-1.5 @max-[36rem]:flex @max-[36rem]:gap-x-4 @max-[36rem]:touch:col-span-2 @max-[36rem]:touch:col-start-1",
+        showStock ? "grid-cols-[6.5rem_5.5rem_3.5rem]" : "grid-cols-[5.5rem_3.5rem]",
+      )}
+    >
+      {showStock ? (
+        <span className={clsx("empty:hidden @min-[36rem]:empty:block", stock && stock.short > 0 && "text-check")}>
+          {stock && !sourced ? stockLabel(stock) : null}
+        </span>
+      ) : null}
       <span className="text-body font-medium text-ink">{money(unitPrice)}</span>
       <span className={clsx(under && "text-check")}>
         {percent(marginPct)}
-        <span className="sr-only"> margin</span>
+        <span className="sr-only @max-[36rem]:not-sr-only"> margin</span>
       </span>
     </span>
   );

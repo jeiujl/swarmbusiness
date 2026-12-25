@@ -4,11 +4,14 @@ import clsx from "clsx";
 import { Check } from "lucide-react";
 import { STAGES } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
-import type { StageReport } from "@/lib/types";
+import type { EngineResult } from "@/lib/types";
 import { GUTTER } from "./issue-frame";
 
+/** "read in 6 ms". What this browser measured, all five stages together. */
+export const readIn = (ms: number) => `read in ${ms < 1 ? "under 1" : Math.round(ms)} ms`;
+
 /** What each stage found, in its own words. Fills in left to right as the work is shown. */
-export function StageStrip({ reports, stage }: { reports: StageReport[]; stage: number }) {
+export function StageStrip({ result: { stages: reports, ms }, stage }: { result: EngineResult; stage: number }) {
   const running = stage < STAGES.length;
   const now = STAGES[Math.min(stage, STAGES.length - 1)];
   return (
@@ -38,7 +41,7 @@ export function StageStrip({ reports, stage }: { reports: StageReport[]; stage: 
                 )}
               >
                 {label}
-                {done ? <Check role="img" aria-label="Done" strokeWidth={2.5} className="size-3 text-ink-3" /> : null}
+                {done ? <Check role="img" aria-label="Done" strokeWidth={2.5} className="size-3 text-ink-3 @max-lg/order:hidden" /> : null}
               </span>
               <span
                 className={clsx(
@@ -54,7 +57,7 @@ export function StageStrip({ reports, stage }: { reports: StageReport[]; stage: 
       </ol>
       {/* Five columns of sentences do not fit a phone, so the latest one stands for all. */}
       <p className="mt-1 text-micro text-ink-2 @min-lg/order:hidden">
-        {running ? `${now.label}...` : reports.map((r) => r.summary).join(". ")}
+        {running ? `${now.label}...` : `${reports.map((r) => r.summary).join(". ")}, ${readIn(ms)}.`}
       </p>
     </section>
   );

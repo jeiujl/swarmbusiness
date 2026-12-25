@@ -22,7 +22,7 @@ for (const { id, sample, expected } of SAMPLES) {
     await test.step("one click approves it", async () => {
       await expect(desk.nextStep).toHaveText(ONE_CLICK);
       await desk.approve();
-      await expect(page.getByRole("heading", { level: 1 })).toContainText("Q-10432");
+      await expect(page.getByRole("heading", { level: 1 }).first()).toContainText("Q-10432");
     });
   });
 }

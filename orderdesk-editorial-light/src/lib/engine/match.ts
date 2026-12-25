@@ -45,6 +45,8 @@ export class Matcher {
   private readonly given: Int32Array;
   private words = 0;
   private readonly answers = new Map<string, Answer>();
+  /** Time spent matching so far. */
+  ms = 0;
 
   constructor(
     private readonly index: CatalogIndex,
@@ -59,9 +61,22 @@ export class Matcher {
     if (ask.words.every((word) => word.role === "support" || word.role === "unknown")) return NOTHING;
     const known = this.answers.get(ask.key);
     if (known) return known;
+    const started = performance.now();
     const answer = this.fresh(ask);
+    this.ms += performance.now() - started;
     this.answers.set(ask.key, answer);
     return answer;
+  }
+
+  /** Which of a few items an ask points at: "the EMT", "the 30 amps". */
+  pick(ask: Ask, items: (Item | null)[]): number | null {
+    let best: { i: number; score: number } | null = null;
+    items.forEach((item, i) => {
+      if (!item) return;
+      const { score, fit } = compare(item, this.index.items.indexOf(item), ask);
+      if (fit > 0.5 && (!best || score > best.score)) best = { i, score };
+    });
+    return (best as { i: number } | null)?.i ?? null;
   }
 
   /** Items that share the most with the ask, by position. */

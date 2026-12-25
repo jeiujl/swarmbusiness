@@ -10,7 +10,9 @@ import type { Db } from "@/server/db/client";
 import { documentToRow, personToRow } from "@/server/db/map";
 import { documents, inboundAddresses, orders, organizations, people } from "@/server/db/schema";
 import { newId } from "@/server/ids";
+import { same } from "@/server/same";
 import { writeCustomers, writeItems, writeRules } from "@/server/services/book";
+import type { Desk } from "@/server/services/desk";
 
 /** Setting up an organization: an empty one to go live with, or the demo's. */
 
@@ -37,7 +39,46 @@ export async function createOrganization(
   return id;
 }
 
-/** Mail sent to this address turns into requests for the organization. False if another one has it. */
+export interface OrganizationOnFile {
+  id: string;
+  name: string;
+  brand: Brand;
+  inboundAddresses: string[];
+}
+
+export async function readOrganization({ db, caller }: Desk): Promise<OrganizationOnFile> {
+  const { id } = caller.organization;
+  const [row] = await db.select().from(organizations).where(eq(organizations.id, id));
+  return { id, name: row.name, brand: row.brand, inboundAddresses: await inboundAddressesOf(db, id) };
+}
+
+/** Quotes print what is on file when they are printed, so a new logo shows on earlier quotes too. */
+export async function changeBrand(desk: Desk, change: Partial<Brand>): Promise<OrganizationOnFile> {
+  const { id } = desk.caller.organization;
+  const [row] = await desk.db.select().from(organizations).where(eq(organizations.id, id)).for("update");
+  const brand: Brand = { ...row.brand, ...change };
+  const changed = (Object.keys(brand) as (keyof Brand)[]).filter((field) => !same(row.brand[field], brand[field]));
+  if (changed.length > 0) {
+    await desk.db.update(organizations).set({ brand, name: brand.name }).where(eq(organizations.id, id));
+    await desk.audit("organization.changed", id, { fields: changed });
+  }
+  return readOrganization(desk);
+}
+
+export async function inboundAddressesOf(db: Db, organizationId: string): Promise<string[]> {
+  const rows = await db
+    .select({ address: inboundAddresses.address })
+    .from(inboundAddresses)
+    .where(eq(inboundAddresses.organizationId, organizationId))
+    .orderBy(inboundAddresses.address);
+  return rows.map((row) => row.address);
+}
+
+/**
+ * Mail sent to this address turns into requests for the organization. False if
+ * another one has it. There is no call for this: whoever runs the server decides
+ * whose mail is whose, not the holder of a key.
+ */
 export async function addInboundAddress(
   tx: Db,
   organizationId: string,

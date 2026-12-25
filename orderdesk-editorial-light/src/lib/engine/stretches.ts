@@ -1,0 +1,193 @@
+import type { CatalogIndex } from "@/lib/engine/book-index";
+import { readingsOf } from "@/lib/engine/amounts";
+import type { TextRow } from "@/lib/engine/rows";
+import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import type { Reader, Token } from "@/lib/engine/tokens";
+import { isCount, namesGoods, spokenWords, tells } from "@/lib/engine/traits";
+
+/**
+ * Turns rows into stretches: what is read as one. A row of a list is a stretch,
+ * and so is a paragraph that was wrapped over six rows. List numbers and bullets
+ * are taken off on the way, so that "3. 12 QO120" asks for twelve.
+ */
+
+export interface Stretch {
+  /** Atoms, past any bullet or list number. */
+  from: number;
+  to: number;
+  /** Sentences, as against a row of a list. */
+  prose: boolean;
+  /** An empty row stands above it. */
+  opens: boolean;
+  indent: number;
+}
+
+interface Shape extends Stretch {
+  row: TextRow;
+  marked: boolean;
+  /** Starts with how many. */
+  counts: boolean;
+  /** Says how many anywhere. */
+  counted: boolean;
+  /** Nothing on the row but a number, as when a spreadsheet is pasted cell by cell. */
+  lone: boolean;
+  names: boolean;
+}
+
+const BULLETS = new Set(["\u2022", "-", "*", "+", "~", "=", ">", "o"]);
+/** A row that ends in one of these goes on below. */
+const OPEN_END = new Set([",", "and", "or", "of", "with", "for", "the", "a", "an", "to", "&", "-", "+", "/", "x", "by", "@", "y", "de", "con", "plus"]);
+
+type Form = "firm" | "loose";
+
+/** A number at the start of a row that may only be counting rows: "1.", "2)", "#3", "4". */
+function rowNumber(atoms: Atom[], { from, to }: TextRow): { value: number; next: number; form: Form } | null {
+  let at = from;
+  const labelled = /^(?:item|line|ln|pos)$/.test(atoms[at].text);
+  if (labelled) at++;
+  const hash = atoms[at]?.text === "#";
+  if (hash) at++;
+  const wrapped = atoms[at]?.text === "(";
+  if (wrapped) at++;
+  const number = atoms[at];
+  if (at >= to || number.kind !== "number" || !/^\d{1,3}$/.test(number.text)) return null;
+  const mark = at + 1 < to ? atoms[at + 1] : null;
+  const closed = mark !== null && mark.gap === TOUCHING && /^[.):]$/.test(mark.text);
+  if (wrapped && !closed) return null;
+  let next = closed ? at + 2 : at + 1;
+  const dashed = !closed && mark !== null && mark.text === "-";
+  if (dashed) next++;
+  if (next >= to || atoms[next].gap < SPACED) return null;
+  return { value: Number(number.text), next, form: (closed && !wrapped) || hash || labelled ? "firm" : "loose" };
+}
+
+function bulletEnd(atoms: Atom[], { from, to }: TextRow): number {
+  const [first, second, third] = atoms.slice(from, Math.min(to, from + 3));
+  if (first.text === "[" && (second?.text === "]" || third?.text === "]")) return from + (second.text === "]" ? 2 : 3);
+  // "a)" and "b."
+  if (first.kind === "word" && first.text.length === 1 && second && /^[).]$/.test(second.text) && second.gap === TOUCHING && third && third.gap >= SPACED) return from + 2;
+  if (!BULLETS.has(first.text) || !second) return from;
+  return first.text === "o" && second.gap === SPACED && second.kind !== "number" ? from : from + 1;
+}
+
+export class StretchFinder {
+  constructor(
+    private readonly reader: Reader,
+    private readonly index: CatalogIndex,
+    private readonly claimed: (at: number) => boolean,
+  ) {}
+
+  find(rows: TextRow[]): Stretch[] {
+    const starts = this.starts(rows);
+    const shapes = rows.map((row, i) => this.shape(row, starts[i]));
+    const stretches: Shape[] = [];
+    for (let i = 0; i < shapes.length; ) {
+      let end = i + 1;
+      while (end < shapes.length && !shapes[end].opens) end++;
+      stretches.push(...this.joined(shapes.slice(i, end)));
+      i = end;
+    }
+    return stretches;
+  }
+
+  private tokens(from: number, to: number): Token[] {
+    return this.reader.tokens(from, to).filter((token) => !this.claimed(token.at));
+  }
+
+  /** Where each row starts once its bullet or list number is off. */
+  private starts(rows: TextRow[]): number[] {
+    const { atoms } = this.reader;
+    const numbers = rows.map((row) => rowNumber(atoms, row));
+    const follows = (i: number, j: number) => numbers[i]?.form === numbers[j]?.form && numbers[j]?.value === (numbers[i]?.value ?? NaN) + 1;
+    const starts = rows.map((row, i) => {
+      const number = numbers[i];
+      if (number?.form !== "firm") return bulletEnd(atoms, row);
+      return number.value === 1 || follows(i - 1, i) || follows(i, i + 1) ? number.next : row.from;
+    });
+    // "1 QO120 12", "2 QO130 6", "3 ..." count rows only when every row says how many some other way.
+    for (let i = 0; i < rows.length; i++) {
+      if (numbers[i]?.form !== "loose" || numbers[i]!.value !== 1) continue;
+      let end = i + 1;
+      while (follows(end - 1, end)) end++;
+      const run = Array.from({ length: end - i }, (_, k) => i + k);
+      const spare = (k: number) => readingsOf(this.reader, this.tokens(numbers[k]!.next, rows[k].to))[0].prior >= 78;
+      if (run.length > 2 && run.every(spare)) for (const k of run) starts[k] = numbers[k]!.next;
+    }
+    return starts;
+  }
+
+  private shape(row: TextRow, from: number): Shape {
+    const tokens = this.tokens(from, row.to);
+    const spoken = spokenWords(row.text);
+    const first = tokens.find((token) => token.kind !== "sign" && token.kind !== "chat");
+    const counted = tokens.some((token) => isCount(token) || token.unit === "FT");
+    return {
+      row, from, to: row.to, opens: row.opens, indent: row.indent,
+      prose: spoken > 2 || (spoken > 1 && row.text.length > 30),
+      marked: from > row.from,
+      counts: first !== undefined && (isCount(first) || first.unit === "FT" || (first.kind === "number" && first.spoken)),
+      counted,
+      lone: counted && tokens.length < 4 && !tokens.some((token) => tells(token) || token.kind === "unknown"),
+      names: tokens.some((token) => namesGoods(token, this.index)),
+    };
+  }
+
+  /** Joins the rows of one block that belong together. */
+  private joined(shapes: Shape[]): Shape[] {
+    if (this.isParagraph(shapes)) return [{ ...shapes[0], to: shapes[shapes.length - 1].to, prose: true }];
+    const cells = shapes.filter((shape) => shape.lone).length;
+    if (cells > 1) return this.pastedByCell(shapes);
+    const joined: Shape[] = [];
+    let last: Shape | null = null;
+    for (const shape of shapes) {
+      const current = joined.at(-1);
+      if (current && last && this.continues(current, last, shape)) {
+        current.to = shape.to;
+        current.prose ||= shape.prose;
+        current.counted ||= shape.counted;
+        current.names ||= shape.names;
+      } else joined.push({ ...shape });
+      last = shape;
+    }
+    return joined;
+  }
+
+  /** Text wrapped at a fixed width: no row could have taken the first word of the next. */
+  private isParagraph(shapes: Shape[]): boolean {
+    if (shapes.length < 2 || !shapes[0].prose || shapes.some((shape) => shape.marked)) return false;
+    const width = Math.max(...shapes.map(({ row }) => row.text.length));
+    if (width < 45) return false;
+    return shapes.slice(1).every(({ row }, i) => shapes[i].row.text.length + 1 + row.text.split(" ", 1)[0].length > width - 3);
+  }
+
+  private continues(current: Shape, last: Shape, next: Shape): boolean {
+    if (next.marked) return false;
+    if (current.lone && next.names && !next.counted) return true;
+    if (next.lone) return current.names && !current.counted;
+    const end = this.reader.atoms[last.to - 1].text;
+    if (OPEN_END.has(end) && (current.prose || !next.counts)) return true;
+    if (current.prose && last.row.text.length > 55 && !next.counts && !next.names) return true;
+    if (next.counts || next.prose || !(current.counted || current.names) || current.prose) return false;
+    // A description that ran on: set in deeper, or with nothing in it that names a thing.
+    const deeper = next.indent > current.indent + (current.marked ? 1 : 0);
+    return deeper || (!next.names && !next.counted && !/:$/.test(next.row.text) && !/:$/.test(last.row.text));
+  }
+
+  /** One cell to a row: 12, QO120, 20A breaker, 6, QO130 and so on. */
+  private pastedByCell(shapes: Shape[]): Shape[] {
+    const countFirst = shapes[0].lone;
+    const joined: Shape[] = [];
+    let open = false;
+    for (const shape of shapes) {
+      const current = joined.at(-1);
+      if (current && open && !(countFirst && shape.lone)) {
+        current.to = shape.to;
+        if (!countFirst && shape.lone) open = false;
+      } else {
+        joined.push({ ...shape });
+        open = countFirst || !shape.lone;
+      }
+    }
+    return joined;
+  }
+}

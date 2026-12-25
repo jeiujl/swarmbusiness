@@ -51,13 +51,19 @@ export function closeDialog() {
 /* Finding things on the page                                          */
 /* ------------------------------------------------------------------ */
 
-const find = (attribute: string, id: string) =>
-  document.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(id)}"]`);
+const findAll = (attributes: string[], id: string) => [
+  ...document.querySelectorAll<HTMLElement>(
+    attributes.map((attribute) => `[${attribute}="${CSS.escape(id)}"]`).join(),
+  ),
+];
+const find = (attribute: string, id: string): HTMLElement | null => findAll([attribute], id)[0] ?? null;
 
 export const rowOf = (lineId: string) => find("data-line-row", lineId);
 export const markOf = (lineId: string) => find("data-line-mark", lineId);
+/** Everything in the document that belongs to a line, in reading order. */
+export const marksOf = (lineId: string) => findAll(["data-line-mark", "data-line-mark-more"], lineId);
 export const factOf = (factId: FactId) => find("data-fact", factId);
-export const factMarkOf = (factId: FactId) => find("data-fact-mark", factId);
+export const factMarksOf = (factId: FactId) => findAll(["data-fact-mark"], factId);
 
 /** Brings something into view by the shortest way, and leaves it alone when it already is. */
 export function show(element: HTMLElement | null) {
@@ -78,7 +84,7 @@ export function selectLine(lineId: string, { focus = false } = {}) {
 /** Lights the words a header fact was read from. */
 export function selectFact(factId: FactId) {
   useBench.setState({ factId });
-  show(factMarkOf(factId));
+  show(factMarksOf(factId)[0] ?? null);
   show(factOf(factId));
 }
 

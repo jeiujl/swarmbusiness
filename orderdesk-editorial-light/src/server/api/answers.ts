@@ -1,7 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { z } from "zod";
-import { readinessLabel } from "@/lib/labels";
+import { nextStepLabel, readinessLabel } from "@/lib/labels";
+import { readiness } from "@/lib/order";
 import { quoteStatus } from "@/lib/quotes";
+import type { EngineResult, SourceDoc, WorkingOrder } from "@/lib/types";
 import type {
   ApiKey,
   DocumentSummary,
@@ -9,6 +11,7 @@ import type {
   Order,
   QuoteOnFile,
   QuoteSummary,
+  Reading,
 } from "@/server/api/schemas";
 import { erpDeliveries, outboundMessages } from "@/server/db/schema";
 import type { Desk } from "@/server/services/desk";
@@ -24,25 +27,48 @@ const iso = (at: Date | null): string | null => at?.toISOString() ?? null;
 const labelOf = ({ row, readiness }: StoredOrder): string =>
   row.status === "approved" ? "Approved" : readinessLabel(readiness);
 
+/** The customer's whole record stays out: it holds every price they have been invoiced at. */
+const standing = ({ customer, tier, branch, lines, totals, notices }: WorkingOrder, chosen: boolean) => ({
+  customer: { id: customer?.id ?? null, name: customer?.name ?? null, chosen },
+  ...{ tier, branch, lines, totals, notices },
+});
+
 export const orderAnswer = (stored: StoredOrder): z.input<typeof Order> => {
   const { row, doc, result, decisions, order, exceptions, readiness, nextStep, quoteId } = stored;
   return {
     id: row.id,
     status: row.status,
     document: doc,
-    customer: { id: order.customer?.id ?? null, chosen: row.customerChosen },
-    result,
-    decisions,
-    order,
-    exceptions: exceptions.map(({ id, lineId, exception }) => ({ id, lineId, ...exception })),
+    ...standing(order, row.customerChosen),
     readiness,
     label: labelOf(stored),
     nextStep,
+    result,
+    decisions,
+    exceptions: exceptions.map(({ id, lineId, exception }) => ({ id, lineId, ...exception })),
     quoteId,
     seconds: Math.round(row.seconds),
     touches: row.touches,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  };
+};
+
+/** The same for a request that nobody has worked on and that is not on file. */
+export const readingAnswer = (
+  document: SourceDoc,
+  result: EngineResult,
+  order: WorkingOrder,
+  chosen: boolean,
+): z.input<typeof Reading> => {
+  const state = readiness(order);
+  return {
+    document,
+    ...standing(order, chosen),
+    readiness: state,
+    label: readinessLabel(state),
+    nextStep: nextStepLabel(state, order),
+    result,
   };
 };
 

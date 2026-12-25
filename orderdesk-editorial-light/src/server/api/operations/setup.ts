@@ -1,7 +1,18 @@
 import { lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { keyAnswer } from "@/server/api/answers";
-import { ApiKey, id, LoggedChange, Moment, NewApiKey, Person, ServerStatus } from "@/server/api/schemas";
+import { LETTERHEAD, NEW_KEY, PEOPLE } from "@/server/api/examples";
+import {
+  ApiKey,
+  Brand,
+  id,
+  LoggedChange,
+  Moment,
+  NewApiKey,
+  Organization,
+  Person,
+  ServerStatus,
+} from "@/server/api/schemas";
 import { sha256 } from "@/server/crypto";
 import { connect } from "@/server/db/client";
 import { idempotencyKeys, rateLimits } from "@/server/db/schema";
@@ -19,6 +30,7 @@ import { deliverDue } from "@/server/services/erp";
 import { receiveEmail } from "@/server/services/inbound";
 import { createKey, listKeys, revokeKey } from "@/server/services/keys";
 import { listChanges } from "@/server/services/lists";
+import { changeBrand, readOrganization } from "@/server/services/organizations";
 import { openSandboxCopy } from "@/server/services/sandbox";
 import { serverStatus } from "@/server/services/status";
 
@@ -101,7 +113,7 @@ export const openSandbox = operation({
   },
   problems: ["not-found", "rate-limited"],
   run: async ({ db, request, now }) => {
-    if (env().DATABASE_URL) {
+    if (!(await connect()).sandbox) {
       throw new ApiProblem("not-found", "This server has a database, so there is no sandbox. Ask an admin for a key.");
     }
     await spendAllowance(db, `sandbox:${clientOf(request)}`, 1, 6, TOO_MANY);
@@ -149,7 +161,7 @@ export const postKey = operation({
   description:
     "The token is in the answer once and cannot be looked up later, because only its hash is stored. Give every program a key of its own with the scopes it needs, so that one can be replaced without touching the others.",
   access: "admin",
-  body: json(NewApiKey),
+  body: json(NewApiKey, { example: NEW_KEY }),
   work: "whole",
   repeatable: true,
   reply: {
@@ -203,6 +215,35 @@ export const deleteKey = operation({
   },
 });
 
+export const getOrganization = operation({
+  id: "getOrganization",
+  method: "GET",
+  path: "/organization",
+  tag: "Setup",
+  summary: "Read the letterhead and the addresses for requests",
+  access: "read",
+  reply: { status: 200, description: "Your organization", schema: Organization },
+  run: async (context) => ({ body: await readOrganization(context) }),
+});
+
+export const patchOrganization = operation({
+  id: "changeOrganization",
+  method: "PATCH",
+  path: "/organization",
+  tag: "Setup",
+  summary: "Change the letterhead",
+  description:
+    "The name, address, color and logo on the PDF, the web page and the email of every quote. Send only what is different. A logo is a PNG or JPEG as a data URL, printed at most 210 by 38 points.",
+  access: "admin",
+  body: json(
+    z.strictObject({ brand: Brand.partial().meta({ id: "BrandChange" }) }).meta({ id: "OrganizationChange" }),
+    { example: LETTERHEAD },
+  ),
+  work: "whole",
+  reply: { status: 200, description: "Your organization as it is now", schema: Organization },
+  run: async (context) => ({ body: await changeBrand(context, context.body.brand) }),
+});
+
 const PeopleList = z.strictObject({ data: z.array(Person) });
 
 export const getPeople = operation({
@@ -226,7 +267,7 @@ export const putPeople = operation({
   summary: "Add or change people",
   description: "People you leave out stay as they are.",
   access: "admin",
-  body: json(z.strictObject({ people: z.array(Person).min(1).max(500) })),
+  body: json(z.strictObject({ people: z.array(Person).min(1).max(500) }), { example: PEOPLE }),
   work: "whole",
   reply: { status: 200, description: "Everyone, by id", schema: PeopleList },
   run: async (context) => ({ body: { data: await changePeople(context, context.body.people) } }),
@@ -240,7 +281,7 @@ export const deletePerson = operation({
   summary: "Remove someone",
   description: "Their own keys stop working too. What they did stays on record under their name.",
   access: "admin",
-  params: z.strictObject({ personId: id }),
+  params: z.strictObject({ personId: id.meta({ example: "kit" }) }),
   work: "whole",
   reply: { status: 204, description: "They are gone from the list" },
   problems: ["key-in-use"],
@@ -259,14 +300,19 @@ export const getChanges = operation({
   description: "Every change anyone made, the latest first: who, when, with which key, and what in ids and numbers.",
   access: "admin",
   query: z.strictObject({
-    targetId: id.optional().meta({ description: "Only what was done to this order, quote, item, account or key" }),
+    targetId: id.optional().meta({
+      description: "Only what was done to this one order, quote, item, account, category, key or person",
+    }),
+    orderId: id.optional().meta({
+      description: "Everything around one order: the message it came in with, prices asked for, and its quote",
+    }),
     ...pageQuery(200, 50),
   }),
   reply: { status: 200, description: "A page of changes", schema: pageOf(LoggedChange) },
   run: async (context) => {
-    const { targetId, limit, cursor } = context.query;
+    const { targetId, orderId, limit, cursor } = context.query;
     const at = readCursor(cursor, z.tuple([z.number().int()]));
-    const rows = await listChanges(context, { targetId, beforeId: at?.[0], limit });
+    const rows = await listChanges(context, { targetId, orderId, beforeId: at?.[0], limit });
     return {
       body: pageFrom(
         rows,

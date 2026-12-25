@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Dialog, Field, Radio, TextInput } from "@/components/ui";
 import { orderPo } from "@/lib/export/acceptance";
+import { LOST_REASONS, OTHER_REASON } from "@/lib/export/lost";
 import { money } from "@/lib/format";
 import type { Quote } from "@/lib/types";
 import { markLost, markWon } from "./actions";
@@ -60,13 +61,7 @@ function WonForm({ quote, onClose }: Omit<OutcomeProps, "open">) {
   );
 }
 
-const REASONS = [
-  { value: "Price", hint: "Someone else was cheaper" },
-  { value: "Too slow", hint: "Someone else answered first" },
-  { value: "Stock", hint: "We could not deliver in time" },
-  { value: "Job cancelled or on hold" },
-  { value: "No answer" },
-];
+const REASONS: { value: string; hint?: string }[] = [...LOST_REASONS, { value: OTHER_REASON }];
 
 export function LostDialog({ quote, open, onClose }: OutcomeProps) {
   return (

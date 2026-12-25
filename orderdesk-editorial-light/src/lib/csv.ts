@@ -50,6 +50,22 @@ export function toCsv<Row>(
 /** Tells Excel the file is UTF-8. Leave it off files an ERP will read. */
 export const UTF8_BOM = "\uFEFF";
 
+/**
+ * The text of a file, whatever program wrote it: UTF-8, the UTF-16 that Excel
+ * calls "Unicode text", or the old Windows code page.
+ */
+export function decodeText(bytes: Uint8Array): string {
+  const [a, b] = bytes;
+  if ((a === 0xff && b === 0xfe) || (a === 0xfe && b === 0xff)) {
+    return new TextDecoder(a === 0xff ? "utf-16le" : "utf-16be").decode(bytes);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 /** The delimiter that splits the first rows most evenly. */
 export function sniffDelimiter(text: string): "," | "\t" | ";" | "|" {
   // Marks inside quotes are text, and a title above the table has none at all.

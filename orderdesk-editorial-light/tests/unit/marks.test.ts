@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cellsIn, gridOf, tableRuns } from "@/components/workbench/columns";
-import { layOut, type TextBlock } from "@/components/workbench/marks";
+import { isBlank, layOut, type TextBlock } from "@/components/workbench/marks";
 import type { EngineResult, LineSource } from "@/lib/types";
 
 const textOf = (blocks: TextBlock[]) =>
@@ -50,6 +50,10 @@ describe("finding columns", () => {
   it("does not take two spaces after a full stop for a column", () => {
     expect(words("Need these Friday.  Call me when ready.")).toHaveLength(1);
     expect(tableRuns(["Need these Friday.  Call me.", "Same truck as before.  Thanks."])).toEqual([]);
+  });
+
+  it("still splits after a full stop when the row is in columns anyway", () => {
+    expect(words("No.  Qty   Unit  Description")).toEqual(["No.", "Qty", "Unit", "Description"]);
   });
 
   it("keeps a missing cell empty instead of shifting the rest", () => {
@@ -127,11 +131,19 @@ describe("laying out a document", () => {
     ]);
   });
 
-  it("knows a table row belongs to one line, and draws typed rules as rules", () => {
+  it("knows a table row belongs to one line, and keeps a typed rule inside its table", () => {
     const line = "2     QO115       6.90";
     const blocks = layOut(text, read([source(text, line, "2", "QO115")]));
-    expect(blocks.map((b) => b.kind)).toEqual(["prose", "table", "rule", "table", "prose"]);
-    expect(blocks[3].rows[0].lineId).toBe("L1");
+    expect(blocks.map((b) => b.kind)).toEqual(["prose", "table", "prose"]);
+    const [heading, rule, ...rows] = blocks[1].rows;
+    expect(isBlank(heading)).toBe(false);
+    expect(isBlank(rule)).toBe(true);
+    expect(rows.map((row) => row.lineId)).toContain("L1");
+  });
+
+  it("draws a rule between paragraphs as a rule", () => {
+    const kinds = layOut("From: Mike\n----------\nneed 12 QO120", null).map((b) => b.kind);
+    expect(kinds).toEqual(["prose", "rule", "prose"]);
   });
 
   it("says why a block was left out and keeps the blank rows inside it", () => {

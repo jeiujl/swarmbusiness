@@ -533,17 +533,6 @@ const Totals = z
   })
   .meta({ id: "Totals" });
 
-export const WorkingOrder = z
-  .strictObject({
-    customer: Account.nullable(),
-    tier: Tier,
-    branch: Branch,
-    lines: z.array(OrderLine),
-    totals: Totals,
-    notices: z.array(AccountFlag),
-  })
-  .meta({ id: "WorkingOrder", description: "The engine's answer and people's decisions, at today's stock and prices" });
-
 export const Readiness = z
   .discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("ready") }),
@@ -557,6 +546,26 @@ export const Readiness = z
     description:
       "ready and fixes can be approved: approving accepts the open fixes. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell.",
   });
+
+/** What was read and what people decided, at today's stock and prices. */
+const standing = {
+  customer: z
+    .strictObject({
+      id: z.string().nullable(),
+      name: z.string().nullable(),
+      chosen: z.boolean().meta({ description: "Somebody picked the account, or said there is none" }),
+    })
+    .meta({ id: "OrderAccount" }),
+  tier: Tier,
+  branch: Branch,
+  lines: z.array(OrderLine),
+  totals: Totals,
+  notices: z.array(AccountFlag).meta({ description: "To settle before goods leave. They never hold up a quote." }),
+  readiness: Readiness,
+  label: z.string().meta({ description: 'Where it stands in a few words: "3 fixes"' }),
+  nextStep: z.string().meta({ description: 'What moves it forward: "Accept 3 fixes and approve"' }),
+  result: EngineResult,
+};
 
 /* ------------------------------------------------------------------ */
 /* Quotes                                                              */
@@ -664,6 +673,17 @@ export const Brand = z
   })
   .meta({ id: "Brand", description: "What is printed on quotes" });
 
+export const Organization = z
+  .strictObject({
+    id,
+    name: line(120),
+    brand: Brand,
+    inboundAddresses: z.array(Email).meta({
+      description: "Mail sent to these becomes requests. Whoever runs the server adds them.",
+    }),
+  })
+  .meta({ id: "Organization" });
+
 /* ------------------------------------------------------------------ */
 /* What calls answer with                                              */
 /* ------------------------------------------------------------------ */
@@ -673,19 +693,11 @@ export const Order = z
     id: id.meta({ example: "ord_7k2m9x4qd0vfw3h8c1tn" }),
     status: z.enum(ORDER_STATUSES),
     document: Document,
-    customer: z.strictObject({
-      id: z.string().nullable(),
-      chosen: z.boolean().meta({ description: "A person picked the account, or said there is none" }),
-    }),
-    result: EngineResult,
+    ...standing,
     decisions: z.record(z.string(), LineDecision).meta({ description: "By line id" }),
-    order: WorkingOrder,
     exceptions: z
       .array(z.strictObject({ id, lineId: z.string(), ...PriceException.shape }))
       .meta({ description: "Prices under the floor that were asked for, one per line at the most" }),
-    readiness: Readiness,
-    label: z.string().meta({ description: 'Where it stands in a few words: "3 fixes"' }),
-    nextStep: z.string().meta({ description: 'What moves it forward: "Accept 3 fixes and approve"' }),
     quoteId: z.string().nullable().meta({ description: "Set once the order has been approved" }),
     seconds: z.number().meta({ description: "Attention it took so far, not counting breaks" }),
     touches: Count.meta({ description: "Changes made by people" }),
@@ -738,14 +750,7 @@ export const DocumentOnFile = z
   .meta({ id: "DocumentOnFile" });
 
 export const Reading = z
-  .strictObject({
-    document: Document,
-    result: EngineResult,
-    order: WorkingOrder,
-    readiness: Readiness,
-    label: z.string(),
-    nextStep: z.string(),
-  })
+  .strictObject({ document: Document, ...standing })
   .meta({ id: "Reading", description: "What an order would look like. Nothing is stored." });
 
 export const ExceptionInQueue = z
@@ -879,7 +884,12 @@ export const ServerStatus = z
     access: z
       .strictObject({
         organization: z.strictObject({ id, name: z.string() }),
-        key: z.strictObject({ id, name: z.string(), scopes: Scopes }),
+        key: z.strictObject({
+          id,
+          name: z.string(),
+          scopes: Scopes,
+          expiresAt: Moment.nullable().meta({ description: "null when it does not run out" }),
+        }),
         person: Person.nullable().meta({ description: "Whose work a call with these headers is" }),
         people: z.array(Person),
         inboundAddresses: z.array(z.string()),

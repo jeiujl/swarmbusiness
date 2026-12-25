@@ -1,4 +1,5 @@
 import { money } from "@/lib/format";
+import { ASK_REASONS } from "@/lib/labels";
 import { expect, startsWith, test, type Desk } from "./support/app";
 import { ACCOUNT, emailFrom, PLENTY, priceFor, priceUnderFloor, SHORT, SUBSTITUTE } from "./support/world";
 
@@ -50,7 +51,7 @@ test("a rep asks for a price under the floor, a manager allows it, and the quote
     await onLine(desk, 1, "Ask for approval").click();
     const dialog = desk.dialog("Ask for a price on line 1");
     await expect(dialog.getByRole("spinbutton", { name: "Unit price" })).toHaveValue(ASKED.toFixed(2));
-    await dialog.getByRole("radio", { name: "Matching a competitor's written quote" }).check();
+    await dialog.getByRole("radio", { name: ASK_REASONS[1] }).check();
     await dialog.getByRole("textbox", { name: "Anything to add" }).fill("Good through Friday");
     await dialog.getByRole("button", { name: "Ask Dale Brandt" }).click();
     await expect(dialog).toBeHidden();
@@ -62,7 +63,7 @@ test("a rep asks for a price under the floor, a manager allows it, and the quote
     await desk.switchTo("Dale Brandt");
     await desk.press("g a");
     await expect(page).toHaveURL("/approvals");
-    await expect(desk.main).toContainText("Matching a competitor's written quote. Good through Friday");
+    await expect(desk.main).toContainText(`${ASK_REASONS[1]}. Good through Friday`);
     await page.getByRole("button", { name: `Approve ${money(ASKED)}` }).first().click();
   });
 
@@ -157,7 +158,7 @@ test("a line left off is not charged, and the quote lists it honestly", async ({
   await expect(desk.row(2)).toContainText("Left off");
   await desk.approve();
   await expect(desk.sheet).toContainText(`Subtotal${money(priceFor(ITEM, 10).offered * 10)}`);
-  await expect(desk.sheet).toContainText(/not quoted/i);
+  await expect(desk.sheet).toContainText("Not on this quote");
   await expect(desk.sheet).toContainText(OTHER.mpn);
 });
 

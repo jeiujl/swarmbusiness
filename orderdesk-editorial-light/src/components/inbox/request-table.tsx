@@ -80,6 +80,13 @@ export function RequestTable({
   const goTo = useGoTo();
   const all = list.selected.length === rows.length;
 
+  const selectAll = {
+    label: "Select all shown",
+    checked: all,
+    indeterminate: list.selected.length > 0 && !all,
+    onChange: all ? list.clear : list.selectAll,
+  };
+
   /** The way the column reads best first, then the other way, then back to the usual order. */
   const by = (column: string, first: "" | "-") => {
     const [one, other] = [`${first}${column}`, `${first === "-" ? "" : "-"}${column}`];
@@ -91,17 +98,10 @@ export function RequestTable({
 
   return (
     <table role="table" aria-label="Requests" className="w-full table-fixed border-separate border-spacing-0 @max-[60rem]:block">
-      <thead role="rowgroup" className="@max-[60rem]:sr-only">
-        <tr role="row" className="[&>th]:sticky [&>th]:top-0 [&>th]:z-1 [&>th]:bg-paper">
+      <thead role="rowgroup" className="@max-[60rem]:block">
+        <tr role="row" className="@max-[60rem]:hidden [&>th]:sticky [&>th]:top-0 [&>th]:z-1 [&>th]:bg-paper">
           <th role="columnheader" scope="col" className="h-9 w-11 border-b border-line pl-2 text-left">
-            <Checkbox
-              hideLabel
-              label="Select all shown"
-              checked={all}
-              indeterminate={list.selected.length > 0 && !all}
-              onChange={all ? list.clear : list.selectAll}
-              className="align-middle"
-            />
+            <Checkbox {...selectAll} hideLabel className="align-middle" />
           </th>
           <Th role="columnheader" sort={by("account", "")} className="w-50">From</Th>
           <Th role="columnheader">Request</Th>
@@ -109,6 +109,17 @@ export function RequestTable({
           <Th role="columnheader" align="right" sort={by("value", "-")} className="w-30">Value</Th>
           <Th role="columnheader" className="w-52">Where it stands</Th>
           <Th role="columnheader" align="right" sort={by("received", "-")} className="w-26">Arrived</Th>
+        </tr>
+        {/* Folded, the columns are gone and sorting is in the menu above. */}
+        <tr role="row" className="hidden border-b border-line px-2 py-1.5 @max-[60rem]:block">
+          <th role="columnheader" scope="col" className="block text-left font-normal text-ink-2">
+            <Checkbox {...selectAll} />
+          </th>
+          {["From", "Request", "Needed", "Value", "Where it stands", "Arrived"].map((name) => (
+            <th key={name} role="columnheader" scope="col" className="sr-only">
+              {name}
+            </th>
+          ))}
         </tr>
       </thead>
       {groups.map(({ group, rows: inGroup }, i) => (

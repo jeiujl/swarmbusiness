@@ -35,12 +35,12 @@ function Statement({ parts, foot }: Pick<BusinessCase, "parts" | "foot">) {
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: PDF.ink }}>
       {parts.map(({ title, claim, value, steps }) => (
-        <View key={title} style={[RULE, { paddingTop: 6, paddingBottom: 5 }]} wrap={false}>
+        <View key={title} style={[RULE, { paddingTop: 5, paddingBottom: 4 }]} wrap={false}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <Text style={[paper.strong, { fontSize: 10, lineHeight: "14pt" }]}>{title}</Text>
             <Text style={[paper.strong, FIGURES, { fontSize: 10, lineHeight: "14pt" }]}>{value}</Text>
           </View>
-          <Text style={[paper.quiet, { marginBottom: 3 }]}>{printable(claim)}</Text>
+          <Text style={[paper.quiet, { marginBottom: 2 }]}>{printable(claim)}</Text>
           {steps.map(({ of, gives }) => (
             <View key={of} style={{ flexDirection: "row", justifyContent: "space-between", paddingLeft: 12 }}>
               <Text style={paper.quiet}>{printable(of)}</Text>
@@ -55,7 +55,7 @@ function Statement({ parts, foot }: Pick<BusinessCase, "parts" | "foot">) {
           <View
             key={label}
             style={[
-              { flexDirection: "row", justifyContent: "space-between", paddingVertical: 5 },
+              { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 },
               last ? { borderTopWidth: 1, borderTopColor: PDF.ink } : {},
             ]}
             wrap={false}
@@ -179,7 +179,7 @@ export function BusinessCasePdf({ of }: { of: BusinessCase }) {
       <Text style={[paper.quiet, { marginTop: 6, maxWidth: 440 }]}>{printable(of.priceWords)}</Text>
       <Text style={[paper.quiet, { marginTop: 4, maxWidth: 440 }]}>{printable(of.check)}</Text>
 
-      <Link src={of.link} style={{ color: PDF.carbon, marginTop: 6, textDecoration: "none" }}>
+      <Link src={of.link} style={{ color: PDF.carbon, marginTop: 4, textDecoration: "none" }}>
         Open the calculator with these numbers
       </Link>
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Copy, FileText, PencilLine } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, ArrowRight, Copy, FilePlus2, FileText, PencilLine } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Button, buttonClass, IconButton } from "@/components/ui";
 import { clockTime, daysBetween, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
+import { useDesk } from "@/lib/store";
 import type { EngineResult, SourceDoc } from "@/lib/types";
 import { copyText } from "./copy";
 import { EditTextDialog } from "./edit-text-dialog";
@@ -39,6 +40,11 @@ export function RequestSteps({ docId }: { docId: string | null }) {
     </div>
   );
 }
+
+/** A narrow pane has room for the icons only. */
+const Tool = ({ children }: { children: ReactNode }) => (
+  <span className="@max-[27rem]/source:sr-only">{children}</span>
+);
 
 /**
  * The contractor's document. doc is null until the browser knows what day it
@@ -75,7 +81,7 @@ export function SourcePane({
             icon={<Copy className="size-3.5" />}
             onClick={() => copyText(sheet.text)}
           >
-            Copy
+            <Tool>Copy</Tool>
           </Button>
           {seeded && sheet.attachment ? (
             <a
@@ -85,7 +91,7 @@ export function SourcePane({
               className={buttonClass("quiet", "sm")}
             >
               <FileText aria-hidden="true" className="size-3.5" />
-              Open PDF
+              <Tool>Open PDF</Tool>
             </a>
           ) : null}
           <Button
@@ -95,8 +101,18 @@ export function SourcePane({
             disabled={!doc}
             onClick={() => setEditing(true)}
           >
-            Edit text
+            <Tool>Edit text</Tool>
           </Button>
+          {seeded ? null : (
+            <Button
+              variant="quiet"
+              size="sm"
+              icon={<FilePlus2 className="size-3.5" />}
+              onClick={() => useDesk.getState().close()}
+            >
+              <Tool>New request</Tool>
+            </Button>
+          )}
         </div>
       </div>
       <div data-pane="source" className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4">

@@ -23,6 +23,14 @@ export type IntakeState =
 
 const IDLE: IntakeState = { kind: "idle" };
 
+const note = (title: string, help: string): IntakeState => ({
+  kind: "said",
+  tone: "neutral",
+  title,
+  help,
+  photo: null,
+});
+
 const trouble = (title: string, help: string, photo: File | null = null): IntakeState => ({
   kind: "said",
   tone: "check",
@@ -77,7 +85,7 @@ export function useIntake() {
       readTyped: (): boolean => {
         const text = draft;
         if (!text.trim()) {
-          setState(trouble("There is nothing to read yet", "Paste or type a request, or choose a file."));
+          setState(note("There is nothing to read yet", "Paste or type a request, or choose a file."));
           return false;
         }
         const signal = begin("the text");
@@ -108,13 +116,12 @@ export function useIntake() {
           const text = await transcribe(photo);
           if (signal.aborted) return;
           onText(text);
-          setState({
-            kind: "said",
-            tone: "neutral",
-            title: "Check this against the photo",
-            help: "Handwriting is easy to misread. Put right what is wrong, then read the request.",
-            photo: null,
-          });
+          setState(
+            note(
+              "Check this against the photo",
+              "Handwriting is easy to misread. Put right what is wrong, then read the request.",
+            ),
+          );
         } catch (error) {
           if (signal.aborted) return;
           const help = error instanceof ApiError ? error.message : "Type or paste what it says instead.";

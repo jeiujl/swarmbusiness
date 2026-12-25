@@ -17,7 +17,8 @@ export interface ListOptions {
   ids: string[];
   /** What the rows are, for the shortcut sheet: "requests". */
   noun: string;
-  open: (id: string) => void;
+  /** Leave out where a row holds everything there is, such as a box to tick. */
+  open?: (id: string) => void;
   /** Leave out selecting where there is nothing to do with a selection. */
   selectable?: boolean;
   /** Brings a row that is not rendered yet into view, for lists that only draw what is visible. */
@@ -40,6 +41,8 @@ export interface ListKeys {
   toggle: (id: string, event?: { shiftKey: boolean }) => void;
   selectAll: () => void;
   clear: () => void;
+  /** Puts the keyboard on a row, after a dialog about it for example. Nothing when it is not in the list. */
+  goTo: (id: string) => void;
 }
 
 interface Picked {
@@ -136,7 +139,7 @@ export function useListKeys({
     const moving: Command[] = [
       { ...step("next", "Next row", "j", () => move(1)), also: arrow("arrowdown") },
       { ...step("previous", "Previous row", "k", () => move(-1)), also: arrow("arrowup") },
-      step("open", "Open it", "enter", () => at && open(at)),
+      ...(open ? [step("open", "Open it", "enter", () => at && open(at))] : []),
     ];
     if (!selectable) return moving;
     return [
@@ -173,6 +176,7 @@ export function useListKeys({
     (id: string) => ({ "data-list-item": id, onFocus: () => setAt(id) }),
     [],
   );
+  const goTo = useCallback((id: string) => focus(ids.indexOf(id)), [ids, focus]);
 
-  return { at: here < 0 ? null : at, selected, isSelected, itemProps, toggle, selectAll, clear };
+  return { at: here < 0 ? null : at, selected, isSelected, itemProps, toggle, selectAll, clear, goTo };
 }

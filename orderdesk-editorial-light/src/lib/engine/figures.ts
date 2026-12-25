@@ -1,4 +1,4 @@
-import { asFraction, isProperFraction, readNumber, spokenSize, type NumberRead } from "@/lib/engine/numbers";
+import { asFraction, isProperFraction, readNumber, spelledOut, spokenSize, type NumberRead } from "@/lib/engine/numbers";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { attribute, numberKey, type Meaning } from "@/lib/engine/words";
 import type { Attrs } from "@/lib/types";
@@ -69,6 +69,9 @@ const LABEL_OF = new Map<string, FactKey>(
 const LABEL_BEFORE: Record<string, FactKey> = {
   merv: "merv", sch: "schedule", sched: "schedule", schedule: "schedule", size: "size", awg: "awg", hp: "hp",
 };
+/** "coil 24", "bobina de 24". */
+const COIL = /^(?:coil|bobina)$/;
+const COIL_VOLTS = /^(?:12|24|48|110|115|120|208|220|230|240|277|480)$/;
 
 const INCHES = new Set(['"', "inch", "inches", "pulgada", "pulgadas", "pulg"]);
 const ACROSS = new Set(["x", "by", "*"]);
@@ -112,6 +115,11 @@ function labelAt(atoms: Atom[], at: number, raw: string): { key: FactKey; next: 
   if (near(atoms[j], TOUCHING) && atoms[j].text === "-" && near(atoms[j + 1], TOUCHING)) j++;
   const atom = atoms[j];
   if (!near(atom)) return null;
+  // "20 cu in", "16 cubic inch", "20 cu. in."
+  if (atom.text === "cu" || atom.text === "cubic") {
+    const inch = atoms[j + 1]?.text === "." ? j + 2 : j + 1;
+    return near(atoms[inch]) && /^(?:in|inch|inches)$/.test(atoms[inch].text) ? { key: "cubic", next: inch + 1 } : null;
+  }
   const key = LABEL_OF.get(atom.text);
   if (!key) return null;
   // A lone letter has to touch the number or be a capital: "20a", "20 A", but not "20 a day".
@@ -207,6 +215,8 @@ function factOf(key: FactKey, value: string, links: string[]): Meaning[] {
 export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null {
   const hash = atoms[at].text === "#" && near(atoms[at + 1]) && atoms[at + 1].kind === "number";
   const from = hash ? at + 1 : at;
+  const spelled = atoms[from].kind === "word" ? spelledOut(atoms, from) : null;
+  if (spelled) return { ...spelled, labelled: false, means: [numberKey(spelled.value)], n: NaN, spoken: true, loose: false };
   const read = (hash ? null : spokenSize(atoms, from)) ?? readNumber(atoms, from);
   if (!read) return null;
   const { spoken, loose } = read;
@@ -232,9 +242,8 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
   }
 
   const label = labelAt(atoms, next, raw);
-  if (label?.key === "volts" && near(atoms[label.next]) && atoms[label.next].text === "coil") {
-    return done(true, voltValues(value).map((v) => attribute("coil", v)), label.next + 1);
-  }
+  const coil = label?.key === "volts" ? label.next : COIL_VOLTS.test(value) ? next : -1;
+  if (near(atoms[coil]) && COIL.test(atoms[coil].text)) return done(true, voltValues(value).map((v) => attribute("coil", v)), coil + 1);
   if (label) return done(true, factOf(label.key, value, chain?.links ?? []), label.next);
   // "1p20": the rating runs straight on from the poles.
   if (near(atoms[at], TOUCHING) && atoms[at - 1]?.text === "p" && atoms[at - 2]?.kind === "number") {
@@ -271,6 +280,14 @@ export function namedFactAt(atoms: Atom[], at: number): { next: number; means: M
   if (before && after.kind === "number") {
     const { value, next } = readNumber(atoms, j)!;
     return { next, means: [attribute(before, value), numberKey(value)] };
+  }
+  if (COIL.test(word)) {
+    const number = after.text === "de" || after.text === "of" ? atoms[j + 1] : after;
+    if (near(number) && COIL_VOLTS.test(number.text)) {
+      const at = atoms.indexOf(number, j);
+      const volts = /^(?:v|vac|volt|volts|voltios)$/.test(atoms[at + 1]?.text ?? "") && near(atoms[at + 1]) ? at + 2 : at + 1;
+      return { next: volts, means: voltValues(number.text).map((v) => attribute("coil", v)) };
+    }
   }
   if ((word === "class" || word === "type" || word === "clase") && after.kind === "word" && after.text.length <= 6) {
     const digits = near(atoms[j + 1], TOUCHING) && atoms[j + 1].kind === "number" ? atoms[j + 1].text : "";

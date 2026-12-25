@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { asWritten, type LineView } from "@/components/order/line-view";
+import { Landing } from "@/components/shell/task";
 import { announce, Button, Fact, Facts, Kbd, NumberInput, Quoted, TextInput } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
@@ -16,7 +17,6 @@ import { ASK_REASONS } from "@/lib/labels";
 import { useMe } from "@/lib/store";
 import { needLabel } from "../words";
 import { ChoiceForm, ChoiceRow, choiceFrame } from "./choice-row";
-import { Landing } from "./frame";
 import { ItemPicker } from "./item-picker";
 import { choicesFor, leaveItOff, typedChoice, wordingOf, type Choice, type RunQuestion } from "./questions";
 import { answer, orderIn } from "./session";
@@ -125,7 +125,7 @@ function TypedChoice({
           onKeyDown={(event) => {
             if (event.key === "Escape") event.currentTarget.blur();
           }}
-          className="w-32"
+          className="w-36!"
         />
         <Button type="submit" size="sm" disabled={!typed}>
           {typed?.label ?? (isPrice ? "Use this price" : "Set quantity")}

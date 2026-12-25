@@ -34,6 +34,31 @@ function printed(part: Part): string {
 export const html = (strings: TemplateStringsArray, ...parts: Part[]): Markup =>
   new Markup(strings.reduce((out, chunk, i) => out + printed(parts[i - 1]) + chunk));
 
+/** One file with nothing to load, for opening from a mail or a folder. The styles go in as they are. */
+export const htmlFile = ({ title, css, body }: { title: string; css: string; body: string }): string => `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(title)}</title>
+<style>${css}</style>
+</head>
+<body>
+${body}
+</body>
+</html>
+`;
+
+const BREAK = html`<wbr>`;
+
+/** Lets a run of letters that nobody expects break, so it cannot push a table off the page. */
+export const breakable = (text: string): Markup =>
+  html`${text
+    .split(/(\S{24})(?=\S)/)
+    .filter(Boolean)
+    .map((piece, i) => html`${i > 0 && BREAK}${piece}`)}`;
+
 /** Text whose lines are already worked out. Each break has a class, so a narrow page can undo it. */
 export function brokenLines(source: string, lines: string[]): Markup {
   let at = 0;

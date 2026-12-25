@@ -15,7 +15,15 @@ const dialogOpen = () => document.querySelector("dialog[open]") !== null;
  * Files can be dropped anywhere in the window. Nothing is drawn until one is
  * held over it, and nothing here gets in the way of the mouse.
  */
-export function DropZone({ onFile }: { onFile: (file: File) => void }) {
+export function DropZone({
+  onFile,
+  title = "Let go to read it",
+  hint = "PDF, email, spreadsheet, Word or plain text",
+}: {
+  onFile: (file: File) => void;
+  title?: string;
+  hint?: string;
+}) {
   const [over, setOver] = useState(false);
 
   const onDrag = useEffectEvent((event: DragEvent) => {
@@ -49,8 +57,8 @@ export function DropZone({ onFile }: { onFile: (file: File) => void }) {
     <div className="pointer-events-none fixed inset-0 z-50 bg-desk/95 p-4">
       <div className="flex h-full flex-col items-center justify-center rounded-panel border-2 border-dashed border-carbon px-6 text-center">
         <FileDown aria-hidden="true" className="size-6 text-carbon" />
-        <p className="mt-4 text-title font-semibold">Let go to read it</p>
-        <p className="mt-1.5 text-body text-ink-2">PDF, email, spreadsheet, Word or plain text</p>
+        <p className="mt-4 text-title font-semibold">{title}</p>
+        <p className="mt-1.5 text-body text-ink-2">{hint}</p>
       </div>
     </div>
   );

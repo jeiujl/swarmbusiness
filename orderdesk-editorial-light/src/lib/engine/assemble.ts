@@ -1,0 +1,153 @@
+import { pricePerSellingUnit, toSellingUnits, type Converted } from "@/lib/engine/convert";
+import type { Draft } from "@/lib/engine/lines";
+import type { Answer, Found } from "@/lib/engine/match";
+import type { Piece } from "@/lib/engine/pieces";
+import type { Range } from "@/lib/engine/segments";
+import type { Reader } from "@/lib/engine/tokens";
+import { stated } from "@/lib/engine/traits";
+import { unitWord } from "@/lib/engine/units";
+import { candidateOf, crossedFrom, differenceBetween } from "@/lib/engine/wording";
+import type { Candidate, ConfidenceBand, Issue, LineSource, OrderLine, SourcePartKind } from "@/lib/types";
+
+/** Turns what was read into an order line, with everything a person has to look at said plainly. */
+
+export const bandOf = (confidence: number): ConfidenceBand => (confidence >= 90 ? "high" : confidence >= 70 ? "check" : "low");
+
+/** Characters from one atom up to another, without the marks at either end. */
+function placed(reader: Reader, [from, to]: Range, kind: SourcePartKind) {
+  const { atoms } = reader;
+  let [a, b] = [from, to];
+  const edge = (at: number) => atoms[at].kind === "sign" && !/^["'#$(%]$/.test(atoms[at].text);
+  while (a < b && edge(a)) a++;
+  while (b > a && edge(b - 1) && atoms[b - 1].text !== ")") b--;
+  return a < b ? { kind, start: atoms[a].start, end: atoms[b - 1].end } : null;
+}
+
+/** Where the line stands in the document, and which words said what. */
+function sourceOf(reader: Reader, { piece, notes }: Draft): LineSource {
+  const ranges: [SourcePartKind, Range[]][] = [
+    ["qty", piece.reading.used],
+    ["price", piece.price ? [piece.price.used] : []],
+    ["note", [...piece.reading.aside, ...notes]],
+    ["item", piece.item],
+  ];
+  const parts: LineSource["parts"] = [];
+  for (const [kind, some] of ranges) {
+    for (const range of some) {
+      const part = placed(reader, range, kind);
+      if (part && !parts.some((other) => other.start < part.end && other.end > part.start)) parts.push(part);
+    }
+  }
+  parts.sort((a, b) => a.start - b.start);
+  const start = parts[0]?.start ?? reader.atoms[piece.ranges[0][0]].start;
+  const end = parts.at(-1)?.end ?? start;
+  return { start, end, text: reader.raw.slice(start, end), parts };
+}
+
+/** What they said one roll or stick measures. */
+function lengthIn(piece: Piece): number | null {
+  for (const token of piece.tokens) {
+    const length = stated(token).get("lengthFt");
+    if (length) return Number([...length][0]);
+  }
+  return null;
+}
+
+const isPlural = (word: string) => /[^s]s$/.test(word);
+
+/** What is unclear about the count, or null. */
+function countIssue({ piece, shared, changed }: Draft, converted: Converted, match: Found | null): Issue | null {
+  const reading = shared ?? piece.reading;
+  if (reading.qty === null) {
+    if (reading.vague) return { code: "qty-unclear", severity: "stop", message: `They wrote "${reading.vague}". How many is that?` };
+    const noun = piece.ask.words.findLast(({ role }) => role === "noun")?.token;
+    const one = noun !== undefined && !isPlural(noun.value) && match !== null && piece.ask.parts.length === 0;
+    return one
+      ? { code: "qty-unclear", severity: "check", message: "No quantity given, so this is set to 1." }
+      : { code: "qty-unclear", severity: "stop", message: "No quantity given. How many do they need?" };
+  }
+  if (changed) return { code: "qty-unclear", severity: "check", message: changed };
+  if (converted.doubt) return { code: "qty-unclear", severity: "stop", message: converted.doubt };
+  if (reading.how) return { code: "qty-unclear", severity: "check", message: `${reading.how} makes ${converted.qty}.` };
+  if (reading.vague && reading.vague !== "a couple") {
+    return { code: "qty-unclear", severity: "check", message: `They wrote ${reading.vague}, so this is the larger number.` };
+  }
+  return null;
+}
+
+function matchIssue({ match, others, rivals }: Answer, confidence: number, piece: Piece): Issue | null {
+  if (!match) {
+    const near = others[0] && others[0].comparison.fit > 0.3;
+    return { code: "no-match", severity: "stop", message: near ? "Nothing in the catalog is quite this. The closest ones are listed." : "Nothing in the catalog fits this." };
+  }
+  if (confidence >= 90) return null;
+  const severity = confidence < 70 ? "stop" : "check";
+  const fits = [match, ...rivals].map((found) => found.item.sku);
+  const difference = rivals.length > 0 ? differenceBetween(fits) : null;
+  if (difference) {
+    const many = fits.length > 4 ? "Several items fit" : `${["", "", "Two", "Three", "Four"][fits.length]} items fit`;
+    return { code: "low-confidence", severity, message: `${many}. They differ by ${difference}.` };
+  }
+  const [reason] = candidateOf(match, piece).evidence.filter((words) => /^(?:They wrote|Read|Taken)|taken from/.test(words));
+  return { code: "low-confidence", severity, message: reason ? `${reason}. Please check it.` : "This is the closest item, and not a sure one." };
+}
+
+export interface Drafted {
+  line: OrderLine;
+  /** Confidence in the item, before it was rounded into a candidate. */
+  match: Found | null;
+}
+
+export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean): OrderLine {
+  const { piece, shared } = draft;
+  const { answer, loan, price } = piece;
+  const reading = shared ?? piece.reading;
+  const trusted = (found: Found) => Math.round(found.confidence * (loan?.trust ?? 1));
+  const found = answer.match;
+  const sku = found?.item.sku;
+  const confidence = found ? trusted(found) : 0;
+
+  const amount = reading.qty ?? 1;
+  const plain: Converted = { qty: Math.max(1, Math.ceil(amount)), conversion: null, rounded: false, doubt: null };
+  const converted = sku ? toSellingUnits(sku, amount, reading.unit, lengthIn(piece), reading.inEach) : plain;
+
+  const issues: Issue[] = [];
+  const add = (issue: Issue | null) => {
+    if (issue) issues.push(issue);
+  };
+  add(matchIssue(answer, confidence, piece));
+  add(countIssue(draft, converted, found));
+  const crossed = crossedFrom(found);
+  if (crossed && sku) add({ code: "cross-referenced", severity: "info", message: `They asked for ${crossed.brand} ${crossed.mpn}. We stock ${sku.brand} ${sku.mpn} in its place.` });
+  if (converted.conversion) add({ code: "unit-converted", severity: converted.rounded ? "check" : "info", message: `${converted.conversion}.` });
+  if (sku?.compliance === "epa-608") add({ code: "compliance", severity: "info", message: "Refrigerant. The buyer needs an EPA 608 certification on file." });
+  if (sku?.compliance === "hazmat-ground") add({ code: "compliance", severity: "info", message: "Ships by ground only." });
+
+  const match: Candidate | null = found ? candidateOf(found, piece, confidence) : null;
+  return {
+    id,
+    source: sourceOf(reader, draft),
+    qty: converted.qty,
+    written: { qty: reading.qty, unit: reading.unit ? unitWord(reading.unit, reading.qty ?? 1) : null },
+    conversion: converted.conversion,
+    requestedPrice: sku && price ? pricePerSellingUnit(sku, price) : (price?.value ?? null),
+    match,
+    crossedFrom: crossed,
+    alternatives: answer.others.map((other) => candidateOf(other, piece, trusted(other))),
+    band: match ? bandOf(match.confidence) : "none",
+    noSubs,
+    substitute: null,
+    issues,
+  };
+}
+
+/** Points out lines that ask for the same item twice. */
+export function flagDuplicates(lines: OrderLine[]) {
+  const first = new Map<string, OrderLine>();
+  for (const line of lines) {
+    if (!line.match) continue;
+    const before = first.get(line.match.skuId);
+    if (before) line.issues.push({ code: "duplicate", severity: "check", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. Is this one on top of that?` });
+    else first.set(line.match.skuId, line);
+  }
+}

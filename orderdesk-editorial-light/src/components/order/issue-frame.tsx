@@ -10,7 +10,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { Kbd } from "@/components/ui";
 import type { TourStop } from "@/lib/tour";
 
 export type IssueTone = "check" | "stop" | "ask" | "wait";
@@ -69,7 +68,7 @@ export function IssueFrame({
           <div className={clsx("line-grid", GUTTER)}>
             <CornerDownRight
               aria-hidden="true"
-              className="size-4 justify-self-end text-ink-3 [grid-area:no]"
+              className="mt-0.5 size-4 self-start justify-self-end text-ink-3 [grid-area:no]"
             />
             {instead}
           </div>
@@ -133,13 +132,3 @@ export function TextButton({
     </button>
   );
 }
-
-/**
- * Shown in buttons on screens with a keyboard, so shortcuts are learned on the
- * job. Not part of the button's name.
- */
-export const KeyHint = ({ keys, onInk }: { keys: string; onInk?: boolean }) => (
-  <span aria-hidden="true" className="inline-flex touch:hidden">
-    <Kbd keys={keys} onInk={onInk} />
-  </span>
-);

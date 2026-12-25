@@ -64,6 +64,10 @@ export const isProperFraction = (value: string): boolean => {
   return over > 0 && over < under && [2, 3, 4, 8, 16, 32, 64].includes(under);
 };
 
+/** "twenty three quarter nineties" is twenty of 3/4, because nothing measures 23 quarters. */
+const startsFraction = (atoms: Atom[], at: number) =>
+  /^(?:three|five|seven)$/.test(atoms[at].text) && /^(?:quarters?|eighths?|sixteenths?)$/.test(atoms[at + 1]?.text ?? "") && atoms[at + 1].gap <= SPACED;
+
 /** "twenty five" is 25, "one twenty" is 120, "two hundred fifty" is 250. */
 function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
   let digits = "";
@@ -86,6 +90,7 @@ function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
       current = last === "unit" && !scaled ? current * 100 + TENS[text] : current + TENS[text];
       last = "tens";
     } else if (isUnit(text)) {
+      if (next > at && startsFraction(atoms, next)) break;
       const n = UNITS[text];
       if (last === "tens" && n < 10 && n > 0) digits = digits.slice(0, -1) + String(n);
       else if (last === null || (last === "unit" && n >= 10)) digits += String(n);
@@ -108,6 +113,25 @@ function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
   if (next === at) return null;
   const n = total + current;
   return { value: scaled ? String(n) : digits || String(n), n, next, spoken: true, loose: false };
+}
+
+const DIGIT_WORDS: Record<string, string> = {
+  oh: "0", o: "0", zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
+};
+
+/** A number spelled out figure by figure, as over the phone: "double oh seven", "one oh five". */
+export function spelledOut(atoms: Atom[], at: number): { value: string; next: number } | null {
+  let value = "";
+  let next = at;
+  while (next < atoms.length && atoms[next].kind === "word" && (next === at || atoms[next].gap <= SPACED)) {
+    const times = { double: 2, triple: 3 }[atoms[next].text] ?? 1;
+    const digit = DIGIT_WORDS[atoms[times > 1 ? next + 1 : next]?.text ?? ""];
+    if (digit === undefined) break;
+    value += digit.repeat(times);
+    next += times > 1 ? 2 : 1;
+  }
+  // Without a nought or a "double" in it, "two three" is more likely two of something.
+  return value.length >= 3 && value.includes("0") ? { value, next } : null;
 }
 
 const SPOKEN_PARTS: Record<string, string> = {

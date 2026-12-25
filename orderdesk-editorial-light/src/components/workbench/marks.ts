@@ -49,6 +49,12 @@ export interface TextBlock {
   ignored: string | null;
 }
 
+/** The words of a cell, without the space after them. */
+export const wordsIn = (cell: Cell): string =>
+  cell.runs.flatMap((run) => run.pieces.map((piece) => piece.text)).join("");
+
+export const isBlank = (row: TextRow): boolean => row.cells.every((cell) => wordsIn(cell).trim() === "");
+
 interface Mark extends Span {
   lineId?: string;
   part?: SourcePartKind;
@@ -109,6 +115,8 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
 
 /** Cell edges inside one row, as positions in the document. Each cell takes the space after it along. */
 function cellRanges(row: Span, cells: (Span | null)[]): (Span & { next: number })[] {
+  // A line drawn under the headings is all space: the table draws its own.
+  if (!cells.some(Boolean)) return [{ start: row.start, end: row.start, next: row.end }];
   let from = row.start;
   return cells.map((cell, i) => {
     const following = cells.slice(i + 1).find(Boolean);
@@ -145,9 +153,8 @@ export function layOut(
   const blocks: (TextBlock & { table: number })[] = [];
   rows.forEach((row, i) => {
     const grid = grids.get(i);
-    const rule = isRule(typed[i]);
-    const kind: TextBlock["kind"] = rule ? "rule" : grid ? "table" : "prose";
-    const table = grid && !rule ? grid.table : -1;
+    const kind: TextBlock["kind"] = grid ? "table" : isRule(typed[i]) ? "rule" : "prose";
+    const table = grid?.table ?? -1;
     const last = blocks.at(-1);
     // An empty row carries on whatever it stands in, so a quoted thread stays one block.
     const blank = typed[i] === "";

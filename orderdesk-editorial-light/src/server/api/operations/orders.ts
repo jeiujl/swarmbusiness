@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { LineDecision } from "@/lib/types";
 import { exceptionRow, orderAnswer, quoteAnswer } from "@/server/api/answers";
+import { ACCOUNT_CHOICE, LINE_CHANGE, PRICE_ANSWER, PRICE_ASK } from "@/server/api/examples";
 import {
   block,
   ExceptionInQueue,
@@ -32,7 +33,7 @@ import {
 const OrderPath = z.strictObject({ orderId: id });
 const LinePath = z.strictObject({
   orderId: id,
-  lineId: id.meta({ description: "L1, L2 and so on, as in result.lines", example: "L1" }),
+  lineId: id.meta({ description: "L1, L2 and so on, as in lines", example: "L1" }),
 });
 
 const asItStands = { status: 200, description: "The order as it stands now", schema: Order } as const;
@@ -70,6 +71,7 @@ export const patchOrder = operation({
         error: "Send either customerId or detect",
       })
       .meta({ id: "AccountChoice" }),
+    { example: ACCOUNT_CHOICE },
   ),
   work: "whole",
   reply: asItStands,
@@ -85,7 +87,8 @@ const LineChange = z
     sourced: SourcedItem.nullable().meta({ description: "A part you do not carry, bought in for this order" }),
     qty: Quantity.nullable().meta({ description: "In the item's own unit" }),
     price: UnitPrice.nullable().meta({
-      description: "Under the floor it stops the order until a manager allows it: POST /orders/{orderId}/exceptions",
+      description:
+        "Under the floor it stays open, and approving the order goes back to the recommended price, unless a manager allows it: POST /orders/{orderId}/exceptions",
     }),
     acceptShort: z
       .boolean()
@@ -117,7 +120,7 @@ export const patchLine = operation({
   summary: "Decide on a line",
   access: "write",
   params: LinePath,
-  body: json(LineChange),
+  body: json(LineChange, { example: LINE_CHANGE }),
   work: "whole",
   reply: asItStands,
   problems: ["order-approved"],
@@ -160,11 +163,12 @@ export const postException = operation({
   body: json(
     z
       .strictObject({
-        lineId: id.meta({ example: "L2" }),
+        lineId: id.meta({ description: "L1, L2 and so on, as in lines" }),
         price: UnitPrice.meta({ description: "Per selling unit, under the floor" }),
         reason: block(500).refine((text) => text.trim() !== "", { error: "Cannot be empty" }),
       })
       .meta({ id: "PriceAsk" }),
+    { example: PRICE_ASK },
   ),
   work: "whole",
   repeatable: true,
@@ -221,6 +225,7 @@ export const postAnswer = operation({
         error: "Only goes with a yes",
       })
       .meta({ id: "PriceAnswer" }),
+    { example: PRICE_ANSWER },
   ),
   work: "whole",
   reply: asItStands,
@@ -237,7 +242,7 @@ export const postApprove = operation({
   tag: "Orders",
   summary: "Approve an order",
   description:
-    "Accepts every fix that is still open and files the quote under the next number. Refused while a line still needs a person or a manager: readiness and nextStep in the answer say which. Approving a reopened order files the next revision of its quote.",
+    "Accepts every fix that is still open, such as a substitute for a short item or a price brought back over the floor, and files the quote under the next number. Refused while a line still needs a person or a manager: readiness and nextStep in the answer say which. Approving a reopened order files the next revision of its quote.",
   access: "write",
   params: OrderPath,
   work: "whole",

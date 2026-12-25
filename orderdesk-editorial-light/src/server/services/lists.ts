@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { QuoteStatus } from "@/lib/types";
 import {
@@ -149,18 +149,30 @@ export async function listQuotes(
   });
 }
 
+/** The ids of an order, the message it came in with, the prices asked for on it and its quote. */
+const idsAround = (organizationId: string, orderId: string): SQL => sql`(
+  select ${orderId}::text
+  union all select ${orders.documentId} from ${orders}
+    where ${orders.organizationId} = ${organizationId} and ${orders.id} = ${orderId}
+  union all select ${priceExceptions.id} from ${priceExceptions}
+    where ${priceExceptions.organizationId} = ${organizationId} and ${priceExceptions.orderId} = ${orderId}
+  union all select ${quotes.id} from ${quotes}
+    where ${quotes.organizationId} = ${organizationId} and ${quotes.orderId} = ${orderId}
+)`;
+
 /** The audit log, the latest first. */
 export const listChanges = (
-  { db, caller }: Desk,
-  { targetId, beforeId, limit }: { targetId?: string; beforeId?: number; limit: number },
+  { db, caller: { organization } }: Desk,
+  { targetId, orderId, beforeId, limit }: { targetId?: string; orderId?: string; beforeId?: number; limit: number },
 ) =>
   db
     .select()
     .from(auditLog)
     .where(
       and(
-        eq(auditLog.organizationId, caller.organization.id),
+        eq(auditLog.organizationId, organization.id),
         targetId === undefined ? undefined : eq(auditLog.targetId, targetId),
+        orderId === undefined ? undefined : inArray(auditLog.targetId, idsAround(organization.id, orderId)),
         beforeId === undefined ? undefined : lt(auditLog.id, beforeId),
       ),
     )

@@ -68,12 +68,14 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
       )}
     >
       {open ? <BenchCommands open={open} stage={stage} /> : null}
+      {/* The heading of the page is on the sheet, which a small window hides while it shows the order. */}
+      {side === "order" ? <h1 className="sr-only lg:hidden">{sheet.title}</h1> : null}
       <SideSwitch docId={open?.doc.id ?? null} />
       <section
         aria-label="Document"
         data-tour={TOUR.source}
         className={clsx(
-          "flex min-h-0 min-w-0 flex-col bg-desk [grid-area:pane] lg:[grid-area:source]",
+          "@container/source flex min-h-0 min-w-0 flex-col bg-desk [grid-area:pane] lg:[grid-area:source]",
           side === "order" && "max-lg:hidden",
         )}
       >

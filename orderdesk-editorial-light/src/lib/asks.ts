@@ -2,8 +2,10 @@
 
 import { useMemo } from "react";
 import { RFQS } from "@/data/rfqs";
+import type { Answer } from "@/lib/decisions";
+import { orderTotals, workingLine } from "@/lib/order";
 import { useOpenOrders } from "@/lib/reading";
-import { useDesk, type OpenOrder } from "@/lib/store";
+import { undoable, useDesk, type OpenOrder } from "@/lib/store";
 import type { PriceException, WorkingLine } from "@/lib/types";
 
 /** Requests to sell under the floor, gathered from every order on the desk. */
@@ -71,3 +73,112 @@ export const earlierAsks = (asks: Ask[], ask: Ask): Ask[] =>
       other.open.order.customer.id === ask.open.order.customer?.id &&
       other.exception.askedAt < ask.exception.askedAt,
   );
+
+/* ------------------------------------------------------------------ */
+/* What an answer means                                                */
+/* ------------------------------------------------------------------ */
+
+export interface AtPrice {
+  line: WorkingLine;
+  /** Margin of the whole order with the line at that price. */
+  orderMarginPct: number;
+  /** Money on this line under the floor. */
+  givenUp: number;
+}
+
+/** The line and its order with this line at another price. */
+export function askAt({ open, line }: Ask, price: number): AtPrice {
+  const { result, order, ctx, work } = open;
+  const read = result.lines.find(({ id }) => id === line.id)!;
+  const at = workingLine(read, { ...work.decisions[line.id], price, exception: undefined }, ctx);
+  const lines = order.lines.map((each) => (each.id === line.id ? at : each));
+  return {
+    line: at,
+    orderMarginPct: orderTotals(lines, result, order.customer).marginPct,
+    givenUp: underFloor(line, price),
+  };
+}
+
+const underFloor = ({ price, qty }: WorkingLine, at: number): number =>
+  Math.max(0, Math.round((price!.floorPrice - at) * qty * 100) / 100);
+
+/** What a manager allowed: the price asked for, or another one. Null for a no, and while it waits. */
+export const allowedPrice = ({ status, granted, price }: PriceException): number | null =>
+  status === "approved" ? (granted ?? price) : null;
+
+export interface Tally {
+  asked: number;
+  approved: number;
+  declined: number;
+  /** Money under the floor: what was allowed, or what would be if every open ask got a yes. */
+  givenUp: number;
+}
+
+export function tally(asks: Ask[]): Tally {
+  const counted: Tally = { asked: asks.length, approved: 0, declined: 0, givenUp: 0 };
+  for (const { exception, line } of asks) {
+    if (exception.status === "approved") counted.approved += 1;
+    if (exception.status === "declined") counted.declined += 1;
+    if (exception.status !== "declined") counted.givenUp += underFloor(line, allowedPrice(exception) ?? exception.price);
+  }
+  return counted;
+}
+
+/* ------------------------------------------------------------------ */
+/* Answering                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Records a manager's answer. After a no, hold is the price to quote instead;
+ * without it the order goes back to whoever asked. Returns how to take it back.
+ */
+export const answerAsk = ({ docId, lineId }: Ask, answer: Answer, hold?: number): (() => void) =>
+  undoable([docId], () => {
+    const desk = useDesk.getState();
+    desk.answerException(docId, lineId, answer);
+    if (hold !== undefined) desk.decide(docId, lineId, { price: hold });
+  });
+
+/** Puts an answered ask back in the queue, for a manager who thinks again. Only while the order is open. */
+export const askAgain = ({ docId, lineId, open, exception }: Ask): (() => void) =>
+  undoable([docId], () => {
+    const { price, reason, askedBy, askedAt } = exception;
+    useDesk.getState().resetLine(docId, lineId, {
+      ...open.work.decisions[lineId],
+      price,
+      exception: { price, reason, askedBy, askedAt, status: "waiting" },
+    });
+  });
+
+/** Gives up on an ask and sells at a price that needs nobody's permission. */
+export const withdraw = ({ docId, lineId }: Ask, hold: number): (() => void) =>
+  undoable([docId], () => useDesk.getState().decide(docId, lineId, { price: hold, exception: undefined }));
+
+/* ------------------------------------------------------------------ */
+/* Looking back                                                        */
+/* ------------------------------------------------------------------ */
+
+export const ANSWERED_DEFAULTS = { state: "waiting", answer: "", account: "", by: "" };
+export type AnsweredFilters = typeof ANSWERED_DEFAULTS;
+
+export type AnswerKind = "as-asked" | "another-price" | "declined";
+
+export const answerKind = ({ status, granted, price }: PriceException): AnswerKind =>
+  status === "declined" ? "declined" : granted !== undefined && granted !== price ? "another-price" : "as-asked";
+
+/** Account id for filtering. Orders without an account share one. */
+export const accountKey = ({ open }: Ask): string => open.order.customer?.id ?? "none";
+
+/** Answered asks that pass the filters. leaveOut skips one of them, to count what its choices would show. */
+export function filterAnswered(
+  asks: Ask[],
+  { answer, account, by }: AnsweredFilters,
+  leaveOut?: keyof AnsweredFilters,
+): Ask[] {
+  return asks.filter(
+    (ask) =>
+      (!answer || leaveOut === "answer" || answerKind(ask.exception) === answer) &&
+      (!account || leaveOut === "account" || accountKey(ask) === account) &&
+      (!by || leaveOut === "by" || ask.exception.askedBy === by),
+  );
+}

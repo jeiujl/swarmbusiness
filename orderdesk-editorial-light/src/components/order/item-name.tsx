@@ -1,10 +1,13 @@
 import clsx from "clsx";
-import { Tooltip } from "@/components/ui";
 import type { Sku } from "@/lib/types";
 
 type Named = Pick<Sku, "mpn" | "brand" | "description">;
 
-/** Part number, maker, description, in the order a counter person says them. */
+/**
+ * Part number, maker, description, in the order a counter person says them.
+ * Never cut short: a description that does not fit beside the part number goes
+ * under it.
+ */
 export function ItemName({
   item,
   struck = false,
@@ -14,14 +17,14 @@ export function ItemName({
   item: Named;
   /** Something else is about to take its place. */
   struck?: boolean;
-  /** Long descriptions take a second line instead of being cut. */
+  /** Runs on as one sentence, for lists where every entry is a paragraph anyway. */
   wrap?: boolean;
   className?: string;
 }) {
   const number = <span className="font-semibold wrap-anywhere">{item.mpn}</span>;
   return (
-    <span className={clsx("min-w-0", wrap ? "block" : "@max-[37rem]/order:block flex items-baseline", className)}>
-      <span className={clsx("shrink-0", !wrap && "max-w-full")}>
+    <span className={clsx("min-w-0", wrap ? "block" : "flex flex-wrap items-baseline gap-x-2", className)}>
+      <span>
         {struck ? (
           <del className="decoration-ink-2 decoration-1">
             <span className="sr-only">Not </span>
@@ -32,16 +35,7 @@ export function ItemName({
         )}{" "}
         <span className="text-ink-2">{item.brand}</span>
       </span>{" "}
-      <Tooltip text={item.description}>
-        <span
-          className={clsx(
-            "text-micro text-ink-2",
-            wrap ? "" : "min-w-0 @min-[37rem]/order:ml-2 @min-[37rem]/order:truncate @max-[37rem]/order:line-clamp-2",
-          )}
-        >
-          {item.description}
-        </span>
-      </Tooltip>
+      <span className="text-micro text-pretty text-ink-2">{item.description}</span>
     </span>
   );
 }

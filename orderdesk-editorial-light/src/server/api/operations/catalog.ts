@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { searchAccounts, searchItems } from "@/lib/search";
+import { ACCOUNT_CHANGES, ITEM_CHANGES, PRICE_FILE, RULE_CHANGES } from "@/server/api/examples";
 import {
   Account,
   AccountChange,
@@ -38,9 +39,11 @@ const flag = (description: string) =>
     .transform((value) => value === "true")
     .meta({ description });
 
-const search = line(200).optional().meta({
-  description: "Words, a part number or a piece of one. The best hits, on one page.",
-});
+const search = (example: string) =>
+  line(200).optional().meta({
+    description: "Words, a part number or a piece of one. The best hits, on one page.",
+    example,
+  });
 
 export const getItems = operation({
   id: "listItems",
@@ -51,7 +54,7 @@ export const getItems = operation({
   description:
     "In order of your item numbers, or the best hits for q. A search understands other makers' part numbers and the names people use, and says in via what it found an item by.",
   access: "read",
-  query: z.strictObject({ q: search, category: Category.optional(), ...pageQuery(200, 50) }),
+  query: z.strictObject({ q: search("45/5 round cap"), category: Category.optional(), ...pageQuery(200, 50) }),
   reply: { status: 200, description: "A page of items", schema: pageOf(FoundItem) },
   run: async (context) => {
     const { q, category, limit, cursor } = context.query;
@@ -76,7 +79,7 @@ export const getItem = operation({
   tag: "Catalog",
   summary: "Read an item",
   access: "read",
-  params: z.strictObject({ itemId: id }),
+  params: z.strictObject({ itemId: id.meta({ example: "SQD-QO120" }) }),
   reply: { status: 200, description: "The item", schema: Item },
   run: async (context) => ({ body: await readItem(context, context.params.itemId) }),
 });
@@ -104,9 +107,9 @@ export const putItems = operation({
   body: oneOf({
     items: json(
       z.strictObject({ items: z.array(ItemChange).min(1).max(10_000) }).meta({ id: "ItemChanges" }),
-      { maxBytes: PRICE_FILE_LIMIT },
+      { maxBytes: PRICE_FILE_LIMIT, example: ITEM_CHANGES },
     ),
-    file: plainText("text/csv", { maxBytes: PRICE_FILE_LIMIT }),
+    file: plainText("text/csv", { maxBytes: PRICE_FILE_LIMIT, example: PRICE_FILE }),
   }),
   work: "whole",
   repeatable: true,
@@ -130,7 +133,7 @@ export const deleteItem = operation({
   summary: "Take an item out of the catalog",
   description: "Requests no longer match it and nothing offers it as a substitute. Quotes that have it stay as they are.",
   access: "write",
-  params: z.strictObject({ itemId: id }),
+  params: z.strictObject({ itemId: id.meta({ example: "SQD-QO120" }) }),
   work: "whole",
   reply: { status: 204, description: "It is gone" },
   run: async (context) => {
@@ -146,7 +149,7 @@ export const getCustomers = operation({
   tag: "Catalog",
   summary: "List or search accounts",
   access: "read",
-  query: z.strictObject({ q: search, ...pageQuery(200, 50) }),
+  query: z.strictObject({ q: search("dorsey"), ...pageQuery(200, 50) }),
   reply: { status: 200, description: "A page of accounts", schema: pageOf(Account) },
   run: async (context) => {
     const { q, limit, cursor } = context.query;
@@ -168,7 +171,7 @@ export const getCustomer = operation({
   tag: "Catalog",
   summary: "Read an account",
   access: "read",
-  params: z.strictObject({ customerId: id }),
+  params: z.strictObject({ customerId: id.meta({ example: "C-1042" }) }),
   reply: { status: 200, description: "The account", schema: Account },
   run: async (context) => ({ body: await readCustomer(context, context.params.customerId) }),
 });
@@ -187,7 +190,7 @@ export const putCustomers = operation({
     z
       .strictObject({ customers: z.array(AccountChange).min(1).max(5_000) })
       .meta({ id: "AccountChanges" }),
-    { maxBytes: PRICE_FILE_LIMIT },
+    { maxBytes: PRICE_FILE_LIMIT, example: ACCOUNT_CHANGES },
   ),
   work: "whole",
   repeatable: true,
@@ -226,7 +229,9 @@ export const putRules = operation({
   description:
     "Needs the admin scope: a floor a rep can move is not a floor. Categories you leave out stay as they are. Open orders are checked against the new floors at once.",
   access: "admin",
-  body: json(z.strictObject({ rules: z.array(MarginRule).min(1).max(CATEGORY_IDS.length) })),
+  body: json(z.strictObject({ rules: z.array(MarginRule).min(1).max(CATEGORY_IDS.length) }), {
+    example: RULE_CHANGES,
+  }),
   work: "whole",
   reply: { status: 200, description: "One rule for every category", schema: RulesList },
   run: async (context) => ({ body: { data: await changeRules(context, context.body.rules) } }),

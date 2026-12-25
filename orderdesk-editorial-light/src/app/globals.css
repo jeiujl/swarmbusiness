@@ -160,12 +160,21 @@
    * One order line: what it is and what it comes to, and under that what they
    * wrote and what we call it. The line number and the confidence stand in a
    * gutter of their own, so everything that is read down the page starts on the
-   * same edge. A narrow pane gives the figures a row to themselves. The order
-   * pane is the container.
+   * same edge. Long names take the room they need, and the figures keep to the
+   * first line of whatever they stand beside. In a narrow pane the figures get a
+   * row to themselves. The order pane is the container.
    */
+  .line-grid,
+  .line-head {
+    /* Room for the two buttons at the end of a line. */
+    --acts: 3.75rem;
+    @variant touch {
+      --acts: 5.25rem;
+    }
+  }
   .line-grid {
     display: grid;
-    align-items: center;
+    align-items: baseline;
     column-gap: 0.625rem;
     row-gap: 0.125rem;
     grid-template:
@@ -173,6 +182,10 @@
       "sure words words margin" auto
       "qty stock price actions" auto
       / 3.625rem minmax(0, 1fr) 4.5rem 5.25rem;
+    /* Under a finger the match and the quantity below it are both 40px tall. */
+    @variant touch {
+      row-gap: 0.5rem;
+    }
   }
   /* Lines words up with the item, for whatever hangs under a line. */
   .line-indent {
@@ -185,19 +198,34 @@
     display: none;
   }
   @container order (width >= 37rem) {
-    .line-grid {
-      grid-template:
-        "no item item item item amount actions" 1.25rem
-        "sure words qty stock price margin actions" 1.375rem
-        / 3.625rem minmax(0, 1fr) 3.25rem 6.25rem 4.25rem 5rem 3.75rem;
-    }
-    .line-indent {
-      grid-template-columns: 3.625rem minmax(0, 1fr);
-    }
+    .line-grid,
     .line-head {
       display: grid;
+      column-gap: 0.5rem;
+      grid-template-columns: 3.625rem minmax(0, 1fr) 3rem 5.75rem 4.25rem 4.75rem var(--acts);
+    }
+    .line-grid {
+      grid-template-areas:
+        "no item item item item amount actions"
+        "sure words qty stock price margin actions";
+      grid-template-rows: minmax(1.25rem, auto) minmax(1.375rem, auto);
+    }
+    .line-head {
+      grid-template-areas: "no words qty stock price amount actions";
+    }
+    .line-indent {
+      column-gap: 0.5rem;
+      grid-template-columns: 3.625rem minmax(0, 1fr);
+    }
+  }
+  @container order (width >= 42rem) {
+    .line-grid,
+    .line-head {
       column-gap: 0.625rem;
-      grid-template: "no words qty stock price amount actions" / 3.625rem minmax(0, 1fr) 3.25rem 6.25rem 4.25rem 5rem 3.75rem;
+      grid-template-columns: 3.625rem minmax(0, 1fr) 3.25rem 6.25rem 4.25rem 5rem var(--acts);
+    }
+    .line-indent {
+      column-gap: 0.625rem;
     }
   }
 }
@@ -256,7 +284,8 @@
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not just a very short one: that would paint its first frame, from the browser's own styles. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

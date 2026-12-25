@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { useMemo, type ReactNode } from "react";
-import { Button, LinkButton, Skeleton } from "@/components/ui";
+import { Button, KeyHint, LinkButton, Skeleton } from "@/components/ui";
 import { PEOPLE } from "@/data/company";
 import { money, percent } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
@@ -11,7 +11,7 @@ import { useMe, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import type { OrderTotals } from "@/lib/types";
 import { nextStep } from "./actions";
-import { GUTTER, KeyHint } from "./issue-frame";
+import { GUTTER } from "./issue-frame";
 
 const MANAGER = PEOPLE.find((person) => person.role === "manager")!;
 
@@ -37,7 +37,7 @@ function Totals({ totals }: { totals: OrderTotals }) {
           ) : null}
         </span>
       </p>
-      <p className="text-small text-pretty text-ink-2 max-sm:hidden">{breakdown(totals)}</p>
+      <p className="text-small text-pretty text-ink-2 @max-[36rem]:hidden">{breakdown(totals)}</p>
     </div>
   );
 }
@@ -99,24 +99,23 @@ export function ApproveBar({ open }: { open: OpenOrder | null }) {
   return (
     <section
       aria-label="Total and approval"
-      className={clsx(
-        "flex min-h-[5.25rem] items-center justify-between gap-x-6 gap-y-2 border-t border-line bg-paper py-3",
-        GUTTER,
-      )}
+      className="@container border-t border-line bg-paper"
     >
-      {open ? (
-        <>
-          {open.order.lines.length > 0 ? <Totals totals={open.order.totals} /> : <span />}
-          <NextStep open={open} />
-        </>
-      ) : (
-        <>
-          <Skeleton className="h-6 w-32" />
-          <Button variant="primary" disabled>
-            Reading
-          </Button>
-        </>
-      )}
+      <div className={clsx("flex min-h-21 items-center justify-between gap-x-6 gap-y-2 py-3", GUTTER)}>
+        {open ? (
+          <>
+            {open.readiness.kind === "empty" ? <span /> : <Totals totals={open.order.totals} />}
+            <NextStep open={open} />
+          </>
+        ) : (
+          <>
+            <Skeleton className="h-6 w-32" />
+            <Button variant="primary" disabled>
+              Reading
+            </Button>
+          </>
+        )}
+      </div>
     </section>
   );
 }

@@ -1,8 +1,181 @@
 "use client";
 
-import { Page } from "@/components/ui";
+import { FileDown } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { Button, EmptyState, LinkButton, Page, toast } from "@/components/ui";
+import {
+  CATALOG_DEFAULTS,
+  catalogColumns,
+  catalogRows,
+  lensOf,
+  narrow,
+  NOT_NARROWED,
+  searchRows,
+  sortRows,
+  type CatalogFilters,
+  type CatalogRow,
+  type Lens,
+} from "@/lib/catalog";
+import { useCommands, type Command } from "@/lib/commands";
+import { toCsv, UTF8_BOM } from "@/lib/csv";
+import { download } from "@/lib/download";
+import { isoDay, plural, receivedLabel } from "@/lib/format";
+import { useFilters, useNow } from "@/lib/hooks";
+import { useListKeys } from "@/lib/list";
+import { backToDemoCatalog, usePriceList } from "@/lib/price-list";
+import { useBook, useMe, useRules } from "@/lib/store";
+import { ItemDrawer } from "./item-drawer";
+import { ItemTable } from "./item-table";
+import { LONG_HEAD_HEIGHT } from "./long-table";
+import { Toolbar } from "./toolbar";
+import { useVisibleRows } from "./use-visible-rows";
 
-/** STARTER. Replaced by the workflow agent. */
+function downloadView(rows: CatalogRow[], lens: Lens) {
+  const name = `catalog-${lens.tier}-${isoDay(new Date())}.csv`;
+  download(name, UTF8_BOM + toCsv(rows, catalogColumns(lens)), "text/csv");
+  toast({ title: `${plural(rows.length, "item")} downloaded`, body: `${name} has our cost in it.` });
+}
+
+/** Where the prices come from, once they are not the ones the demo came with. */
+function PriceSource() {
+  const now = useNow();
+  const list = usePriceList();
+  if (!list || !now) return null;
+  return (
+    <>
+      {" "}
+      Prices from {list.name}, {receivedLabel(list.at, now)}.{" "}
+      <button
+        type="button"
+        className="rounded-tag text-carbon hover:underline"
+        onClick={() => {
+          backToDemoCatalog();
+          toast({ title: "Back to the demo catalog", body: "Open orders are priced from it again." });
+        }}
+      >
+        Go back to the demo catalog
+      </button>
+    </>
+  );
+}
+
+function NothingFound({ filters, hidden, change }: { filters: CatalogFilters; hidden: number; change: (next: Partial<CatalogFilters>) => void }) {
+  const query = filters.q.trim();
+  if (hidden > 0) {
+    return (
+      <EmptyState
+        title="No item passes these filters"
+        className="px-0!"
+        action={<Button onClick={() => change(NOT_NARROWED)}>Clear the filters</Button>}
+      >
+        {query ? `Without them, ${plural(hidden, "item")} ${hidden === 1 ? "matches" : "match"} "${query}".` : null}
+      </EmptyState>
+    );
+  }
+  return (
+    <EmptyState
+      title={`We do not carry "${query}"`}
+      className="px-0!"
+      action={<Button onClick={() => change({ q: "" })}>Show the whole catalog</Button>}
+    >
+      Try part of the number, or the size and the kind of thing, such as 20 amp breaker.
+    </EmptyState>
+  );
+}
+
+/** Every item we sell, with its price for a kind of account and its stock seen from a branch. */
 export function CatalogView() {
-  return <Page title="Catalog">{null}</Page>;
+  const [filters, change] = useFilters(CATALOG_DEFAULTS);
+  const me = useMe();
+  const book = useBook();
+  const rules = useRules();
+  const lens = useMemo(() => lensOf(filters, me.branch, rules), [filters, me.branch, rules]);
+
+  const all = useMemo(() => catalogRows(book, lens), [book, lens]);
+  const query = useDeferredValue(filters.q);
+  const found = useMemo(() => searchRows(book, all, query), [book, all, query]);
+  const rows = useMemo(() => sortRows(narrow(found, filters), filters.sort), [found, filters]);
+
+  const visible = useVisibleRows(rows.length, LONG_HEAD_HEIGHT);
+  const ids = useMemo(() => rows.map(({ sku }) => sku.id), [rows]);
+  const open = useCallback((item: string) => change({ item }), [change]);
+  const list = useListKeys({ ids, noun: "items", open, selectable: false, reveal: visible.reveal });
+
+  const { item } = filters;
+  const close = useCallback(() => change({ item: "" }), [change]);
+
+  // Back in the list the keyboard is on the item the drawer showed last, which may be far from the one that opened it.
+  const lastOpen = useRef("");
+  const { goTo } = list;
+  useEffect(() => {
+    if (item === "" && lastOpen.current !== "") goTo(lastOpen.current);
+    lastOpen.current = item;
+  }, [item, goTo]);
+
+  useCommands(
+    useMemo((): Command[] => {
+      const at = ids.indexOf(item);
+      const step = (id: string, label: string, keys: string, by: number): Command => ({
+        id: `catalog.${id}`,
+        label,
+        group: "Catalog",
+        keys,
+        whileDialog: true,
+        unlisted: true,
+        run: () => ids[at + by] && open(ids[at + by]),
+      });
+      const file: Command = {
+        id: "catalog.download",
+        label: `Download ${plural(rows.length, "item")} as CSV`,
+        group: "Catalog",
+        icon: FileDown,
+        keywords: ["export", "save", "excel", "spreadsheet"],
+        disabled: rows.length === 0 ? "No items are shown" : undefined,
+        run: () => downloadView(rows, lens),
+      };
+      return at < 0 ? [file] : [file, step("next", "Next item", "j", 1), step("previous", "Previous item", "k", -1)];
+    }, [ids, item, open, rows, lens]),
+  );
+
+  return (
+    <Page
+      title="Catalog"
+      description={
+        <>
+          What we sell, what it costs us and what each kind of account pays.
+          <PriceSource />
+        </>
+      }
+      actions={
+        <>
+          <Button icon={<FileDown className="size-4" />} disabled={rows.length === 0} onClick={() => downloadView(rows, lens)}>
+            Download CSV
+          </Button>
+          <LinkButton href="/catalog/import" variant="primary">
+            Import a price file
+          </LinkButton>
+        </>
+      }
+    >
+      <div className="@container">
+        <Toolbar rows={found} shown={rows.length} all={all.length} filters={filters} lens={lens} change={change} />
+        <div className="mt-3">
+          {rows.length > 0 ? (
+            <ItemTable
+              rows={rows}
+              lens={lens}
+              sort={filters.sort}
+              list={list}
+              visible={visible}
+              onSort={(sort) => change({ sort })}
+              onOpen={open}
+            />
+          ) : (
+            <NothingFound filters={filters} hidden={found.length} change={change} />
+          )}
+        </div>
+      </div>
+      {item ? <ItemDrawer skuId={item} lens={lens} onOpen={open} onClose={close} /> : null}
+    </Page>
+  );
 }

@@ -28,22 +28,41 @@ export const isTrack = (value: unknown): value is TrackId => value === "cold" ||
 /* What only the presenter knows                                       */
 /* ------------------------------------------------------------------ */
 
+interface Gap {
+  /** On the field. */
+  label: string;
+  /** In the script, for as long as it is empty. */
+  gap: string;
+  hint?: string;
+}
+
+const gaps = <T extends string>(all: Record<T, Gap>) => all;
+
 /**
  * Facts the script needs and nobody here can know. Until one is filled in, the
  * script shows the gap. company, requests and price are the calculator's own.
  */
-export const GAPS = {
-  who: { label: "Who you are talking to", gap: "their first name" },
+export const GAPS = gaps({
+  who: { label: "Their first name", gap: "their first name" },
   company: { label: "Their company", gap: "their company" },
   requests: { label: "Requests a day", gap: "how many" },
   price: { label: "Your price a month", gap: "your price" },
-  when: { label: "When you will run their requests", gap: "a day and a time" },
-  heard: { label: "What distributors have told you", gap: "what you have heard from distributors" },
-  customers: { label: "Who uses it today", gap: "who uses it today" },
+  when: { label: "When you will run their requests", gap: "a day and a time", hint: "“Thursday at two”" },
+  heard: {
+    label: "What distributors have told you",
+    gap: "what you have heard from distributors",
+    hint: "In their words. Only what you really heard.",
+  },
+  now: { label: "What has changed lately", gap: "what makes it possible now" },
+  customers: {
+    label: "Who uses it today",
+    gap: "their names, or nobody yet",
+    hint: "If that is nobody yet, write that.",
+  },
   raising: { label: "How much you are raising", gap: "how much" },
   use: { label: "What the money is for", gap: "what the money is for" },
   until: { label: "What it gets you to", gap: "what it gets you to" },
-} as const;
+});
 
 export type GapId = keyof typeof GAPS;
 export type Filled = Partial<Record<GapId, string>>;
@@ -112,6 +131,8 @@ export interface Scene {
   /** Person id, when the step belongs to somebody other than the rep. */
   as?: string;
   at?: Target;
+  /** false brings it into view without dimming the page: something is about to happen all over it. */
+  dim?: false;
 }
 
 export interface Source {

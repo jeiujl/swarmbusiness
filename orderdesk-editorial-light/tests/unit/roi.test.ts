@@ -198,7 +198,7 @@ describe("the working on the page", () => {
     for (const part of workings(inputs)) {
       for (const { of, gives } of part.steps) {
         const text = plainText(of);
-        if (text.startsWith("Cautious")) continue;
+        if (/^(Cautious|Rounded)/.test(text)) continue;
         const [again, printed] = [redo(text), read(gives)];
         // Off by the rounding of what is printed, and never by more.
         expect(Math.abs(again - printed), `${text} = ${gives}`).toBeLessThanOrEqual(
@@ -213,7 +213,7 @@ describe("the working on the page", () => {
       const shown = rounded(calculate(inputs));
       for (const part of workings(inputs)) {
         expect(part.value).toBe(shown[part.id]);
-        expect(Math.abs(read(part.steps.at(-1)!.gives) - part.value)).toBeLessThanOrEqual(shown.step / 2 + 0.5);
+        expect(read(part.steps.at(-1)!.gives)).toBe(part.value);
       }
     }
   });

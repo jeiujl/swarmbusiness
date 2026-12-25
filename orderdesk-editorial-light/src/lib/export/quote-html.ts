@@ -1,4 +1,4 @@
-import { brokenLines, html, mailLink, unbroken, type Markup } from "@/lib/export/html";
+import { brokenLines, html, htmlFile, mailLink, unbroken, type Markup } from "@/lib/export/html";
 import { quoteCss, sheetCss } from "@/lib/export/quote-css";
 import {
   layoutQuote,
@@ -138,19 +138,9 @@ export function quoteSheetHtml(quote: Quote, brand: Brand): string {
 export function quoteHtml(quote: Quote, brand: Brand, fontCss = ""): string {
   const sheet = quoteSheet(quote, brand);
   const laid = layoutQuote(sheet);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${html`${sheet.title}, ${sheet.seller.name}`}</title>
-<style>${fontCss}${quoteCss(sheet.seller.inks)}</style>
-</head>
-<body>
-<main class="quote">${laid.pages.map((laidPage) => page({ sheet, laid }, laidPage)).join("")}
-</main>
-</body>
-</html>
-`;
+  return htmlFile({
+    title: `${sheet.title}, ${sheet.seller.name}`,
+    css: fontCss + quoteCss(sheet.seller.inks),
+    body: `<main class="quote">${laid.pages.map((laidPage) => page({ sheet, laid }, laidPage)).join("")}\n</main>`,
+  });
 }

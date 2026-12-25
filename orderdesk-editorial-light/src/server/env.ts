@@ -18,7 +18,7 @@ const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i;
 
 const webAddress = z
   .string()
-  .regex(HTTP, "is not a web address. It should start with https://")
+  .regex(HTTP, { error: "is not a web address. It should start with https://", abort: true })
   .refine(
     (url) => url.toLowerCase().startsWith("https://") || LOCAL.test(url),
     "has to start with https://. Plain http is only accepted for this machine.",
@@ -70,7 +70,7 @@ const Settings = z.object({
   ORDERDESK_TIMEZONE: z
     .string()
     .refine(isTimeZone, "is not a time zone name. Use one like America/Chicago.")
-    .optional(),
+    .default("America/Chicago"),
   API_RATE_LIMIT_PER_MINUTE: wholeNumber(10, 100_000, 300),
 });
 
@@ -149,3 +149,12 @@ export function missingFor(id: ConnectionId, settings: Env = env()): SettingName
   const needs = openToAnyone && id !== "database" ? ["DATABASE_URL" as const, ...NEEDS[id]] : NEEDS[id];
   return needs.filter((name) => !settings[name]);
 }
+
+/** Connections that somebody started to set up and did not finish. */
+export const halfDone = (settings: Env = env()): { id: ConnectionId; missing: SettingName[] }[] =>
+  CONNECTIONS.flatMap((id) => {
+    const missing = missingFor(id, settings);
+    // A setting that two connections share says nothing about which one was meant.
+    const own = NEEDS[id].filter((name) => CONNECTIONS.every((other) => other === id || !NEEDS[other].includes(name)));
+    return missing.length > 0 && own.some((name) => settings[name]) ? [{ id, missing }] : [];
+  });

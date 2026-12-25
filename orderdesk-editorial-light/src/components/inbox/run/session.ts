@@ -23,9 +23,9 @@ import {
 export const STEPS = ["Read", "Decide", "Approve", "Done"];
 export const [READ, DECIDE, APPROVE, DONE] = [0, 1, 2, 3];
 
-interface Session {
-  /** The ids it was asked for, as they stand in the address. */
-  key: string;
+export interface Session {
+  /** The ids it was asked for, as they stand in the address. Null when there is no run. */
+  key: string | null;
   /** The requests in it, in the order they are gone through. */
   docIds: string[];
   step: number;
@@ -44,7 +44,7 @@ interface Session {
 }
 
 const EMPTY: Session = {
-  key: "",
+  key: null,
   docIds: [],
   step: READ,
   at: null,
@@ -88,6 +88,7 @@ export function begin(asked: string[]) {
 
 /** Stops the clock. Everything else stays, in case they come back. */
 export function pause() {
+  if (session().docIds.length === 0) return set(EMPTY);
   const desk = useDesk.getState();
   const spent = session().spent + desk.tickRun();
   desk.endRun();
@@ -246,12 +247,19 @@ function undoBatch(batch: number) {
 
 const lineOf = ({ docId, lineId }: RunAnswer) => `${docId}:${lineId}`;
 
+/** The last thing answered, in words. Null when there is nothing to take back. */
+export function lastSaid({ answers }: Pick<Session, "answers">): string | null {
+  const last = answers.at(-1);
+  if (!last) return null;
+  const together = answers.filter(({ batch }) => batch === last.batch).length;
+  return together > 1 ? `${together} answered at once` : last.said;
+}
+
 /** Takes back the last thing answered. Says what it was, or null when there is nothing left. */
 export function undoLast(): string | null {
-  const last = session().answers.at(-1);
-  if (!last) return null;
-  undoBatch(last.batch);
-  return last.said;
+  const said = lastSaid(session());
+  if (said) undoBatch(session().answers.at(-1)!.batch);
+  return said;
 }
 
 /* ------------------------------------------------------------------ */

@@ -36,13 +36,22 @@ Every error is a problem document (RFC 9457) with a \`code\` that does not chang
 
 const WIDEST = Number.MAX_SAFE_INTEGER;
 
+/** Correct, but many tools leave out the flag that such a pattern needs, and then fail on it. */
+const isUnicodeOnly = (pattern: unknown): boolean => typeof pattern === "string" && pattern.includes("\\p{");
+
 /** zod says a few things that are true but only get in a reader's way. */
 function tidy(schema: Record<string, unknown>): void {
   const { format, pattern, example } = schema;
   // The format says it already, and shorter.
   if (format === "date-time" || format === "date" || format === "email") delete schema.pattern;
-  // Correct, but many tools leave out the flag that these need.
-  if (typeof pattern === "string" && pattern.includes("\\p{")) delete schema.pattern;
+  if (isUnicodeOnly(pattern)) delete schema.pattern;
+  // Two patterns on one text come as a list. The ones that are left go on the text itself.
+  if (Array.isArray(schema.allOf) && schema.allOf.every((part) => Object.keys(part).join() === "pattern")) {
+    const left = schema.allOf.filter((part) => !isUnicodeOnly(part.pattern));
+    delete schema.allOf;
+    if (left.length === 1) schema.pattern = left[0].pattern;
+    else if (left.length > 1) schema.allOf = left;
+  }
   if (schema.maximum === WIDEST) delete schema.maximum;
   if (schema.minimum === -WIDEST) delete schema.minimum;
   if (example !== undefined) {

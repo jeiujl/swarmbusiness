@@ -4,14 +4,16 @@ import type { Span } from "@/lib/types";
 
 /** Tells the request itself from the greeting, the signature and the small print around it. */
 
+export interface Ignored extends Span {
+  reason: string;
+}
+
 export interface Section extends Message {
   /** What is left once greeting, signature and disclaimer are set aside. */
   request: TextRow[];
   signature: TextRow[];
-}
-
-export interface Ignored extends Span {
-  reason: string;
+  /** What was set aside, and why. */
+  aside: Ignored[];
 }
 
 const GREETING =
@@ -57,10 +59,11 @@ function signatureIn(rows: TextRow[], isItem: (row: TextRow) => boolean): [from:
   return start < rows.length && (marks > 0 || signed) ? [start, rows.length] : null;
 }
 
-function cut(message: Message, isItem: (row: TextRow) => boolean, ignored: Ignored[]): Section {
+function cut(message: Message, isItem: (row: TextRow) => boolean): Section {
   let rows = message.body;
+  const aside: Ignored[] = [];
   const setAside = (some: TextRow[], reason: string) => {
-    if (some.length > 0) ignored.push({ ...spanOfRows(some), reason });
+    if (some.length > 0) aside.push({ ...spanOfRows(some), reason });
   };
   setAside(message.header, "Mail header");
 
@@ -79,11 +82,9 @@ function cut(message: Message, isItem: (row: TextRow) => boolean, ignored: Ignor
   const signed = signatureIn(rows, isItem);
   const signature = signed ? rows.slice(...signed) : [];
   setAside(signature, "Signature");
-  return { ...message, signature, request: signed ? [...rows.slice(0, signed[0]), ...rows.slice(signed[1])] : rows };
+  return { ...message, aside, signature, request: signed ? [...rows.slice(0, signed[0]), ...rows.slice(signed[1])] : rows };
 }
 
-export function layOut(raw: string, rows: TextRow[], isItem: (row: TextRow) => boolean): { sections: Section[]; ignored: Ignored[] } {
-  const ignored: Ignored[] = [];
-  const sections = splitMessages(raw, rows).map((message) => cut(message, isItem, ignored));
-  return { sections, ignored };
-}
+/** The messages of a document, each with its request told apart from the rest. */
+export const layOut = (raw: string, rows: TextRow[], isItem: (row: TextRow) => boolean): Section[] =>
+  splitMessages(raw, rows).map((message) => cut(message, isItem));

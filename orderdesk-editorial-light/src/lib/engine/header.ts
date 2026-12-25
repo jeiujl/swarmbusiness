@@ -1,4 +1,5 @@
 import { datesIn, isoOf, type DateWords } from "@/lib/engine/dates";
+import { placesIn } from "@/lib/engine/places";
 import type { TextRow } from "@/lib/engine/rows";
 import { trimSpan } from "@/lib/engine/text";
 import type { Extracted, Span } from "@/lib/types";
@@ -131,19 +132,20 @@ function readRush({ raw, text }: Page, rows: TextRow[]): Extracted<string> | nul
   return null;
 }
 
-const STREET = /\b\d{1,5} (?:[nsew]\.? |north |south |east |west )?(?:[a-z\d][a-z\d.']{0,20} ){1,4}?(?:st|street|ave?|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|hwy|highway|pkwy|parkway|pl|place|cir|circle|trl|trail|pike|route|sq|square|ter|terrace)\b\.?(?:,? (?:suite|ste|unit|bldg|building|floor|fl|#) ?[a-z\d-]{1,6})?/;
-const CITY_ZIP = /\b[a-z][a-z .'-]{1,30},? [a-z]{2}\.? \d{5}(?:-\d{4})?\b/;
 const PLACE = /\b(?:shop|jobsite|job site|site|office|warehouse|yard|store|plant|dock|address on file|usual address|building|bldg|school|hospital|church|trailer)\b/;
 const SHIP_LABEL = /^(?:ship(?:ping)?(?: to)?(?: address)?|deliver(?:y)?(?: to)?(?: address)?|job ?site address|site address|enviar a|entregar en)\s?[:=-]\s{0,4}(.{0,160})$/g;
 const SHIP_IT = /\b(?:ship|deliver|send|drop|bring|run|entregar|enviar)(?:ed|ped)?(?: (?:it|them|this|these|everything|all|that|the order|this order|the stuff|order))?(?: (?:out|off|over))? (?:to|at|en|a)\b(?: the)? ?(.{3,90}?)(?=[.;!?](?: |$)|$| by | before | asap| po\b| - |, (?:need|po|attn|by|and|thanks))/g;
 
 function readShipTo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+  const isPlace = (row: TextRow | undefined) => row !== undefined && !row.opens && placesIn(row).length > 0;
   for (let i = 0; i < rows.length; i++) {
     for (const found of inRow(rows[i], SHIP_LABEL)) {
       const written: TextRow[] = [];
       let j = i + 1;
       // The address goes on below: a name, a street, a town.
-      while (j < rows.length && j <= i + 4 && !rows[j].opens && (STREET.test(rows[j].text) || CITY_ZIP.test(rows[j].text) || (j === i + 1 && !found[1]) || (STREET.test(rows[j + 1]?.text ?? "") && !rows[j + 1].opens))) written.push(rows[j++]);
+      while (j <= i + 4 && rows[j] && !rows[j].opens && (isPlace(rows[j]) || isPlace(rows[j + 1]) || (j === i + 1 && !found[1]))) {
+        written.push(rows[j++]);
+      }
       const first = tailSpan(found, found[1]);
       const pieces = [...(found[1] ? [first] : []), ...written];
       const value = pieces.map((piece) => tidy(raw.slice(piece.start, piece.end))).filter(Boolean).join(", ");
@@ -154,7 +156,7 @@ function readShipTo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>;
   }
   for (const row of rows) {
     for (const found of inRow(row, SHIP_IT)) {
-      if (!STREET.test(found[1]) && !PLACE.test(found[1])) continue;
+      if (!PLACE.test(found[1]) && placesIn({ ...row, start: 0, text: found[1] }).length === 0) continue;
       const span = trimSpan(raw, tailSpan(found, found[1]));
       return { value: { value: tidy(raw.slice(span.start, span.end)), span }, claim: { start: found.start, end: span.end } };
     }
@@ -175,7 +177,7 @@ function readDelivery(rows: TextRow[]): "delivery" | "will-call" {
 const LABELLED =
   /^\W{0,3}(?:attn|attention|contact|phone|tel|fax|cell|e-?mail|terms|account|acct|customer|cust|company|vendor|supplier|buyer|requested by|requestor|requester|ordered by|quote(?: (?:due|by|no|number|to))?|rfq|rfp|bid|proposal|page|date|address|bill to|sold to|tax|freight|fob|f\.o\.b|payment|deliver(?:y|ies)?|required|needed|need by|location|building|salesperson|sales rep|rep|ship via|shipping|reference|ref|po|p\.o\.|purchase order|job|project|site|subject|re|due|closing|cc|from|to|prepared by|approved by|department|dept|cost code|valid|subtotal|total|notes?)\b[^:\t\d]{0,24}(?::|#|\t)/;
 
-const PLACES = [STREET, CITY_ZIP, /\bpage \d{1,3} of \d{1,3}\b/, /\bnet \d{2}\b/];
+const NEVER_A_LINE = /\bpage \d{1,3} of \d{1,3}\b|\bnet \d{2}\b/g;
 
 /** Reads the header out of the rows of the messages that count. */
 export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
@@ -186,10 +188,8 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const claims: Span[] = [po?.claim, job?.claim, shipTo?.claim, ...(needBy?.claims ?? [])].filter((span) => span != null);
   for (const row of rows) {
     if (LABELLED.test(row.text)) claims.push({ start: row.start, end: row.end });
-    for (const pattern of PLACES) {
-      const found = pattern.exec(row.text);
-      if (found) claims.push({ start: row.start + found.index, end: row.start + found.index + found[0].length });
-    }
+    claims.push(...placesIn(row));
+    for (const found of inRow(row, NEVER_A_LINE)) claims.push({ start: found.start, end: found.start + found[0].length });
   }
   return {
     po: po?.value ?? null,

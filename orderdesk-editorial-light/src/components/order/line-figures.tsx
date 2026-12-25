@@ -15,8 +15,8 @@ const open = (line: WorkingLine, ...codes: string[]) =>
 function Flagged({ tone, children }: { tone: "check" | "stop"; children: ReactNode }) {
   const Icon = tone === "stop" ? Ban : TriangleAlert;
   return (
-    <span className={clsx("inline-flex items-center gap-1 font-medium", tone === "stop" ? "text-stop" : "text-check")}>
-      <Icon aria-hidden="true" className="size-3 shrink-0" />
+    <span className={clsx("inline-flex items-baseline gap-1 font-medium", tone === "stop" ? "text-stop" : "text-check")}>
+      <Icon aria-hidden="true" className="size-3 shrink-0 self-center" />
       {children}
     </span>
   );

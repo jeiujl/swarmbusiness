@@ -1,0 +1,266 @@
+"use client";
+
+import clsx from "clsx";
+import Link from "next/link";
+import { useState } from "react";
+import { needLabel } from "@/components/inbox/words";
+import { ItemName } from "@/components/order/item-name";
+import { Button, Change, Fact, Facts, Field, Kbd, LinkButton, NumberInput, Popover } from "@/components/ui";
+import { TIER_LABEL } from "@/data/categories";
+import { allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
+import { count, money, percent, plural, receivedLabel } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
+import { accountName } from "@/lib/inbox-filters";
+import { useMe } from "@/lib/store";
+import { PriceLadder } from "./price-ladder";
+
+export const accountOf = ({ open }: Ask): string => accountName({ doc: open.doc, open });
+
+const roundCents = (value: number) => Math.round(value * 100) / 100;
+
+/** What came of an answered ask: "Approved $7.60", "Declined". */
+export function outcomeOf({ exception }: Ask): string {
+  const allowed = allowedPrice(exception);
+  return allowed === null ? "Declined" : `Approved ${money(allowed)}`;
+}
+
+/** How often this account has asked, and what came of it. */
+function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
+  const now = useNow();
+  const earlier = earlierAsks(asks, ask);
+  if (earlier.length === 0) return <>Never</>;
+  const { approved } = tally(earlier);
+  return (
+    <Popover
+      label="Earlier asks from this account"
+      align="end"
+      bare
+      className="rounded-tag text-carbon hover:underline"
+      panelClassName="w-96! p-0!"
+      trigger={
+        <>
+          {plural(earlier.length, "time")}, {approved === 0 ? "none" : approved} approved
+        </>
+      }
+    >
+      {() => (
+        <ul className="divide-y divide-line">
+          {earlier.map((each) => (
+            <li key={each.id} className="px-4 py-3">
+              <p className="flex justify-between gap-4">
+                <span className="font-medium">
+                  {each.line.sku?.mpn} at {money(each.exception.price)}
+                </span>
+                <span className="text-small text-ink-3">{now ? receivedLabel(each.exception.askedAt, now) : null}</span>
+              </p>
+              <p className="mt-0.5 text-small text-ink-2">
+                {each.exception.status === "waiting" ? "Still waiting" : `${outcomeOf(each)} by ${each.exception.decidedBy}`}
+                {each.exception.note ? `. ${each.exception.note}` : null}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Popover>
+  );
+}
+
+/** A price between what was asked and the floor is the usual answer, so it starts halfway. */
+function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) => void }) {
+  const { exception, line } = ask;
+  const floor = line.price!.floorPrice;
+  const [price, setPrice] = useState<number | null>(roundCents((exception.price + floor) / 2));
+  const at = price === null ? null : askAt(ask, price);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (price !== null) onApprove(price);
+      }}
+    >
+      <Field label="Approve at" hint={`They asked for ${money(exception.price)}. Our floor is ${money(floor)}.`}>
+        {(id, aria) => (
+          <NumberInput
+            id={id}
+            {...aria}
+            data-autofocus
+            value={price}
+            onChange={setPrice}
+            min={0.01}
+            max={999_999}
+            step={0.05}
+            decimals={2}
+            before="$"
+          />
+        )}
+      </Field>
+      {at ? (
+        <Facts layout="list" className="border-y border-line">
+          <Fact label="Margin on the line">{percent(at.line.marginPct)}</Fact>
+          <Fact label="Margin on the order">{percent(at.orderMarginPct)}</Fact>
+          <Fact label="Given up against the floor">{money(at.givenUp)}</Fact>
+        </Facts>
+      ) : null}
+      <Button type="submit" variant="primary" disabled={price === null}>
+        {price === null ? "Approve" : `Approve ${money(price)}`}
+      </Button>
+    </form>
+  );
+}
+
+function Figures({ ask, asks }: { ask: Ask; asks: Ask[] }) {
+  const now = useNow();
+  const { line, open, exception } = ask;
+  const { cost, floorPrice, floorPct } = line.price!;
+  const asked = askAt(ask, exception.price);
+  const held = askAt(ask, floorPrice);
+  const need = now ? needLabel(open, now) : null;
+  const { customer, tier } = open.order;
+  return (
+    <Facts layout="list" className="self-start border-y border-line">
+      <Fact label="Account">
+        {accountOf(ask)}
+        <span className="block text-small text-ink-2">{customer ? `${TIER_LABEL[tier]} pricing` : "No account on file"}</span>
+      </Fact>
+      <Fact label="Quantity">
+        {count(line.qty)} {line.sku!.uom}
+      </Fact>
+      <Fact label="Given up against the floor">
+        <span className="font-medium">{money(asked.givenUp)}</span>
+      </Fact>
+      {exception.price < cost ? (
+        <Fact label="Lost on every one">
+          <span className="font-medium text-stop">{money(cost - exception.price)}</span>
+        </Fact>
+      ) : null}
+      <Fact label="Margin on the line">
+        {percent(asked.line.marginPct)}
+        <span className="text-ink-2">, floor {percent(floorPct)}</span>
+      </Fact>
+      <Fact label="Margin on the order">
+        <Change from={percent(held.orderMarginPct)} to={percent(asked.orderMarginPct)} />
+      </Fact>
+      {need ? (
+        <Fact label="They need it">
+          <span className={clsx(need.late && "text-stop")}>{need.words}</span>
+        </Fact>
+      ) : null}
+      {customer ? (
+        <Fact label="Asked before">
+          <AskedBefore ask={ask} asks={asks} />
+        </Fact>
+      ) : null}
+    </Facts>
+  );
+}
+
+/**
+ * A button is as wide without its key as with it. Focus marks an ask as soon as
+ * the mouse goes down, and a button that moved then would lose the click.
+ */
+const ROOM_FOR_KEY = "px-7! touch:px-3.5!";
+
+/** One price waiting for a manager, with what there is to weigh and the ways to answer. */
+export function AskItem({
+  ask,
+  asks,
+  current,
+  itemProps,
+  onApprove,
+  onDecline,
+  onWithdraw,
+}: {
+  ask: Ask;
+  /** Every ask on file, to look back on. */
+  asks: Ask[];
+  /** The keyboard answers this one. */
+  current: boolean;
+  itemProps: { "data-list-item": string; onFocus: () => void };
+  onApprove: (ask: Ask, price?: number) => void;
+  onDecline: (ask: Ask) => void;
+  onWithdraw: (ask: Ask, hold: number) => void;
+}) {
+  const me = useMe();
+  const now = useNow();
+  const { line, open, exception } = ask;
+  const { sku, price } = line;
+  const paid = open.ctx.customer?.lastPaid[sku!.id]?.price;
+  const manager = me.role === "manager";
+  const mine = exception.askedBy === me.name;
+
+  return (
+    <li
+      data-ask={ask.id}
+      // Whatever you use in here, the keys answer this one from then on.
+      onFocus={itemProps.onFocus}
+      className={clsx(
+        "relative grid grid-cols-[minmax(0,1fr)_21rem] gap-x-14 gap-y-6 border-b border-line py-8 @max-[56rem]:grid-cols-1",
+        current && "before:absolute before:inset-y-8 before:-left-5 before:w-0.5 before:rounded-full before:bg-carbon",
+      )}
+    >
+      <div className="min-w-0">
+        <h2 className="text-heading font-semibold text-pretty">
+          <Link href={`/rfq/${open.doc.id}`} data-list-item={ask.id} className="rounded-tag hover:text-carbon">
+            {mine ? "You ask" : `${exception.askedBy} asks`} to sell {sku!.mpn} at {money(exception.price)}
+          </Link>
+        </h2>
+        <p className="mt-1">
+          <ItemName item={sku!} wrap />
+        </p>
+        <p className="mt-3 max-w-[60ch] text-pretty text-ink-2">
+          “{exception.reason}”
+          {now ? <span className="text-ink-3">, {receivedLabel(exception.askedAt, now)}</span> : null}
+        </p>
+        <PriceLadder price={price!} asked={exception.price} askedLabel="Asked" lastPaid={paid} className="mt-6 max-w-[44rem]" />
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          {manager ? (
+            <>
+              <Button
+                variant={current ? "primary" : "secondary"}
+                className={current ? "border border-transparent" : ROOM_FOR_KEY}
+                onClick={() => onApprove(ask)}
+              >
+                Approve {money(exception.price)}
+                {current ? <Kbd keys="y" onInk className="touch:hidden" /> : null}
+              </Button>
+              <Popover
+                label="Approve another price"
+                className={current ? undefined : ROOM_FOR_KEY}
+                panelClassName="p-4"
+                trigger={
+                  <>
+                    Another price
+                    {current ? <Kbd keys="p" className="touch:hidden" /> : null}
+                  </>
+                }
+              >
+                {(close) => (
+                  <OtherPrice
+                    ask={ask}
+                    onApprove={(at) => {
+                      close();
+                      onApprove(ask, at);
+                    }}
+                  />
+                )}
+              </Popover>
+              <Button className={current ? undefined : ROOM_FOR_KEY} onClick={() => onDecline(ask)}>
+                Decline
+                {current ? <Kbd keys="d" className="touch:hidden" /> : null}
+              </Button>
+            </>
+          ) : mine ? (
+            <Button onClick={() => onWithdraw(ask, price!.recommended)}>
+              Sell at {money(price!.recommended)} instead
+            </Button>
+          ) : null}
+          <LinkButton href={`/rfq/${open.doc.id}`} variant="quiet">
+            Open the order
+          </LinkButton>
+        </div>
+      </div>
+      <Figures ask={ask} asks={asks} />
+    </li>
+  );
+}

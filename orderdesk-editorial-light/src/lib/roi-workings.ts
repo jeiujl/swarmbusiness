@@ -48,6 +48,11 @@ export function workings(inputs: RoiInputs): Part[] {
     inputs.cautious
       ? [{ of: [`Cautious setting: half of ${moneyWhole(full)}`], gives: moneyWhole(value) }]
       : [];
+  /** Said as a step, so that a part never ends on one figure and shows another. */
+  const rounding = (value: number, to: number): Step[] =>
+    Math.round(value) === to
+      ? []
+      : [{ of: [`Rounded to the nearest ${moneyWhole(shown.step)}`], gives: moneyWhole(to) }];
 
   return [
     {
@@ -76,6 +81,7 @@ export function workings(inputs: RoiInputs): Part[] {
           of: [`${amount(hours.hours)} hours × `, my("hourlyCost"), " an hour"],
           gives: moneyWhole(hours.value),
         },
+        ...rounding(hours.value, shown.hours),
       ],
     },
     {
@@ -101,6 +107,7 @@ export function workings(inputs: RoiInputs): Part[] {
           gives: moneyWhole(first.full),
         },
         ...half(first.full, first.value),
+        ...rounding(first.value, shown.first),
       ],
     },
     {
@@ -126,6 +133,7 @@ export function workings(inputs: RoiInputs): Part[] {
           gives: moneyWhole(margin.full),
         },
         ...half(margin.full, margin.value),
+        ...rounding(margin.value, shown.margin),
       ],
     },
   ];

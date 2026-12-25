@@ -10,7 +10,7 @@ const V120 = { volts: "120" } as const;
 
 export const HVAC_PARTS: Sku[] = [
   ...shelf(maker("WRO", "White-Rodgers", 5), [
-    ["50A55-843", "control board", "CONTROL BOARD FURNACE UNIVERSAL HSI SILICON CARBIDE 120V", V120, 94.5, [9, 6, 5],
+    ["50A55-843", "control board", "CONTROL BOARD FURNACE UNIVERSAL HSI SILICON CARBIDE 120V", V120, 94.5, [9, 6, 0],
       ["universal furnace board", "white rodgers universal board"], {
         subs: [["WRO-50M56U-843", "equivalent", "Also a universal hot surface board. It comes with a nitride ignitor, so change both together."]],
       }],
@@ -18,7 +18,7 @@ export const HVAC_PARTS: Sku[] = [
       ["universal hsi board kit"]],
     ["21D64-2", "ignitor", "IGNITOR HOT SURFACE UNIVERSAL NITRIDE KIT 120V", V120, 31.8, [26, 17, 13],
       ["universal hot surface ignitor", "nitride ignitor", "universal hsi ignitor"]],
-    ["36J22-214", "gas valve", `GAS VALVE SINGLE STAGE FAST OPEN HSI/DSI 1/2" X 1/2" 24V`, { ...V24, size: "1/2" }, 83.6, [8, 5, 4],
+    ["36J22-214", "gas valve", `GAS VALVE SINGLE STAGE FAST OPEN HSI/DSI 1/2" X 1/2" 24V`, { ...V24, size: "1/2" }, 83.6, [8, 5, 0],
       ["1/2 gas valve 24v", "single stage gas valve 1/2"]],
     ["760-401", "flame sensor", `FLAME SENSOR UNIVERSAL REMOTE MOUNT 30" LEAD`, {}, 8.9, [22, 14, 11],
       ["universal flame sensor", "flame rod universal"], {
@@ -82,14 +82,14 @@ export const HVAC_PARTS: Sku[] = [
     ["C-083-S", "filter drier", `FILTER DRIER LIQUID LINE 3/8" ODF SWEAT 8 CU IN`, { size: "3/8" }, 16.9, [36, 24, 15],
       ["3/8 liquid line drier", "083 drier sweat"], {
         subs: [
-          ["EME-EK-083S", "equivalent", "Same 3/8 in solder, 8 cubic inch, one-way liquid line drier from another maker."],
+          ["EME-EK-083S", "direct", "Same 3/8 in solder ends, 8 cubic inch core and one-way flow, from another maker."],
           ["SPO-C-163-S", "upgrade", "Same ends with twice the core. The shell is longer, so check the space."],
         ],
         replaces: [["Danfoss", "DML083S"]],
       }],
     ["C-163-S", "filter drier", `FILTER DRIER LIQUID LINE 3/8" ODF SWEAT 16 CU IN`, { size: "3/8" }, 21.3, [23, 17, 9],
       ["3/8 large liquid line drier", "163 drier sweat"], {
-        subs: [["EME-EK-163S", "equivalent", "Same 3/8 in solder, 16 cubic inch, one-way liquid line drier from another maker."]],
+        subs: [["EME-EK-163S", "direct", "Same 3/8 in solder ends, 16 cubic inch core and one-way flow, from another maker."]],
         replaces: [["Danfoss", "DML163S"]],
       }],
     ["SA-13S", "sight glass", `SIGHT GLASS MOISTURE INDICATOR 3/8" ODF SWEAT`, { size: "3/8" }, 23.1, [12, 9, 5],
@@ -97,10 +97,10 @@ export const HVAC_PARTS: Sku[] = [
   ]),
   ...shelf(maker("EME", "Emerson", 5), [
     ["EK-083S", "filter drier", `FILTER DRIER LIQUID LINE 3/8" ODF SWEAT 8 CU IN`, { size: "3/8" }, 14.8, [14, 12, 6], ["ek083s"], {
-      subs: [["SPO-C-083-S", "equivalent", "Same 3/8 in solder, 8 cubic inch, one-way liquid line drier from another maker."]],
+      subs: [["SPO-C-083-S", "direct", "Same 3/8 in solder ends, 8 cubic inch core and one-way flow, from another maker."]],
     }],
     ["EK-163S", "filter drier", `FILTER DRIER LIQUID LINE 3/8" ODF SWEAT 16 CU IN`, { size: "3/8" }, 18.7, [0, 0, 0], ["ek163s"], {
-      subs: [["SPO-C-163-S", "equivalent", "Same 3/8 in solder, 16 cubic inch, one-way liquid line drier from another maker."]],
+      subs: [["SPO-C-163-S", "direct", "Same 3/8 in solder ends, 16 cubic inch core and one-way flow, from another maker."]],
     }],
     ["BFK-083S", "filter drier", `FILTER DRIER HEAT PUMP BI-FLOW 3/8" ODF SWEAT 8 CU IN`, { size: "3/8" }, 25.6, [17, 11, 8],
       ["3/8 heat pump drier", "bi flow drier 3/8", "reversible drier"]],

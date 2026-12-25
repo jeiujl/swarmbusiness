@@ -2,7 +2,7 @@ import { z } from "zod";
 import { env } from "@/server/env";
 import { MB } from "@/server/http/body";
 import { ApiProblem } from "@/server/http/problem";
-import { call, isPassing, jsonOf, quoted, type Answer } from "@/server/outbound/http";
+import { call, isPassing, itSaid, jsonOf, type Answer } from "@/server/outbound/http";
 
 /** Resend's HTTP API: sending mail, and reading mail that came in. */
 
@@ -16,7 +16,7 @@ function refused(answer: Answer): ApiProblem {
     return new ApiProblem("service-unreachable", `${SERVICE} is not taking calls right now (status ${status}).`);
   }
   const said = Refusal.safeParse(jsonOf(answer));
-  const words = said.success ? ` It said: ${quoted(said.data.message)}` : "";
+  const words = said.success ? itSaid(said.data.message) : "";
   return new ApiProblem(
     "service-refused",
     status === 401 || status === 403

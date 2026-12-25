@@ -2,16 +2,30 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { useDesk } from "@/lib/store";
-import { factMarkOf, factOf, markOf, rowOf, useBench } from "./bench";
+import { factMarksOf, factOf, marksOf, rowOf, useBench } from "./bench";
 
-/** Where the thread leaves the document and where it arrives, in window coordinates. */
-interface Ends {
+/** Where the thread leaves the document and where it arrives. */
+interface Course {
   x0: number;
   y0: number;
   y1: number;
-  /** The panes it may be seen in. */
-  source: DOMRect;
-  order: DOMRect;
+}
+
+/** The selected words on one row of text. */
+interface Stretch {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** What is selected, in window coordinates, and the room each end has to be seen in. */
+interface Ends {
+  /** In reading order. The thread leaves from the first. */
+  words: Stretch[];
+  y1: number;
+  source: { top: number; bottom: number };
+  order: { top: number; bottom: number; left: number };
 }
 
 const RADIUS = 8;
@@ -19,46 +33,73 @@ const RADIUS = 8;
 const LANE = 11;
 /** How far into the order pane it reaches. */
 const REACH = 10;
-const DRAW_MS = 200;
+/** How long it takes to appear, and to move over to another line. */
+const DRAW_MS = 220;
+const GLIDE_MS = 180;
 
-const paneOf = (element: Element) => element.closest("[data-pane]")?.getBoundingClientRect() ?? null;
+const boxOf = (element: Element, pane: string) =>
+  element.closest(`[data-pane="${pane}"]`)?.getBoundingClientRect() ?? null;
+
+/** The browser reports a box for every piece of the text. This joins the ones that stand side by side. */
+function stretches(marks: HTMLElement[]): Stretch[] {
+  const rows: Stretch[] = [];
+  for (const { left, right, top, bottom, width } of marks.flatMap((mark) => [...mark.getClientRects()])) {
+    if (width < 1) continue;
+    const row = rows.at(-1);
+    const middle = (top + bottom) / 2;
+    if (row && middle > row.top && middle < row.bottom) {
+      row.left = Math.min(row.left, left);
+      row.right = Math.max(row.right, right);
+      row.top = Math.min(row.top, top);
+      row.bottom = Math.max(row.bottom, bottom);
+    } else rows.push({ left, right, top, bottom });
+  }
+  return rows;
+}
 
 /** What is selected right now, as two places on the page. Null when one of them is not there. */
 function findEnds(): Ends | null {
   const { factId } = useBench.getState();
   const { activeLineId } = useDesk.getState();
-  const [mark, target] = factId
-    ? [factMarkOf(factId), factOf(factId)]
+  const [marks, target] = factId
+    ? [factMarksOf(factId), factOf(factId)]
     : activeLineId
-      ? [markOf(activeLineId), rowOf(activeLineId)?.firstElementChild]
-      : [null, null];
-  if (!mark || !target) return null;
+      ? [marksOf(activeLineId), rowOf(activeLineId)?.firstElementChild]
+      : [[], null];
+  const words = stretches(marks);
+  if (!words[0] || !target) return null;
 
-  const words = mark.getClientRects()[0];
-  const source = paneOf(mark);
-  const order = paneOf(target);
-  if (!words || !source || !order || source.width === 0 || order.width === 0) return null;
+  const source = boxOf(marks[0], "source");
+  const order = boxOf(target, "order");
+  if (!source?.width || !order?.width) return null;
   const row = target.getBoundingClientRect();
+  // Rows go out of sight behind the column headings, not at the edge of the pane.
+  const headings = factId ? null : document.querySelector("[data-lines-head]")?.getBoundingClientRect();
   return {
-    x0: words.right,
-    y0: words.bottom + 1,
+    words,
     // Beside the first row of type, or the middle of a single word.
     y1: row.top + Math.min(18, row.height / 2),
     source,
-    order,
+    order: { left: order.left, bottom: order.bottom, top: Math.max(order.top, headings?.bottom ?? 0) },
   };
 }
 
-const clamp = (value: number, { top, bottom }: DOMRect) => Math.max(top + 10, Math.min(bottom - 10, value));
+const clamp = (value: number, { top, bottom }: { top: number; bottom: number }) =>
+  Math.max(top + 10, Math.min(bottom - 10, value));
 
-/** Right, around a corner, along the divider, around another corner, and in. */
-function route(x0: number, y0: number, lane: number, x1: number, y1: number): string {
+const between = (from: number, to: number, part: number) => from + (to - from) * part;
+
+/** Starts at once and settles gently. */
+const settle = (part: number) => 1 - (1 - part) ** 3;
+
+/** Under the words, on to the divider, around a corner, along it, around another corner, and in. */
+function route({ x0, y0, y1 }: Course, lane: number, x1: number): string {
   const drop = y1 - y0;
   if (Math.abs(drop) < 1) return `M${x0} ${y0}H${x1}`;
   const r = Math.min(RADIUS, Math.abs(drop) / 2);
   const down = Math.sign(drop);
   return [
-    `M${Math.min(x0, lane - r)} ${y0}`,
+    `M${x0} ${y0}`,
     `H${lane - r}`,
     `Q${lane} ${y0} ${lane} ${y0 + r * down}`,
     `V${y1 - r * down}`,
@@ -71,78 +112,107 @@ function route(x0: number, y0: number, lane: number, x1: number, y1: number): st
 const chevron = (x: number, y: number, up: boolean) =>
   up ? `M${x - 4} ${y + 3}l4 -4l4 4` : `M${x - 4} ${y - 3}l4 4l4 -4`;
 
+const isCalm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /**
- * The carbon line from a line of the order to the words it came from. Drawn by
- * hand on scroll, resize and selection, never on a timer, so it costs nothing
- * while nobody moves. It is an ornament to a screen reader: the marks and rows
- * say the same through aria-current.
+ * The carbon line from a line of the order to the words it came from: it
+ * underlines them, and runs on from there. It is drawn when something moves or
+ * another line is chosen, and never on a timer, so it costs nothing while
+ * nobody touches anything. To a screen reader it is an ornament: the marks and
+ * rows say the same through aria-current.
  */
 export function Thread({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
   const group = useRef<SVGGElement>(null);
   const line = useRef<SVGPathElement>(null);
-  const heads = useRef<SVGPathElement>(null);
+  const extras = useRef<SVGPathElement>(null);
   const dot = useRef<SVGCircleElement>(null);
 
   useEffect(() => {
     const box = frame.current!;
     let scheduled = 0;
-    let fresh = false;
+    /** Another line was chosen since the last drawing. */
+    let turned = false;
+    /** Where it was last drawn, and where it is coming from while it moves over. */
+    let drawn: Course | null = null;
+    let glide: { from: Course; since: number } | null = null;
 
-    const draw = () => {
+    const draw = (now: number) => {
       scheduled = 0;
       const ends = findEnds();
       const g = group.current!;
-      g.style.opacity = ends ? "1" : "0";
-      if (!ends) return;
+      if (!ends) {
+        g.style.opacity = "0";
+        drawn = glide = null;
+        return;
+      }
 
       const { left, top } = box.getBoundingClientRect();
-      const { source, order } = ends;
-      const y0 = clamp(ends.y0, source);
+      const { words, source, order } = ends;
+      const lane = order.left - LANE - left;
+      const x1 = order.left + REACH - left;
+      // Along the lower edge of the highlighter.
+      const y0 = clamp(words[0].bottom, source);
       const y1 = clamp(ends.y1, order);
-      const lane = order.left - LANE;
-      const x0 = Math.min(ends.x0, lane - RADIUS);
-      const x1 = order.left + REACH;
-      const lost = Math.abs(y0 - ends.y0) > 1;
+      const lost = Math.abs(y0 - words[0].bottom) > 1;
       const under = Math.abs(y1 - ends.y1) > 1;
+      const x0 = (lost ? words[0].right : words[0].left) - left;
+      const goal: Course = { x0: Math.min(x0, lane - RADIUS), y0: y0 - top, y1: y1 - top };
+      const alsoUnder = words
+        .slice(1)
+        .filter(({ bottom }) => bottom > source.top && bottom < source.bottom)
+        .map((more) => `M${more.left - left} ${more.bottom - top}H${more.right - left}`);
 
-      line.current!.setAttribute("d", route(x0 - left, y0 - top, lane - left, x1 - left, y1 - top));
-      dot.current!.setAttribute("cx", String(x1 - left));
-      dot.current!.setAttribute("cy", String(y1 - top));
-      dot.current!.style.opacity = under ? "0" : "1";
-      heads.current!.setAttribute(
+      const appears = drawn === null;
+      if (turned) glide = drawn && !isCalm() ? { from: drawn, since: now } : null;
+      const part = glide ? Math.min(1, (now - glide.since) / GLIDE_MS) : 1;
+      const at = glide
+        ? {
+            x0: between(glide.from.x0, goal.x0, settle(part)),
+            y0: between(glide.from.y0, goal.y0, settle(part)),
+            y1: between(glide.from.y1, goal.y1, settle(part)),
+          }
+        : goal;
+
+      line.current!.setAttribute("d", route(at, lane, x1));
+      extras.current!.setAttribute(
         "d",
         [
-          lost ? chevron(x0 - left, y0 - top, ends.y0 < y0) : "",
-          under ? chevron(x1 - left, y1 - top, ends.y1 < y1) : "",
+          ...alsoUnder,
+          lost ? chevron(at.x0, at.y0, words[0].bottom < y0) : "",
+          under ? chevron(x1, at.y1, ends.y1 < y1) : "",
         ].join(""),
       );
-      if (lost || under) g.style.opacity = "0.45";
-      if (fresh && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      dot.current!.setAttribute("cx", String(x1));
+      dot.current!.setAttribute("cy", String(at.y1));
+      dot.current!.style.opacity = under ? "0" : "1";
+      g.style.opacity = lost || under ? "0.45" : "1";
+
+      if (appears && !isCalm()) {
         line.current!.animate(
-          [
-            { strokeDasharray: "1", strokeDashoffset: 1 },
-            { strokeDasharray: "1", strokeDashoffset: 0 },
-          ],
+          { strokeDasharray: ["1", "1"], strokeDashoffset: [1, 0] },
           { duration: DRAW_MS, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" },
         );
       }
-      fresh = false;
+      drawn = at;
+      turned = false;
+      if (part < 1) scheduled = requestAnimationFrame(draw);
+      else glide = null;
     };
     const update = () => {
       scheduled ||= requestAnimationFrame(draw);
     };
-    const redraw = () => {
-      fresh = true;
+    const turn = () => {
+      turned = true;
       update();
     };
 
     const stops = [
       useDesk.subscribe((now, before) => {
-        if (now.activeLineId !== before.activeLineId) redraw();
+        if (now.activeLineId !== before.activeLineId) turn();
         else if (now.stage !== before.stage || now.work !== before.work) update();
       }),
       useBench.subscribe((now, before) => {
-        if (now.factId !== before.factId) redraw();
+        if (now.factId !== before.factId) turn();
       }),
     ];
     const resized = new ResizeObserver(update);
@@ -159,7 +229,7 @@ export function Thread({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
   }, [frame]);
 
   return (
-    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-2 hidden size-full overflow-hidden lg:block">
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-3 hidden size-full overflow-hidden lg:block">
       <g
         ref={group}
         opacity={0}
@@ -171,7 +241,7 @@ export function Thread({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
         className="transition-opacity duration-150"
       >
         <path ref={line} pathLength={1} />
-        <path ref={heads} />
+        <path ref={extras} />
         <circle ref={dot} r={3} fill="var(--color-carbon)" stroke="none" />
       </g>
     </svg>

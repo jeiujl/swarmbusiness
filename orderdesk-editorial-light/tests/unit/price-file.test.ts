@@ -131,7 +131,7 @@ describe("checking rows", () => {
       'The cost says "CALL".',
       "The cost is zero.",
       "No part number in this row.",
-      expect.stringContaining("a rounded number"),
+      expect.stringContaining("rounded this part number off"),
       expect.stringContaining("a date"),
       "New to us, and the row has no cost.",
       "New to us, and the row has no description.",

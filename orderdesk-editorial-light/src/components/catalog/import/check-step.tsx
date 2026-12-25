@@ -1,0 +1,321 @@
+"use client";
+
+import clsx from "clsx";
+import { FileDown } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Landing, Step, StepBody } from "@/components/shell/task";
+import { Button, Checkbox, EmptyState, KeyHint, Tabs, Th } from "@/components/ui";
+import { useCommands, type Command } from "@/lib/commands";
+import { toCsv, UTF8_BOM, type Column } from "@/lib/csv";
+import { download } from "@/lib/download";
+import { count, percent, plural, unitCost } from "@/lib/format";
+import { useListKeys } from "@/lib/list";
+import { BIG_MOVE, type PriceChange, type PriceRow, type PriceTable } from "@/lib/price-file";
+import { LONG_CELL, LONG_HEAD, LONG_HEAD_HEIGHT, LONG_ROW, LongTable } from "../long-table";
+import { useVisibleRows } from "../use-visible-rows";
+import { canGoIn, COLUMNS, go, goesIn, putToUse, tick, useImport } from "./session";
+
+type View = "look" | "changed" | "new" | "same" | "rejected";
+
+const VIEW_LABEL: Record<View, string> = {
+  look: "Look at these first",
+  changed: "Changed",
+  new: "New",
+  same: "Unchanged",
+  rejected: "Left out",
+};
+
+const IN_VIEW: Record<View, (row: PriceRow) => boolean> = {
+  look: (row) => canGoIn(row) && row.notes.length > 0,
+  changed: (row) => row.kind === "changed",
+  new: (row) => row.kind === "new",
+  same: (row) => row.kind === "same",
+  rejected: (row) => row.kind === "rejected",
+};
+
+const NOTHING: Record<View, string> = {
+  look: "Nothing in this file looks out of place",
+  changed: "No item changes",
+  new: "No new items in this file",
+  same: "Every row changes something",
+  rejected: "Every row could be read",
+};
+
+const OTHER: Record<Exclude<PriceChange, "cost">, string> = { list: "list price", lead: "lead time", stock: "stock" };
+
+/** What changes besides the cost: "Also list price and lead time". */
+function otherChanges({ changes }: PriceRow): string | null {
+  const said = changes.flatMap((change) => (change === "cost" ? [] : [OTHER[change]]));
+  if (said.length === 0) return null;
+  const list = said.length === 1 ? said[0] : `${said.slice(0, -1).join(", ")} and ${said.at(-1)}`;
+  return changes.includes("cost") ? `Also ${list}` : `Only ${list}`;
+}
+
+const signed = (move: number) => `${move > 0 ? "+" : ""}${percent(move)}`;
+
+/** The biggest change first. What is held back stands above everything. */
+const bySurprise = (a: PriceRow, b: PriceRow) =>
+  Number(b.hold) - Number(a.hold) || Math.abs(b.move ?? 0) - Math.abs(a.move ?? 0) || a.row - b.row;
+
+function downloadLeftOut(rows: PriceRow[], { header, rows: written }: PriceTable, name: string) {
+  const cells = new Map(written.map((row) => [row.row, row.cells]));
+  const columns: Column<PriceRow>[] = [
+    { header: "Row", value: ({ row }) => row },
+    { header: "Why it was left out", value: ({ notes }) => notes.join(" ") },
+    ...header.map((title, i) => ({ header: title, value: ({ row }: PriceRow) => cells.get(row)?.[i] ?? "" })),
+  ];
+  download(`left-out-of-${name.replace(/\.\w+$/, "").replace(/[^\w-]+/g, "-")}.csv`, UTF8_BOM + toCsv(rows, columns), "text/csv");
+}
+
+const ROW = clsx(
+  LONG_ROW,
+  "@max-[60rem]:grid-cols-[2rem_minmax(0,1fr)_auto]",
+  "has-[input:focus-visible]:bg-desk",
+);
+const FIGURE = clsx(LONG_CELL, "text-right");
+
+function CheckRow({
+  row,
+  index,
+  on,
+  tabbable,
+  itemProps,
+}: {
+  row: PriceRow;
+  index: number;
+  on: boolean;
+  tabbable: boolean;
+  itemProps: ReturnType<typeof useListKeys>["itemProps"];
+}) {
+  const { part, before, after, move, notes, said } = row;
+  const item = after ?? before;
+  const id = String(row.row);
+  const note = notes.join(" ") || otherChanges(row);
+  const odd = row.kind === "rejected" || Math.abs(move ?? 0) >= BIG_MOVE;
+  return (
+    <tr role="row" aria-rowindex={index + 2} className={clsx(ROW, canGoIn(row) && !on && "text-ink-3")}>
+      <td role="cell" className={clsx(LONG_CELL, "pl-2! @max-[60rem]:row-start-1")}>
+        {canGoIn(row) ? (
+          <Checkbox
+            hideLabel
+            label={`Row ${count(row.row)}, ${part}`}
+            checked={on}
+            onChange={() => tick([row], !on)}
+            tabIndex={tabbable ? 0 : -1}
+            className="align-middle"
+            {...itemProps(id)}
+          />
+        ) : null}
+      </td>
+      <td role="cell" className={clsx(LONG_CELL, "@max-[60rem]:contents")}>
+        <span className="block truncate">
+          <span className="font-semibold">{item?.mpn ?? (part || "No part number")}</span>{" "}
+          <span className="text-ink-2">{item?.brand}</span>
+        </span>
+        <span className="block truncate text-micro text-ink-2 @max-[60rem]:col-span-2 @max-[60rem]:col-start-2 @max-[60rem]:row-start-2">
+          {item?.description ?? said}
+        </span>
+      </td>
+      <td role="cell" className={clsx(FIGURE, "text-ink-2 @max-[60rem]:hidden")}>
+        {before ? unitCost(before.cost) : null}
+      </td>
+      <td role="cell" className={clsx(FIGURE, "@max-[60rem]:col-start-3 @max-[60rem]:row-start-1")}>
+        {after && after.cost !== before?.cost ? <span className="font-medium">{unitCost(after.cost)}</span> : null}
+        {move === null ? null : (
+          <span className="ml-1.5 hidden text-small text-ink-2 @max-[60rem]:inline">{signed(move)}</span>
+        )}
+      </td>
+      <td role="cell" className={clsx(FIGURE, "@max-[60rem]:hidden")}>
+        {move === null ? null : signed(move)}
+      </td>
+      <td
+        role="cell"
+        className={clsx(LONG_CELL, "text-small @max-[60rem]:col-span-2 @max-[60rem]:col-start-2 @max-[60rem]:row-start-3", !note && "@max-[60rem]:hidden")}
+      >
+        <span className={clsx("line-clamp-2 text-pretty", odd ? "text-check" : "text-ink-2")} title={note ?? undefined}>
+          {note}
+        </span>
+      </td>
+      <td role="cell" className={clsx(FIGURE, "pr-3! text-small text-ink-3 @max-[60rem]:hidden")}>
+        {count(row.row)}
+      </td>
+    </tr>
+  );
+}
+
+function Rows({ rows, view }: { rows: PriceRow[]; view: View }) {
+  const flipped = useImport((s) => s.flipped);
+  const visible = useVisibleRows(rows.length, LONG_HEAD_HEIGHT);
+  const ids = useMemo(() => rows.map(({ row }) => String(row)), [rows]);
+  const list = useListKeys({ ids, noun: "rows", selectable: false, reveal: visible.reveal });
+  if (rows.length === 0) return <EmptyState title={NOTHING[view]} className="px-0!" />;
+
+  const tickable = rows.filter(canGoIn);
+  const on = tickable.filter((row) => goesIn(row, flipped)).length;
+  const drawn = rows.slice(visible.from, visible.to);
+  // Tab goes into the list once, to the place the keyboard was at.
+  const way = drawn.some(({ row }) => String(row) === list.at) ? list.at : String(drawn.find(canGoIn)?.row);
+  const noted = view === "look" || view === "rejected";
+  return (
+    <LongTable
+      label={VIEW_LABEL[view]}
+      rows={rows.length}
+      columns={7}
+      visible={visible}
+      className={clsx("[--row:3.25rem]", noted ? "@max-[60rem]:[--row:6.25rem]" : "@max-[60rem]:[--row:4.75rem]")}
+      folded={["Goes in", "Item", "New cost", "Note"]}
+      heads={
+        <>
+          <th role="columnheader" scope="col" className={clsx(LONG_HEAD, "h-9 w-12 border-b border-line pl-2 text-left")}>
+            {tickable.length > 0 ? (
+              <Checkbox
+                hideLabel
+                label="All of these go in"
+                checked={on === tickable.length}
+                indeterminate={on > 0 && on < tickable.length}
+                onChange={() => tick(tickable, on < tickable.length)}
+                className="align-middle"
+              />
+            ) : (
+              <span className="sr-only">Goes in</span>
+            )}
+          </th>
+          <Th role="columnheader" className={LONG_HEAD}>Item</Th>
+          <Th role="columnheader" align="right" className={clsx(LONG_HEAD, "w-28")}>Cost now</Th>
+          <Th role="columnheader" align="right" className={clsx(LONG_HEAD, "w-28")}>New cost</Th>
+          <Th role="columnheader" align="right" className={clsx(LONG_HEAD, "w-24")}>Change</Th>
+          <Th role="columnheader" className={clsx(LONG_HEAD, "w-[34%]")}>{view === "rejected" ? "Why" : "Note"}</Th>
+          <Th role="columnheader" align="right" className={clsx(LONG_HEAD, "w-16 pr-3!")}>Row</Th>
+        </>
+      }
+    >
+      {drawn.map((row, i) => (
+        <CheckRow
+          key={row.row}
+          row={row}
+          index={visible.from + i}
+          on={goesIn(row, flipped)}
+          tabbable={String(row.row) === way}
+          itemProps={list.itemProps}
+        />
+      ))}
+    </LongTable>
+  );
+}
+
+const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** "62 costs change, up 5.9% on average." */
+function costWords(going: PriceRow[]): string {
+  const moves = going.flatMap(({ move }) => (move === null ? [] : [move]));
+  if (moves.length === 0) {
+    const added = going.filter(({ kind }) => kind === "new").length;
+    if (added > 0) return `${plural(added, "new item")}, and no cost we have changes.`;
+    return going.length > 0 ? "No cost changes. List prices, lead times or stock do." : "Nothing changes.";
+  }
+  const mean = average(moves);
+  const way = Math.abs(mean) < 0.0005 ? "level" : `${mean > 0 ? "up" : "down"} ${percent(Math.abs(mean))}`;
+  return `${plural(moves.length, "cost")} ${moves.length === 1 ? "changes" : "change"}, ${way} on average.`;
+}
+
+/** Every row and what it would do, the odd ones first. */
+export function CheckStep({ file, rows }: { file: { name: string; table: PriceTable }; rows: PriceRow[] }) {
+  const flipped = useImport((s) => s.flipped);
+  const views = useMemo(() => {
+    const split = (view: View) => rows.filter(IN_VIEW[view]);
+    return {
+      look: split("look").sort(bySurprise),
+      changed: split("changed").sort(bySurprise),
+      new: split("new"),
+      same: split("same"),
+      rejected: split("rejected"),
+    };
+  }, [rows]);
+  const [chosen, setView] = useState<View | null>(null);
+  const view = chosen ?? (views.look.length > 0 ? "look" : views.changed.length > 0 ? "changed" : views.new.length > 0 ? "new" : "rejected");
+
+  const going = useMemo(() => rows.filter((row) => goesIn(row, flipped)), [rows, flipped]);
+  const added = going.filter(({ kind }) => kind === "new").length;
+  const changed = going.length - added;
+  const heldBack = views.look.filter((row) => row.hold && !goesIn(row, flipped)).length;
+  const label =
+    changed > 0 && added > 0
+      ? `Update ${count(changed)} and add ${count(added)}`
+      : added > 0
+        ? `Add ${plural(added, "item")}`
+        : `Update ${plural(changed, "item")}`;
+
+  useCommands(
+    useMemo(
+      (): Command[] => [
+        {
+          id: "import.next-step",
+          label,
+          group: "Price file",
+          keys: "mod+enter",
+          disabled: going.length === 0 ? "No row is ticked" : undefined,
+          run: () => putToUse(rows),
+        },
+      ],
+      [label, going.length, rows],
+    ),
+  );
+
+  return (
+    <Step
+      status={
+        <p className="text-pretty max-sm:text-small">
+          {going.length === 0 ? "Nothing goes in yet." : "The new costs are for this visit. Closing the tab brings the old ones back."}
+        </p>
+      }
+      actions={
+        <>
+          <Button variant="quiet" onClick={() => go(COLUMNS)} className="max-sm:hidden">
+            Back
+          </Button>
+          <Button variant="primary" disabled={going.length === 0} onClick={() => putToUse(rows)}>
+            {label}
+            <KeyHint keys="mod+enter" onInk />
+          </Button>
+        </>
+      }
+    >
+      <StepBody wide>
+        <Landing>See what changes</Landing>
+        <p role="status" className="mt-1.5 max-w-[72ch] text-pretty text-ink-2">
+          {costWords(going)}{" "}
+          {heldBack > 0
+            ? `${heldBack === 1 ? "One is" : `${count(heldBack)} are`} so far off that ${heldBack === 1 ? "it is" : "they are"} not ticked.`
+            : null}
+        </p>
+        <Tabs
+          label="Rows"
+          className="mt-6"
+          value={view}
+          onChange={setView}
+          tabs={(Object.keys(VIEW_LABEL) as View[]).map((value) => ({
+            value,
+            label: VIEW_LABEL[value],
+            count: views[value].length,
+          }))}
+        >
+          {(shown) => (
+            <div className="-mt-3">
+              <Rows key={shown} rows={views[shown]} view={shown} />
+              {shown === "rejected" && views.rejected.length > 0 ? (
+                <Button
+                  size="sm"
+                  icon={<FileDown className="size-3.5" />}
+                  className="mt-4"
+                  onClick={() => downloadLeftOut(views.rejected, file.table, file.name)}
+                >
+                  Download these rows to fix them
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </Tabs>
+      </StepBody>
+    </Step>
+  );
+}

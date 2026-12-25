@@ -129,6 +129,8 @@ async function unnamed(page: Page): Promise<Finding[]> {
 export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Finding[]; stops: string[] }> {
   await page.evaluate(() => {
     const scrolled = [...document.querySelectorAll("*")].map((el) => ({ el, top: el.scrollTop, left: el.scrollLeft }));
+    /** What may lie over a control: its own label, and notices, which leave by themselves. */
+    const PASSING = "label, [aria-label=Notifications]";
     /** How a control looks, with the row or field around it, which may be what lights up. */
     const look = (el: Element) => {
       const looks: string[] = [];
@@ -147,26 +149,36 @@ export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Fi
       `<${el.tagName.toLowerCase()}> "${(el.getAttribute("aria-label") || el.textContent || (el as HTMLInputElement).placeholder || "").replace(/\s+/g, " ").trim().slice(0, 60)}"`;
     const walk: { el: Element; focused: string; label: string }[] = [];
     Object.assign(window, {
-      auditFocus: () => {
+      auditFocus: async () => {
         const el = active();
         if (!el || el === document.body || el === document.documentElement) return null;
         if (walk.some((stop) => stop.el === el)) return { again: true, label: label(el), bad: null };
+        // Rings may fade in. What counts is what they end up as.
+        const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+        await Promise.all(finite.map((a) => a.finished.catch(() => {})));
         const s = getComputedStyle(el);
         walk.push({ el, focused: look(el), label: label(el) });
         const box = el.getBoundingClientRect();
-        const x = Math.min(innerWidth - 1, Math.max(0, box.left + box.width / 2));
-        const y = Math.min(innerHeight - 1, Math.max(0, box.top + Math.min(box.height / 2, 20)));
+        // The middle of the part that is in view: a region can be taller than the window.
+        const x = (Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2;
+        const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
         const top = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
         const off = box.bottom < 0 || box.top > innerHeight || box.right < 0 || box.left > innerWidth;
-        const covered = !off && box.width > 1 && top != null && !el.contains(top) && !top.contains(el) && !top.closest("label");
+        const covered = !off && box.width > 1 && top != null && !el.contains(top) && !top.contains(el) && !top.closest(PASSING);
         // A ring drawn outside the element is lost when a parent cuts it off.
         const reach = s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
         let clipped = false;
         for (let at = el.parentElement; at && reach > 0; at = at.parentElement) {
           if (getComputedStyle(at).overflow === "visible") continue;
           const frame = at.getBoundingClientRect();
-          const lost = [frame.left - (box.left - reach), box.right + reach - frame.right, frame.top - (box.top - reach), box.bottom + reach - frame.bottom];
-          clipped = lost.filter((n) => n > 1).length >= 2 && box.width <= frame.width + 1;
+          const sides = [
+            { past: frame.left - box.left, length: box.height },
+            { past: box.right - frame.right, length: box.height },
+            { past: frame.top - box.top, length: box.width },
+            { past: box.bottom - frame.bottom, length: box.width },
+          ];
+          const lost = sides.reduce((sum, { past, length }) => sum + (past + reach > 1 ? length : 0), 0);
+          clipped = lost > box.width + box.height - 1 && box.width <= frame.width + 1;
           break;
         }
         return {
@@ -190,7 +202,7 @@ export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Fi
   for (let i = 0; i < limit; i++) {
     await page.keyboard.press("Tab");
     const stop = await page.evaluate(() =>
-      (window as unknown as { auditFocus: () => { again: boolean; label: string; bad: string | null } | null }).auditFocus(),
+      (window as unknown as { auditFocus: () => Promise<{ again: boolean; label: string; bad: string | null } | null> }).auditFocus(),
     );
     if (!stop || stop.again) break;
     stops.push(stop.label);
@@ -200,6 +212,76 @@ export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Fi
   const unlit = await page.evaluate(() => (window as unknown as { auditUnlit: () => string[] }).auditUnlit());
   for (const label of unlit) findings.push({ rule: "focus", detail: `${label} looks the same with and without focus` });
   return { findings, stops };
+}
+
+/* ------------------------------------------------------------------ */
+/* Clicks                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Presses a few controls of every kind with a real mouse. A control that slides
+ * away between press and release never gets its click, because the browser gives
+ * it to whatever lies around both places. The clicks are caught, so nothing
+ * happens on the screen beyond the press itself.
+ */
+export async function pressControls(page: Page): Promise<Finding[]> {
+  const count = await page.evaluate(() => {
+    const top = [...document.querySelectorAll("dialog[open], [popover=auto]")]
+      .filter((el) => el.matches(":modal, :popover-open"))
+      .at(-1);
+    const kinds = new Map<string, Element[]>();
+    for (const el of (top ?? document).querySelectorAll("button:enabled, a[href], summary, input[type=checkbox]")) {
+      if (el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+        const kind = `${el.tagName} ${el.className}`;
+        kinds.set(kind, [...(kinds.get(kind) ?? []), el]);
+      }
+    }
+    const picks = [...kinds.values()].flatMap((same) => [
+      ...new Set([same[0], same[same.length >> 1], same[same.length - 1]]),
+    ]);
+    let clicked: EventTarget | null = null;
+    const caught = (event: Event) => {
+      clicked = event.target;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener("click", caught, true);
+    Object.assign(window, {
+      auditSpot: (i: number) => {
+        const box = picks[i].getBoundingClientRect();
+        const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+        clicked = null;
+        return picks[i].contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      },
+      auditMissed: (i: number) => {
+        if (clicked instanceof Node && picks[i].contains(clicked)) return null;
+        const name = picks[i].getAttribute("aria-label") || picks[i].textContent || "";
+        return `<${picks[i].tagName.toLowerCase()}> "${name.replace(/\s+/g, " ").trim().slice(0, 60)}"`;
+      },
+      auditRelease: () => window.removeEventListener("click", caught, true),
+    });
+    return picks.length;
+  });
+
+  type Press = {
+    auditSpot: (i: number) => { x: number; y: number } | null;
+    auditMissed: (i: number) => string | null;
+    auditRelease: () => void;
+  };
+  const findings: Finding[] = [];
+  for (let i = 0; i < count; i++) {
+    const spot = await page.evaluate((i) => (window as unknown as Press).auditSpot(i), i);
+    if (!spot) continue;
+    await page.mouse.move(spot.x, spot.y);
+    await page.mouse.down();
+    // Long enough for the page to answer the press, as it is with a hand on the mouse.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.mouse.up();
+    const missed = await page.evaluate((i) => (window as unknown as Press).auditMissed(i), i);
+    if (missed) findings.push({ rule: "press", detail: `${missed} moves away when it is pressed, and the click is lost` });
+  }
+  await page.evaluate(() => (window as unknown as Press).auditRelease());
+  return findings;
 }
 
 /* ------------------------------------------------------------------ */

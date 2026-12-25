@@ -31,8 +31,10 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     if (!findings.some((f) => f.rule === rule && f.detail === detail)) findings.push({ rule, detail });
   };
 
-  /* What is on top: an open dialog makes everything behind it inert. */
-  const modal = [...document.querySelectorAll<HTMLElement>("dialog[open]")].filter((d) => d.matches(":modal")).at(-1);
+  /* What is on top: an open dialog, or a menu or panel over the page. What is behind has its own turn. */
+  const modal = [...document.querySelectorAll<HTMLElement>("dialog[open], [popover=auto]")]
+    .filter((el) => el.matches(":modal, :popover-open"))
+    .at(-1);
   const root: HTMLElement = modal ?? document.body;
   /** The quote on screen lives in a shadow tree of its own. It is looked at as well. */
   const sheets = [...root.querySelectorAll("*")].flatMap((el) => el.shadowRoot ?? []);
@@ -198,9 +200,16 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     report("overflow", `main is ${main.scrollWidth - main.clientWidth}px too wide${widest ? `, because of ${where(widest)}` : ""}`);
   }
 
+  /** Cut with an ellipsis or a fade, in something that opens to show all of it. */
+  const opens = (el: Element, frame: Element) => {
+    const { textOverflow, maskImage, webkitLineClamp } = getComputedStyle(frame);
+    const meant = textOverflow === "ellipsis" || maskImage !== "none" || webkitLineClamp !== "none";
+    return meant && (el.closest("a[href]") != null || el.closest("tr, li")?.querySelector("a[href]") != null);
+  };
+  /** Whether the rest can be read some other way. A picture of a page, marked inert, has nothing to read. */
   const readable = (el: Element) => {
-    for (let at: Element | null = el, up = 0; at && up < 5; at = at.parentElement, up++) {
-      if (at.getAttribute("title") || at.getAttribute("aria-describedby")) return true;
+    for (let at: Element | null = el, steps = 0; at && at !== root; at = up(at), steps++) {
+      if (at.hasAttribute("inert") || (steps < 5 && (at.getAttribute("title") || at.getAttribute("aria-describedby")))) return true;
     }
     return false;
   };
@@ -212,7 +221,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
       const wide = /hidden|clip/.test(overflowX) && rects.some((r) => r.left < box.right - 1 && r.right > box.right + 1.5);
       const tall = /hidden|clip/.test(overflowY) && rects.some((r) => r.top < box.bottom - 2 && r.bottom > box.bottom + 3);
       const lost = /hidden|clip/.test(overflowY) && rects.some((r) => r.top >= box.bottom - 2);
-      if ((wide || tall || lost) && !readable(el)) {
+      if ((wide || tall || lost) && !readable(el) && !opens(el, at)) {
         report("cut-off", `"${short(text, 90)}" does not fit, and there is no way to read the rest`);
       }
       break;
@@ -263,12 +272,39 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
         (node instanceof Text || (node instanceof HTMLElement && !node.matches(CONTROLS) && !node.querySelector(CONTROLS))) &&
         squeeze(node.textContent).length > 6,
     );
+  /** Where a click on the control lands: for a box or a dot, that is its whole label. */
+  const target = (el: HTMLElement) => {
+    const label = el.closest("label");
+    return (el.matches("[type=checkbox], [type=radio]") && label ? label : el).getBoundingClientRect();
+  };
   const hits = (el: HTMLElement, x: number, y: number) => {
     const at = document.elementFromPoint(x, y);
     if (!at) return false;
     const label = at.closest("label");
     return el === at || el.contains(at) || (label != null && (label.contains(el) || label.htmlFor === el.id));
   };
+
+  /** A button is drawn over words that are not its own. */
+  const drawn = (el: Element) => {
+    const { borderTopWidth, borderTopColor, backgroundColor } = getComputedStyle(el);
+    return (parseFloat(borderTopWidth) > 0 && rgba(borderTopColor)[3] > 0.2) || rgba(backgroundColor)[3] > 0.2;
+  };
+  for (const el of controls.filter((control) => control.matches("button, a, input, select, textarea") && drawn(control))) {
+    const own = shown(el, el.getBoundingClientRect());
+    if (!own) continue;
+    for (const { el: near, text, rect } of boxes) {
+      const over = Math.min(own.right, rect.right) - Math.max(own.left, rect.left);
+      const deep = Math.min(own.bottom, rect.bottom) - Math.max(own.top, rect.top);
+      if (over < 3 || deep < 4 || el.contains(near) || near.contains(el) || near.closest("label")?.contains(el)) continue;
+      // Words of something that floats above the page, such as a bar or a menu, are allowed to be there.
+      const stack = document.elementsFromPoint(Math.max(own.left, rect.left) + over / 2, Math.max(own.top, rect.top) + deep / 2);
+      if (!stack.includes(el) || !stack.includes(near)) continue;
+      const [control, words] = [stack.indexOf(el), stack.indexOf(near)];
+      const between = control < words ? stack.slice(control + 1, words) : stack.slice(words, control);
+      if (between.some(opaque)) continue;
+      report("overlap", `${where(el)} is drawn over "${short(text, 40)}"`);
+    }
+  }
 
   for (const el of controls) {
     const box = el.getBoundingClientRect();
@@ -277,12 +313,14 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     const y = box.top + box.height / 2;
     if (!inFrame(el, x, y)) continue;
     const top = document.elementFromPoint(x, y);
-    if (!hits(el, x, y) && !el.contains(top) && !top?.contains(el)) {
+    // Notices lie over the page for a moment and leave by themselves.
+    if (!hits(el, x, y) && !el.contains(top) && !top?.contains(el) && !top?.closest("[aria-label=Notifications]")) {
       report("covered", `${where(el)} is covered by ${top ? where(top) : "nothing we can see"}`);
     }
     if (touch && !inline(el)) {
-      const wide = box.width >= 39.5 || (hits(el, x - 19, y) && hits(el, x + 19, y));
-      const tall = box.height >= 39.5 || (hits(el, x, y - 19) && hits(el, x, y + 19));
+      const { width, height } = target(el);
+      const wide = width >= 39.5 || (hits(el, x - 19, y) && hits(el, x + 19, y));
+      const tall = height >= 39.5 || (hits(el, x, y - 19) && hits(el, x, y + 19));
       if (!wide || !tall) {
         report("tap-target", `${where(el)} is ${Math.round(box.width)} by ${Math.round(box.height)}px`);
       }
@@ -350,7 +388,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     ["dash", /\u2014|\s\u2013\s/],
     ["exclamation", /[a-z)]!(\s|$)/i],
     ["emoji", /\p{Extended_Pictographic}(?<![\u00a9\u00ae\u2122])/u],
-    ["fluff", /\b(seamless|supercharge|magic|smart|effortless|unlock|leverage|streamline|revolution|cutting-edge|empower|AI|powered by|oops|sorry|whoops)/i],
+    ["fluff", /\b(seamless|supercharge|magic|smart|effortless|unlock|leverage|streamline|revolution|cutting-edge|empower|AI\b|powered by|oops|sorry|whoops)/i],
     ["vocabulary", /\bRFQs?\b(?!-\d)|\bstand-ins?\b|\balternates?\b/i],
   ];
   for (const { el, text } of runs) {

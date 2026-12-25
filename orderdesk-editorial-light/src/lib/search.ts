@@ -116,12 +116,16 @@ function numberScore(number: string, key: string, exact: number): number {
   return key.length > 2 && number.includes(key) ? exact - 400 : 0;
 }
 
+/** "20" begins "20a", and not "200a": a size is not the start of a bigger one. */
+const begins = (known: string, word: string): boolean =>
+  known.startsWith(word) && !(/\d$/.test(word) && /\d/.test(known[word.length] ?? ""));
+
 /** Every word asked for has to be there. Whole words count for more than beginnings. */
 function wordScore(words: string[], among: string[]): number {
   let score = 0;
   for (const word of words) {
     if (among.includes(word)) score += 12;
-    else if (among.some((known) => known.startsWith(word))) score += 5;
+    else if (among.some((known) => begins(known, word))) score += 5;
     else return 0;
   }
   return score;

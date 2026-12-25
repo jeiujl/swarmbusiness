@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { readText } from "@/lib/intake";
-import { nextStepLabel, readinessLabel } from "@/lib/labels";
-import { orderContext, readiness, workingOrder } from "@/lib/order";
+import { orderContext, workingOrder } from "@/lib/order";
 import type { SourceDoc } from "@/lib/types";
 import { runEngine } from "@/lib/engine";
-import { documentRow, orderAnswer } from "@/server/api/answers";
+import { documentRow, orderAnswer, readingAnswer } from "@/server/api/answers";
+import { REQUEST } from "@/server/api/examples";
 import { block, DocumentOnFile, DocumentSummary, id, line, Moment, Order, Reading } from "@/server/api/schemas";
 import { ORDER_STATUSES } from "@/server/domain";
 import { json, MB, oneOf, upload } from "@/server/http/body";
@@ -27,7 +27,6 @@ const WrittenRequest = z
   .strictObject({
     text: block(MOST_CHARACTERS).meta({
       description: "The message, line breaks and all. Headers at the top of a pasted email are recognized.",
-      example: "Need for Monday:\n25 QO120\n4 rolls thhn 12 str blk\n10 ea 3/4 pvc ball valve, no subs",
     }),
     subject: line(400).optional(),
     from: z
@@ -65,7 +64,7 @@ export const parse = operation({
     "Text in, priced order out: what the engine found, item by item, with stock, substitutes and margins from your own catalog. Nothing is kept. Use it to try the engine, or from a program that keeps its own orders.",
   access: "read",
   cost: 2,
-  body: json(WrittenRequest),
+  body: json(WrittenRequest, { example: REQUEST }),
   reply: { status: 200, description: "What the order would look like", schema: Reading },
   problems: ["document-unreadable"],
   run: async ({ body, now, desk }) => {
@@ -85,17 +84,7 @@ export const parse = operation({
     );
     const customerId = body.customerId === undefined ? result.header.customerId : body.customerId;
     const order = workingOrder(result, {}, orderContext(result, document.receivedAt, rules, customerId, book));
-    const state = readiness(order);
-    return {
-      body: {
-        document,
-        result,
-        order,
-        readiness: state,
-        label: readinessLabel(state),
-        nextStep: nextStepLabel(state, order),
-      },
-    };
+    return { body: readingAnswer(document, result, order, body.customerId !== undefined) };
   },
 });
 
@@ -117,7 +106,7 @@ export const postDocument = operation({
   access: "write",
   cost: 3,
   body: oneOf({
-    text: json(WrittenRequest),
+    text: json(WrittenRequest, { example: REQUEST }),
     file: upload(
       z.strictObject({
         receivedAt: Moment.optional(),

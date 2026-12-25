@@ -45,6 +45,11 @@ export function connect(): Promise<Connection> {
   return ready;
 }
 
+/** Uses a database that is open already instead of the one the settings name. For tests. */
+export function connectTo(connection: Connection): void {
+  shared.orderdeskConnection = { key: keyFor(env()), ready: Promise.resolve(connection) };
+}
+
 export async function disconnect(): Promise<void> {
   const held = shared.orderdeskConnection;
   delete shared.orderdeskConnection;

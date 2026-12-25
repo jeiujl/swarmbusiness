@@ -77,7 +77,7 @@ export const FASTENERS: Sku[] = [
     ["30-076", "wire nut", "WIRE CONNECTOR WIRE-NUT 76B RED BX/100", { color: "red" }, 12.8, [81, 64, 47],
       ["red wire nuts", "red wirenuts"], {
         ...boxOf(100),
-        subs: [["IDL-30-452", "upgrade", "Wings for an easier turn and room for up to four #10. Check the chart on the box for mixed sizes."]],
+        subs: [["IDL-30-452", "equivalent", "Wings for an easier turn and room for up to four #10. Check the chart on the box for mixed sizes."]],
       }],
     ["30-452", "wire nut", "WIRE CONNECTOR WING-NUT 452 RED BX/100", { color: "red" }, 14.2, [67, 49, 38],
       ["red wing nuts", "red winged wire nuts"], boxOf(100)],

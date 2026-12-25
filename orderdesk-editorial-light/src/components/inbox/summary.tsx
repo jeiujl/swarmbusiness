@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
-import { Skeleton } from "@/components/ui";
 import { duration, isoDay, money, plural } from "@/lib/format";
 import type { InboxRow } from "@/lib/inbox";
 import { workload, type FilterContext, type InboxFilters } from "@/lib/inbox-filters";
-import type { Quote } from "@/lib/types";
 import { TOUR } from "@/lib/tour";
+import type { Quote } from "@/lib/types";
+import { Unread } from "./words";
 
 /** Orders to look back on for how long one takes. */
 const PACE_OVER = 20;
@@ -44,8 +44,15 @@ export function Summary({
         <Sentences rows={rows} ctx={ctx} quotes={quotes} onShow={onShow} />
       ) : (
         <>
-          <Skeleton className="mt-1.5 h-5 w-72" />
-          <Skeleton className="mt-3 h-4 w-full max-w-md" />
+          <span className="block text-heading font-medium">
+            <Unread>12 requests to do, 3 needed today.</Unread>
+          </span>
+          <span className="mt-1 block">
+            <Unread>
+              6 are ready to approve as they stand, 5 have fixes to accept and 4 have lines only you can settle. 2 more
+              wait on a manager. About 14 minutes of work at the pace of the last 20 orders.
+            </Unread>
+          </span>
           <span className="sr-only">Reading the requests</span>
         </>
       )}
@@ -80,7 +87,12 @@ function Sentences({
   const requests = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   const parts = [
-    ready > 0 && <>{show(requests(ready, "is ready", "are ready"), { needs: "ready" })} to approve as they stand</>,
+    ready > 0 && (
+      <>
+        {show(requests(ready, "is ready", "are ready"), { needs: "ready" })} to approve as{" "}
+        {ready === 1 ? "it stands" : "they stand"}
+      </>
+    ),
     fixes > 0 && <>{show(requests(fixes, "has fixes", "have fixes"), { needs: "fixes" })} to accept</>,
     look > 0 && <>{show(requests(look, "has lines", "have lines"), { needs: "look" })} only you can settle</>,
     empty > 0 && show(requests(empty, "has no parts in it", "have no parts in them"), { needs: "empty" }),

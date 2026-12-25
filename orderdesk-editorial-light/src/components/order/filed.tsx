@@ -1,22 +1,40 @@
 "use client";
 
 import clsx from "clsx";
-import { CircleCheck, FileDown, Sheet } from "lucide-react";
+import { CircleCheck, CircleX, Clock3, FileDown, Sheet, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Button, LinkButton } from "@/components/ui";
 import { duration, money, percent, plural } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
+import { quoteStatus } from "@/lib/quotes";
 import { useDesk, useMe, useQuote, type OpenOrder } from "@/lib/store";
-import type { Quote } from "@/lib/types";
+import type { Person, Quote, QuoteStatus } from "@/lib/types";
 import { GUTTER } from "./issue-frame";
+
+/** What has become of the quote, the way the headline says it. */
+const STANDING: Record<QuoteStatus, { is: string; icon: LucideIcon; mark: string }> = {
+  open: { is: "is ready", icon: CircleCheck, mark: "text-good" },
+  sent: { is: "was sent", icon: CircleCheck, mark: "text-good" },
+  won: { is: "was won", icon: CircleCheck, mark: "text-good" },
+  lost: { is: "was lost", icon: CircleX, mark: "text-ink-3" },
+  expired: { is: "has expired", icon: Clock3, mark: "text-ink-3" },
+};
 
 const firstName = (name: string) => name.split(" ")[0];
 
-/** "Held 2 prices, which kept $62.40." Only what happened. */
+/** "Holding 2 prices kept $62.40." Only what happened. */
 function keptOn({ lines, totals }: Quote): string | null {
   const held = lines.filter((line) => line.recovered > 0).length;
   if (held === 0) return null;
   return `Holding ${plural(held, "price")} kept ${money(totals.recovered)}.`;
+}
+
+/** Whose time it took, and how much. Nothing when it took none worth naming. */
+function timeOf({ approval }: Quote, me: Person): string | null {
+  if (approval.seconds < 2) return null;
+  const whose = approval.by === me.name ? "your" : `${firstName(approval.by)}'s`;
+  return `${duration(approval.seconds)} of ${whose} time`;
 }
 
 type Download = "pdf" | "erp";
@@ -43,16 +61,21 @@ function Downloads({ quote }: { quote: Quote }) {
 
 /** Takes the place of the approve button once the quote is filed: what it came to, and what to do with it. */
 export function Filed({ open }: { open: OpenOrder }) {
-  const { doc, work } = open;
+  const { doc, work, order } = open;
   const quote = useQuote(work.quoteId);
   const me = useMe();
+  const now = useNow();
   const goTo = useGoTo();
   const { nextToDo } = useNeighbours(doc.id);
-  if (!quote) return null;
+  if (!quote || !now) return null;
 
-  const { totals, approval, customer } = quote;
-  const whose = approval.by === me.name ? "your" : `${firstName(approval.by)}'s`;
-  const kept = keptOn(quote);
+  const { totals, customer } = quote;
+  const status = quoteStatus(quote, now);
+  const { is, icon: Icon, mark } = STANDING[status];
+  // A price held on an order that went elsewhere kept nothing.
+  const kept = status === "lost" || status === "expired" ? null : keptOn(quote);
+  const toSource = order.lines.filter((line) => !line.sku && !line.removed).length;
+  const lines = plural(quote.lines.length, "line") + (toSource > 0 ? ` and ${toSource} to source` : "");
 
   return (
     <section
@@ -60,13 +83,13 @@ export function Filed({ open }: { open: OpenOrder }) {
       className={clsx("animate-settle border-t border-line bg-paper pt-4 pb-4", GUTTER)}
     >
       <div className="flex gap-3">
-        <CircleCheck aria-hidden="true" className="mt-1 size-5 shrink-0 text-good" />
+        <Icon aria-hidden="true" className={clsx("mt-1 size-5 shrink-0", mark)} />
         <div className="min-w-0">
           <h2 className="text-title font-semibold text-balance proportional-nums">
-            {quote.id} is ready, {money(totals.total)}
+            {quote.id} {is}, {money(totals.total)}
           </h2>
           <p className="mt-0.5 text-pretty text-ink-2">
-            {customer.name}, {plural(quote.lines.length, "line")}, {duration(approval.seconds)} of {whose} time.{" "}
+            {[customer.name, lines, timeOf(quote, me)].filter(Boolean).join(", ")}.{" "}
             {percent(totals.marginPct)} margin.{" "}
             {kept ? <span className="font-medium text-good">{kept}</span> : null}
           </p>

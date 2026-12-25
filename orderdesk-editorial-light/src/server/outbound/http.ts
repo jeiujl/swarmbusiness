@@ -107,3 +107,10 @@ export const quoted = (text: string, max = 300): string =>
     .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
     .trim()
     .slice(0, max);
+
+/** To put behind a sentence of ours: " It said: The domain is not verified." */
+export function itSaid(words: string): string {
+  const text = quoted(words);
+  if (!text) return "";
+  return ` It said: ${text}${/[.!?]$/.test(text) ? "" : "."}`;
+}

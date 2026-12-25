@@ -1,0 +1,254 @@
+import type { TextRow } from "@/lib/engine/rows";
+import { APART, type Atom } from "@/lib/engine/text";
+import type { Span } from "@/lib/types";
+
+/** Finds tables, however they are drawn: tabs, pipes, commas or columns lined up with spaces. */
+
+export type Role = "qty" | "unit" | "part" | "item" | "price" | "note" | "skip";
+
+export interface Cell extends Span {
+  /** Atoms in the cell. */
+  from: number;
+  to: number;
+  role: Role;
+}
+
+export interface TableRow {
+  row: TextRow;
+  cells: Cell[];
+}
+
+export interface Table {
+  header: TextRow | null;
+  rows: TableRow[];
+}
+
+export type Block = { table: Table } | { rows: TextRow[] };
+
+const HEADINGS: Record<Role, string> = {
+  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs",
+  unit: "uom,u/m,um,unit,units,unit of measure,unit of meas,u of m,unidad",
+  part: "part,part #,part no,part no.,part num,part number,part numbers,p/n,pn,item #,item no,item no.,item number,catalog,catalog #,catalog no,catalog no.,catalog number,cat,cat #,cat no,cat no.,cat. no.,model,model #,model no,model number,mfr #,mfg #,mfr part,mfg part,mfr part #,mfg part #,mfr part no,mfg part no,mfr p/n,mfg p/n,sku,sku #,stock #,stock no,item code,vendor part,vendor part #,numero de parte,no. de parte,parte",
+  item: "description,desc,item,items,item description,product,product description,material,materials,material description,details,descripcion,articulo,size,color,type,mfr,mfg,manufacturer,brand,make,marca,spec,name",
+  price: "price,unit price,unit cost,cost,target,target price,your price,price ea,price each,price/ea,net price,net,each,ea price,precio,$ ea,$/ea,bid price",
+  note: "note,notes,remarks,comment,comments,location,where used,area,tag,tags,equipment,unit tag,use,for",
+  skip: "ext,ext.,ext price,extended,extended price,extension,total,total price,amount,line total,importe,line,ln,line #,line no,line no.,#,no,no.,pos,seq,lead time,avail,availability,stock,on hand,date,need by,required,req'd by,date req,date needed,status,weight,upc,lead,page,cost code",
+};
+const ROLE_OF = new Map(Object.entries(HEADINGS).flatMap(([role, names]) => names.split(",").map((name) => [name, role as Role] as const)));
+
+const roleNamed = (text: string): Role | null => {
+  const name = text.replace(/["*_:()]/g, " ").replace(/ {2,}/g, " ").trim();
+  return ROLE_OF.get(name) ?? ROLE_OF.get(name.replace(/\.$/, "")) ?? null;
+};
+
+type Mark = "\t" | "|" | "," | ";";
+
+/** Cells between marks. Commas inside quotes do not count. */
+function between(text: string, { start, end }: Span, mark: Mark): Span[] {
+  const cells: Span[] = [];
+  let from = start;
+  let quoted = false;
+  for (let i = start; i < end; i++) {
+    const ch = text[i];
+    if (ch === '"' && mark !== "|" && (quoted || i === from)) quoted = !quoted || text[i + 1] === '"';
+    else if (ch === mark && !quoted) {
+      cells.push({ start: from, end: i });
+      from = i + 1;
+    }
+  }
+  cells.push({ start: from, end });
+  // "| 12 | QO120 |" has nothing before its first pipe or after its last.
+  const blank = (cell: Span | undefined) => cell !== undefined && text.slice(cell.start, cell.end).trim() === "";
+  if (mark === "|" && cells.length > 2) {
+    if (blank(cells[0])) cells.shift();
+    if (blank(cells.at(-1))) cells.pop();
+  }
+  return cells;
+}
+
+/** Runs of atoms with wide gaps between them. */
+function lined(atoms: Atom[], row: TextRow): Span[] {
+  const cells: Span[] = [];
+  for (let at = row.from; at < row.to; at++) {
+    const last = cells.at(-1);
+    if (last && atoms[at].gap < APART) last.end = atoms[at].end;
+    else cells.push({ start: atoms[at].start, end: atoms[at].end });
+  }
+  return cells;
+}
+
+export class TableFinder {
+  constructor(
+    private readonly text: string,
+    private readonly atoms: Atom[],
+  ) {}
+
+  /** Splits rows into tables and everything else, in order. */
+  blocks(rows: TextRow[]): Block[] {
+    const blocks: Block[] = [];
+    let loose: TextRow[] = [];
+    for (let i = 0; i < rows.length; ) {
+      const found = this.tableAt(rows, i);
+      if (!found) {
+        loose.push(rows[i++]);
+        continue;
+      }
+      if (loose.length > 0) blocks.push({ rows: loose });
+      loose = [];
+      blocks.push({ table: found.table });
+      i += found.rows;
+    }
+    if (loose.length > 0) blocks.push({ rows: loose });
+    return blocks;
+  }
+
+  private split(row: TextRow, mark: Mark | null): Span[] {
+    return mark ? between(this.text, row, mark) : lined(this.atoms, row);
+  }
+
+  private words = (cell: Span) => this.text.slice(cell.start, cell.end).trim();
+
+  private tableAt(rows: TextRow[], i: number): { table: Table; rows: number } | null {
+    for (const mark of ["\t", "|", ",", ";", null] as const) {
+      if (mark && !rows[i].text.includes(mark)) continue;
+      const cells = this.split(rows[i], mark);
+      if (cells.length < 2 && !(mark === null && rows[i].to - rows[i].from > 1)) continue;
+      const headed = this.headed(rows, i, mark, cells) ?? this.headedTightly(rows, i, mark);
+      if (headed) return headed;
+      const bare = this.unheaded(rows, i, mark, cells.length);
+      if (bare) return bare;
+    }
+    return null;
+  }
+
+  /** The roles of a header row, or null when it is none. */
+  private roles(cells: Span[]): (Role | null)[] | null {
+    const roles = cells.map((cell) => roleNamed(this.words(cell)));
+    const known = roles.filter((role) => role !== null);
+    const useful = new Set(known);
+    const names = useful.has("part") || useful.has("item");
+    return known.length >= 2 && known.length * 3 >= cells.filter((cell) => this.words(cell)).length * 2 && names && useful.has("qty") ? roles : null;
+  }
+
+  private headed(rows: TextRow[], i: number, mark: Mark | null, cells: Span[]) {
+    const roles = this.roles(cells);
+    return roles ? this.body(rows, i, mark, cells, roles) : null;
+  }
+
+  /** "QTY PART DESCRIPTION" with single spaces, over columns that are lined up. */
+  private headedTightly(rows: TextRow[], i: number, mark: Mark | null) {
+    if (mark !== null || rows[i].to - rows[i].from > 9) return null;
+    const cells: Span[] = [];
+    for (let at = rows[i].from; at < rows[i].to; ) {
+      let next = at + 1;
+      for (let to = Math.min(rows[i].to, at + 3); to > at; to--) {
+        if (roleNamed(this.text.slice(this.atoms[at].start, this.atoms[to - 1].end))) {
+          next = to;
+          break;
+        }
+      }
+      cells.push({ start: this.atoms[at].start, end: this.atoms[next - 1].end });
+      at = next;
+    }
+    const roles = this.roles(cells);
+    return roles?.every((role) => role !== null) ? this.body(rows, i, null, cells, roles) : null;
+  }
+
+  private body(rows: TextRow[], i: number, mark: Mark | null, header: Span[], named: (Role | null)[]): { table: Table; rows: number } | null {
+    const origin = rows[i].start - rows[i].indent;
+    const columns = header.map((cell, c) => ({ start: cell.start - origin, end: cell.end - origin, role: named[c] ?? ("item" as Role) }));
+    const taken: TableRow[] = [];
+    let j = i + 1;
+    let widowed = 0;
+    for (; j < rows.length; j++) {
+      const row = rows[j];
+      // Rules drawn under the header.
+      if (/^[-=_+|\s:]{3,}$/.test(row.text)) continue;
+      if (this.roles(this.split(row, mark))) continue;
+      const cells = this.split(row, mark);
+      // A sentence under the table ends it.
+      if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t"))) {
+        widowed++;
+        break;
+      }
+      taken.push({ row, cells: mark ? this.byOrder(cells, columns) : this.byPlace(cells, columns, row) });
+    }
+    if (taken.length === 0) return null;
+    this.demote(taken);
+    return { table: { header: rows[i], rows: taken }, rows: j - i - (widowed > 0 ? 0 : 0) };
+  }
+
+  private cell(span: Span, role: Role): Cell {
+    let from = this.atomAt(span.start);
+    const to = this.atomAt(span.end);
+    // The quotes a spreadsheet puts around a cell are not inch marks.
+    if (from < to && this.atoms[from].text === '"' && this.atoms[from].start === span.start + (this.text.slice(span.start, span.end).search(/\S/) || 0)) from++;
+    return { ...span, from, to, role };
+  }
+
+  /** Index of the first atom that starts at or after a position. */
+  private atomAt(position: number): number {
+    let low = 0;
+    let high = this.atoms.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.atoms[middle].start < position) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  private byOrder(cells: Span[], columns: { role: Role }[]): Cell[] {
+    return cells.map((cell, c) => this.cell(cell, columns[c]?.role ?? "note")).filter((cell) => cell.to > cell.from);
+  }
+
+  /** Puts a cell under the heading it stands below, or the nearest one. */
+  private byPlace(cells: Span[], columns: { start: number; end: number; role: Role }[], row: TextRow): Cell[] {
+    const origin = row.start - row.indent;
+    return cells.map((cell) => {
+      const [start, end] = [cell.start - origin, cell.end - origin];
+      const apart = (c: { start: number; end: number }) => Math.max(c.start - end, start - c.end, 0) + Math.abs(c.start - start) / 100;
+      const column = columns.reduce((a, b) => (apart(b) < apart(a) ? b : a));
+      return this.cell(cell, column.role);
+    });
+  }
+
+  /** A column headed ITEM that counts 1, 2, 3 is a line number. */
+  private demote(rows: TableRow[]) {
+    const counting = rows.length > 1 && rows.every(({ cells }, i) => cells[0] && Number(this.words(cells[0]).replace(/[.)]$/, "")) === i + 1);
+    if (!counting || rows.every(({ cells }) => cells.filter((cell) => cell.role === "qty").length === 0)) return;
+    if (rows.every(({ cells }) => cells.some((cell, c) => c > 0 && cell.role === "qty"))) for (const { cells } of rows) cells[0].role = "skip";
+  }
+
+  /** Rows of three or more cells with one column of plain numbers, and no header to say so. */
+  private unheaded(rows: TextRow[], i: number, mark: Mark | null, width: number): { table: Table; rows: number } | null {
+    if (mark === null || width < (mark === "," ? 3 : 2)) return null;
+    let j = i;
+    const split: Span[][] = [];
+    while (j < rows.length && rows[j].text.includes(mark)) {
+      const cells = this.split(rows[j], mark);
+      if (cells.length !== width) break;
+      split.push(cells);
+      j++;
+    }
+    if (split.length < (mark === "," ? 3 : 2)) return null;
+    const share = (c: number, pattern: RegExp) => split.filter((cells) => pattern.test(this.words(cells[c]))).length / split.length;
+    const columns = split[0].map((_, c) => {
+      const isCounting = split.length > 2 && split.every((cells, r) => Number(this.words(cells[c]).replace(/[.)]$/, "")) === r + 1);
+      const role: Role =
+        isCounting && c === 0 ? "skip"
+        : share(c, /^\$ ?[\d,.]{1,12}$|^\d{1,6}\.\d{2}$/) > 0.7 ? "price"
+        : share(c, /^\(?\d{1,5}\)?(?: ?(?:ea|each|pcs?|ft|rolls?|rl|bx|box(?:es)?|cs|cases?|sticks?))?$/) > 0.7 ? "qty"
+        : share(c, /^(?:ea|each|pcs?|ft|rolls?|rl|bx|box|cs|case|pk|cyl)$/) > 0.7 ? "unit"
+        : "item";
+      return { role };
+    });
+    // One count at most. A second column of numbers is a price or a total.
+    const counts = columns.filter((column) => column.role === "qty");
+    if (counts.length === 0) return null;
+    for (const extra of counts.slice(1)) extra.role = "skip";
+    const prices = columns.filter((column) => column.role === "price");
+    for (const extra of prices.slice(1)) extra.role = "skip";
+    return { table: { header: null, rows: split.map((cells, r) => ({ row: rows[i + r], cells: this.byOrder(cells, columns) })) }, rows: split.length };
+  }
+}

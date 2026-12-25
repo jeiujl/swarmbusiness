@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ItemName } from "@/components/order/item-name";
-import { Button, Checkbox, Dialog, Quoted, toast } from "@/components/ui";
+import { announce, Button, Checkbox, Dialog, Quoted } from "@/components/ui";
 import { money, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
 import { useMe } from "@/lib/store";
@@ -77,9 +77,9 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
               <Checkbox
                 checked={ticked.has(id)}
                 onChange={() => toggle(id)}
-                className="items-start!"
+                className="flex! [&>span:last-child]:flex-1"
                 label={
-                  <span className="grid flex-1 grid-cols-2 gap-x-6 gap-y-1 max-sm:grid-cols-1">
+                  <span className="grid grid-cols-[2fr_3fr] gap-x-6 gap-y-1 max-sm:grid-cols-1">
                     <span className="min-w-0">
                       <Quoted className="block truncate text-ink!">{wordsOf(question)}</Quoted>
                       <span className="block truncate text-small text-ink-3">
@@ -113,9 +113,9 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
           variant="primary"
           disabled={taken.length === 0}
           onClick={() => {
-            const undo = acceptAll(taken);
+            acceptAll(taken);
             onClose();
-            toast({ title: `${plural(taken.length, "question")} answered`, action: { label: "Undo", run: undo } });
+            announce(`${plural(taken.length, "question")} answered`);
           }}
         >
           Accept {taken.length}

@@ -61,7 +61,7 @@ function EditableFigure({
       onClick={onEdit}
       className={clsx(
         "relative -mr-1.5 rounded-tag px-1.5 py-px text-right outline -outline-offset-1 outline-transparent transition-[outline-color]",
-        "group-hover/row:outline-line-2 hover:bg-paper hover:outline-edge focus-visible:outline-carbon",
+        "group-hover/row:outline-line-2 hover:bg-paper hover:outline-edge focus-visible:outline-2 focus-visible:outline-carbon",
         "touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5",
         className,
       )}
@@ -71,20 +71,30 @@ function EditableFigure({
   );
 }
 
-/** The line as it was typed. */
-const Written = ({ view }: { view: LineView }) => (
-  <div className="flex min-w-0 [grid-area:words]">
-    <Quoted
-      className={clsx(
-        "-ml-1 min-w-0 truncate rounded-[1px] bg-canary px-1 text-small text-ink group-data-active/row:bg-canary-2",
-        "@max-[37rem]/order:line-clamp-2 @max-[37rem]/order:whitespace-normal",
-        view.line.removed && "line-through decoration-ink-2",
-      )}
-    >
-      {asWritten(view.read)}
-    </Quoted>
-  </div>
-);
+/** A narrow pane gives these a row with the buttons, which are taller. */
+const FIGURE = "@max-[37rem]/order:self-center";
+
+/** More letters than this may not fit beside the figures. */
+const FITS = 24;
+
+/** The line as it was typed. All of it lights up in the document. */
+function Written({ view }: { view: LineView }) {
+  const words = asWritten(view.read);
+  return (
+    <div className="flex min-w-0 [grid-area:words]">
+      <Quoted
+        title={words.length > FITS ? words : undefined}
+        className={clsx(
+          "-ml-1 min-w-0 truncate rounded-[1px] bg-canary px-1 text-small text-ink group-data-active/row:bg-canary-2",
+          "@max-[42rem]/order:line-clamp-2 @max-[42rem]/order:whitespace-normal",
+          view.line.removed && "line-through decoration-ink-2",
+        )}
+      >
+        {words}
+      </Quoted>
+    </div>
+  );
+}
 
 const Actions = ({ view, tabIndex }: { view: LineView; tabIndex?: number }) => {
   const { n, line } = view;
@@ -176,7 +186,7 @@ export const LineRow = memo(function LineRow({
       <div className={clsx("line-grid py-2", GUTTER)}>
         <span className="text-right text-small text-ink-3 [grid-area:no]">{n}</span>
         {matched && sku ? (
-          <span className="flex justify-end [grid-area:sure]">
+          <span className="flex items-baseline justify-end [grid-area:sure]">
             <MatchDetails view={view} tabIndex={tabIndex} />
           </span>
         ) : null}
@@ -203,7 +213,7 @@ export const LineRow = memo(function LineRow({
             onEdit={() => editLine(line.id, "qty")}
             locked={locked || line.removed || !sku}
             tabIndex={tabIndex}
-            className="[grid-area:qty] whitespace-nowrap"
+            className={clsx("whitespace-nowrap [grid-area:qty]", FIGURE)}
           >
             <Land value={line.qty} turn={turn}>
               {count(line.qty)}
@@ -212,7 +222,7 @@ export const LineRow = memo(function LineRow({
           </EditableFigure>
         ) : null}
 
-        <span className="text-small whitespace-nowrap [grid-area:stock]">
+        <span className={clsx("text-small whitespace-nowrap [grid-area:stock]", FIGURE)}>
           {checked && !line.removed ? (
             <Land value={sku?.id ?? "none"} turn={turn}>
               <StockFigure line={line} />
@@ -227,7 +237,7 @@ export const LineRow = memo(function LineRow({
               onEdit={() => editLine(line.id, "price")}
               locked={locked}
               tabIndex={tabIndex}
-              className="[grid-area:price]"
+              className={clsx("[grid-area:price]", FIGURE)}
             >
               <Land value={line.unitPrice} turn={turn}>
                 {money(line.unitPrice)}
@@ -249,7 +259,7 @@ export const LineRow = memo(function LineRow({
           <span className="text-right text-small whitespace-nowrap text-ink-2 [grid-area:amount]">Left off</span>
         ) : null}
 
-        <div className="flex justify-end gap-1 [grid-area:actions]">
+        <div className="flex justify-end gap-1 self-center [grid-area:actions]">
           {locked ? (
             line.removed || !sku ? null : (
               <Check role="img" aria-label="Accepted" strokeWidth={2.5} className="size-4 self-center text-good" />
@@ -261,8 +271,8 @@ export const LineRow = memo(function LineRow({
       </div>
 
       {active ? (
-        <div className={clsx("pb-2.5 lg:hidden", GUTTER)}>
-          <Button size="sm" onClick={() => turnTo("document", line.id)}>
+        <div className={clsx("line-indent pb-2.5 lg:hidden", GUTTER)}>
+          <Button size="sm" className="col-start-2 justify-self-start" onClick={() => turnTo("document", line.id)}>
             Show in document
           </Button>
         </div>

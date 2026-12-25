@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import type { FieldId, RoiInputs } from "@/lib/roi";
 import { FIELD_IDS, type FromLink } from "@/lib/roi-fields";
 import { measureDesk, type DeskMeasure } from "@/lib/roi-measure";
@@ -35,12 +35,15 @@ const EMPTY: Saved = { start: "regional", edits: {}, company: "", hoursToday: HO
 
 const saved = ({ start, edits, company, hoursToday }: Saved): Saved => ({ start, edits, company, hoursToday });
 
+/** Pages are prerendered where there is no window. */
+const nowhere: StateStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+
 export const useCalculator = create<Calculator>()(
   persist((): Calculator => ({ ...EMPTY, before: null }), {
     name: "orderdesk-pro-roi",
     version: 1,
-    // Undefined on the server and where storage is blocked: the calculator then works from memory.
-    storage: createJSONStorage(() => window.localStorage),
+    // Undefined where the browser blocks storage: the calculator then works from memory.
+    storage: createJSONStorage(() => (typeof window === "undefined" ? nowhere : window.localStorage)),
     partialize: saved,
   }),
 );

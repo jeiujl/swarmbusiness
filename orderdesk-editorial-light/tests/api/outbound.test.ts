@@ -1,0 +1,295 @@
+import { createHmac } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { erpDeliveries } from "@/server/db/schema";
+import { fromAddress } from "@/server/services/email";
+import { WAITS } from "@/server/services/erp";
+import { BRAND, HARLAN, REP } from "./support/book";
+import {
+  expectProblem,
+  nobody,
+  openShop,
+  quoteFor,
+  setEnv,
+  startServer,
+  type Client,
+  type PageBody,
+  type QuoteBody,
+  type TestServer,
+} from "./support/server";
+import { startStub, type Said, type Stub } from "./support/stub";
+
+/** Mail and ERP, played by a server in this process. */
+
+const ERP_SECRET = "a-secret-for-the-erp-stub";
+const CRON_SECRET = "a-secret-for-the-scheduler";
+
+let server: TestServer;
+let mail: Stub;
+let erp: Stub;
+let api: Client;
+
+beforeAll(async () => {
+  [mail, erp] = await Promise.all([startStub(), startStub()]);
+  server = await startServer({
+    RESEND_API_URL: mail.url,
+    RESEND_API_KEY: "re_stub",
+    QUOTE_FROM_EMAIL: "quotes@rockriver.example",
+    ERP_WEBHOOK_URL: `${erp.url}/orders?company=07`,
+    ERP_WEBHOOK_SECRET: ERP_SECRET,
+    CRON_SECRET,
+  });
+  ({ api } = await openShop(server.db));
+});
+afterAll(async () => {
+  await server.close();
+  await Promise.all([mail.close(), erp.close()]);
+});
+beforeEach(() => {
+  mail.heard.length = 0;
+  erp.heard.length = 0;
+  mail.say(() => ({ body: { id: "4f7a" } }));
+  erp.say(() => ({ body: { reference: "SO-88120" } }));
+});
+
+/** Says one thing after another, and the last one from then on. */
+const inTurn = (...answers: Said[]) => {
+  let at = 0;
+  return () => answers[Math.min(at++, answers.length - 1)];
+};
+
+const to = ["nell@harlanmech.example"];
+
+describe("sending a quote", () => {
+  it("mails the PDF from the company's own address and notes it on the quote", async () => {
+    const { quote } = await quoteFor(api.for(REP.id), "12 QO120", { from: { name: "Nell Harlan", email: to[0] } });
+    const { status, body } = await api.for(REP.id).post<QuoteBody>(`/quotes/${quote.id}/send`, {
+      to,
+      cc: ["shop@harlanmech.example"],
+      message: "Nell,\nhere it is. <b>Friday</b> works.",
+    });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      status: "sent",
+      quote: { events: [{ kind: "approved" }, { kind: "sent", by: REP.name }] },
+      emails: [{ revision: 1, status: "sent", to: [...to, "shop@harlanmech.example"], sentBy: REP.name }],
+    });
+
+    expect(mail.heard).toHaveLength(1);
+    const [{ method, path, headers, body: raw }] = mail.heard;
+    expect([method, path, headers.authorization]).toEqual(["POST", "/emails", "Bearer re_stub"]);
+    expect(headers["idempotency-key"]).toMatch(/^quote\/eml_/);
+    const sent = JSON.parse(raw);
+    expect(sent).toMatchObject({
+      from: `"${BRAND.name}" <quotes@rockriver.example>`,
+      to,
+      cc: ["shop@harlanmech.example"],
+      reply_to: BRAND.email,
+    });
+    expect(sent.subject).toContain(quote.id);
+    expect(sent.text).toContain("Friday");
+    // What a rep types is text, wherever it ends up.
+    expect(sent.html).toContain("&lt;b&gt;Friday&lt;/b&gt;");
+    expect(sent.attachments).toHaveLength(1);
+    expect(sent.attachments[0].filename).toMatch(/^Q-\d+ .*\.pdf$/);
+    expect(Buffer.from(sent.attachments[0].content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("tries again when the service is busy, under the same key", async () => {
+    mail.say(inTurn({ status: 429, headers: { "Retry-After": "0.05" } }, { status: 500 }, { body: { id: "x" } }));
+    const { quote } = await quoteFor(api);
+    const answer = await api.post(`/quotes/${quote.id}/send`, { to });
+    expect(answer.status).toBe(200);
+    expect(mail.heard).toHaveLength(3);
+    expect(new Set(mail.heard.map((one) => one.headers["idempotency-key"])).size).toBe(1);
+    expect(new Set(mail.heard.map((one) => one.body)).size).toBe(1);
+  });
+
+  it("does not repeat what was refused, and leaves the quote unsent", async () => {
+    mail.say(() => ({ status: 403, body: { name: "validation_error", message: "The rockriver.example domain is not verified." } }));
+    const { quote } = await quoteFor(api);
+    const refused = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }), 502, "service-refused");
+    expect(refused.detail).toContain("domain is not verified");
+    expect(refused).toMatchObject({ serviceStatus: 403 });
+    expect(mail.heard).toHaveLength(1);
+    const { body } = await api.get<QuoteBody>(`/quotes/${quote.id}`);
+    expect(body).toMatchObject({ status: "open", emails: [{ status: "failed", sentAt: null }] });
+    expect(body.quote.events!.map((event) => event.kind)).toEqual(["approved"]);
+
+    mail.say(() => ({ body: { id: "y" } }));
+    expect((await api.post(`/quotes/${quote.id}/send`, { to })).status).toBe(200);
+  });
+
+  it("sends one message for one Idempotency-Key, even when the first answer got lost", async () => {
+    const { quote } = await quoteFor(api);
+    const key = { "Idempotency-Key": "send-1" };
+    mail.say(() => ({ hangUp: true }));
+    expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }, key), 504, "service-unreachable");
+    const first = mail.heard[0].headers["idempotency-key"];
+    mail.say(() => ({ body: { id: "z" } }));
+    const sent = await api.post(`/quotes/${quote.id}/send`, { to }, key);
+    expect(sent.status).toBe(200);
+    // The service sees the key it may already have sent the message for.
+    expect(mail.heard.at(-1)!.headers["idempotency-key"]).toBe(first);
+    const calls = mail.heard.length;
+    const again = await api.post(`/quotes/${quote.id}/send`, { to }, key);
+    expect(again.headers.get("idempotent-replayed")).toBe("true");
+    expect(mail.heard).toHaveLength(calls);
+  });
+
+  it("refuses the wrong revision, a lost quote and addresses that are none", async () => {
+    const { quote } = await quoteFor(api);
+    const old = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to, revision: 2 }), 409, "quote-revised");
+    expect(old).toMatchObject({ revision: 1 });
+    const wrong = await api.post(`/quotes/${quote.id}/send`, { to: ["nell"], subject: "a\nBcc: x@y.example" });
+    expect(expectProblem(wrong, 422, "validation-failed").errors!.map((e) => e.path).sort()).toEqual(["subject", "to[0]"]);
+    await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+    expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }), 409, "quote-lost");
+    expect(mail.heard).toHaveLength(0);
+  });
+
+  it("puts the company's name in front of a bare address only", () => {
+    expect(fromAddress("q@x.example", { name: 'Bob "Doc" Supply' })).toBe('"Bob \\"Doc\\" Supply" <q@x.example>');
+    expect(fromAddress("Quotes <q@x.example>", BRAND)).toBe("Quotes <q@x.example>");
+  });
+});
+
+describe("releasing a quote to the ERP", () => {
+  const release = (id: string, more?: object) => api.post<QuoteBody>(`/quotes/${id}/release`, more);
+
+  it("posts the quote, signed, and keeps the ERP's own number", async () => {
+    const { quote } = await quoteFor(api.for(REP.id));
+    const { status, body } = await release(quote.id);
+    expect(status).toBe(200);
+    expect(body.quote.events!.at(-1)).toMatchObject({ kind: "released", note: "ERP reference SO-88120" });
+    expect(body.erp).toMatchObject({ status: "delivered", attempts: 1, reference: "SO-88120", revision: 1 });
+
+    expect(erp.heard).toHaveLength(1);
+    const [{ method, path, headers, body: raw }] = erp.heard;
+    expect([method, path]).toEqual(["POST", "/orders?company=07"]);
+    expect(headers).toMatchObject({ "orderdesk-event": "quote.released", "orderdesk-delivery": body.erp!.id });
+    // Checked the way docs/api.md tells a receiver to.
+    const [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(String(headers["orderdesk-signature"]))!;
+    expect(v1).toBe(createHmac("sha256", ERP_SECRET).update(`${t}.${raw}`).digest("hex"));
+    expect(Math.abs(Date.now() / 1000 - Number(t))).toBeLessThan(5);
+    expect(JSON.parse(raw)).toMatchObject({
+      id: body.erp!.id,
+      event: "quote.released",
+      organization: { name: BRAND.name },
+      quote: { id: quote.id, revision: 1, lines: [{ skuId: "SQD-QO120", qty: 12 }] },
+    });
+  });
+
+  it("does so once, whoever asks again", async () => {
+    const { quote } = await quoteFor(api);
+    const answers = await Promise.all([1, 2, 3].map(() => release(quote.id)));
+    expect(answers.every(({ status }) => status === 200 || status === 202)).toBe(true);
+    const again = await release(quote.id);
+    expect(again.body.erp!.status).toBe("delivered");
+    expect(erp.heard).toHaveLength(1);
+  });
+
+  it("keeps a quote the ERP did not take in, and hands it over later under the same id", async () => {
+    erp.say(() => ({ status: 503 }));
+    const { quote } = await quoteFor(api);
+    const first = await release(quote.id);
+    expect(first.status).toBe(202);
+    expect(first.body).toMatchObject({ status: "open", erp: { status: "pending", attempts: 1, lastStatus: 503 } });
+
+    const run = () => nobody.post<Record<string, number>>("/cron/deliver", undefined, { Authorization: `Bearer ${CRON_SECRET}` });
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 0 }); // Not due yet.
+
+    const due = () => server.db.update(erpDeliveries).set({ nextAttemptAt: new Date(Date.now() - 1000) }).where(sql`status = 'pending'`);
+    await due();
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 1, failed: 0 });
+    erp.say(() => ({ status: 200, body: "OK" }));
+    await due();
+    expect((await run()).body).toEqual({ delivered: 1, waiting: 0, failed: 0 });
+
+    const { body } = await api.get<QuoteBody>(`/quotes/${quote.id}`);
+    expect(body.erp).toMatchObject({ status: "delivered", attempts: 3, reference: null });
+    expect(body.quote.events!.map((event) => event.kind)).toEqual(["approved", "released"]);
+    expect(new Set(erp.heard.map((one) => one.headers["orderdesk-delivery"])).size).toBe(1);
+    expect(new Set(erp.heard.map((one) => one.body)).size).toBe(1);
+  });
+
+  it("waits longer after every try, and then asks for a person", async () => {
+    erp.say(() => ({ hangUp: true }));
+    const { quote } = await quoteFor(api);
+    const { id } = (await release(quote.id)).body.erp!;
+    const row = async () => (await server.db.select().from(erpDeliveries).where(sql`id = ${id}`))[0];
+    const waits: number[] = [];
+    for (;;) {
+      const { status, nextAttemptAt } = await row();
+      if (status !== "pending") break;
+      waits.push(Math.round((nextAttemptAt!.getTime() - Date.now()) / 60_000));
+      await server.db.update(erpDeliveries).set({ nextAttemptAt: new Date(0) }).where(sql`id = ${id}`);
+      await nobody.post("/cron/deliver", undefined, { Authorization: `Bearer ${CRON_SECRET}` });
+    }
+    expect(waits).toEqual(WAITS.map((ms) => ms / 60_000));
+    expect(await row()).toMatchObject({ status: "failed", attempts: WAITS.length + 1, nextAttemptAt: null });
+
+    erp.say(() => ({ body: { reference: 4711 } }));
+    const retried = await release(quote.id);
+    expect(retried.body.erp).toMatchObject({ id, status: "delivered", reference: "4711" });
+  });
+
+  it("does not keep knocking when the ERP says no", async () => {
+    erp.say(() => ({ status: 422, body: { error: "unknown customer" } }));
+    const { quote } = await quoteFor(api);
+    const refused = expectProblem(await release(quote.id), 502, "service-refused");
+    expect(refused).toMatchObject({ serviceStatus: 422, deliveryId: expect.stringMatching(/^dlv_/) });
+    expect(erp.heard).toHaveLength(1);
+    const { body } = await api.get<QuoteBody>(`/quotes/${quote.id}`);
+    expect(body.erp).toMatchObject({ status: "failed", nextAttemptAt: null });
+    expect(body.quote.events).toHaveLength(1);
+  });
+
+  it("does not follow the ERP to another address with a signed order", async () => {
+    erp.say(() => ({ status: 307, headers: { Location: `${mail.url}/elsewhere` } }));
+    const { quote } = await quoteFor(api);
+    expectProblem(await release(quote.id), 502, "service-refused");
+    expect(mail.heard).toHaveLength(0);
+  });
+
+  it("releases a revision as an order of its own", async () => {
+    const { quote } = await quoteFor(api, "2 QO230", { customerId: HARLAN.id });
+    await release(quote.id);
+    const list = await api.get<PageBody<{ orderId: string; quoteId: string | null }>>("/documents?limit=100");
+    const { orderId } = list.body.data.find((row) => row.quoteId === quote.id)!;
+    await api.post(`/orders/${orderId}/revise`);
+    await api.patch(`/orders/${orderId}/lines/L1`, { qty: 5 });
+    await api.post(`/orders/${orderId}/approve`);
+    const second = await release(quote.id, { revision: 2 });
+    expect(second.body.erp).toMatchObject({ revision: 2, status: "delivered" });
+    expect(erp.heard.map((one) => JSON.parse(one.body).quote.revision)).toEqual([1, 2]);
+    expect(erp.heard[0].headers["orderdesk-delivery"]).not.toBe(erp.heard[1].headers["orderdesk-delivery"]);
+  });
+});
+
+describe("what is not connected", () => {
+  it("says so, and names the variables", async () => {
+    setEnv({ RESEND_API_KEY: "", ERP_WEBHOOK_URL: "", ERP_WEBHOOK_SECRET: "", CRON_SECRET: "" });
+    try {
+      const { quote } = await quoteFor(api);
+      const send = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }), 501, "not-configured");
+      expect(send.missing).toEqual(["RESEND_API_KEY"]);
+      const handOver = expectProblem(await api.post(`/quotes/${quote.id}/release`), 501, "not-configured");
+      expect(handOver.missing).toEqual(["ERP_WEBHOOK_URL", "ERP_WEBHOOK_SECRET"]);
+      expect(handOver.detail).toContain("ERP_WEBHOOK_URL and ERP_WEBHOOK_SECRET");
+      expectProblem(await nobody.post("/cron/deliver"), 501, "not-configured");
+      const image = new FormData();
+      image.append("file", new File([new Uint8Array([0xff, 0xd8, 0xff, 0])], "list.jpg"));
+      const read = expectProblem(await api.post("/transcribe", image), 501, "not-configured");
+      expect(read.missing).toEqual(["ANTHROPIC_API_KEY", "ORDERDESK_TRANSCRIBE_MODEL"]);
+      expectProblem(await nobody.post("/inbound/email", {}), 501, "not-configured");
+    } finally {
+      setEnv({
+        RESEND_API_KEY: "re_stub",
+        ERP_WEBHOOK_URL: `${erp.url}/orders?company=07`,
+        ERP_WEBHOOK_SECRET: ERP_SECRET,
+        CRON_SECRET,
+      });
+    }
+  });
+});

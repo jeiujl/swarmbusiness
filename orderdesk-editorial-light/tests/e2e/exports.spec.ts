@@ -1,8 +1,8 @@
 import { ERP_LAYOUTS } from "@/lib/export/erp";
 import { money } from "@/lib/format";
 import { expect, startsWith, test, type Desk } from "./support/app";
-import { csvRows, INTERNAL, pdfText } from "./support/files";
-import { ACCOUNT, emailFrom, PLENTY, priceFor, priceUnderFloor, SHORT, SUBSTITUTE } from "./support/world";
+import { csvRows, INTERNAL, pdfText, withoutStyles } from "./support/files";
+import { ACCOUNT, emailFrom, MANY, PLENTY, priceFor, priceUnderFloor, SHORT, SUBSTITUTE } from "./support/world";
 
 /**
  * What leaves the building. Every file is opened again and read, the way the
@@ -12,12 +12,12 @@ import { ACCOUNT, emailFrom, PLENTY, priceFor, priceUnderFloor, SHORT, SUBSTITUT
 const [ITEM, OTHER] = PLENTY;
 const ASKED = priceUnderFloor(ITEM, 40);
 const HELD = priceFor(ITEM, 40, ACCOUNT, ASKED).recommended;
-const PRINTED = [ITEM.mpn, OTHER.mpn, SUBSTITUTE.mpn, SHORT.mpn, "PO-7731", "Q-10432", ACCOUNT.name];
+const PRINTED = [ITEM.mpn, OTHER.mpn, SUBSTITUTE.mpn, SHORT.mpn, "7731", "Q-10432", ACCOUNT.name];
 
 /** A held price, a substitute and a plain line: everything that must be explained, and everything that must not leak. */
 async function fileQuote(desk: Desk) {
   await desk.paste(
-    emailFrom(ACCOUNT, `40 ${ITEM.mpn} @ ${ASKED.toFixed(2)}\n3 ${SHORT.mpn}\n6 ${OTHER.mpn}\n\nPO-7731`),
+    emailFrom(ACCOUNT, `40 ${ITEM.mpn} @ ${ASKED.toFixed(2)}\n3 ${SHORT.mpn}\n6 ${OTHER.mpn}\n\nPO 7731`),
   );
   await desk.approve();
 }
@@ -46,7 +46,7 @@ test("the HTML file stands on its own and says the same", async ({ desk, page, c
   const total = await totalOnSheet(desk);
   const { name, text } = await desk.save(() => page.getByRole("button", { name: "Download HTML" }).click());
   expect(name).toMatch(/^Q-10432 .*\.html$/);
-  expect(text).not.toMatch(INTERNAL);
+  expect(withoutStyles(text)).not.toMatch(INTERNAL);
   expect(text, "It must not fetch anything").not.toMatch(/(?:src|href)=["']https?:|@import|url\(["']?https?:/i);
 
   const reader = await context.newPage();
@@ -68,7 +68,7 @@ test("Copy for email puts a table and plain text on the clipboard", async ({ des
   expect(copied.html).toMatch(/<table/i);
   for (const version of [copied.html, copied.text]) {
     for (const words of [ITEM.mpn, SUBSTITUTE.mpn, total]) expect(version).toContain(words);
-    expect(version).not.toMatch(INTERNAL);
+    expect(withoutStyles(version)).not.toMatch(INTERNAL);
   }
 });
 
@@ -83,7 +83,7 @@ for (const layout of ERP_LAYOUTS) {
     const lines = rows.filter((row) => row[column("itemId")] !== "FREIGHT");
     expect(lines.map((row) => row[column("itemId")])).toEqual([ITEM.id, SUBSTITUTE.id, OTHER.id]);
     expect(lines.map((row) => Number(row[column("quantity")]))).toEqual([40, 3, 6]);
-    expect(rows.every((row) => row[column("customerPo")] === "PO-7731")).toBe(true);
+    expect(rows.every((row) => row[column("customerPo")] === "7731")).toBe(true);
     expect(Number(lines[0][column("unitPrice")])).toBeCloseTo(HELD, 2);
     if (layout.columns.some((c) => c.field === "extended")) {
       const sum = lines.reduce((total, row) => total + Number(row[column("extended")]), 0);
@@ -140,15 +140,14 @@ test("an email is written, saved as an unsent draft, and has the quote in it and
 });
 
 test("a 38-line quote runs over pages with its totals and page numbers intact", async ({ desk, page }) => {
-  const lines = PLENTY.slice(0, 38);
-  await desk.paste(emailFrom(ACCOUNT, lines.map((sku, i) => `${i + 2} ${sku.mpn}`).join("\n")));
-  await expect(desk.rows).toHaveCount(lines.length);
+  await desk.paste(emailFrom(ACCOUNT, MANY.map((sku, i) => `${i + 2} ${sku.mpn}`).join("\n")));
+  await expect(desk.rows).toHaveCount(38);
   await desk.approve();
   const total = await totalOnSheet(desk);
   const { bytes } = await desk.save(() => page.getByRole("button", { name: "Download PDF" }).click());
   const { text, pages } = await pdfText(bytes);
   expect(pages).toBeGreaterThan(1);
   for (let number = 1; number <= pages; number++) expect(text).toContain(`page ${number} of ${pages}`);
-  for (const sku of lines) expect(text).toContain(sku.mpn);
+  for (const sku of MANY) expect(text).toContain(sku.mpn);
   expect(text).toContain(total.slice(1));
 });

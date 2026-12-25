@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, type Page } from "../support/app";
 import type { Finding } from "./inspect";
-import { audit, settled, unfold, walkFocus, watchShifts } from "./measure";
+import { audit, pressControls, settled, unfold, walkFocus, watchShifts } from "./measure";
 import type { Look } from "./reporter";
 import { SCREENS } from "./screens";
 
@@ -63,6 +63,7 @@ for (const screen of SCREENS) {
       await unfold(page);
       if (page.viewportSize()!.height > size.height) await photograph(page, file);
       findings.push(...(await audit(page, { touch })));
+      if (width === 1440) findings.push(...(await pressControls(page)));
 
       const look: Look = { screen: screen.name, width, findings };
       await writeFile(`${file}.json`, JSON.stringify(look, null, 1));

@@ -1,13 +1,13 @@
 "use client";
 
-import { Button, LinkButton } from "@/components/ui";
+import { Button, KeyHint, LinkButton } from "@/components/ui";
 import { askAbout, editLine } from "@/components/workbench/bench";
 import { money, percent, percentWhole, plural } from "@/lib/format";
 import { useDesk, useMe } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import type { Issue } from "@/lib/types";
 import { holdPrice, withdrawAsk } from "./actions";
-import { IssueFrame, KeyHint } from "./issue-frame";
+import { IssueFrame } from "./issue-frame";
 import { MarginFigure } from "./line-figures";
 import { whatIf, type LineView } from "./line-view";
 
@@ -51,7 +51,9 @@ export function PriceQuestion({ view, issue }: { view: LineView; issue: Issue })
           <span className="truncate text-small font-medium text-good [grid-area:words]">
             Keeps {money(held.extended - line.extended)}
           </span>
-          <span className="text-right font-medium [grid-area:price]">{money(held.unitPrice)}</span>
+          <span className="text-right font-medium [grid-area:price] @max-[37rem]/order:hidden">
+            {money(held.unitPrice)}
+          </span>
           <span className="text-right font-medium [grid-area:amount]">{money(held.extended)}</span>
           <span className="text-right text-small text-ink-2 [grid-area:margin]">
             <MarginFigure line={held} />

@@ -19,6 +19,7 @@ import { PERIODS } from "@/lib/export/period";
 import { count } from "@/lib/format";
 import { QUOTE_STATUS_LABEL } from "@/lib/quotes";
 import type { Quote, QuoteStatus } from "@/lib/types";
+import { AccountFilter } from "./account-filter";
 
 export type ChangeLedger = (next: Partial<LedgerFilters>) => void;
 type Choice = Omit<FilterOption, "count">;
@@ -95,7 +96,7 @@ export function QuotesToolbar({
     };
   }, [quotes, filters, now, accounts]);
 
-  const pick = (key: "account" | "rep" | "branch" | "tier" | "period", label: string, choices: readonly Choice[]) => (
+  const pick = (key: "rep" | "branch" | "tier" | "period", label: string, choices: readonly Choice[]) => (
     <FilterButton
       label={label}
       options={choices.map((choice) => ({ ...choice, count: counts[key][choice.value] }))}
@@ -140,7 +141,11 @@ export function QuotesToolbar({
       </div>
       <div className={clsx(ONE_ROW, "flex items-center gap-1.5 sm:flex-wrap")}>
         {pick("period", "Period", PERIODS)}
-        {pick("account", "Account", accounts)}
+        <AccountFilter
+          accounts={accounts.map(({ value, label }) => ({ value, label, quotes: counts.account[value] }))}
+          value={filters.account}
+          onChange={(account) => change({ account })}
+        />
         {pick("rep", "Rep", REPS)}
         {pick("branch", "Branch", BRANCH_CHOICES)}
         {pick("tier", "Tier", TIER_CHOICES)}

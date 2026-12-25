@@ -13,7 +13,7 @@ import { linesOf } from "./line-view";
 import { NoLines } from "./no-lines";
 import { OrderHeader } from "./order-header";
 import { SourceDialog } from "./source-dialog";
-import { StageStrip } from "./stage-strip";
+import { readIn, StageStrip } from "./stage-strip";
 
 /** Lets things move into place when they appear from now on, but not what is there when the page loads. */
 function useLiveAfterLoad(revealing: boolean) {
@@ -42,15 +42,19 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
   return (
     <div ref={pane} className="@container/order">
       <OrderHeader open={open} revealing={revealing} locked={locked} />
-      <StageStrip reports={open.result.stages} stage={stage} />
+      <StageStrip result={open.result} stage={stage} />
       {lines.length === 0 && !revealing ? <NoLines open={open} /> : null}
       {lines.length > 0 ? (
         <>
           <div
             aria-hidden="true"
+            data-lines-head=""
             className={clsx("line-head sticky top-0 z-1 border-b border-line bg-paper py-1.5 text-small text-ink-3", GUTTER)}
           >
-            <span className="[grid-area:words]">{plural(lines.length, "line")}</span>
+            <span className="[grid-area:words]">
+              {plural(lines.length, "line")}
+              {revealing ? null : `, ${readIn(open.result.ms)}`}
+            </span>
             <span className="text-right [grid-area:qty]">Qty</span>
             <span className="[grid-area:stock]">Stock</span>
             <span className="text-right [grid-area:price]">Price</span>

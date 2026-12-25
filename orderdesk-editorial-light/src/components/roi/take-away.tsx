@@ -47,7 +47,8 @@ async function contentOf(format: Format, roi: Roi, of: BusinessCase): Promise<Bl
   return pdfBlob(<BusinessCasePdf of={of} />);
 }
 
-async function save(format: Format, roi: Roi) {
+/** Makes the file and saves it, and says so. Pitch mode hands the business case over with it. */
+export async function save(format: Format, roi: Roi) {
   try {
     const of = describe(roi, new Date());
     const filename = `${safeFileName(of.company ? `${of.title} ${of.company}` : `${of.title} OrderDesk Pro`)}.${format}`;

@@ -28,6 +28,17 @@ export const PLENTY = CATALOG.filter(
   (sku) => sku.uom === "EA" && sku.stock.RFD >= 100 && !sku.compliance && /^[A-Z]{2,4}\d{3,}$/.test(sku.mpn),
 );
 
+/** Enough different items for an order that runs over pages. All have a part number and are on the shelf. */
+export const MANY = CATALOG.filter(
+  (sku) => sku.uom === "EA" && sku.stock.RFD >= 45 && !sku.compliance && /^(?=.*[A-Z])(?=.*\d)[A-Z\d-]{5,}$/.test(sku.mpn),
+).slice(0, 38);
+
+/** Wire on a 500 ft reel, which vendors price by the thousand feet. */
+export const REEL = must(
+  CATALOG.find((sku) => sku.pack?.unit === "FT" && sku.pack.qty === 500),
+  "wire on a 500 ft reel",
+);
+
 /** Out at every branch, with a substitute on the shelf in Rockford. */
 export const SHORT = must(
   CATALOG.find(
@@ -39,8 +50,8 @@ export const SUBSTITUTE = item(must(SHORT.subs.find((sub) => item(sub.skuId).sto
 
 /** An account in good standing that ships from Rockford and pays tax. */
 export const ACCOUNT: Customer = must(
-  CUSTOMERS.find((c) => c.branch === "RFD" && c.tier === "contract" && !c.flags?.length),
-  "contract account in Rockford without flags",
+  CUSTOMERS.find((c) => c.branch === "RFD" && c.tier === "contract" && !c.taxExempt && !c.flags?.length),
+  "contract account in Rockford that pays tax and has no flags",
 );
 
 /** What this account pays for so many of an item, and where the floor is. */

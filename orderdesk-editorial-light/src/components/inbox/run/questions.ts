@@ -400,15 +400,12 @@ function stockChoices(view: LineView): Choice[] {
 
 /** A price that clears the floor again, and what that keeps. */
 function hold(view: LineView, price: number): Choice {
-  const { floorPrice, floorPct, targetPct } = view.line.price!;
+  const { floorPrice } = view.line.price!;
   const after = whatIf(view, { price, exception: undefined });
   return {
     id: price === floorPrice ? "floor" : "usual",
     label: `Hold at ${money(price)}`,
-    why:
-      price === floorPrice
-        ? `Our floor, ${percent(floorPct)} margin.`
-        : `Our price for this account today, ${percent(targetPct)} margin.`,
+    why: price === floorPrice ? "Our floor for this account." : "Our price for this account today.",
     after,
     keeps: after.extended - view.line.extended,
     act: { do: "decide", change: { price, exception: undefined } },

@@ -55,6 +55,16 @@ export function StandingMark({ row }: { row: InboxRow }) {
   );
 }
 
+/**
+ * Holds the place of a sentence that is still being worked out with one of the
+ * usual length, so it breaks into as many lines at any width.
+ */
+export const Unread = ({ children }: { children: string }) => (
+  <span aria-hidden="true" className="rounded-tag bg-line/80 box-decoration-clone text-transparent select-none">
+    {children}
+  </span>
+);
+
 /** "Today", "Tomorrow", "2 days late", "Fri, Jan 15". Null when they gave no date. */
 export function needLabel(open: OpenOrder, now: Date): { words: string; late: boolean } | null {
   const days = daysLeft(open, now);

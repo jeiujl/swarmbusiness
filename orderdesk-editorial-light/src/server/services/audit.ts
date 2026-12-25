@@ -14,6 +14,7 @@ export type AuditTarget =
   | "key"
   | "margin-rules"
   | "order"
+  | "organization"
   | "people"
   | "quote";
 

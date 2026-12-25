@@ -99,7 +99,7 @@ export const NEW_BLOCK = 4;
 /**
  * The smallest piece of text: a run of letters, a number (with its thousands
  * commas, decimals or slash: "1,000", "4.10", "3/4", "12/2"), or any other
- * single character.
+ * character, a run of the same dots or dashes being one.
  */
 export interface Atom extends Span {
   kind: "word" | "number" | "sign";
@@ -119,9 +119,16 @@ const FRACTION_SIGNS: Record<string, string> = {
   "\u215e": "7/8",
 };
 
-/** Bounded or single-choice repeats only, so no input can make it backtrack far. */
+/**
+ * Bounded or single-choice repeats only, so no input can make it backtrack far.
+ * A line of dots or dashes that leads the eye across the page is one sign.
+ */
 const ATOM =
-  /([a-z\u00df-\u024f\u0370-\u1fff\u3040-\ud7ff]+(?:'[a-z]+)*)|((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:\/\d{1,4}(?:\.\d+)?(?!\d))?|\.\d+)|[^\s]/g;
+  /([a-z\u00df-\u024f\u0370-\u1fff\u3040-\ud7ff]+(?:'[a-z]+)*)|((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:\/\d{1,4}(?:\.\d+)?(?!\d))?|\.\d+)|([.\-_=*~])\3+|[^\s]/g;
+
+/** "QO120,100" and "QO120,100,200" are cells. "1,000" alone is a thousand. */
+const isList = (text: string, start: number, end: number) =>
+  /[a-z\d,]/.test(text[start - 1] ?? " ") || (text[end] === "," && /\S/.test(text[end + 1] ?? " "));
 
 function gapBetween(text: string, from: number, to: number): Atom["gap"] {
   if (from === to) return TOUCHING;
@@ -142,18 +149,22 @@ export function atomize(text: string, from = 0, to = text.length): Atom[] {
   const atoms: Atom[] = [];
   const piece = from === 0 && to === text.length ? text : text.slice(from, to);
   let last = 0;
+  const add = (kind: Atom["kind"], written: string, start: number, end: number) => {
+    const gap = atoms.length === 0 ? (start > 0 ? SPACED : TOUCHING) : gapBetween(piece, last, start);
+    atoms.push({ kind, text: written, start: start + from, end: end + from, gap });
+    last = end;
+  };
   for (const found of piece.matchAll(ATOM)) {
     const start = found.index;
     const end = start + found[0].length;
     const fraction = FRACTION_SIGNS[found[0]];
-    atoms.push({
-      kind: found[1] && !fraction ? "word" : found[2] || fraction ? "number" : "sign",
-      text: fraction ?? found[0],
-      start: start + from,
-      end: end + from,
-      gap: atoms.length === 0 ? (start > 0 ? SPACED : TOUCHING) : gapBetween(piece, last, start),
-    });
-    last = end;
+    if (found[2]?.includes(",") && isList(piece, start, end)) {
+      let at = start;
+      for (const cell of found[0].split(/(,)/)) {
+        add(cell === "," ? "sign" : "number", cell, at, at + cell.length);
+        at += cell.length;
+      }
+    } else add(found[1] && !fraction ? "word" : found[2] || fraction ? "number" : "sign", fraction ?? found[0], start, end);
   }
   return atoms;
 }

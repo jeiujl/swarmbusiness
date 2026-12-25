@@ -85,7 +85,8 @@ const NOT_PLURAL =
 export function singular(word: string): string {
   if (word.length < 4 || !word.endsWith("s") || NOT_PLURAL.test(word)) return word;
   if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
-  if (/(?:ch|sh|x|ss|z)es$/.test(word)) return word.slice(0, -2);
+  // "contactores", "conectores"
+  if (/(?:ch|sh|x|ss|z)es$/.test(word) || (word.length > 7 && word.endsWith("ores"))) return word.slice(0, -2);
   return word.slice(0, -1);
 }
 

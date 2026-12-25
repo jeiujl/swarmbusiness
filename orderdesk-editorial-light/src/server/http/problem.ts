@@ -227,7 +227,12 @@ export class ApiProblem extends Error {
     };
     return new Response(JSON.stringify(body), {
       status: this.status,
-      headers: { ...headers, "Content-Type": "application/problem+json" },
+      headers: {
+        ...headers,
+        "Content-Type": "application/problem+json",
+        "Cache-Control": "no-store",
+        "X-Request-Id": requestId,
+      },
     });
   }
 }

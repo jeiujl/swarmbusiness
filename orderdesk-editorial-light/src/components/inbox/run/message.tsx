@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-import { markOf } from "@/components/workbench/bench";
+import { useEffect, useRef } from "react";
 import { Sheet } from "@/components/workbench/sheet";
 import { LinkButton } from "@/components/ui";
 import { clockTime, receivedLabel } from "@/lib/format";
@@ -31,14 +30,15 @@ export function Message({
   const { doc, result } = open;
   const setActiveLine = useDesk((s) => s.setActiveLine);
 
+  // Not markOf: on a narrow window the message can be on the page twice, once in a drawer.
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setActiveLine(lineId);
-    if (lineId) markOf(lineId)?.scrollIntoView({ block: "center" });
-    return () => setActiveLine(null);
-  }, [doc.id, lineId, setActiveLine]);
+    if (lineId) box.current?.querySelector(`[data-line-mark="${lineId}"]`)?.scrollIntoView({ block: "center" });
+  }, [doc.id, lineId]);
 
   return (
     <div
+      ref={box}
       onPointerLeave={() => setActiveLine(lineId)}
       onClick={(event) => {
         const mark = (event.target as Element).closest("[data-line-mark], [data-line-mark-more]");

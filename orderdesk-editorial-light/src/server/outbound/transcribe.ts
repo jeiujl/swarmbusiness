@@ -1,6 +1,6 @@
 import { env } from "@/server/env";
 import { ApiProblem } from "@/server/http/problem";
-import { quoted } from "@/server/outbound/http";
+import { itSaid } from "@/server/outbound/http";
 import { log } from "@/server/log";
 
 /**
@@ -125,6 +125,6 @@ function explained(error: unknown, sdk: typeof import("@anthropic-ai/sdk")): unk
     });
   }
   const body = error.error as { error?: { message?: unknown } } | undefined;
-  const said = typeof body?.error?.message === "string" ? ` It said: ${quoted(body.error.message)}` : "";
-  return refused(`${SERVICE} did not take the file.${said}`);
+  const said = body?.error?.message;
+  return refused(`${SERVICE} did not take the file.${typeof said === "string" ? itSaid(said) : ""}`);
 }

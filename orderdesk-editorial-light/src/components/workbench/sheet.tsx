@@ -45,17 +45,25 @@ function Paper({ children, className }: { children: ReactNode; className?: strin
   );
 }
 
-const Sender = ({ from }: { from: SheetDoc["from"] }) =>
-  from ? (
+const Sender = ({ from }: { from: SheetDoc["from"] }) => {
+  const [mailbox, domain] = from?.email?.split("@") ?? [];
+  return from ? (
     <>
       <span className="text-ink">{from.name}</span>
-      {from.email ? <span className="wrap-anywhere"> {from.email}</span> : null}
+      {domain ? (
+        <span className="wrap-anywhere">
+          {" "}
+          {mailbox}@<wbr />
+          {domain}
+        </span>
+      ) : null}
     </>
   ) : null;
+};
 
 function EmailHeader({ doc, received }: Pick<SheetProps, "doc" | "received">) {
   return (
-    <header className="border-b border-line px-7 pt-6 pb-4 max-sm:px-5">
+    <header className="border-b border-line px-7 pt-6 pb-4 @max-[24rem]/source:px-5">
       <h1 className="font-serif text-heading font-semibold text-pretty">{doc.title}</h1>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-small text-ink-2">
         <dt className="text-ink-3">From</dt>
@@ -76,15 +84,13 @@ function CoverNote({ doc, received }: Pick<SheetProps, "doc" | "received">) {
   return (
     <aside
       aria-label="Email it came with"
-      className="mx-auto mb-4 w-full max-w-[680px] rounded-sheet border border-line bg-paper px-7 py-4 max-sm:px-5"
+      className="mx-auto mb-4 w-full max-w-[680px] rounded-sheet border border-line bg-paper px-7 py-4 @max-[24rem]/source:px-5"
     >
-      <p className="flex flex-wrap items-baseline justify-between gap-x-4 text-small text-ink-2">
-        <span className="min-w-0">
-          <Sender from={doc.from} />
-        </span>
-        <span className="text-ink-3">
-          <When received={received} />
-        </span>
+      <p className="text-small text-ink-2">
+        <Sender from={doc.from} />
+      </p>
+      <p className="text-small text-ink-3">
+        <When received={received} />
       </p>
       <h1 className="mt-1.5 font-serif text-lead font-semibold text-pretty">{doc.title}</h1>
       {doc.attachment!.cover ? (
@@ -111,7 +117,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
       return (
         <Paper>
           <EmailHeader doc={doc} received={received} />
-          <SourceText {...text} className={clsx(BODY, "px-7 pt-5 pb-9 max-sm:px-5")} />
+          <SourceText {...text} className={clsx(BODY, "px-7 pt-5 pb-9 @max-[24rem]/source:px-5")} />
         </Paper>
       );
     case "message":
@@ -131,7 +137,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
         <>
           <CoverNote doc={doc} received={received} />
           <Paper>
-            <SourceText {...text} className="px-7 pt-8 pb-10 font-serif text-body leading-5.5 max-sm:px-5" />
+            <SourceText {...text} className="px-7 pt-8 pb-10 font-serif text-body leading-5.5 @max-[24rem]/source:px-5" />
           </Paper>
         </>
       );
@@ -143,7 +149,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
             <SourceText
               {...text}
               layout="typed"
-              className="px-7 pt-9 pb-14 font-typed text-micro leading-5 font-bold text-ink-2 max-sm:px-5"
+              className="px-7 pt-9 pb-14 font-typed text-micro leading-5 font-bold text-ink-2 @max-[24rem]/source:px-5"
             />
           </Paper>
         </>
@@ -152,7 +158,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
       return (
         <Paper>
           <h1 className="sr-only">{doc.title}</h1>
-          <SourceText {...text} className={clsx(BODY, "px-7 pt-7 pb-9 max-sm:px-5")} />
+          <SourceText {...text} className={clsx(BODY, "px-7 pt-7 pb-9 @max-[24rem]/source:px-5")} />
         </Paper>
       );
   }

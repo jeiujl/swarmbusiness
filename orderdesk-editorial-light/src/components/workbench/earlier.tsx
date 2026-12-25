@@ -9,8 +9,11 @@ import type { SourceDoc } from "@/lib/types";
 
 const SHOWN = 6;
 
-/** The start of what was in it, on one line. */
-const firstWords = ({ text }: SourceDoc) => text.slice(0, 240).replace(/\s+/g, " ").trim();
+const MAIL_HEADER = /^\s*(from|to|cc|sent|date|subject|reply-to):.*$/gim;
+
+/** The start of what was in it, on one line, without the mail headers pasted along with it. */
+const firstWords = ({ text }: SourceDoc) =>
+  text.slice(0, 600).replace(MAIL_HEADER, "").replace(/\s+/g, " ").trim().slice(0, 240);
 
 const standingOf = (mark: DeskState["work"][string] | undefined): string =>
   standingLabel({ standing: mark?.setAside ? "aside" : mark?.approved ? "approved" : "todo", open: null });
@@ -26,11 +29,11 @@ export function Earlier({ className }: { className?: string }) {
   return (
     <section aria-labelledby="earlier" className={className}>
       <h2 id="earlier" className="text-body font-medium">
-        Brought in earlier
+        Read earlier in this browser
       </h2>
-      <ul className="mt-3 border-t border-line">
+      <ul className="mt-3 border-t border-line-2">
         {docs.slice(0, SHOWN).map((doc) => (
-          <li key={doc.id} className="border-b border-line">
+          <li key={doc.id} className="border-b border-line-2">
             <button
               type="button"
               onClick={() => goTo(doc.id)}
