@@ -7,6 +7,7 @@ import {
   useLayoutEffect, useRef,
 } from "react";
 import { cn } from "@/lib/cn";
+import { isPlainClick } from "./plain-click";
 
 export interface TableProps extends ComponentProps<"table"> {
   /** What the rows are, for screen readers: "Purchase requests, newest first". */
@@ -222,7 +223,10 @@ export function Fold({ below, className, ...rest }: ComponentProps<"div"> & { be
 }
 
 export interface RowTargetProps {
-  /** Makes it a link. Without it, it is a button that calls the row's `onActivate`. */
+  /**
+   * Makes it a link, which can be opened in a new tab. When the row also has an `onActivate`, a plain click calls that
+   * instead of following the link. Without an `href` it is a button that calls the row's `onActivate`.
+   */
   href?: string;
   children: ReactNode;
   className?: string;
@@ -238,6 +242,21 @@ export function RowTarget({ href, children, className }: RowTargetProps) {
     // other cells down to the second line of a long name.
     className: cn("inline-flex text-left font-medium text-ink", className),
   };
+  if (href && onActivate) {
+    return (
+      <a
+        href={href}
+        onClick={(event) => {
+          if (!isPlainClick(event)) return;
+          event.preventDefault();
+          onActivate();
+        }}
+        {...shared}
+      >
+        <span>{children}</span>
+      </a>
+    );
+  }
   if (href) {
     return (
       <Link href={href} {...shared}>

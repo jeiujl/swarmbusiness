@@ -67,6 +67,25 @@ describe("a clickable row", () => {
     expect(onActivate).toHaveBeenCalledExactlyOnceWith("a");
   });
 
+  it("can carry a link for a new tab, and still opens in place on a plain click", async () => {
+    const onActivate = vi.fn();
+    render(
+      <Table label="Requests">
+        <TableBody>
+          <Tr onActivate={onActivate}>
+            <Td>
+              <RowTarget href="?request=REQ-1306">LLM API credits</RowTarget>
+            </Td>
+          </Tr>
+        </TableBody>
+      </Table>,
+    );
+    const link = screen.getByRole("link", { name: "LLM API credits" });
+    expect(link).toHaveAttribute("href", "?request=REQ-1306");
+    await userEvent.click(link);
+    expect(onActivate).toHaveBeenCalledOnce();
+  });
+
   it("leaves other buttons in the row to themselves", async () => {
     const onActivate = vi.fn();
     const onFreeze = vi.fn();
