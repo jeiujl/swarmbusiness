@@ -31,7 +31,7 @@ export interface Funnel {
 
 export function recoveryFunnel(metrics: Metrics): Funnel {
   const { missed, textedBack, conversations, booked } = metrics;
-  const replied = missed - metrics.noReply;
+  const replied = missed - metrics.noReply - metrics.byPhone;
   const notWork = replied - conversations;
 
   const notes: Funnel["notes"] = {};
@@ -355,7 +355,7 @@ export function revenueByKind(calls: readonly ResolvedCall[]): JobKind[] {
 /* ------------------------------------------------------------------ */
 
 export interface Ending {
-  id: RecoveryOutcome | "moved";
+  id: RecoveryOutcome | "moved" | "by_phone";
   /** The outcome it is filed under in the call log. */
   outcome: RecoveryOutcome;
   label: string;
@@ -372,6 +372,7 @@ export function missedCallEndings(metrics: Metrics): Ending[] {
     ["quote_sent", "quote_sent", OUTCOME_LABEL.quote_sent, metrics.quoted],
     ["needs_callback", "needs_callback", OUTCOME_LABEL.needs_callback, metrics.callbacks],
     ["lost", "lost", OUTCOME_LABEL.lost, metrics.lost],
+    ["by_phone", "needs_callback", "Left to the phone", metrics.byPhone],
     ["no_reply", "no_reply", OUTCOME_LABEL.no_reply, metrics.noReply],
     ["wrong_number", "wrong_number", OUTCOME_LABEL.wrong_number, metrics.wrongNumber],
     ["opted_out", "opted_out", OUTCOME_LABEL.opted_out, metrics.optedOut],

@@ -99,6 +99,32 @@ describe.each(periods)("$name over $days days", ({ shop, days }) => {
   });
 });
 
+describe("callers somebody rang back", () => {
+  const calls = [
+    resolvedCall({ job: {} }),
+    // Neither of these ever wrote a word, so no lamp past "Texted" lights for them.
+    resolvedCall({ call: { replied: false }, job: { source: "by_hand" } }),
+    resolvedCall({
+      call: { replied: false, textBackSec: null },
+      job: { source: "by_hand", status: "needs_callback" },
+    }),
+  ];
+  const metrics = summarize(calls);
+
+  it("do not count as replies", () => {
+    const { counts, notes } = recoveryFunnel(metrics);
+    expect(counts).toMatchObject({ missed: 3, texted: 2, replied: 1, qualified: 1 });
+    expect(notes.texted).toBe("1 could not be texted");
+    expect(notes.replied).toBe("1 never wrote back");
+  });
+
+  it("are an ending of their own", () => {
+    const endings = missedCallEndings(metrics);
+    expect(endings.find(({ id }) => id === "by_phone")).toMatchObject({ calls: 2 });
+    expect(sum(endings.map((ending) => ending.calls))).toBe(3);
+  });
+});
+
 describe("a period with nothing in it", () => {
   const nothing: ResolvedCall[] = [];
 
