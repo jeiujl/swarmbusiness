@@ -9,15 +9,20 @@ import { seedFor } from "@/data/seed";
 import { DEFAULT_SHOP_ID, SHOPS } from "@/data/shops";
 import { DEMO_CLOCK, getDemoDay } from "@/lib/demo-day";
 import { cleanGuest } from "@/lib/guest";
+import { fileOf, JOB_FILE_LIMITS, type JobFiles } from "@/lib/job-file";
 import { resolveActivity, type Activity } from "@/lib/resolve";
 import { PROSPECTING_LIMITS, sanitizeSettings } from "@/lib/settings";
+import { canOpenTicket, ticketFor, withTickets } from "@/lib/tickets";
 import { at, parseLocal, toLocalIso } from "@/lib/time";
 import {
   CALL_DISPOSITIONS,
   CALL_RESULTS,
   GUEST_SHOP_ID,
+  JOB_LOG_KINDS,
   JOB_STATUSES,
+  LOST_REASONS,
   PROSPECT_STAGES,
+  PROSPECT_TRY_RESULTS,
   URGENCIES,
   type AgencyProfile,
   type ArrivalSlot,
@@ -26,9 +31,14 @@ import {
   type DayKey,
   type GuestProfile,
   type Job,
+  type JobFile,
+  type JobLogEntry,
   type JobPatch,
   type LocalIso,
   type ProspectPatch,
+  type ProspectTry,
+  type Quote,
+  type QuoteLine,
   type ResolvedCall,
   type ResolvedJob,
   type Shop,
@@ -36,6 +46,7 @@ import {
   type ShopSettings,
   type ThreadMessage,
 } from "@/lib/types";
+import { revert } from "@/lib/undo";
 
 const STORAGE_KEY = "ringback:v1";
 
@@ -46,7 +57,7 @@ export interface SimRecord {
 }
 
 interface DemoState {
-  /** The demo day `runs` and `jobPatches` belong to. */
+  /** The demo day `runs` and everything about jobs belong to. */
   activityDay: DayKey;
   activeShopId: ShopId;
   /** The prospect whose name is on the demo, if a rep has put one there. */
@@ -55,6 +66,10 @@ interface DemoState {
   settings: Record<ShopId, ShopSettings>;
   /** Board edits by job id. */
   jobPatches: Record<string, JobPatch>;
+  /** The log, the quote and whatever else was written down about a job, by job id. */
+  jobFiles: Record<string, Partial<JobFile>>;
+  /** Tickets somebody opened for calls that had none, oldest first. */
+  tickets: Job[];
   /** Finished simulator runs, oldest first. */
   runs: SimRecord[];
   /** Whose name goes under a draft on the prospecting screen. Blank until somebody types it. */
@@ -129,6 +144,7 @@ const isMoment: Check = (value) =>
   typeof value === "string" &&
   /^\d{4}(-\d{2}){2}T\d{2}(:\d{2}){2}$/.test(value) &&
   toLocalIso(parseLocal(value)) === value;
+const isDay: Check = (value) => isMoment(`${String(value)}T00:00:00`);
 
 const oneOf =
   (options: readonly unknown[]): Check =>
@@ -143,9 +159,13 @@ const ifPresent =
   (value) =>
     value === undefined || check(value);
 const listOf =
-  (check: Check): Check =>
+  (check: Check, most = Infinity): Check =>
   (value) =>
-    Array.isArray(value) && value.every(check);
+    Array.isArray(value) && value.length <= most && value.every(check);
+const textUpTo =
+  (most: number): Check =>
+  (value) =>
+    typeof value === "string" && value.length <= most;
 /** Typed by key, so a field added to the type has to be checked here before this compiles. */
 const shape =
   <Shape>(fields: Record<keyof Shape, Check>) =>
@@ -163,23 +183,52 @@ const PATCH_FIELDS: Record<keyof JobPatch, Check> = {
   slot: orNull(isSlot),
   note: isText,
   valueOverride: orNull(isAmount),
-};
-
-const isSavedJob = shape<Job>({
-  ...PATCH_FIELDS,
-  id: isText,
-  shopId: isShopId,
-  callId: isText,
-  createdAt: isMoment,
-  issueId: isText,
-  urgency: oneOf(URGENCIES.filter((urgency) => urgency !== "none")),
   customer: isText,
   area: isText,
   address: orNull(isText),
-  rescheduled: isFlag,
-  ownerAlerted: isFlag,
-  source: oneOf(["simulated"]),
+  issueId: isText,
+  urgency: oneOf(URGENCIES.filter((urgency) => urgency !== "none")),
+};
+
+const jobFrom = (source: Job["source"]) =>
+  shape<Job>({
+    ...PATCH_FIELDS,
+    id: isText,
+    shopId: isShopId,
+    callId: isText,
+    createdAt: isMoment,
+    rescheduled: isFlag,
+    ownerAlerted: isFlag,
+    source: oneOf([source]),
+  });
+const isSavedJob = jobFrom("simulated");
+const isTicket = jobFrom("by_hand");
+
+const isLogEntry = shape<JobLogEntry>({
+  at: isMoment,
+  kind: oneOf(JOB_LOG_KINDS),
+  text: textUpTo(JOB_FILE_LIMITS.entry),
 });
+/** A discount is below zero, so the only limit is how far. */
+const isDollars: Check = (value) =>
+  typeof value === "number" && Math.abs(value) <= JOB_FILE_LIMITS.amount;
+
+const FILE_FIELDS: Record<keyof JobFile, Check> = {
+  log: listOf(isLogEntry, JOB_FILE_LIMITS.entries),
+  quote: orNull(
+    shape<Quote>({
+      lines: listOf(
+        shape<QuoteLine>({ label: textUpTo(JOB_FILE_LIMITS.quoteLabel), amount: isDollars }),
+        JOB_FILE_LIMITS.quoteLines,
+      ),
+      validUntil: isDay,
+      note: textUpTo(JOB_FILE_LIMITS.quoteNote),
+      sentAt: isMoment,
+    }),
+  ),
+  lostReason: orNull(oneOf(LOST_REASONS)),
+  callAt: orNull(isMoment),
+};
 
 const isSavedCall = shape<CallEvent>({
   id: isText,
@@ -237,21 +286,27 @@ function savedRuns(value: unknown): SimRecord[] {
   return runs.filter((run, index) => !runs.slice(index + 1).some((later) => isSameRun(run, later)));
 }
 
-const textUpTo =
-  (most: number): Check =>
-  (value) =>
-    typeof value === "string" && value.length <= most;
-
 const PROSPECT_FIELDS: Record<keyof ProspectPatch, Check> = {
   stage: oneOf(PROSPECT_STAGES),
   draft: textUpTo(PROSPECTING_LIMITS.draft),
   note: textUpTo(PROSPECTING_LIMITS.note),
+  tries: listOf(shape<ProspectTry>({ at: isMoment, result: oneOf(PROSPECT_TRY_RESULTS) })),
+  callAt: isMoment,
 };
 
 const isAgency = shape<AgencyProfile>({
   sender: textUpTo(PROSPECTING_LIMITS.sender),
   agency: textUpTo(PROSPECTING_LIMITS.agency),
 });
+
+/** One ticket for a call, and one for a number. The later of any two wins, as it does with runs. */
+function savedTickets(value: unknown): Job[] {
+  const tickets = Array.isArray(value) ? value.filter(isTicket) : [];
+  return tickets.reduceRight<Job[]>((kept, ticket) => {
+    const taken = kept.some(({ id, callId }) => id === ticket.id || callId === ticket.callId);
+    return taken ? kept : [ticket, ...kept];
+  }, []);
+}
 
 /** Edits by id, keeping the good fields of each and dropping those with none. */
 function savedPatches<Patch extends object>(
@@ -310,6 +365,8 @@ function initialState(): DemoState {
     guest: null,
     settings: {},
     jobPatches: {},
+    jobFiles: {},
+    tickets: [],
     runs: [],
     agency: { sender: "", agency: "" },
     prospects: {},
@@ -353,6 +410,10 @@ function restore(persisted: unknown): Partial<DemoState> {
   // do not: every demo day opens on a clean board.
   if (persisted.activityDay === demoDay()) {
     restored.jobPatches = savedPatches<JobPatch>(persisted.jobPatches, PATCH_FIELDS);
+    restored.jobFiles = savedPatches<JobFile>(persisted.jobFiles, FILE_FIELDS);
+    restored.tickets = savedTickets(persisted.tickets).filter(({ shopId }) =>
+      hasShop(shops, shopId),
+    );
     restored.runs = savedRuns(persisted.runs).filter((run) => hasShop(shops, run.call.shopId));
   }
   return restored;
@@ -400,7 +461,7 @@ function activityFor(state: DemoState, shopId: ShopId): Activity {
   const shop = shopOf(state, shopId);
   const settings = settingsFor(state, shopId);
   const day = demoDay();
-  const inputs = [shop, settings, state.runs, state.jobPatches, day];
+  const inputs = [shop, settings, state.runs, state.tickets, state.jobPatches, day];
   const known = recentActivity.find((entry) =>
     entry.inputs.every((input, index) => input === inputs[index]),
   );
@@ -408,11 +469,15 @@ function activityFor(state: DemoState, shopId: ShopId): Activity {
 
   const seed = seedFor(shop, day);
   const runs = state.runs.filter((run) => run.call.shopId === shop.id);
+  const { calls, jobs } = withTickets(
+    [...seed.calls, ...runs.map((run) => run.call)],
+    state.tickets.filter((ticket) => ticket.shopId === shop.id),
+  );
   const value = resolveActivity({
     shop,
     settings,
-    calls: [...seed.calls, ...runs.map((run) => run.call)],
-    jobs: [...seed.jobs, ...runs.flatMap((run) => (run.job ? [run.job] : []))],
+    calls,
+    jobs: [...seed.jobs, ...runs.flatMap((run) => (run.job ? [run.job] : [])), ...jobs],
     patches: state.jobPatches,
   });
   recentActivity.unshift({ inputs, value });
@@ -475,14 +540,26 @@ export function useAgency(): AgencyProfile {
   return useDemo((state) => state.agency);
 }
 
+/** The log, the quote and the rest of what was written down about every job. Read one with `fileOf`. */
+export function useJobFiles(): JobFiles {
+  return useDemo((state) => state.jobFiles);
+}
+
+/** Everything on file about one job. Blank for a job nobody has worked on. */
+export function useJobFile(jobId: string): JobFile {
+  return useDemo((state) => fileOf(state.jobFiles, jobId));
+}
+
 /** What has been written down about each prospect so far, by prospect id. */
 export function useProspectPatches(): Readonly<Record<string, ProspectPatch>> {
   return useDemo((state) => state.prospects);
 }
 
+const nowFrom = ({ now }: { now: LocalIso | null }) => now ?? at(demoDay(), DEMO_CLOCK);
+
 /** The clock on the wall: 7:42 PM at rest, or the caller's time while the simulator plays. */
 export function useDemoNow(): LocalIso {
-  return useClock((state) => state.now) ?? at(demoDay(), DEMO_CLOCK);
+  return useClock(nowFrom);
 }
 
 /* ------------------------------------------------------------------ */
@@ -513,6 +590,14 @@ export function getActivity(shopId: ShopId): Activity {
   return activityFor(useDemo.getState(), shopId);
 }
 
+export function getJobFile(jobId: string): JobFile {
+  return fileOf(useDemo.getState().jobFiles, jobId);
+}
+
+export function getDemoNow(): LocalIso {
+  return nowFrom(useClock.getState());
+}
+
 /* ------------------------------------------------------------------ */
 /* Changing things                                                     */
 /* ------------------------------------------------------------------ */
@@ -526,6 +611,23 @@ const given = <Fields extends object>(change: Fields): Partial<Fields> =>
 const without = <Value>(entries: Record<string, Value>, drop: (key: string) => boolean) =>
   Object.fromEntries(Object.entries(entries).filter(([key]) => !drop(key)));
 
+/** The state without anything that was written down about these jobs. */
+const withoutJobs = ({ jobPatches, jobFiles }: DemoState, drop: (jobId: string) => boolean) => ({
+  jobPatches: without(jobPatches, drop),
+  jobFiles: without(jobFiles, drop),
+});
+
+/**
+ * Makes a change and returns what takes it back. Everything the change touched goes back to exactly how
+ * it was, down to edits that were never made. Anything done since stays, in this window or another.
+ */
+export function undoable(change: () => void): () => void {
+  const before = useDemo.getState();
+  change();
+  const after = useDemo.getState();
+  return () => useDemo.setState((now) => revert(before, after, now));
+}
+
 export function setActiveShop(shopId: ShopId): void {
   if (!hasShop(getShops(), shopId)) return;
   useDemo.setState({ activeShopId: shopId });
@@ -536,10 +638,22 @@ export function setActiveShop(shopId: ShopId): void {
  * Puts a prospect's shop on the demo and switches to it. Null takes it off again. Either way nothing is
  * left of the shop that was there before: its calls and its settings belonged to somebody else. A
  * profile without a name, a trade, a city and a region is ignored.
+ *
+ * Returns what brings the earlier shop back with everything that was done to it. That does nothing once
+ * yet another prospect has been put on.
  */
-export function setGuest(profile: GuestProfile | null): void {
+export function setGuest(profile: GuestProfile | null): () => void {
   const guest = savedGuest(profile);
-  if (profile && !guest) return;
+  if (profile && !guest) return () => {};
+  const undo = undoable(() => replaceGuest(guest));
+  return () => {
+    if (useDemo.getState().guest !== guest) return;
+    undo();
+    setClock(null);
+  };
+}
+
+function replaceGuest(guest: GuestProfile | null): void {
   useDemo.setState((state) => {
     const before = shopsWith(state.guest).find(({ id }) => id === GUEST_SHOP_ID);
     const leaving = state.activeShopId === GUEST_SHOP_ID ? DEFAULT_SHOP_ID : state.activeShopId;
@@ -548,9 +662,8 @@ export function setGuest(profile: GuestProfile | null): void {
       activeShopId: guest ? GUEST_SHOP_ID : leaving,
       settings: without(state.settings, (id) => id === GUEST_SHOP_ID),
       runs: state.runs.filter((run) => run.call.shopId !== GUEST_SHOP_ID),
-      jobPatches: before
-        ? without(state.jobPatches, (jobId) => jobId.startsWith(`${before.code}-`))
-        : state.jobPatches,
+      tickets: state.tickets.filter((ticket) => ticket.shopId !== GUEST_SHOP_ID),
+      ...(before && withoutJobs(state, (jobId) => jobId.startsWith(`${before.code}-`))),
     };
   });
   setClock(null);
@@ -580,6 +693,68 @@ export function updateJob(jobId: string, patch: JobPatch): void {
   }));
 }
 
+/** Everything one step of work changes about a job. */
+export interface JobWork extends Partial<Omit<JobFile, "log">> {
+  patch?: JobPatch;
+  /** What was done, in the past tense. Stamped with the clock on the wall and added to the log. */
+  log?: readonly Omit<JobLogEntry, "at">[];
+}
+
+/**
+ * Works on a job: the ticket and what is written down about it change together, so no screen ever shows
+ * half a step. Returns what takes the step back.
+ */
+export function workOnJob(jobId: string, { patch, log = [], ...changes }: JobWork): () => void {
+  const now = getDemoNow();
+  const entries = log.map((entry) => ({
+    at: now,
+    kind: entry.kind,
+    text: entry.text.slice(0, JOB_FILE_LIMITS.entry),
+  }));
+  return undoable(() => {
+    if (patch) updateJob(jobId, patch);
+    useDemo.setState(({ jobFiles }) => {
+      const file = Object.hasOwn(jobFiles, jobId) ? jobFiles[jobId] : undefined;
+      const added: Partial<JobFile> = given(changes);
+      if (entries.length > 0) {
+        added.log = [...(file?.log ?? []), ...entries].slice(-JOB_FILE_LIMITS.entries);
+      }
+      if (Object.keys(added).length === 0) return {};
+      return { jobFiles: { ...jobFiles, [jobId]: { ...file, ...added } } };
+    });
+  });
+}
+
+/**
+ * Opens a ticket for a caller who has none, so somebody can ring them. Returns the number of the ticket
+ * the call has now, or null when ringing them makes no sense.
+ */
+export function openTicket(shopId: ShopId, callId: string): string | null {
+  const { calls, jobs } = getActivity(shopId);
+  const call = calls.find(({ id }) => id === callId);
+  if (!call) return null;
+  if (call.job) return call.job.id;
+  if (!canOpenTicket(call)) return null;
+  const ticket = ticketFor(call, { shop: getShop(shopId), jobs, now: getDemoNow() });
+  useDemo.setState(({ tickets }) => ({ tickets: [...tickets, ticket] }));
+  return ticket.id;
+}
+
+/** The state without these calls, their jobs, and everything that was written down about them. */
+function withoutRuns(state: DemoState, gone: readonly SimRecord[]) {
+  const callIds = new Set(gone.map(({ call }) => call.id));
+  const tickets = state.tickets.filter((ticket) => callIds.has(ticket.callId));
+  const jobIds = new Set([
+    ...gone.flatMap(({ job }) => (job ? [job.id] : [])),
+    ...tickets.map(({ id }) => id),
+  ]);
+  return {
+    ...withoutJobs(state, (jobId) => jobIds.has(jobId)),
+    tickets: state.tickets.filter((ticket) => !tickets.includes(ticket)),
+    runs: state.runs.filter((run) => !gone.includes(run)),
+  };
+}
+
 /**
  * Adds a finished run to the log and the board. Running the same scenario again replaces its earlier
  * result, so rehearsing a demo never fills the board with copies.
@@ -588,11 +763,8 @@ export function recordRun(record: SimRecord): void {
   useDemo.setState((state) => {
     const replaced = state.runs.filter((run) => isSameRun(run, record));
     // Edits were made to the earlier result, so they go with it.
-    const jobPatches = { ...state.jobPatches };
-    for (const { job } of [...replaced, record]) {
-      if (job) delete jobPatches[job.id];
-    }
-    return { jobPatches, runs: [...state.runs.filter((run) => !replaced.includes(run)), record] };
+    const rest = withoutRuns(state, [...replaced, record]);
+    return { ...rest, runs: [...rest.runs, record] };
   });
 }
 
@@ -603,10 +775,7 @@ export function recordRun(record: SimRecord): void {
 export function discardRun(callId: string): void {
   useDemo.setState((state) => {
     const gone = state.runs.filter((run) => run.call.id === callId);
-    if (gone.length === 0) return state;
-    const jobPatches = { ...state.jobPatches };
-    for (const { job } of gone) if (job) delete jobPatches[job.id];
-    return { jobPatches, runs: state.runs.filter((run) => !gone.includes(run)) };
+    return gone.length === 0 ? state : withoutRuns(state, gone);
   });
 }
 
@@ -634,9 +803,9 @@ export function setClock(value: LocalIso | null): void {
   useClock.setState({ now: value });
 }
 
-/** Clears simulated calls and board edits. Settings and prospecting stay. */
+/** Clears simulated calls and everything done on the board. Settings and prospecting stay. */
 export function resetActivity(): void {
-  useDemo.setState({ jobPatches: {}, runs: [] });
+  useDemo.setState({ jobPatches: {}, jobFiles: {}, tickets: [], runs: [] });
   setClock(null);
 }
 

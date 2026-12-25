@@ -63,6 +63,11 @@ export interface Metrics {
   callbacks: number;
   lost: number;
   noReply: number;
+  /**
+   * Has a ticket and no conversation behind it: nobody could be texted or nobody wrote back, and a
+   * person took it to the phone. Whatever comes of it was not recovered by a text.
+   */
+  byPhone: number;
   wrongNumber: number;
   optedOut: number;
   /** Value of recovered bookings. The headline number. */
@@ -114,6 +119,7 @@ export function summarize(calls: readonly ResolvedCall[]): Metrics {
     callbacks: recovered.filter((call) => call.job?.status === "needs_callback").length,
     lost: recovered.filter((call) => call.job?.status === "lost").length,
     noReply: missed.filter((call) => call.outcome === "no_reply").length,
+    byPhone: missed.filter((call) => call.result === "job" && !call.replied).length,
     wrongNumber: missed.filter((call) => call.outcome === "wrong_number").length,
     optedOut: missed.filter((call) => call.outcome === "opted_out").length,
     revenue,

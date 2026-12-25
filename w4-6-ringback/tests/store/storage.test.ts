@@ -78,6 +78,8 @@ describe("coming back the same day", () => {
         guest: null,
         settings: {},
         jobPatches: {},
+        jobFiles: {},
+        tickets: [],
         runs: [],
         agency: { sender: "", agency: "" },
         prospects: {},

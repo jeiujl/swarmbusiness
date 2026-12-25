@@ -290,10 +290,26 @@ export interface Job {
   ownerAlerted: boolean;
   /** Set when someone prices this job by hand. Otherwise the value comes from Settings. */
   valueOverride: number | null;
-  source: "seed" | "simulated";
+  /** "by_hand" is a ticket somebody opened for a call that had none, to ring the caller back. */
+  source: "seed" | "simulated" | "by_hand";
 }
 
-export type JobPatch = Partial<Pick<Job, "status" | "techId" | "slot" | "note" | "valueOverride">>;
+/** What people can change about a job, including what they only find out on the phone. */
+export type JobPatch = Partial<
+  Pick<
+    Job,
+    | "status"
+    | "techId"
+    | "slot"
+    | "note"
+    | "valueOverride"
+    | "customer"
+    | "area"
+    | "address"
+    | "issueId"
+    | "urgency"
+  >
+>;
 
 /* ------------------------------------------------------------------ */
 /* What people do with a job once it is on the board                   */
@@ -352,6 +368,8 @@ export interface JobFile {
   quote: Quote | null;
   /** Only means something while the job is Lost. */
   lostReason: LostReason | null;
+  /** When somebody said they would ring again. Only means something while a callback is due. */
+  callAt: LocalIso | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -598,12 +616,31 @@ export const PROSPECT_STAGES = ["to_contact", "contacted", "demo_booked", "not_a
 /** How far an agency has got with a shop. Set by hand: RingBack contacts nobody. */
 export type ProspectStage = (typeof PROSPECT_STAGES)[number];
 
+export const PROSPECT_TRY_RESULTS = [
+  "no_answer",
+  "call_later",
+  "demo_booked",
+  "not_a_fit",
+] as const;
+/** How a call to a prospect went, in the four ways it can. */
+export type ProspectTryResult = (typeof PROSPECT_TRY_RESULTS)[number];
+
+/** One call to a prospect, made by whoever works the list. Test calls are something else. */
+export interface ProspectTry {
+  at: LocalIso;
+  result: ProspectTryResult;
+}
+
 /** What an agency has written down about one shop. A missing field was never touched. */
 export interface ProspectPatch {
   stage?: ProspectStage;
   /** The outreach message, once somebody has changed the wording. */
   draft?: string;
   note?: string;
+  /** Oldest first. */
+  tries?: ProspectTry[];
+  /** When to ring them again. */
+  callAt?: LocalIso;
 }
 
 /** Whoever is doing the prospecting. Drafts are signed with it. */

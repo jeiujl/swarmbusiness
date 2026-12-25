@@ -179,6 +179,7 @@ describe("summarize", () => {
       callbacks: 1,
       lost: 1,
       noReply: 2,
+      byPhone: 0,
       wrongNumber: 1,
       optedOut: 1,
       revenue: 650 + 240 + 100,
@@ -191,11 +192,40 @@ describe("summarize", () => {
     expect(summarize(resolved)).toEqual(byHand);
   });
 
+  it("gives a text no credit for work that was won on the phone", () => {
+    const log = [
+      call("p1", { jobId: "q1" }),
+      // Nobody could text the first one, and the second one never wrote back.
+      call("p2", { jobId: "q2", replied: false, textBackSec: null }),
+      call("p3", { jobId: "q3", replied: false }),
+    ];
+    const board = [
+      job("q1", "p1"),
+      job("q2", "p2", { source: "by_hand" }),
+      job("q3", "p3", { source: "by_hand", status: "needs_callback" }),
+    ];
+    const { calls: rung } = resolveActivity({ shop, settings, calls: log, jobs: board });
+    expect(rung.map(({ outcome }) => outcome).toSorted()).toEqual([
+      "booked",
+      "booked",
+      "needs_callback",
+    ]);
+    expect(summarize(rung)).toMatchObject({
+      missed: 3,
+      conversations: 1,
+      booked: 1,
+      callbacks: 0,
+      noReply: 0,
+      byPhone: 2,
+      revenue: 285,
+    });
+  });
+
   it("adds up", () => {
     for (const { missed, conversations, ...m } of [metrics, summarize(resolved.slice(0, 3))]) {
       expect(m.answered + m.spam + missed).toBe(m.totalCalls);
       expect(m.missedOnJob + m.missedAfterHours + m.voicemail).toBe(missed);
-      expect(conversations + m.noReply + m.wrongNumber + m.optedOut).toBe(missed);
+      expect(conversations + m.noReply + m.byPhone + m.wrongNumber + m.optedOut).toBe(missed);
       expect(m.booked + m.moved + m.quoted + m.callbacks + m.lost).toBe(conversations);
     }
   });

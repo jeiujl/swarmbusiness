@@ -2,6 +2,7 @@ import { getIssue } from "@/data/issues";
 import { isAfterHours } from "./hours";
 import type {
   CallEvent,
+  Caller,
   CallType,
   Job,
   JobPatch,
@@ -39,6 +40,25 @@ function stageOf(call: CallEvent, job: ResolvedJob | null): TrackStage | null {
   if (!call.replied) return "texted";
   if (!job) return "replied";
   return job.status === "booked" ? "resolved" : "qualified";
+}
+
+/** Stands in for a problem nobody has named yet, on a ticket for a caller who left no message. */
+export const UNKNOWN_ISSUE = "unknown";
+/** And for the name. */
+export const UNKNOWN_CUSTOMER = "Unknown caller";
+
+/**
+ * What somebody found out on the phone belongs in the log as well. Only what the call itself did not
+ * know is filled in: the caller's own name stays the one they gave.
+ */
+function callerOf(call: CallEvent, job: ResolvedJob | null): Caller {
+  if (!job || (call.caller.firstName !== null && call.caller.area !== null)) return call.caller;
+  const name = job.customer === UNKNOWN_CUSTOMER ? null : job.customer;
+  return {
+    ...call.caller,
+    firstName: call.caller.firstName ?? (name || null),
+    area: call.caller.area ?? (job.area || null),
+  };
 }
 
 export interface Activity {
@@ -84,12 +104,16 @@ export function resolveActivity(input: {
     .map((call): ResolvedCall => {
       const job = call.jobId ? (jobById.get(call.jobId) ?? null) : null;
       const afterHours = isAfterHours(call.at, settings);
+      const issue = getIssue(job?.issueId ?? call.issueId ?? "");
       return {
         ...call,
+        caller: callerOf(call, job),
+        issueId: issue?.id ?? call.issueId,
+        urgency: job?.urgency ?? call.urgency,
         type: callType(call, afterHours),
         afterHours,
         outcome: outcomeOf(call, job),
-        issueLabel: call.issueId ? (getIssue(call.issueId)?.label ?? null) : null,
+        issueLabel: issue?.label ?? null,
         job,
         value: job?.value ?? null,
         stage: stageOf(call, job),
