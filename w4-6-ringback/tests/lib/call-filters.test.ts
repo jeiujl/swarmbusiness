@@ -10,6 +10,8 @@ import {
   NO_FILTERS,
   periodRange,
   readCallFilters,
+  readOpenCall,
+  replaceCallFilters,
   type CallFilters,
 } from "@/lib/call-filters";
 import { isMissed, summarize } from "@/lib/metrics";
@@ -140,5 +142,31 @@ describe("a filtered log as a link", () => {
     }
     const partly = readCallFilters(new URLSearchParams("type=voicemail,nonsense&days=7"));
     expect(partly).toEqual({ ...NO_FILTERS, types: ["voicemail"], period: { days: 7 } });
+  });
+});
+
+describe("changing the filters of the page you are on", () => {
+  const booked: CallFilters = { ...NO_FILTERS, outcomes: ["booked"] };
+
+  it("replaces its own words and leaves everybody else’s", () => {
+    expect(replaceCallFilters("?shop=summit&q=frost&days=7", booked, null)).toBe(
+      "?outcome=booked&shop=summit",
+    );
+    expect(replaceCallFilters("?from=2026-12-01&to=2026-12-05", booked, null)).toBe(
+      "?outcome=booked",
+    );
+  });
+
+  it("opens and closes a call beside any filter", () => {
+    const open = replaceCallFilters("?outcome=booked", booked, "NL-C2041");
+    expect(open).toBe("?outcome=booked&call=NL-C2041");
+    expect(readOpenCall(new URLSearchParams(open))).toBe("NL-C2041");
+    expect(replaceCallFilters(open, booked, null)).toBe("?outcome=booked");
+  });
+
+  it("leaves a clean address behind when nothing is filtered", () => {
+    expect(replaceCallFilters("?q=frost&call=NL-C2041", NO_FILTERS, null)).toBe("");
+    expect(readOpenCall(new URLSearchParams("call="))).toBeNull();
+    expect(readOpenCall(new URLSearchParams())).toBeNull();
   });
 });

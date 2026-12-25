@@ -91,6 +91,45 @@ describe("taking a chip out", () => {
   });
 });
 
+describe("a list with a limit", () => {
+  function ShortList({ start }: { start: string[] }) {
+    const [words, setWords] = useState(start);
+    return (
+      <Field label="Emergency words">
+        <ChipInput value={words} onChange={setWords} maxLength={12} maxEntries={3} />
+      </Field>
+    );
+  }
+  const paste = (text: string) =>
+    fireEvent.paste(box(), { clipboardData: { getData: () => text } });
+
+  it("stops typing at the longest entry, and turns away longer ones in a pasted list", () => {
+    render(<ShortList start={["burst"]} />);
+    expect(box().maxLength).toBe(12);
+    paste("sewage, water through the ceiling");
+    expect(words()).toEqual(["burst", "sewage"]);
+    expect(status()).toBe("Too long. Keep each one to 12 characters.");
+  });
+
+  it("says when it is full and holds on to the word until there is room", () => {
+    render(<ShortList start={["burst", "no heat"]} />);
+    paste("sewage, flooding");
+    expect(words()).toEqual(["burst", "no heat", "sewage"]);
+    expect(status()).toBe("The list is full at 3. Take one out first.");
+    expect(box().value).toBe("flooding");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove burst" }));
+    press("Enter");
+    expect(words()).toEqual(["no heat", "sewage", "flooding"]);
+    expect(status()).toBe("Added flooding.");
+  });
+
+  it("has no limit unless it is given one", () => {
+    render(<EmergencyWords start={[]} />);
+    expect(box().hasAttribute("maxlength")).toBe(false);
+  });
+});
+
 describe("merging entries", () => {
   it("splits on commas and line breaks and drops the blanks", () => {
     expect(splitEntries("Leslieville, , East  York\n\nThe Junction,")).toEqual([

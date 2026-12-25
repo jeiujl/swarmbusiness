@@ -162,10 +162,40 @@ export function callFilterParams(filters: CallFilters): URLSearchParams {
   return params;
 }
 
+/** Which call has its details open. */
+const CALL = "call";
+const OWN_NAMES = ["q", "days", "from", "to", "type", "outcome", "urgency", "issue", "after", CALL];
+
+function queryString(params: URLSearchParams): string {
+  const query = params.toString().replaceAll("%2C", ",");
+  return query ? `?${query}` : "";
+}
+
 /** A link into the call log: `callsHref({ outcomes: ["booked"], period: { days: 30 } })`. */
 export function callsHref(filters: Partial<CallFilters> = {}, callId?: string): string {
   const params = callFilterParams({ ...NO_FILTERS, ...filters });
-  if (callId) params.set("call", callId);
-  const query = params.toString().replaceAll("%2C", ",");
-  return query ? `/calls?${query}` : "/calls";
+  if (callId) params.set(CALL, callId);
+  return `/calls${queryString(params)}`;
+}
+
+/**
+ * The query string of the page you are on, with other filters in it. Whatever else the address says,
+ * such as which shop it opens on, stays.
+ */
+export function replaceCallFilters(
+  search: string,
+  filters: CallFilters,
+  callId: string | null,
+): string {
+  const params = callFilterParams(filters);
+  if (callId) params.set(CALL, callId);
+  for (const [name, value] of new URLSearchParams(search)) {
+    if (!OWN_NAMES.includes(name)) params.append(name, value);
+  }
+  return queryString(params);
+}
+
+/** The call a link asks to have opened. Whether it exists is for the screen to find out. */
+export function readOpenCall(params: Params): string | null {
+  return params.get(CALL) || null;
 }

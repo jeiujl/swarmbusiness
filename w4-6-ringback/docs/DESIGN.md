@@ -278,7 +278,7 @@ own label.
 | `Segmented`   | `ui/toggles`    | One of two to four short choices, all in view. Pass `label` when it is not in a `Field`.                              |
 | `Switch`      | `ui/toggles`    | A setting that takes effect at once. `hideLabel` when the row already names it.                                       |
 | `Checkbox`    | `ui/toggles`    | Yes or no within a form or a set of filters.                                                                          |
-| `ChipInput`   | `ui/chip-input` | A list of words. Enter or a comma adds, Backspace removes, a pasted list splits itself, repeats are refused out loud. |
+| `ChipInput`   | `ui/chip-input` | Words. Enter, a comma or a paste adds, Backspace removes. Says why it refuses: repeats, `maxLength`, `maxEntries`.    |
 
 ```tsx
 <Field label="Owner's first name" error={name ? undefined : "Type a name, so alerts say who they are for."}><TextInput value={name} onChange={setName} /></Field>
@@ -329,6 +329,37 @@ scrolls sideways. On a phone, hide columns with `max-md:hidden` or draw the rows
 
 `onOpen` makes the whole row respond to a press. The keyboard and screen readers cannot reach a row, so the first
 cell always holds a button that does the same, stretched to fill it.
+
+### Charts
+
+Every chart on a screen sits in a `ChartPanel`. Charts draw counts and finished text; the sums behind them
+belong in `lib/trends`.
+
+| Component       | File                    | Use it for                                                                                                                                                                                     |
+| --------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ChartPanel`    | `charts/chart-panel`    | The panel of a chart: a title that says what it shows, one sentence on what to see in it, the legend, and the same numbers as a table. `empty` takes its place while there is nothing to draw. |
+| `ColumnChart`   | `charts/column-chart`   | Counts by day, week or bin, stacked by series. A column with an `href` is a link. `guides` draw a line worth knowing about, such as the median, with its words above it.                       |
+| `ColumnDrawing` | `charts/column-drawing` | The same columns without anything to press, for paper. `label` says the whole chart in a sentence.                                                                                             |
+| `WeekChart`     | `charts/week-chart`     | When in the week something happens: days across, hours down, darker where there is more, and an outline around the opening hours.                                                              |
+| `RankedBars`    | `charts/ranked-bars`    | Kinds or endings to compare, one row each with its figure printed. A row with an `href` is a link.                                                                                             |
+| `SplitBars`     | `charts/split-bars`     | How the same two sides share several wholes.                                                                                                                                                   |
+| `Legend`        | `charts/legend`         | What the colours mean, from two series up. `ChartPanel` draws one from `legend`.                                                                                                               |
+| `ChartTooltip`  | `charts/chart-tooltip`  | The exact values of the mark somebody is looking at. The charts above bring their own.                                                                                                         |
+| `useMarks`      | `charts/use-marks`      | Hover, touch, focus and arrow keys for the marks of a new chart.                                                                                                                               |
+
+```tsx
+<ChartPanel title="Missed calls by day" description="67 calls, 41 of them after hours." legend={series} table={{ caption: "Missed calls by day", columns: [{ label: "Day" }, { label: "Missed" }], rows, total: ["Total", "67"] }}>
+  <ColumnChart unit={["missed call", "missed calls"]} series={series} columns={days} linkLabel="Open these calls" />
+</ChartPanel>
+<WeekChart label="Missed calls by hour and weekday" unit={["missed call", "missed calls"]} hours={hours} days={week} />
+<RankedBars label="Recovered revenue by kind of job" bars={[{ id: "clogged_drain", label: "Clogged drain", value: 5130, figure: "$5,130", detail: "18 jobs", href, linkLabel: "Open these calls" }]} />
+<SplitBars series={series} bars={[{ id: "missed", label: "Missed calls", parts: [{ value: 41, figure: "41" }, { value: 26, figure: "26" }] }]} />
+<ColumnDrawing label="Missed calls by day. 67 calls in all, 41 of them after hours." series={series} columns={days} height={120} />
+```
+
+A plot is a single stop for the Tab key, on its newest or largest mark, and the arrow keys move from there. A
+mouse or a finger picks whatever part of the plot it is over, so no mark is too thin to hit. A tap only shows the
+numbers: the link under the plot, which has room for a thumb, opens the calls.
 
 ### Windows and notes
 

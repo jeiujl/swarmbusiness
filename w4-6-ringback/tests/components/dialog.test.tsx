@@ -69,4 +69,16 @@ describe("Drawer", () => {
     fireEvent.click(outside);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("closes when the browser closes it, but not on old news about a window that is open again", () => {
+    const onClose = vi.fn();
+    render(<Drawer open onClose={onClose} title="Burst pipe, Priya" />);
+    const drawer = screen.getByRole("dialog");
+    // React runs effects twice in development. The window closes, opens, and only then hears about it.
+    fireEvent(drawer, new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+    drawer.removeAttribute("open");
+    fireEvent(drawer, new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
