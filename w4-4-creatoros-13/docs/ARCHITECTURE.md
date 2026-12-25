@@ -40,7 +40,7 @@ These are what make the drafts trustworthy, so tests cover them.
 2. **Written from the profile.** Phrases, sentence length, contractions and tone come from the voice profile. With no profile to go on, write plainly. Maya's phrases must never appear in anyone else's drafts.
 3. **No machine tells.** `findTells()` returns nothing for any copy the engine writes.
 4. **Never throws.** Empty text, one word, only emoji, 50,000 characters, no punctuation, another language: every skill returns a sensible result, and says so when there isn't enough to go on.
-5. **Same answer every time.** No `Math.random()`, `Date`, `Intl` or `toLocale*` in the engine. Results are rendered on the server and again in the browser and have to match. For another take, use the `variant` number.
+5. **Same answer every time.** No `Math.random()`, `Intl` or `toLocale*` in the engine, and no reading the clock. Calendar maths works on the date string it is given, in UTC. Results are rendered on the server and again in the browser and have to match. For another take, use the `variant` number.
 6. **Scores are earned.** A score is the sum of its checks. No special cases, no hardcoded totals. The demo bio scores 37 because of what it says.
 7. **Notes explain themselves.** Every check has a `note` in plain words that quotes the text it is about.
 
@@ -50,6 +50,7 @@ Every generated piece of copy has an `id` made by `draftId(scope, text)`. It inc
 
 ## Working on it
 
+- `npm run show -- hook-scorer maya` prints what a skill writes for a creator. Try `tomas`, `ines`, `bex` and `thin` too: they sound nothing like Maya.
 - `npm run dev`, `npm run build`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run test:e2e`, `npm run verify`.
 - To run a second dev server next to another one, give it its own folder and port: `NEXT_DIST_DIR=.next-two npx next dev -p 3101`.
 - `cacheComponents` is off. Every page is static and all state is in the browser, so it would add rules without adding speed.

@@ -225,6 +225,27 @@ export interface VoiceNiche {
   audienceEvidence: string | null;
 }
 
+/**
+ * A move the creator repeats, beyond set phrases. The writers can borrow the
+ * move without copying the line.
+ *
+ * - `echo`: says a key word again on its own ("one prompt. One.")
+ * - `either-or`: lands on a two-way question ("Fact or hype?")
+ * - `comparison`: an unexpected likeness ("Like it has a blazer.")
+ * - `command`: tells the viewer what to do ("Get a freezer bag.")
+ * - `confession`: admits their own mistake ("I walked off once and we had toast.")
+ * - `question`: asks the viewer something mid-way
+ */
+export interface VoiceHabit {
+  id: "echo" | "either-or" | "comparison" | "command" | "confession" | "question";
+  /** Plain words for the profile card: "Says the key word again on its own". */
+  label: string;
+  /** Direct quote. */
+  example: string;
+  /** How many transcripts it shows up in. */
+  transcripts: number;
+}
+
 /** Something the creator stated about themselves that a draft may safely repeat. */
 export interface VoiceFact {
   /** Ready to reuse: "41 AI tools tested this year". */
@@ -259,6 +280,8 @@ export interface VoiceProfile {
   vocabulary: VocabularyTerm[];
   /** Strongest first. */
   phrases: SignaturePhrase[];
+  /** Most frequent first. */
+  habits: VoiceHabit[];
   humor: VoiceHumor;
   pov: VoicePointOfView;
   avoid: AvoidTerm[];
@@ -304,8 +327,17 @@ export interface BioFix {
   gain: number;
 }
 
+/** A pencil mark on the current bio. */
+export interface BioMark extends Span {
+  /** `cut` is struck through, `fix` is underlined, `keep` is left alone and praised. */
+  kind: "cut" | "fix" | "keep";
+  note: string;
+}
+
 export interface BioAudit {
   before: BioVersion;
+  /** In reading order, never overlapping. Offsets into `before.bio.bio`. */
+  marks: BioMark[];
   /** Best rewrite first. Every one is scored by the same function as `before`. */
   rewrites: BioVersion[];
   /** Biggest gain first. */

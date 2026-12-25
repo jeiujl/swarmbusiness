@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test --trace off",
-    "verify": "node scripts/verify-compliance.mjs"
+    "verify": "node scripts/verify-compliance.mjs",
+    "show": "tsx scripts/show.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",

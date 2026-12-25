@@ -13,6 +13,7 @@ export function cloneVoice({ creator, transcripts }: VoiceInput): VoiceProfile {
     rhythm: { avgWords: 0, medianWords: 0, shortShare: 0, longShare: 0, questionShare: 0, lengths: [], pattern: "" },
     vocabulary: [],
     phrases: [],
+    habits: [],
     humor: { present: false, style: "", examples: [] },
     pov: { person: "mixed", firstShare: 0, secondShare: 0, summary: "" },
     avoid: [],

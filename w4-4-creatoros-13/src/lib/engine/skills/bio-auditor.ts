@@ -25,6 +25,7 @@ export function auditBio({ bio, voice }: BioAuditInput): BioAudit {
       score: scoreBio(bio, voice),
       chars: countChars(bio.bio),
     },
+    marks: [],
     rewrites: [],
     fixes: [],
   };
