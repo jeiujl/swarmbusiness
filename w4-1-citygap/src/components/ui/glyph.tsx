@@ -85,11 +85,6 @@ export function UseIcon({
 }) {
   const Icon = USE_ICONS[use];
   return (
-    <Icon
-      size={size}
-      strokeWidth={1.6}
-      aria-hidden="true"
-      className={cn("shrink-0", className)}
-    />
+    <Icon size={size} strokeWidth={1.6} aria-hidden="true" className={cn("shrink-0", className)} />
   );
 }

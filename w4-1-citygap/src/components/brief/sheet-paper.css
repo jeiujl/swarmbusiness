@@ -1,0 +1,11 @@
+/* With the 3 mm of padding on the sheet this makes the usual 10 mm. The pencil ring needs the 3 mm. */
+@page {
+  margin: 7mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff;
+  }
+}

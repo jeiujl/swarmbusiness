@@ -81,14 +81,16 @@ describe("storefront simulation", () => {
     }
   });
 
-  it("never recommends a use that zoning or size rules out", () => {
+  it("rules out a business type only for its size or the zoning", () => {
     for (const vacancy of model.dataset.vacancies) {
       const { winner, uses } = simulations[vacancy.id];
       if (winner) expect(vacancy.zoning.prohibited).not.toContain(winner);
       for (const result of uses) {
-        const tooSmall = vacancy.sqft < model.assumptions.uses[result.use].size.min;
+        const { uses: settings, space } = model.assumptions;
+        const tooSmall = vacancy.sqft < settings[result.use].size.min;
+        const tooLarge = result.leasedSqft / vacancy.sqft < space.minShare;
         const banned = vacancy.zoning.prohibited.includes(result.use);
-        expect(result.viability === "blocked").toBe(tooSmall || banned);
+        expect(result.viability === "blocked").toBe(tooSmall || tooLarge || banned);
       }
     }
   });

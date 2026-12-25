@@ -301,7 +301,10 @@ export interface CategoryModel {
 export interface MissingBusiness {
   use: UseId;
   category: CategoryId;
+  /** Winnable spending this business type competes for. At most the category's own. */
   recoverable: number;
+  /** Full stores of the usual size that spending is enough for. 0 when only a smaller one fits. */
+  stores: number;
   leakage: number;
   score: number;
   reason: string;
@@ -325,7 +328,7 @@ export interface NeighborhoodModel {
   score: OpportunityScore;
   /** 1 is the strongest opportunity in the city. */
   rank: number;
-  /** Best first. */
+  /** Those with room for the most stores first. */
   missing: MissingBusiness[];
 }
 
@@ -334,8 +337,8 @@ export interface NeighborhoodModel {
 /* -------------------------------------------------------------------------- */
 
 /**
- * strong: the numbers work. workable: they work with a caveat.
- * weak: a tenant would struggle. blocked: zoning or size rules it out.
+ * strong: passes every test at the asking rent. workable: could sign at the asking rent, with
+ * conditions. weak: cannot pay the asking rent. blocked: zoning or size rules it out.
  */
 export type Viability = "strong" | "workable" | "weak" | "blocked";
 
@@ -435,9 +438,9 @@ export interface UseSimulation {
     paybackMonths: number | null;
   };
   uplift: {
-    /** Net rent the use can support at a healthy rent-to-revenue ratio. */
+    /** The highest net rent at which this business type still works. 0 when no rent is low enough. */
     supportableRentPsf: number;
-    /** Net rent a landlord could realistically achieve with this use. */
+    /** Net rent a landlord could realistically achieve with this business type. */
     achievableRentPsf: number;
     /** achievableRentPsf ÷ asking − 1. */
     rentUplift: number;
@@ -447,7 +450,7 @@ export interface UseSimulation {
     valueUplift: number;
     capRate: number;
   };
-  /** Closest first. */
+  /** Direct competitors, closest first. Others still count toward reachableSupply. */
   competitors: Competitor[];
   /** 0 to 100. Ranks uses inside one storefront and storefronts across the city. */
   fitScore: number;
@@ -513,8 +516,29 @@ export interface ExplainInput {
   unit: ValueUnit;
   /** dataset: read from a table. assumption: a model setting. derived: an earlier step. */
   source: "dataset" | "assumption" | "derived";
+  /** For a derived number: the id of the step that works it out. */
+  step?: string;
   /** Where the number comes from, when it is not obvious. */
   note?: string;
+}
+
+/** One sum with its numbers filled in, so anyone can redo it. */
+export interface ExplainLine {
+  label: string;
+  /** What to type into a calculator, for example "($38.50 + $14.50) × 9,600". */
+  worked: string;
+  value: number;
+  unit: ValueUnit;
+}
+
+/** The rows behind a total, largest first, with the small ones added together at the end. */
+export interface ExplainTable {
+  /** One per value. The label column has its own heading. */
+  rowHeading: string;
+  columns: { label: string; unit: ValueUnit }[];
+  rows: { label: string; detail?: string; values: (number | null)[] }[];
+  /** What the last column adds up to. */
+  total: { label: string; value: number };
 }
 
 export interface ExplainStep {
@@ -523,6 +547,8 @@ export interface ExplainStep {
   /** Plain-language formula, for example "Visits × average ticket × days open". */
   formula: string;
   inputs: ExplainInput[];
+  table?: ExplainTable;
+  lines?: ExplainLine[];
   result: ExplainInput;
 }
 

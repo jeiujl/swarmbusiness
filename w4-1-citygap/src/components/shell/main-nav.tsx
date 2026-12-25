@@ -13,7 +13,7 @@ const NAV = [
 
 function NavLinks({ pathname }: { pathname: string | null }) {
   return (
-    <nav aria-label="Main" className="flex h-full items-stretch gap-1">
+    <nav aria-label="Main" className="flex h-full items-stretch md:gap-1">
       {NAV.map(({ href, label }) => {
         const active = href === "/" ? pathname === "/" : pathname?.startsWith(href);
         return (
@@ -22,8 +22,9 @@ function NavLinks({ pathname }: { pathname: string | null }) {
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center border-b-2 border-transparent px-2.5 text-body text-ink-2 hover:text-ink",
-              active && "border-ink font-medium text-ink",
+              "relative flex min-w-11 items-center justify-center px-2 text-body text-ink-2 transition-colors duration-100 hover:text-ink md:px-2.5",
+              "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 md:after:inset-x-2.5",
+              active && "font-medium text-ink after:bg-ink",
             )}
           >
             {label}

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { BriefLoading, BriefScreen } from "@/components/brief/brief-screen";
 
 export const metadata: Metadata = { title: "Neighborhood Opportunity Brief" };
 
 export default function BriefPage({ params }: PageProps<"/brief/[vacancyId]">) {
   return (
-    <Suspense>
+    <Suspense fallback={<BriefLoading />}>
       <Brief params={params} />
     </Suspense>
   );
@@ -13,5 +14,5 @@ export default function BriefPage({ params }: PageProps<"/brief/[vacancyId]">) {
 
 async function Brief({ params }: Pick<PageProps<"/brief/[vacancyId]">, "params">) {
   const { vacancyId } = await params;
-  return <h1 className="p-6 text-display">{vacancyId}</h1>;
+  return <BriefScreen vacancyId={decodeURIComponent(vacancyId)} />;
 }

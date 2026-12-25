@@ -1,32 +1,19 @@
 import { USES } from "../catalog";
-import { integer, list, money, payback, percent, plural, sqft } from "../format";
+import { money, moneyPsf, moneyRange, payback, percent, plural, sqft } from "../format";
 import type { UseId, UseSimulation, Vacancy, Verdict } from "../types";
 import type { CityModel } from "./city-model";
+import { highestNetRent, landlordContribution } from "./viability";
 
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
+/*
+ * Everything here is meant to be read out loud. Each sentence follows from a rule in `viability.ts`,
+ * so the words and the label can never disagree:
+ * strong    passes every test at the asking rent
+ * workable  can sign at the asking rent, with at least one condition
+ * weak      cannot pay the asking rent
+ */
 
-/** One line per use, for the comparison table and the brief. */
-function useLine(result: UseSimulation): string {
-  const { phrase, plural: uses } = USES[result.use];
-  const stop = result.flags.find((flag) => flag.severity === "stop");
-  if (stop) return stop.message;
-  const visits = plural(Math.round(result.footTraffic.total), "visit");
-  if (result.economics.paybackMonths === null) {
-    return `${visits} a day and ${money(result.revenue.base)} a year do not cover this rent.`;
-  }
-  const rivals = result.competitors.filter((rival) => rival.distanceM <= 500).length;
-  if (result.catchment.unmetSpend === 0) {
-    return `${capitalize(uses)} nearby already meet demand, so ${phrase} would live on customers won from them.`;
-  }
-  if (result.viability === "weak" && rivals >= 2) {
-    return `${visits} a day, with ${integer(rivals)} competitors already within 500 metres.`;
-  }
-  return `${visits} a day and ${money(result.revenue.base)} a year, repaid in ${payback(
-    result.economics.paybackMonths,
-  ).toLowerCase()}.`;
-}
+/** Net rents below this many dollars a square foot are a token, so the verdict does not quote them. */
+const TOKEN_RENT = 5;
 
 export function writeVerdict(
   model: CityModel,
@@ -35,87 +22,208 @@ export function writeVerdict(
   winner: UseId | null,
 ): Verdict {
   const perUse = uses.map((result) => ({ use: result.use, line: useLine(result) }));
+  const best = uses[0];
+  if (best.viability === "blocked") return { ...nothingFits(vacancy), perUse };
+  if (winner === null) return { ...nothingPays(vacancy, uses), perUse };
+  return {
+    headline: `${capitalize(USES[winner].phrase)} is the best ${
+      best.viability === "strong" ? "fit for this space" : `option here, ${mainCondition(best)}`
+    }.`,
+    body: [
+      need(best),
+      sales(best),
+      safety(model, vacancy, best),
+      ...otherConditions(vacancy, best),
+      comparison(uses),
+    ]
+      .filter(Boolean)
+      .join(" "),
+    perUse,
+  };
+}
 
-  if (winner === null) {
-    const open = uses.filter((result) => result.viability !== "blocked");
-    const closest = open[0];
-    if (!closest) {
-      return {
-        headline: "Nothing on the list can open here.",
-        body: `Zoning or size rules out every business type we test in this ${sqft(vacancy.sqft)} unit. Consider an office, studio or storage tenant, or a zoning change.`,
-        perUse,
-      };
-    }
-    const settings = model.assumptions.uses[closest.use];
-    const supportable = closest.uplift.supportableRentPsf;
-    const gross = vacancy.askingRentPsf + vacancy.additionalRentPsf;
-    return {
-      headline: `No tenant works here at ${money(vacancy.askingRentPsf)} a square foot.`,
-      body: `${capitalize(USES[closest.use].phrase)} comes closest, with ${money(
-        closest.revenue.base,
-      )} in yearly sales against ${money(closest.rent.annual)} in total rent. ${
-        supportable > 1
-          ? `It could support about ${money(supportable)} net, so the asking rent needs to come down or the lease needs a longer rent-free period.`
-          : `Even free net rent would leave taxes and maintenance of ${money(vacancy.additionalRentPsf)} a square foot above what it can carry. Healthy rent for this use is ${percent(settings.rentRatio.high)} of sales or less, and this space asks for ${money(gross)} a square foot in total.`
-      }`,
-      perUse,
-    };
+/* ------------------------------ A recommendation ------------------------------ */
+
+const NEEDS_APPROVAL = "The zoning allows it only with an approval, so settle that first.";
+
+const CONDITIONS: Record<string, string> = {
+  "zoning-conditional": "once the zoning is approved",
+  "part-of-unit": "if the unit is divided",
+  "rent-heavy": "but the rent is a stretch",
+  "slow-payback": "but it pays back slowly",
+  saturated: "but it must win its customers from others",
+};
+
+/** The condition to settle first, in the order a deal would meet them. */
+function mainCondition(result: UseSimulation): string {
+  const code = Object.keys(CONDITIONS).find((candidate) => hasFlag(result, candidate));
+  return code ? CONDITIONS[code] : "with conditions";
+}
+
+/** What people nearby spend, and how much of it no shop can serve. */
+function need({ use, catchment }: UseSimulation): string {
+  const { plural: shops } = USES[use];
+  if (catchment.unmetSpend <= 0) return `The ${shops} here can already serve everyone nearby.`;
+  const spending = `People nearby would spend ${money(catchment.reachableDemand)} a year at local ${shops}`;
+  return catchment.reachableSupply > 0
+    ? `${spending}, ${money(catchment.unmetSpend)} more than the ones here can serve.`
+    : `${spending}, and nobody serves them yet.`;
+}
+
+function sales({ use, leasedSqft, revenue, capture }: UseSimulation): string {
+  const source =
+    capture.fromTransit > revenue.base / 2
+      ? "more than half of it from transit riders passing the door"
+      : capture.unmetCaptured > 0
+        ? `about ${money(capture.unmetCaptured)} of it from that unmet spending`
+        : "all of it won from them";
+  return `In ${sqft(leasedSqft)}, ${USES[use].phrase} could sell ${moneyRange(
+    revenue.low,
+    revenue.high,
+  )} a year, ${source}.`;
+}
+
+/** Rent and payback, and what would make both comfortable when they are not. */
+function safety(model: CityModel, vacancy: Vacancy, result: UseSimulation): string {
+  const slow = hasFlag(result, "slow-payback");
+  const facts = `Rent would take ${percent(result.rent.ratio, result.rent.ratio < 0.1 ? 1 : 0)} of sales and the fit-out ${
+    slow ? `takes ${months(result)} to repay` : `is repaid in ${months(result)}`
+  }.`;
+  if (hasFlag(result, "rent-heavy")) {
+    const comfortable = highestNetRent(model.assumptions, vacancy, result, "strong");
+    return comfortable >= TOKEN_RENT
+      ? `${facts} At ${rate(comfortable)} a square foot instead of ${rate(vacancy.askingRentPsf)}, it would be a comfortable deal.`
+      : `${facts} It would take a lower rent and help with the fit-out to make that comfortable.`;
   }
+  return slow
+    ? `${facts} If the landlord put ${money(
+        landlordContribution(model.assumptions, result),
+      )} toward it, that would come down to ${payback(model.assumptions.viability.strongPayback)}.`
+    : facts;
+}
 
-  const best = uses.find((result) => result.use === winner) as UseSimulation;
-  const settings = model.assumptions.uses[winner];
-  const area = model.neighborhoodById.get(vacancy.neighborhoodId);
-  const place = area ? area.name : "this neighborhood";
-
-  const headline =
-    best.viability === "strong"
-      ? `${capitalize(USES[winner].phrase)} is the best use for this space.`
-      : `${capitalize(USES[winner].phrase)} is the best option here, with conditions.`;
-
+/** Conditions that the headline or the rent sentence has not already covered. */
+function otherConditions(vacancy: Vacancy, result: UseSimulation): string[] {
   const sentences: string[] = [];
-  if (best.catchment.unmetSpend > 0) {
-    const demand = money(best.catchment.reachableDemand);
+  if (hasFlag(result, "zoning-conditional")) sentences.push(NEEDS_APPROVAL);
+  if (hasFlag(result, "part-of-unit")) {
     sentences.push(
-      best.catchment.reachableSupply > 0
-        ? `People within reach of this address would spend about ${demand} a year at ${USES[winner].plural} close to home, and the ones here today can serve only ${money(best.catchment.reachableSupply)} of it.`
-        : `People within reach of this address would spend about ${demand} a year at ${USES[winner].plural} close to home, and nobody nearby serves them yet.`,
+      `The other ${sqft(vacancy.sqft - result.leasedSqft)} would need a second tenant.`,
+    );
+  }
+  return sentences;
+}
+
+/**
+ * The runner-up, and the coffee shop. It is the tenant people suggest first, so the verdict says
+ * why not.
+ */
+function comparison(uses: UseSimulation[]): string {
+  const [best, second] = uses;
+  const coffee = uses.find((result) => result.use === "coffee");
+  const sentences: string[] = [];
+  if (second.viability === "strong" || second.viability === "workable") {
+    sentences.push(
+      `${capitalize(USES[second.use].phrase)} comes second with ${visits(second)} a day and ${moneyRange(
+        second.revenue.low,
+        second.revenue.high,
+      )} in sales.`,
     );
   } else {
-    sentences.push(
-      `${place} already has enough ${USES[winner].plural} on paper, so this one would grow by winning their customers.`,
-    );
+    sentences.push("Nothing else we tested works here.");
   }
-  sentences.push(
-    `With ${sqft(best.leasedSqft)}, ${USES[winner].phrase} could sell about ${money(
-      best.revenue.base,
-    )} a year, pay ${percent(best.rent.ratio, best.rent.ratio < 0.1 ? 1 : 0)} of that in rent and repay its fit-out in ${payback(
-      best.economics.paybackMonths,
-    ).toLowerCase()}.`,
-  );
-  if (best.revenue.limitedBy === "space") {
-    sentences.push("Demand is deep enough that floor space, not customers, sets the limit.");
-  } else if (best.rent.ratio > settings.rentRatio.high) {
-    sentences.push(
-      `Rent is above the healthy ceiling of ${percent(settings.rentRatio.high)}, so negotiate it before signing.`,
-    );
+  if (best.use !== "coffee" && coffee?.viability === "weak" && coffee.revenue.base > 0) {
+    sentences.push(`A coffee shop would get ${visits(coffee)} a day, too few to pay this rent.`);
   }
+  return sentences.join(" ");
+}
 
-  /* The runner-up is whatever really ranks second, extras included. */
-  const others = uses.filter((result) => result.use !== winner && result.viability !== "blocked");
-  const second = others.find((result) => result.viability !== "weak");
-  const weak = others
-    .filter((result) => USES[result.use].core && result.viability === "weak")
-    .slice(0, 2);
-  const struggling =
-    weak.length > 0 ? list(weak.map((result) => USES[result.use].phrase)) : undefined;
-  if (second) {
-    sentences.push(
-      `${capitalize(USES[second.use].phrase)} is the runner-up at ${money(second.revenue.base)} a year${
-        struggling ? `, while ${struggling} would struggle` : ""
-      }.`,
-    );
-  } else if (struggling) {
-    sentences.push(`${capitalize(struggling)} would struggle here.`);
+/* ------------------------------ No recommendation ----------------------------- */
+
+/** Every open type needs a lower rent. Says how much lower, and for whom. */
+function nothingPays(vacancy: Vacancy, uses: UseSimulation[]): Pick<Verdict, "headline" | "body"> {
+  const asking = vacancy.askingRentPsf;
+  const [closest, next] = uses.filter((result) => result.viability === "weak");
+  const highest = closest.uplift.supportableRentPsf;
+  if (highest < TOKEN_RENT) {
+    const costs =
+      vacancy.additionalRentPsf >= 1
+        ? ` on top of the ${rate(vacancy.additionalRentPsf)} a square foot for taxes and maintenance`
+        : "";
+    return {
+      headline: "No business type we tested works here at any rent.",
+      body: `None of them could pay more than a token rent${costs}, so asking for less will not fill this space. Look for a tenant that does not live on walk-in sales, such as an office or a studio.`,
+    };
   }
-  return { headline, body: sentences.join(" "), perUse };
+  const gap = percent(1 - highest / asking);
+  const sentences = [
+    `${capitalize(USES[closest.use].phrase)} comes closest. It could sell ${moneyRange(
+      closest.revenue.low,
+      closest.revenue.high,
+    )} a year and pay up to ${rate(highest)} a square foot, ${
+      gap === "0%" ? "just" : gap
+    } below the asking rent.`,
+  ];
+  if (hasFlag(closest, "zoning-conditional")) sentences.push(NEEDS_APPROVAL);
+  if (next && next.uplift.supportableRentPsf >= Math.max(TOKEN_RENT, asking / 2)) {
+    const { use, uplift } = next;
+    sentences.push(
+      `${capitalize(USES[use].phrase)} could pay up to ${rate(uplift.supportableRentPsf)}.`,
+    );
+  }
+  return {
+    headline: `No business type we tested works here at ${rate(asking)} a square foot.`,
+    body: sentences.join(" "),
+  };
+}
+
+/** Zoning or size rules out every type. */
+function nothingFits(vacancy: Vacancy): Pick<Verdict, "headline" | "body"> {
+  return {
+    headline: "None of the business types we tested can open here.",
+    body: `The ${sqft(vacancy.sqft)} unit is the wrong size for some of them, or the zoning does not allow them. An office, a studio or storage may still fit, and a zoning change could open it up.`,
+  };
+}
+
+/* ------------------------------- One line per type ----------------------------- */
+
+function useLine(result: UseSimulation): string {
+  const { viability, flags, revenue, uplift } = result;
+  const decisive = flags.find(({ severity, code }) => severity === "stop" || code === "no-sales");
+  if (decisive) return decisive.message;
+  const traffic = `${capitalize(visits(result))} a day`;
+  const range = moneyRange(revenue.low, revenue.high);
+  if (viability === "weak") {
+    return uplift.supportableRentPsf >= TOKEN_RENT
+      ? `${traffic}, enough to pay ${rate(uplift.supportableRentPsf)} a square foot but not the asking rent.`
+      : `${traffic}, too few to pay more than a token rent.`;
+  }
+  const outlook = hasFlag(result, "slow-payback")
+    ? `takes ${months(result)} to repay`
+    : `is repaid in ${months(result)}`;
+  return `${traffic} and ${range} a year. The fit-out ${outlook}.`;
+}
+
+/* ----------------------------------- Phrases ----------------------------------- */
+
+function hasFlag(result: UseSimulation, code: string): boolean {
+  return result.flags.some((flag) => flag.code === code);
+}
+
+function visits(result: UseSimulation): string {
+  const count = Math.round(result.footTraffic.total);
+  return count < 1 ? "less than one visit" : plural(count, "visit");
+}
+
+function months(result: UseSimulation): string {
+  return payback(result.economics.paybackMonths).toLowerCase();
+}
+
+/** 29 → "$29", 26.5 → "$26.50" */
+function rate(value: number): string {
+  return moneyPsf(value).replace(/\.00$/, "");
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

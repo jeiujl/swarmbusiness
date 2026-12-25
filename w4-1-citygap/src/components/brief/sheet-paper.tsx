@@ -1,0 +1,20 @@
+import type { ReactNode } from "react";
+import { cn } from "@/components/ui";
+import "./sheet-paper.css";
+
+/** A blank Letter page. Stays light at night, like paper. */
+export function SheetPaper({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <article
+      aria-label={label}
+      data-theme="day"
+      className={cn(
+        "@container mx-auto flex w-full max-w-204 flex-col border border-rule bg-raised p-4 text-ink shadow-lift",
+        "sm:min-h-264 sm:p-7.5 xl:p-9.5",
+        "print:min-h-[99vh] print:max-w-none print:border-0 print:bg-transparent print:p-[3mm] print:shadow-none",
+      )}
+    >
+      {children}
+    </article>
+  );
+}

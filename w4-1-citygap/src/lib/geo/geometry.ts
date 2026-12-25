@@ -1,6 +1,6 @@
 import { Delaunay } from "d3-delaunay";
 import type { AreaGeometry, GeometryIndex, LngLat, MapPoint, Neighborhood } from "../types";
-import { METERS_PER_UNIT, type Projection } from "./projection";
+import { METERS_PER_UNIT, TORONTO_PROJECTION, distanceMeters, type Projection } from "./projection";
 
 /** Even-odd test for a point against one polygon with holes. Works in any flat coordinate space. */
 export function pointInPolygon(point: readonly [number, number], polygon: LngLat[][]): boolean {
@@ -122,8 +122,20 @@ function clipConvex(subject: MapPoint[], window: MapPoint[]): MapPoint[] {
 }
 
 /**
- * Geometry for every neighborhood in a dataset. Built-in shapes are reused when the id matches
- * and the centroid is still inside that part of the city. Anything else gets a derived shape.
+ * True when a neighborhood is the one the built-in shape was drawn for, and not one in another
+ * city that happens to share its id. An L-shaped neighborhood has its centroid outside its own
+ * border, so being close to the middle of the shape counts too.
+ */
+function isSamePlace(area: Neighborhood, shape: AreaGeometry): boolean {
+  if (pointInArea(area.centroid, shape)) return true;
+  const middle = TORONTO_PROJECTION.toLngLat([shape.label[0], shape.label[1]]);
+  const radiusM = Math.sqrt(Math.max(area.areaSqKm, 0.05) / Math.PI) * 1000;
+  return distanceMeters(area.centroid, middle) < radiusM;
+}
+
+/**
+ * Geometry for every neighborhood in a dataset. Built-in shapes are reused for the places they
+ * were drawn for. Anything else gets a derived shape.
  */
 export function resolveGeometry(
   neighborhoods: Neighborhood[],
@@ -134,7 +146,7 @@ export function resolveGeometry(
   const missing: Neighborhood[] = [];
   for (const area of neighborhoods) {
     const known = builtIn[area.id];
-    if (known && pointInArea(area.centroid, known)) resolved[area.id] = known;
+    if (known && isSamePlace(area, known)) resolved[area.id] = known;
     else missing.push(area);
   }
   if (missing.length > 0) Object.assign(resolved, deriveGeometry(missing, projection));

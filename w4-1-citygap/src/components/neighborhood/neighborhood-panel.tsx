@@ -1,9 +1,16 @@
 "use client";
 
+import { useMemo } from "react";
 import type { CityModel } from "@/lib/engine";
-import * as format from "@/lib/format";
 import type { Neighborhood } from "@/lib/types";
+import { MissingTypes } from "./missing-types";
+import { NeighborhoodHeader } from "./neighborhood-header";
+import { Residents } from "./residents";
+import { Spending } from "./spending";
+import { StorefrontList } from "./storefront-list";
+import { storefrontsIn } from "./storefronts";
 
+/** What a neighborhood is short of, where it could go, and who would shop there. */
 export function NeighborhoodPanel({
   model,
   neighborhood,
@@ -12,12 +19,14 @@ export function NeighborhoodPanel({
   neighborhood: Neighborhood;
 }) {
   const result = model.neighborhoods[neighborhood.id];
+  const storefronts = useMemo(() => storefrontsIn(model, neighborhood.id), [model, neighborhood.id]);
   return (
-    <section className="p-5">
-      <h2 className="text-heading">{neighborhood.name}</h2>
-      <p className="mt-1 text-ink-2">
-        Opportunity <span className="figure">{format.score(result.score.total)}</span>
-      </p>
-    </section>
+    <article className="@container">
+      <NeighborhoodHeader model={model} neighborhood={neighborhood} />
+      <Spending model={model} result={result} />
+      <MissingTypes missing={result.missing} storefronts={storefronts} />
+      <StorefrontList storefronts={storefronts} />
+      <Residents model={model} neighborhood={neighborhood} />
+    </article>
   );
 }

@@ -32,10 +32,11 @@ export function Segmented<T extends string>({
           title={option.title}
           className={cn(
             "relative flex flex-1 cursor-pointer items-center justify-center gap-1.5 font-medium whitespace-nowrap text-ink-2",
-            "border-l border-rule-strong transition-colors duration-100 first:border-l-0 hover:text-ink",
+            "border-l border-rule-strong transition-colors duration-100 first:rounded-l-xs first:border-l-0 last:rounded-r-xs hover:bg-hover hover:text-ink",
             "has-checked:bg-ink has-checked:text-on-ink",
             "has-focus-visible:z-10 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
             size === "sm" ? "h-7 px-2 text-caption" : "h-8 px-2.5 text-body",
+            "pointer-coarse:h-11",
           )}
         >
           <input
@@ -69,7 +70,7 @@ export function Checkbox({
   return (
     <label
       className={cn(
-        "group flex min-h-7 cursor-pointer items-center gap-2 text-body text-ink-2 hover:text-ink has-checked:text-ink",
+        "group flex min-h-7 cursor-pointer items-center gap-2 text-body text-ink-2 hover:text-ink has-checked:text-ink pointer-coarse:min-h-11",
         disabled && "pointer-events-none opacity-45",
         className,
       )}
@@ -108,7 +109,7 @@ export function Switch({
   return (
     <label
       className={cn(
-        "flex min-h-8 cursor-pointer items-center justify-between gap-3 text-body",
+        "flex min-h-8 cursor-pointer items-center justify-between gap-3 text-body pointer-coarse:min-h-11",
         className,
       )}
     >
@@ -144,7 +145,7 @@ export function Select({
       <span className="relative">
         <select
           id={id}
-          className="h-8 w-full appearance-none rounded-sm border border-rule-strong bg-raised pr-7 pl-2.5 text-body text-ink hover:bg-hover"
+          className="h-8 w-full appearance-none truncate rounded-sm border border-rule-strong bg-raised pr-7 pl-2.5 text-body text-ink transition-colors duration-100 hover:border-ink pointer-coarse:h-11"
           {...props}
         >
           {children}
@@ -200,7 +201,7 @@ export function Slider({
           background: `linear-gradient(to right, var(--ink) ${filled}%, var(--rule-strong) ${filled}%) center / 100% 2px no-repeat`,
         }}
         className={cn(
-          "h-6 w-full cursor-pointer appearance-none",
+          "h-6 w-full cursor-pointer appearance-none pointer-coarse:h-11",
           "[&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-paper [&::-webkit-slider-thumb]:bg-ink",
           "[&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-paper [&::-moz-range-thumb]:bg-ink",
         )}
@@ -228,7 +229,7 @@ export function TextField({
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
-        className="h-8 w-full rounded-sm border border-rule-strong bg-raised px-2.5 text-body text-ink placeholder:text-ink-3 aria-invalid:border-danger"
+        className="h-8 w-full rounded-sm border border-rule-strong bg-raised px-2.5 text-body text-ink transition-colors duration-100 placeholder:text-ink-3 hover:border-ink aria-invalid:border-danger pointer-coarse:h-11"
         {...props}
       />
       {error ? (

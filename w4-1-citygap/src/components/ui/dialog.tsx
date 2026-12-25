@@ -64,7 +64,7 @@ export function Dialog({
         ) : (
           <header className="flex items-start justify-between gap-4 border-b px-5 py-4">
             <div>
-              <h2 id={titleId} className="text-title">
+              <h2 id={titleId} className="text-heading">
                 {title}
               </h2>
               {description ? <p className="mt-1 text-body text-ink-2">{description}</p> : null}
@@ -79,9 +79,13 @@ export function Dialog({
             </IconButton>
           </header>
         )}
-        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {children}
+        </div>
         {footer ? (
-          <footer className="flex items-center justify-end gap-2 border-t px-5 py-3">{footer}</footer>
+          <footer className="flex items-center justify-end gap-2 border-t px-5 py-3">
+            {footer}
+          </footer>
         ) : null}
       </div>
     </dialog>

@@ -20,6 +20,19 @@ export function sum(values: Iterable<number>): number {
   return total;
 }
 
+/** The middle value, or null when there is none. */
+export function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** Whether a value passes a limit once both are rounded as people see them, so no figure contradicts its verdict. */
+export function exceeds(value: number, limit: number, step: number): boolean {
+  return Math.round(value / step) > Math.round(limit / step);
+}
+
 /** a ÷ b, or 0 when b is 0. */
 export function ratio(a: number, b: number): number {
   return b === 0 ? 0 : a / b;

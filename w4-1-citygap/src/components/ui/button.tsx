@@ -18,16 +18,24 @@ const SIZES: Record<Size, string> = {
   lg: "h-11 gap-2 px-5 text-lead",
 };
 
+/** Grows the area a finger can hit to 44 px without changing how the control looks. */
+const TOUCH_TARGET: Record<Size, string> = {
+  sm: "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[9px]",
+  md: "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[5px]",
+  lg: "",
+};
+
 export function buttonClass({
   variant = "secondary",
   size = "md",
   className,
 }: { variant?: Variant; size?: Size; className?: string } = {}): string {
   return cn(
-    "inline-flex shrink-0 select-none items-center justify-center rounded-sm font-medium whitespace-nowrap",
+    "relative inline-flex shrink-0 select-none items-center justify-center rounded-sm font-medium whitespace-nowrap",
     "transition-colors duration-100 disabled:pointer-events-none disabled:opacity-45",
     VARIANTS[variant],
     SIZES[size],
+    TOUCH_TARGET[size],
     className,
   );
 }
@@ -51,6 +59,22 @@ export function ButtonLink({
   return <Link className={buttonClass({ variant, size, className })} {...props} />;
 }
 
+/** A button that reads as a link, on its own or inside a sentence. */
+export function TextButton({ className, type = "button", ...props }: ComponentProps<"button">) {
+  return (
+    <button
+      type={type}
+      className={cn(
+        "relative rounded-xs text-left underline decoration-rule-strong underline-offset-3",
+        "transition-colors duration-100 hover:text-ink hover:decoration-ink",
+        "after:absolute after:inset-x-0 after:-inset-y-1 pointer-coarse:after:-inset-y-3.5",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /** Square button for an icon. `label` is read out and shown as a tooltip. */
 export function IconButton({
   label,
@@ -70,10 +94,13 @@ export function IconButton({
       aria-pressed={pressed}
       title={label}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-sm text-ink-2",
+        "relative inline-flex shrink-0 items-center justify-center rounded-sm text-ink-2",
         "transition-colors duration-100 hover:bg-hover hover:text-ink active:bg-pressed",
         "aria-pressed:bg-ink aria-pressed:text-on-ink disabled:pointer-events-none disabled:opacity-45",
-        size === "sm" ? "size-7" : "size-9",
+        "pointer-coarse:after:absolute",
+        size === "sm"
+          ? "size-7 pointer-coarse:after:-inset-2"
+          : "size-9 pointer-coarse:after:-inset-1",
         className,
       )}
       {...props}

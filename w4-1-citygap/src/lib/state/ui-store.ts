@@ -40,6 +40,8 @@ interface PersistedUi {
   shortlist: string[];
   /** null until the person moves the map. */
   view: MapView | null;
+  /** The panel to the right of the map. Selecting something opens it. */
+  panelOpen: boolean;
 }
 
 export interface UiState extends PersistedUi {
@@ -57,6 +59,7 @@ export interface UiState extends PersistedUi {
   setActiveUse: (use: UseId | null) => void;
   toggleShortlist: (vacancyId: string) => void;
   setView: (view: MapView | null) => void;
+  setPanelOpen: (open: boolean) => void;
   /** Drops selections that do not exist in a newly loaded dataset. */
   clearSelection: () => void;
 }
@@ -72,6 +75,7 @@ const DEFAULTS: PersistedUi = {
   activeUse: null,
   shortlist: [],
   view: null,
+  panelOpen: true,
 };
 
 export const useUiStore = create<UiState>()(
@@ -91,12 +95,18 @@ export const useUiStore = create<UiState>()(
         })),
       setVisibleCategories: (visibleCategories) => set({ visibleCategories }),
       selectNeighborhood: (neighborhoodId) =>
-        set({ neighborhoodId, vacancyId: null, activeUse: null }),
+        set((state) => ({
+          neighborhoodId,
+          vacancyId: null,
+          activeUse: null,
+          panelOpen: neighborhoodId !== null || state.panelOpen,
+        })),
       selectVacancy: (vacancyId, neighborhoodId) =>
         set((state) => ({
           vacancyId,
           neighborhoodId: neighborhoodId ?? state.neighborhoodId,
           activeUse: null,
+          panelOpen: vacancyId !== null || state.panelOpen,
         })),
       setActiveUse: (activeUse) => set({ activeUse }),
       toggleShortlist: (vacancyId) =>
@@ -106,6 +116,7 @@ export const useUiStore = create<UiState>()(
             : [vacancyId, ...state.shortlist],
         })),
       setView: (view) => set({ view }),
+      setPanelOpen: (panelOpen) => set({ panelOpen }),
       clearSelection: () => set({ neighborhoodId: null, vacancyId: null, activeUse: null }),
     }),
     {

@@ -2,7 +2,7 @@
   "name": "citygap",
   "version": "1.0.0",
   "private": true,
-  "description": "Finds the businesses a neighbourhood is missing, then tests them inside a real vacant storefront.",
+  "description": "Finds the businesses a neighborhood is missing, then tests them inside a vacant storefront.",
   "engines": {
     "node": ">=20.9"
   },

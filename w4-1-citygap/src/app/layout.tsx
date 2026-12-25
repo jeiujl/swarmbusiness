@@ -9,7 +9,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "CityGap", template: "%s | CityGap" },
   description:
-    "Find the businesses a neighborhood is missing, then test them inside a real vacant storefront.",
+    "Find the businesses a neighborhood is missing, then test them inside a vacant storefront.",
   applicationName: "CityGap",
 };
 
@@ -35,7 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-dvh flex-col">
         <a
           href="#main"
-          className="sr-only z-50 rounded-sm bg-ink px-4 py-2 text-on-ink focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+          className="sr-only z-50 rounded-sm bg-ink text-on-ink focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:px-4 focus:py-2"
         >
           Skip to content
         </a>

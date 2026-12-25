@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { LngLat, NearestTransit, TransitMode } from "../../src/lib/types";
+import { couldHoldShops } from "./streets";
 
 const here = new URL(".", import.meta.url);
 
@@ -72,20 +73,22 @@ const rawAddresses: Record<string, RawAddress[]> = JSON.parse(
 export const addresses: Record<string, PooledAddress[]> = Object.fromEntries(
   Object.entries(rawAddresses).map(([id, rows]) => [
     id,
-    rows.map(([street, number, lng, lat, road, district, transit]) => ({
-      street,
-      number,
-      lng,
-      lat,
-      road,
-      district,
-      transit: {
-        mode: transit[0],
-        name: transit[1],
-        lines: transit[2] ? transit[2].split("/") : [],
-        distanceM: transit[3],
-        dailyRiders: transit[4],
-      },
-    })),
+    rows
+      .filter(([street]) => couldHoldShops(id, street))
+      .map(([street, number, lng, lat, road, district, transit]) => ({
+        street,
+        number,
+        lng,
+        lat,
+        road,
+        district,
+        transit: {
+          mode: transit[0],
+          name: transit[1],
+          lines: transit[2] ? transit[2].split("/") : [],
+          distanceM: transit[3],
+          dailyRiders: transit[4],
+        },
+      })),
   ]),
 );

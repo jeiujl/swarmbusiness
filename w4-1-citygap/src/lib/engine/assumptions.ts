@@ -1,6 +1,7 @@
 import type {
   CategoryId,
   FitComponentId,
+  FrontageType,
   ScoreComponentId,
   SegmentId,
   SizeTier,
@@ -45,9 +46,11 @@ export interface UseAssumptions {
   unmetCapture: number;
   /** Share of spending at existing competitors one new store can win over. */
   competitorCapture: number;
+  /** How much sales depend on being seen from the street. 1 counts the frontage in full, 0 ignores it. */
+  streetReliance: number;
   size: { min: number; ideal: number; max: number };
-  /** Highest annual sales per square foot the format can handle. */
-  maxSalesPsf: number;
+  /** Annual sales per square foot when the store is full, at its smallest and its largest size. */
+  salesPsf: { smallest: number; largest: number };
   /** Cash margin after every cost except rent. */
   marginBeforeRent: number;
   /** Build-out cost per square foot for a finished shell. */
@@ -83,12 +86,18 @@ export interface Assumptions {
   reach: {
     /** Extra distance people cover where transit is absent and most trips are by car. */
     carBonus: number;
+    /** Used for a storefront whose neighborhood is not in the dataset. */
+    unknownTransitScore: number;
   };
+  /** Walk-in sales compared with a unit in the middle of a main street. */
+  frontage: Record<FrontageType, number>;
   transit: {
     /** Pass-by traffic halves over this distance from the stop. */
     halfDistanceM: number;
     maxDistanceM: number;
   };
+  /** Supply as a multiple of local demand: below the first is underserved, above the second is full. */
+  supply: { underservedBelow: number; fullAbove: number };
   score: {
     weights: Record<ScoreComponentId, number>;
     /**
@@ -99,26 +108,61 @@ export interface Assumptions {
      * competition: supply as a multiple of local demand, so lower is better.
      */
     ranges: Record<ScoreComponentId, { from: number; to: number }>;
+    /** Weight of the best category in the neighborhood score. The rest is the average by demand. */
+    bestCategoryWeight: number;
+  };
+  /** The written rules behind "strong", "workable", "weak" and "ruled out". */
+  viability: {
+    /** Months to repay the fit-out: strong at or below the first, workable at or below the second. */
+    strongPayback: number;
+    workablePayback: number;
+    /** Workable allows rent up to this multiple of the healthy ceiling. Strong allows none above it. */
+    rentStretch: number;
+  };
+  /** How the size of the unit changes what a business can do there. */
+  space: {
+    /**
+     * A store smaller than its ideal size wins less: its shares of spending are multiplied by
+     * (size ÷ ideal size) to this power. 0.5 means a quarter of the space wins half as much.
+     */
+    smallStorePull: number;
+    /** The tenant still takes the whole unit when it is no more than this multiple of its largest size. */
+    absorbUpTo: number;
+    /** A business that would fill less than this share of the unit is ruled out. */
+    minShare: number;
   };
   fit: {
     weights: Record<FitComponentId, number>;
     /** Payback in months: full points at `best`, none at `worst`. */
     payback: { best: number; worst: number };
-    /** Unmet spend won in a year, scaled by its logarithm. */
+    /** Unmet spending won in a year, scaled by its logarithm. */
     unmetSpend: { from: number; to: number };
     /** Share of reachable demand nobody serves yet. */
     unmetShare: { from: number; to: number };
-    /** Scores at or above these are "strong" and "workable". */
-    strongAt: number;
-    workableAt: number;
+    /** Full points at the bottom of the healthy range, `atCeiling` at its top, none at `zeroAt` times the top. */
+    rent: { atCeiling: number; zeroAt: number };
+    /**
+     * Full points at the ideal size, `atEdge` at the smallest and largest. When the unit must be
+     * divided, `atEdge` times the share it would fill. `needsApproval` multiplies all of it.
+     */
+    space: { atEdge: number; needsApproval: number };
+  };
+  competitors: {
+    /** Only businesses that compete at least this directly are named as competitors. All of them count. */
+    namedFrom: number;
+    /** How many are named, closest first. */
+    listed: number;
   };
   /** Multiplier on the fit-out budget. */
   condition: Record<UnitCondition, number>;
   uplift: {
-    /** Share of the distance to supportable rent a landlord can negotiate. */
+    /**
+     * When a tenant could comfortably pay more than the asking rent, the rent rises by this share of
+     * the part it leaves unused: 0.25 × (1 − asking ÷ comfortable rent). It can never rise further.
+     */
     negotiatedShare: number;
-    minRentChange: number;
-    maxRentChange: number;
+    /** A net rent below this counts as no rent at all. */
+    lowestRentPsf: number;
     /** Yield for a building with no particular tenant. */
     baseCapRate: number;
     /** Extra yield an investor wants while the unit is empty. */
@@ -128,6 +172,8 @@ export interface Assumptions {
     maxVacancyDiscount: number;
     /** Share of rent lost to non-recoverable costs. */
     nonRecoverable: number;
+    /** Rent-free fit-out period and leasing commission, in months of net rent. */
+    leaseUpMonths: number;
   };
   opportunity: {
     /** Weight of the storefront's fit score in the citywide ranking. The rest is the neighborhood score. */
@@ -230,8 +276,9 @@ export const ASSUMPTIONS: Assumptions = {
       daysOpen: 360,
       unmetCapture: 0.27,
       competitorCapture: 0.07,
+      streetReliance: 1,
       size: { min: 450, ideal: 1_250, max: 2_400 },
-      maxSalesPsf: 860,
+      salesPsf: { smallest: 1_050, largest: 620 },
       marginBeforeRent: 0.26,
       fitOutPsf: 225,
       rentRatio: { low: 0.08, high: 0.14 },
@@ -251,12 +298,13 @@ export const ASSUMPTIONS: Assumptions = {
       daysOpen: 360,
       unmetCapture: 0.32,
       competitorCapture: 0.06,
+      streetReliance: 0.3,
       size: { min: 2_800, ideal: 6_500, max: 16_000 },
-      maxSalesPsf: 235,
+      salesPsf: { smallest: 235, largest: 125 },
       marginBeforeRent: 0.42,
       fitOutPsf: 118,
       rentRatio: { low: 0.15, high: 0.27 },
-      capRate: 0.067,
+      capRate: 0.066,
       revenueBand: { low: 0.8, high: 1.22 },
       competesWith: { gym: 1, studio: 0.55, "martial-arts": 0.3, recreation: 0.35 },
       defaultCompetition: 0.6,
@@ -270,14 +318,15 @@ export const ASSUMPTIONS: Assumptions = {
       transitStopRate: 0.0012,
       ticket: 28.5,
       daysOpen: 362,
-      unmetCapture: 0.3,
-      competitorCapture: 0.03,
+      unmetCapture: 0.28,
+      competitorCapture: 0.035,
+      streetReliance: 0.5,
       size: { min: 1_800, ideal: 9_000, max: 20_000 },
-      maxSalesPsf: 880,
-      marginBeforeRent: 0.108,
-      fitOutPsf: 185,
+      salesPsf: { smallest: 980, largest: 740 },
+      marginBeforeRent: 0.118,
+      fitOutPsf: 175,
       rentRatio: { low: 0.03, high: 0.062 },
-      capRate: 0.059,
+      capRate: 0.061,
       revenueBand: { low: 0.84, high: 1.16 },
       competesWith: {
         supermarket: 1,
@@ -297,14 +346,15 @@ export const ASSUMPTIONS: Assumptions = {
       transitStopRate: 0.0002,
       ticket: 96,
       daysOpen: 270,
-      unmetCapture: 0.17,
+      unmetCapture: 0.15,
       competitorCapture: 0.04,
+      streetReliance: 0.25,
       size: { min: 900, ideal: 2_200, max: 5_000 },
-      maxSalesPsf: 760,
+      salesPsf: { smallest: 760, largest: 540 },
       marginBeforeRent: 0.21,
       fitOutPsf: 245,
       rentRatio: { low: 0.06, high: 0.11 },
-      capRate: 0.061,
+      capRate: 0.062,
       revenueBand: { low: 0.8, high: 1.2 },
       competesWith: { medical: 0.7, dental: 0.9, physio: 1, optical: 0.7, spa: 0.15 },
       defaultCompetition: 0.45,
@@ -320,12 +370,13 @@ export const ASSUMPTIONS: Assumptions = {
       daysOpen: 364,
       unmetCapture: 0.6,
       competitorCapture: 0.08,
+      streetReliance: 0.4,
       size: { min: 900, ideal: 1_900, max: 3_600 },
-      maxSalesPsf: 330,
+      salesPsf: { smallest: 320, largest: 220 },
       marginBeforeRent: 0.5,
       fitOutPsf: 215,
       rentRatio: { low: 0.15, high: 0.26 },
-      capRate: 0.069,
+      capRate: 0.067,
       revenueBand: { low: 0.84, high: 1.18 },
       competesWith: { laundromat: 1, "dry-cleaner": 0.25 },
       defaultCompetition: 0.45,
@@ -339,14 +390,15 @@ export const ASSUMPTIONS: Assumptions = {
       transitStopRate: 0.0007,
       ticket: 39,
       daysOpen: 358,
-      unmetCapture: 0.46,
-      competitorCapture: 0.05,
+      unmetCapture: 0.5,
+      competitorCapture: 0.06,
+      streetReliance: 0.6,
       size: { min: 1_100, ideal: 3_200, max: 9_000 },
-      maxSalesPsf: 1_100,
-      marginBeforeRent: 0.108,
+      salesPsf: { smallest: 1_150, largest: 800 },
+      marginBeforeRent: 0.115,
       fitOutPsf: 155,
       rentRatio: { low: 0.03, high: 0.06 },
-      capRate: 0.059,
+      capRate: 0.061,
       revenueBand: { low: 0.84, high: 1.15 },
       competesWith: { pharmacy: 1 },
       defaultCompetition: 1,
@@ -362,11 +414,12 @@ export const ASSUMPTIONS: Assumptions = {
       daysOpen: 250,
       unmetCapture: 0.33,
       competitorCapture: 0.04,
+      streetReliance: 0.1,
       size: { min: 2_400, ideal: 5_200, max: 10_000 },
-      maxSalesPsf: 330,
-      marginBeforeRent: 0.29,
+      salesPsf: { smallest: 250, largest: 235 },
+      marginBeforeRent: 0.31,
       fitOutPsf: 170,
-      rentRatio: { low: 0.1, high: 0.18 },
+      rentRatio: { low: 0.1, high: 0.19 },
       capRate: 0.062,
       revenueBand: { low: 0.86, high: 1.12 },
       competesWith: { daycare: 1, preschool: 0.8, "after-school": 0.4 },
@@ -374,8 +427,20 @@ export const ASSUMPTIONS: Assumptions = {
     },
   },
 
-  reach: { carBonus: 0.9 },
+  reach: { carBonus: 0.9, unknownTransitScore: 50 },
+  frontage: {
+    corner: 1.1,
+    "main-street": 1,
+    "side-street": 0.78,
+    "condo-podium": 0.92,
+    plaza: 0.96,
+    mall: 1.04,
+    "transit-concourse": 1.1,
+    standalone: 1,
+  },
   transit: { halfDistanceM: 140, maxDistanceM: 700 },
+
+  supply: { underservedBelow: 0.7, fullAbove: 1.05 },
 
   score: {
     weights: { gap: 0.3, leakage: 0.25, growth: 0.15, vacancy: 0.1, competition: 0.2 },
@@ -386,7 +451,11 @@ export const ASSUMPTIONS: Assumptions = {
       vacancy: { from: 0, to: 4 },
       competition: { from: 1.3, to: 0.3 },
     },
+    bestCategoryWeight: 0.5,
   },
+
+  viability: { strongPayback: 48, workablePayback: 84, rentStretch: 1.25 },
+  space: { smallStorePull: 0.5, absorbUpTo: 1.15, minShare: 0.2 },
 
   fit: {
     weights: {
@@ -396,24 +465,26 @@ export const ASSUMPTIONS: Assumptions = {
       competition: 0.14,
       "space-fit": 0.1,
     },
-    payback: { best: 18, worst: 96 },
+    payback: { best: 18, worst: 84 },
     unmetSpend: { from: 150_000, to: 9_000_000 },
     unmetShare: { from: 0, to: 0.65 },
-    strongAt: 66,
-    workableAt: 42,
+    rent: { atCeiling: 0.5, zeroAt: 1.5 },
+    space: { atEdge: 0.45, needsApproval: 0.5 },
   },
+
+  competitors: { namedFrom: 0.3, listed: 8 },
 
   condition: { shell: 1.18, "vanilla-box": 1, "second-generation": 0.76, turnkey: 0.55 },
 
   uplift: {
-    negotiatedShare: 0.5,
-    minRentChange: -0.2,
-    maxRentChange: 0.25,
+    negotiatedShare: 0.25,
+    lowestRentPsf: 1,
     baseCapRate: 0.064,
-    vacantYieldPremium: 0.005,
+    vacantYieldPremium: 0.01,
     vacancyDiscountPerYear: 0.06,
     maxVacancyDiscount: 0.2,
     nonRecoverable: 0.04,
+    leaseUpMonths: 9,
   },
 
   opportunity: { fitWeight: 0.7 },

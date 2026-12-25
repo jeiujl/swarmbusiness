@@ -29,7 +29,10 @@ export function toast(
 ): void {
   const id = nextId++;
   useToasts.setState((state) => ({
-    toasts: [...state.toasts.slice(-2), { id, message, tone: options.tone ?? "neutral", action: options.action }],
+    toasts: [
+      ...state.toasts.slice(-2),
+      { id, message, tone: options.tone ?? "neutral", action: options.action },
+    ],
   }));
 }
 
@@ -72,7 +75,8 @@ export function Toaster() {
   return (
     <ol
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 print:hidden"
+      /* The bottom of the map belongs to the title block and the phone's panel, so messages drop from the top. On small screens they stay clear of the search field, which floats there. */
+      className="pointer-events-none fixed inset-x-0 top-[calc(var(--header)+4.25rem)] z-50 flex flex-col items-center gap-2 px-4 lg:top-[calc(var(--header)+0.5rem)] print:hidden"
     >
       {toasts.map((item) => (
         <ToastItem key={item.id} item={item} />

@@ -79,6 +79,9 @@ export interface UseDef {
   /** With its article: "a coffee shop". */
   phrase: string;
   plural: string;
+  /** What to call the existing businesses that compete with it: "café", "cafés". */
+  rival: string;
+  rivalPlural: string;
   category: CategoryId;
   /** The five uses the storefront comparison always shows. The others are extras. */
   core: boolean;
@@ -90,6 +93,8 @@ export const USES: Record<UseId, UseDef> = {
     label: "Coffee shop",
     phrase: "a coffee shop",
     plural: "coffee shops",
+    rival: "café",
+    rivalPlural: "cafés",
     category: "restaurants",
     core: true,
   },
@@ -98,6 +103,8 @@ export const USES: Record<UseId, UseDef> = {
     label: "Gym",
     phrase: "a gym",
     plural: "gyms",
+    rival: "gym or studio",
+    rivalPlural: "gyms and studios",
     category: "fitness",
     core: true,
   },
@@ -106,6 +113,8 @@ export const USES: Record<UseId, UseDef> = {
     label: "Small-format grocery",
     phrase: "a small-format grocery",
     plural: "grocery stores",
+    rival: "food shop",
+    rivalPlural: "food shops",
     category: "groceries",
     core: true,
   },
@@ -114,6 +123,8 @@ export const USES: Record<UseId, UseDef> = {
     label: "Specialty clinic",
     phrase: "a specialty clinic",
     plural: "clinics",
+    rival: "clinic",
+    rivalPlural: "clinics",
     category: "clinics",
     core: true,
   },
@@ -122,6 +133,8 @@ export const USES: Record<UseId, UseDef> = {
     label: "Laundromat",
     phrase: "a laundromat",
     plural: "laundromats",
+    rival: "laundromat",
+    rivalPlural: "laundromats",
     category: "laundry",
     core: true,
   },
@@ -130,14 +143,18 @@ export const USES: Record<UseId, UseDef> = {
     label: "Pharmacy",
     phrase: "a pharmacy",
     plural: "pharmacies",
+    rival: "pharmacy",
+    rivalPlural: "pharmacies",
     category: "pharmacy",
     core: false,
   },
   childcare: {
     id: "childcare",
-    label: "Childcare centre",
-    phrase: "a childcare centre",
-    plural: "childcare centres",
+    label: "Childcare center",
+    phrase: "a childcare center",
+    plural: "childcare centers",
+    rival: "childcare center",
+    rivalPlural: "childcare centers",
     category: "childcare",
     core: false,
   },
@@ -170,7 +187,7 @@ export const SEGMENTS: Record<SegmentId, { label: string; category: CategoryId }
   tailor: { label: "Tailor and alterations", category: "laundry" },
   repair: { label: "Repairs", category: "laundry" },
   pharmacy: { label: "Pharmacy", category: "pharmacy" },
-  daycare: { label: "Childcare centre", category: "childcare" },
+  daycare: { label: "Childcare center", category: "childcare" },
   preschool: { label: "Preschool", category: "childcare" },
   "after-school": { label: "After-school program", category: "childcare" },
 };
@@ -190,6 +207,14 @@ export const FRONTAGE_LABELS: Record<FrontageType, string> = {
   mall: "Mall",
   "transit-concourse": "Transit concourse",
   standalone: "Standalone building",
+};
+
+/** For the middle of a sentence, "starting from a finished shell". */
+export const CONDITION_PHRASES: Record<UnitCondition, string> = {
+  shell: "a bare shell",
+  "vanilla-box": "a finished shell",
+  "second-generation": "a previously fitted unit",
+  turnkey: "a move-in ready unit",
 };
 
 export const CONDITION_LABELS: Record<UnitCondition, string> = {

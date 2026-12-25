@@ -1,3 +1,5 @@
+import type { ValueUnit } from "./types";
+
 /** Number formatting. Every figure in the product goes through here so units stay consistent. */
 
 const LOCALE = "en-CA";
@@ -11,6 +13,10 @@ const twoDecimals = new Intl.NumberFormat(LOCALE, {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+
+const upToOneDecimal = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+const upToTwoDecimals = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
+const upToFourDecimals = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 4 });
 
 const MINUS = "\u2212";
 const NBSP = "\u00a0";
@@ -91,12 +97,26 @@ export function distance(meters: number): string {
   return `${oneDecimal.format(meters / 1000)}${NBSP}km`;
 }
 
+/** A round length on a scale bar: 500 → "500 m", 2000 → "2 km" */
+export function mapDistance(meters: number): string {
+  if (!Number.isFinite(meters)) return "n/a";
+  return meters < 1000
+    ? `${whole.format(meters)}${NBSP}m`
+    : `${Number((meters / 1000).toFixed(1))}${NBSP}km`;
+}
+
 /** 49 → "49 months", null → "Not reached" */
 export function payback(months: number | null): string {
   if (months === null || !Number.isFinite(months)) return "Not reached";
   if (months > 120) return "Over 10 years";
   const rounded = Math.max(1, Math.round(months));
   return `${rounded}${NBSP}month${rounded === 1 ? "" : "s"}`;
+}
+
+/** For a column headed "months": 49 → "49", 240 → "120+", null → "Never" */
+export function paybackMonths(months: number | null): string {
+  if (months === null || !Number.isFinite(months)) return "Never";
+  return months > 120 ? "120+" : integer(Math.max(1, months));
 }
 
 /** 0 to 100 → "72" */
@@ -128,4 +148,47 @@ export function plural(count: number, singular: string, pluralForm = `${singular
 export function list(items: string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** [742.3, 14.2, 0.5] → [742, 14, 1]: whole numbers that still add up to the rounded total. */
+export function wholeParts(parts: number[]): number[] {
+  const rounded = parts.map(Math.floor);
+  const total = Math.round(parts.reduce((sum, part) => sum + part, 0));
+  const short = total - rounded.reduce((sum, part) => sum + part, 0);
+  parts
+    .map((part, i) => ({ i, rest: part - rounded[i] }))
+    .sort((a, b) => b.rest - a.rest)
+    .slice(0, short)
+    .forEach(({ i }) => (rounded[i] += 1));
+  return rounded;
+}
+
+/** A figure at the precision someone needs to redo the arithmetic, for "How this was calculated". */
+export function quantity(value: number, unit: ValueUnit): string {
+  if (!Number.isFinite(value)) return "n/a";
+  switch (unit) {
+    case "money":
+      return moneyExact(value);
+    case "price":
+    case "money-psf":
+      return moneyPsf(value);
+    case "percent":
+      return `${sign(value)}${upToTwoDecimals.format(Math.abs(value * 100))}%`;
+    case "ratio":
+      return `${sign(value)}${upToFourDecimals.format(Math.abs(value))}`;
+    case "sqft":
+      return sqft(value);
+    case "meters":
+      return `${integer(value)}${NBSP}m`;
+    case "months":
+      return `${upToOneDecimal.format(value)}${NBSP}months`;
+    case "score":
+      return oneDecimal.format(value);
+    case "count":
+      return Math.abs(value) < 100 && !Number.isInteger(value)
+        ? `${sign(value)}${oneDecimal.format(Math.abs(value))}`
+        : integer(value);
+    case "text":
+      return integer(value);
+  }
 }

@@ -16,7 +16,7 @@ export function Disclosure({
 }) {
   return (
     <details open={defaultOpen} className={cn("group border-y", className)}>
-      <summary className="flex min-h-10 list-none items-center gap-2 text-body font-medium hover:bg-hover [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-10 list-none items-center gap-2 text-body font-medium transition-colors duration-100 hover:bg-hover pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           size={14}
           aria-hidden="true"
