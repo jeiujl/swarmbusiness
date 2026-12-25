@@ -1,6 +1,6 @@
 import type { Ask, AskWord } from "@/lib/engine/ask";
 import { CALLED, type Item } from "@/lib/engine/book-index";
-import { asFraction, worth } from "@/lib/engine/numbers";
+import { asFraction, pairKind, worth } from "@/lib/engine/numbers";
 import type { PartHit } from "@/lib/engine/part-numbers";
 import type { Token } from "@/lib/engine/tokens";
 import { attribute, numberKey, type Meaning } from "@/lib/engine/words";
@@ -29,6 +29,8 @@ export interface Comparison {
   hit: PartHit | null;
   /** Something on the item's list of slang says exactly this. */
   alias: string | null;
+  /** The slang is all they wrote, so it names the item by itself. */
+  called: boolean;
 }
 
 /** What each kind of word is worth when it matches, and what it costs when it does not. */
@@ -111,6 +113,12 @@ function factVerdict(item: Item, token: Token): Verdict {
   return answersBySide(item, token) ? "matches" : verdict;
 }
 
+/** An item that is 12/3 is not the 12/2 they want. */
+function otherPair(item: Item, { value }: Token): boolean {
+  const kind = pairKind(value);
+  return kind !== null && item.pairs.some((pair) => pairKind(pair) === kind);
+}
+
 /** How plainly the item says one of the things a token may stand for, 0 when it does not. */
 function strength(item: Item, token: Token): number {
   let best = 0;
@@ -171,7 +179,8 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
     if (role === "part") {
       const found = token.hits.find((h) => h.item === position);
       verdicts.push(found ? "matches" : "contradicts");
-      if (found) score += (match * found.sure) / 100;
+      // Our own number comes before the same number of a maker we do not carry.
+      if (found) score += (match * found.sure) / 100 - (found.kind === "cross" ? 2.5 : 0);
       else miss(role, cost, share);
       continue;
     }
@@ -198,6 +207,9 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
       // A number on the end of a part number tells more than one in passing.
       const plainly = how > CALLED || (role === "number" && token.value.length > 2);
       score += plainly || role === "support" ? match : match * 0.65;
+    } else if (role === "number" && otherPair(item, token)) {
+      verdicts[verdicts.length - 1] = "contradicts";
+      miss("fact", CONTRADICTION.score, CONTRADICTION.fit);
     } else if (role === "support") score += cost;
     else if (head) miss(role, HEAD_MISS.score, HEAD_MISS.fit);
     else miss(role, cost, share);
@@ -219,7 +231,7 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
     score -= said ? 0 : 2.5;
     if (!hit && !said) fit *= 0.8;
   }
-  return { item: position, score, fit, verdicts, hit, alias: missed ? null : (said?.text ?? null) };
+  return { item: position, score, fit, verdicts, hit, alias: missed ? null : (said?.text ?? null), called: said?.whole ?? false };
 }
 
 /** Whether something in the ask names this kind of item without its noun. */

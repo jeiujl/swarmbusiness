@@ -4,15 +4,22 @@ import clsx from "clsx";
 import { PencilLine } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { announce, Button, Field, NumberInput } from "@/components/ui";
-import { askAbout, closeEditor, editLine, rowOf, type EditField } from "@/components/workbench/bench";
+import {
+  askAbout,
+  closeEditor,
+  editLine,
+  keepInView,
+  rowOf,
+  type EditField,
+} from "@/components/workbench/bench";
 import { money, percent } from "@/lib/format";
 import { useDesk, useMe } from "@/lib/store";
 import type { LineDecision } from "@/lib/types";
-import { leaveOff, resetLine } from "./actions";
+import { leaveOff, pickItem, resetLine } from "./actions";
 import { GUTTER, Unfold } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { ItemSearch } from "./item-search";
-import { whatIf, type LineView } from "./line-view";
+import { itemWords, whatIf, type LineView } from "./line-view";
 import { MarginScale } from "./margin-scale";
 
 /** Quantity, price and item of one line, changed in place under the line itself. */
@@ -20,10 +27,10 @@ export function LineEditor({ view, field }: { view: LineView; field: EditField }
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const input = box.current?.querySelector<HTMLInputElement>("[data-autofocus]");
+    const input = box.current!.querySelector<HTMLInputElement>("[data-autofocus]");
     input?.focus({ preventScroll: true });
     input?.select();
-    box.current?.scrollIntoView({ block: "nearest" });
+    return keepInView(box.current!);
   }, [field]);
 
   const done = () => {
@@ -48,7 +55,17 @@ export function LineEditor({ view, field }: { view: LineView; field: EditField }
         <PencilLine aria-hidden="true" className="mt-0.5 size-4 justify-self-end text-ink-2" />
         {field === "item" || !view.line.sku ? (
           <div className="min-w-0">
-            <ItemSearch view={view} onDone={done} />
+            <ItemSearch
+              label={`Item for line ${view.n}`}
+              book={view.ctx.book}
+              words={itemWords(view.read)}
+              currentId={view.line.sku?.id}
+              asLine={(skuId) => whatIf(view, { skuId })}
+              onPick={(sku) => {
+                pickItem(view, sku.id);
+                done();
+              }}
+            />
             <Button size="sm" variant="quiet" className="mt-2 -ml-2.5" onClick={done}>
               Cancel
             </Button>

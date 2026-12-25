@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { Skeleton } from "@/components/ui";
 import { LEDGER_DEFAULTS, ledgerRows, type LedgerFilters } from "@/lib/export/ledger";
 import { daysBetween, money, plural } from "@/lib/format";
 import type { Quote } from "@/lib/types";
@@ -17,18 +16,9 @@ export function QuotesSummary({
   change,
 }: {
   quotes: Quote[];
-  now: Date | null;
+  now: Date;
   change: ChangeLedger;
 }) {
-  if (!now) {
-    return (
-      <span className="block">
-        <Skeleton className="mt-1.5 h-5 w-72" />
-        <Skeleton className="mt-3 h-4 w-full max-w-md" />
-        <span className="sr-only">Reading the quotes</span>
-      </span>
-    );
-  }
   if (quotes.length === 0) return "Every quote you approve is kept here.";
 
   const find = (filters: Partial<LedgerFilters>) => ledgerRows(quotes, { ...LEDGER_DEFAULTS, ...filters }, now);

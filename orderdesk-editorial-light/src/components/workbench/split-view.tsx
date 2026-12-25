@@ -79,12 +79,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
           side === "order" && "max-lg:hidden",
         )}
       >
-        <SourcePane
-          sheet={sheet}
-          doc={open?.doc ?? null}
-          result={open?.result ?? null}
-          sweeping={open !== null && stage === 0}
-        />
+        <SourcePane sheet={sheet} open={open} stage={stage} />
       </section>
       <Divider />
       <section
@@ -97,7 +92,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
       >
         {open ? <OrderPane open={open} stage={stage} /> : <OrderSkeleton />}
       </section>
-      <div className="min-w-0 [grid-area:bar]">
+      <div className="page-foot min-w-0 [grid-area:bar]">
         {open?.work.approved ? <Filed open={open} /> : <ApproveBar open={revealing ? null : open} />}
       </div>
       {open ? <Thread frame={frame} /> : null}

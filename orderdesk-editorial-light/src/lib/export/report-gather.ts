@@ -22,7 +22,6 @@ export function requestRecord({ id, doc, owner, standing, open }: InboxRow): Req
     branch: open.order.branch,
     account: partyOf(open),
     standing: standing === "approved" ? "quoted" : waits && hasParts(open) ? "open" : "aside",
-    unmatched: waits ? open.order.lines.filter((line) => !line.sku && !line.removed).map(({ source }) => source.text) : [],
     href: doc.origin === "rfq" ? `/rfq/${id}` : undefined,
   };
 }

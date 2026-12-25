@@ -492,7 +492,8 @@ export function buildQuote(
       toQuoteLine(line, sourceById.get(line.id)!, decisions[line.id] ?? {}, ctx, i + 1),
     ),
     notQuoted: order.lines
-      .filter((l) => !l.sku || l.removed)
+      // A line added by hand and taken off again was never in their words.
+      .filter((l) => (!l.sku || l.removed) && l.source.text !== "")
       .map((l) => ({
         text: l.source.text.trim(),
         reason: l.removed ? "Left off at approval" : "Not in our catalog, sourcing",

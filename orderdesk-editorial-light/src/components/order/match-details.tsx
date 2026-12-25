@@ -3,6 +3,7 @@
 import { Search, UserRoundCheck } from "lucide-react";
 import { Badge, Button, ConfidenceBadge, Popover } from "@/components/ui";
 import { editLine } from "@/components/workbench/bench";
+import { isAdded } from "@/lib/added-lines";
 import type { LineView } from "./line-view";
 import { METHOD_LABEL } from "./line-view";
 import { Candidates } from "./question-match";
@@ -13,7 +14,7 @@ export function MatchDetails({ view, tabIndex }: { view: LineView; tabIndex?: nu
   const { match } = read;
   const matched = view.ctx.book.sku(match?.skuId);
   // A person's word is not a matter of confidence.
-  const chosen = line.sourced !== null || (view.decision.skuId !== undefined && !line.substituted);
+  const chosen = isAdded(read) || line.sourced !== null || (view.decision.skuId !== undefined && !line.substituted);
   if (chosen) {
     return (
       <Badge icon={<UserRoundCheck aria-hidden="true" className="size-3.5" />}>

@@ -512,8 +512,8 @@ const OrderLine = z
     band: Band,
     substituted: SubstituteLink.nullable(),
     issues: z.array(Issue),
-    ready: z.boolean(),
-    approved: z.boolean(),
+    ready: z.boolean().meta({ description: "It has an item, and nothing about it waits for anybody" }),
+    approved: z.boolean().meta({ description: "Somebody signed it off" }),
     removed: z.boolean(),
     recovered: z.number().meta({ description: "Margin kept by holding the price, in dollars" }),
   })
@@ -544,7 +544,7 @@ export const Readiness = z
   .meta({
     id: "Readiness",
     description:
-      "ready and fixes can be approved: approving accepts the open fixes. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell.",
+      "ready and fixes can be approved: approving accepts the open fixes. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell. A line without an item holds nothing up: the quote lists it under notQuoted.",
   });
 
 /** What was read and what people decided, at today's stock and prices. */

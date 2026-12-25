@@ -6,14 +6,14 @@ const NIBCO = { category: "valves", code: "NIB", brand: "NIBCO", leadDays: 6, li
 const ASCO = { category: "valves", code: "ASC", brand: "ASCO", leadDays: 10, listAt: 1.86 } as const;
 /** Black iron and gas cocks are bought by size, so the numbers are ours. */
 const WARD = { category: "valves", code: "WRD", brand: "Ward", leadDays: 5, listAt: 2.06 } as const;
-const JOMAR = { category: "valves", code: "JOM", brand: "Jomar", kind: "gas ball valve", leadDays: 6, listAt: 1.98 } as const;
+const BLUEFIN = { category: "valves", code: "BLU", brand: "Bluefin", kind: "gas ball valve", leadDays: 6, listAt: 1.98 } as const;
 
 type ValveRow = readonly [mpn: string, size: string, cost: number, stock: OnHand, own?: Own];
 
-const ballValves = (printed: string, ends: string, nibco: string, watts: string, rows: ValveRow[]): Sku[] =>
+const ballValves = (printed: string, names: string[], nibco: string, watts: string, rows: ValveRow[]): Sku[] =>
   rows.map(([mpn, size, cost, stock, own]) =>
     item(APOLLO, mpn, `VALVE BALL BRONZE ${size}" ${printed} 600 WOG`, { size, material: "bronze" }, cost, stock, {
-      aliases: [`${size} ${ends} ball valve`],
+      aliases: names.map((name) => `${size} ${name} ball valve`),
       replaces: [["NIBCO", `${nibco} ${size}`], ["Watts", `${watts} ${size}`]],
       ...own,
     }),
@@ -26,7 +26,7 @@ const fullPort = (mpn: string): Own => ({
 const BLACK = { material: "black iron" } as const;
 
 export const VALVES: Sku[] = [
-  ...ballValves("STD PORT NPT", "threaded", "T-580-70", "B6000", [
+  ...ballValves("STD PORT NPT", ["threaded", "brass", "ips"], "T-580-70", "B6000", [
     ["70-103-01", "1/2", 11.4, [43, 26, 38], fullPort("77C-103-01")],
     ["70-104-01", "3/4", 17.2, [51, 29, 44], fullPort("77C-104-01")],
     ["70-105-01", "1", 23.8, [27, 14, 22]],
@@ -34,11 +34,11 @@ export const VALVES: Sku[] = [
     ["70-107-01", "1-1/2", 52.3, [6, 3, 5]],
     ["70-108-01", "2", 74.9, [5, 2, 6]],
   ]),
-  ...ballValves("FULL PORT NPT", "full port", "T-585-70", "B6080", [
+  ...ballValves("FULL PORT NPT", ["full port"], "T-585-70", "B6080", [
     ["77C-103-01", "1/2", 14.1, [18, 9, 13]],
     ["77C-104-01", "3/4", 21.7, [22, 11, 7]],
   ]),
-  ...ballValves("STD PORT SWEAT", "sweat", "S-580-70", "B6001", [
+  ...ballValves("STD PORT SWEAT", ["sweat", "solder", "cxc"], "S-580-70", "B6001", [
     ["70-203-01", "1/2", 11.9, [31, 17, 24]],
     ["70-204-01", "3/4", 17.8, [36, 19, 28]],
   ]),
@@ -61,12 +61,12 @@ export const VALVES: Sku[] = [
   ]),
   ...(
     [
-      ["GBV-050", "1/2", 7.85, [54, 33, 47]],
-      ["GBV-075", "3/4", 11.6, [48, 27, 41]],
+      ["GBV050", "1/2", 7.85, [54, 33, 47]],
+      ["GBV075", "3/4", 11.6, [48, 27, 41]],
     ] as ValveRow[]
   ).map(([mpn, size, cost, stock]) =>
-    item(JOMAR, mpn, `VALVE BALL GAS BRASS ${size}" FIP X FIP LEVER HANDLE`, { size, material: "brass" }, cost, stock, {
-      aliases: [`${size} gas valve shut off`, `${size} gas cock`, `${size} gas ball valve`],
+    item(BLUEFIN, mpn, `VALVE BALL GAS BRASS ${size}" FIP X FIP LEVER HANDLE`, { size, material: "brass" }, cost, stock, {
+      aliases: [`${size} gas shutoff`, `${size} gas valve shut off`, `${size} gas cock`, `${size} gas ball valve`],
     }),
   ),
   ...shelf(WARD, [

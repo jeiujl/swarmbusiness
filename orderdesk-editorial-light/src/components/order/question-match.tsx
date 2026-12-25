@@ -1,19 +1,20 @@
 "use client";
 
 import clsx from "clsx";
-import { Search, Truck } from "lucide-react";
+import { Reply, Search, Truck } from "lucide-react";
 import { useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
-import { editLine, findSource } from "@/components/workbench/bench";
+import { editLine, findSource, writeBack } from "@/components/workbench/bench";
 import { money } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
-import { useDesk } from "@/lib/store";
+import { useDesk, useOrder } from "@/lib/store";
 import type { Candidate, Issue, Sku } from "@/lib/types";
 import { candidatesOn, leaveOff, pickItem } from "./actions";
 import { differences } from "./attributes";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { whatIf, type LineView } from "./line-view";
+import { writerOf } from "./reply";
 
 const band = (confidence: number) =>
   confidence >= 90 ? "high" : confidence >= 70 ? "check" : "low";
@@ -76,6 +77,24 @@ export function Candidates({
   );
 }
 
+/** Whoever wrote it knows. Opens one message with every open question on the order. */
+function AskWriter({ n }: { n: number }) {
+  const open = useOrder();
+  const writer = open && writerOf(open);
+  const label = writer ? `Ask ${writer}` : "Write back";
+  return (
+    <Button
+      size="sm"
+      variant="quiet"
+      icon={<Reply className="size-3.5" />}
+      aria-label={`${label} about line ${n}`}
+      onClick={writeBack}
+    >
+      {label}
+    </Button>
+  );
+}
+
 /** We have a guess, or several, and not enough to go on. */
 export function MatchQuestion({ view, issue }: { view: LineView; issue: Issue }) {
   const candidates = candidatesOn(view);
@@ -84,15 +103,18 @@ export function MatchQuestion({ view, issue }: { view: LineView; issue: Issue })
       tone="check"
       title={issue.message}
       actions={
-        <Button
-          size="sm"
-          variant="quiet"
-          className="-ml-2.5"
-          icon={<Search className="size-3.5" />}
-          onClick={() => editLine(view.line.id, "item")}
-        >
-          {candidates.length > 1 ? "None of these, search the catalog" : "Something else, search the catalog"}
-        </Button>
+        <>
+          <Button
+            size="sm"
+            variant="quiet"
+            className="-ml-2.5"
+            icon={<Search className="size-3.5" />}
+            onClick={() => editLine(view.line.id, "item")}
+          >
+            {candidates.length > 1 ? "None of these, search the catalog" : "Something else, search the catalog"}
+          </Button>
+          <AskWriter n={view.n} />
+        </>
       }
     >
       <div className="mt-1.5">
@@ -117,6 +139,7 @@ export function NoMatchQuestion({ view, issue }: { view: LineView; issue: Issue 
           <Button size="sm" icon={<Truck className="size-3.5" />} onClick={() => findSource(line.id)}>
             Find a source
           </Button>
+          <AskWriter n={view.n} />
           <Button
             size="sm"
             variant="quiet"
@@ -146,26 +169,29 @@ export function QuantityQuestion({ view, issue }: { view: LineView; issue: Issue
       tone="check"
       title={issue.message}
       actions={
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            set();
-          }}
-        >
-          <NumberInput
-            aria-label={`Quantity on line ${n}`}
-            value={qty}
-            onChange={setQty}
-            min={1}
-            max={99_999}
-            after={line.sku?.uom}
-            className="w-28"
-          />
-          <Button type="submit" disabled={qty === null}>
-            Set quantity
-          </Button>
-        </form>
+        <>
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              set();
+            }}
+          >
+            <NumberInput
+              aria-label={`Quantity on line ${n}`}
+              value={qty}
+              onChange={setQty}
+              min={1}
+              max={99_999}
+              after={line.sku?.uom}
+              className="w-28"
+            />
+            <Button type="submit" disabled={qty === null}>
+              Set quantity
+            </Button>
+          </form>
+          <AskWriter n={view.n} />
+        </>
       }
     />
   );

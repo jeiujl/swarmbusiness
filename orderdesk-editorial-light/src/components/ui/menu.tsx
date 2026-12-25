@@ -27,6 +27,20 @@ export interface MenuItem {
   onSelect?: () => void;
 }
 
+/** Tabbing on from an open panel closes it. It would cover whatever has the keyboard next. */
+function closeWhenLeft(button: HTMLElement, box: HTMLElement): () => void {
+  const onLeave = ({ relatedTarget: next }: FocusEvent) => {
+    // Nothing next: the window itself lost the keyboard, and gets it back. The page around the
+    // panel next: the mouse is on a label in it, which hands the keyboard to whatever it is in.
+    if (!(next instanceof Node) || next.contains(box)) return;
+    if (!box.contains(next) && !button.contains(next)) box.hidePopover();
+  };
+  for (const part of [button, box]) part.addEventListener("focusout", onLeave);
+  return () => {
+    for (const part of [button, box]) part.removeEventListener("focusout", onLeave);
+  };
+}
+
 /** Wires a box in the browser's top layer to the button that opens it. */
 export function useAnchored(placement: Placement, onOpen?: (box: HTMLDivElement) => void) {
   const button = useRef<HTMLButtonElement>(null);
@@ -37,7 +51,9 @@ export function useAnchored(placement: Placement, onOpen?: (box: HTMLDivElement)
     stop.current?.();
     stop.current = null;
     if (event.newState !== "open") return;
-    stop.current = follow(button.current!, box.current!, placement);
+    const parts = [button.current!, box.current!] as const;
+    const stops = [follow(...parts, placement), closeWhenLeft(...parts)];
+    stop.current = () => stops.forEach((end) => end());
     onOpen?.(box.current!);
   };
   return { button, box, onToggle };

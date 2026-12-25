@@ -115,6 +115,7 @@ const ASSUMED: Record<FieldId, string> = {
 /** What the desk can answer by itself, and how it knows. Where there is a choice, the careful one. */
 function measured(desk: DeskMeasure): Partial<Record<FieldId, { value: number; note: string }>> {
   const onFile = plural(desk.quotes, "quote");
+  const { onWon } = desk.held;
   return {
     linesPerRequest: { value: desk.linesPerQuote, note: `The average of ${onFile}.` },
     minutesPerRequest: { value: desk.secondsAverage / 60, note: "The average, opening to approving." },
@@ -131,13 +132,17 @@ function measured(desk: DeskMeasure): Partial<Record<FieldId, { value: number; n
           },
         }
       : {}),
-    ...(desk.held.lines > 0
+    // Held prices win less often than others, so only what was won counts.
+    ...(desk.won >= ENOUGH_QUOTES && onWon.lines > 0
       ? {
           linesUnderFloor: {
-            value: (desk.held.sales / desk.sales) * 100,
-            note: `By value: ${moneyWhole(desk.held.sales)} of ${moneyWhole(desk.sales)}.`,
+            value: (onWon.sales / desk.wonSales) * 100,
+            note: `By value, on quotes you won: ${moneyWhole(onWon.sales)} of ${moneyWhole(desk.wonSales)}.`,
           },
-          pointsLost: { value: desk.held.pct * 100, note: "How far under they would have gone." },
+          pointsLost: {
+            value: (onWon.value / onWon.sales) * 100,
+            note: "Between the price they would have gone out at and the one they did.",
+          },
         }
       : {}),
   };

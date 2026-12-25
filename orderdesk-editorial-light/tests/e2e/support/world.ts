@@ -33,6 +33,11 @@ export const MANY = CATALOG.filter(
   (sku) => sku.uom === "EA" && sku.stock.RFD >= 45 && !sku.compliance && /^(?=.*[A-Z])(?=.*\d)[A-Z\d-]{5,}$/.test(sku.mpn),
 ).slice(0, 38);
 
+/** What Rockford has the most of, for an order in the thousands that is still one click. */
+export const DEEPEST = CATALOG.filter((sku) => /[A-Z]/.test(sku.mpn))
+  .sort((a, b) => b.stock.RFD - a.stock.RFD)
+  .slice(0, 3);
+
 /** Wire on a 500 ft reel, which vendors price by the thousand feet. */
 export const REEL = must(
   CATALOG.find((sku) => sku.pack?.unit === "FT" && sku.pack.qty === 500),

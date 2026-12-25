@@ -102,6 +102,12 @@ export const keepLink = () => set({ before: null });
 export const takeSnapshot = (): Saved => saved(get());
 export const restoreSnapshot = (snapshot: Saved) => set({ ...snapshot, before: null });
 
+/** Somebody has put numbers of their own in. */
+export function isFilledIn(): boolean {
+  const { start, edits, company } = get();
+  return start !== EMPTY.start || company !== "" || Object.keys(edits).length > 0;
+}
+
 /** Puts the calculator back to its starting point, so one prospect's numbers are never shown to the next. */
 export const resetCalculator = () => set({ ...EMPTY, before: null });
 

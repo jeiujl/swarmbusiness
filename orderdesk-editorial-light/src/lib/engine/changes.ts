@@ -1,5 +1,5 @@
 import type { Matcher } from "@/lib/engine/match";
-import type { Piece } from "@/lib/engine/pieces";
+import { names, type Piece } from "@/lib/engine/pieces";
 
 /** Second thoughts: "make that 12", "scratch the 30 amp", "double the wire", "2 more of the straps". */
 
@@ -17,8 +17,10 @@ export type Cue =
 const ONE = "(?:the|that|this|those|these|them|it|my|all|both|el|la|los|las)";
 const CANCEL =
   /\b(?:cancel|disregard|ignore|scrap|kill|hold off on|cancela\w{0,2}) (?:(?:this|that|the|my|our|all|la|el)\s)?(?:whole |entire |last |previous |earlier )?(?:order|everything|all of it|request|rfq|quote|email|e-mail|message|text|po\b|pedido|orden)/;
+/** "Drop it at gate 4", "drop the stuff off": that is where it goes. */
+const ELSEWHERE = "(?: [a-z0-9/-]{1,14}){0,3} (?:at|off|by|in|on|with|to|there|here|outside|behind|near|down|over|today|tomorrow|before|after)\\b";
 const REMOVE = new RegExp(
-  String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
+  String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b(?!${ELSEWHERE})|(?:take|leave|strike|pull|cross) ${ONE} (?:[a-z0-9/#.-]{1,14} ){0,4}(?:off|out)\b(?! (?:at|by|to|front|back|there|on the))|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
 );
 const SET = new RegExp(
   String.raw`\b(?:(?:make|change|switch|bump) (?:${ONE}|line|item)\b|actually|correction|(?:no|oh|oops|sorry|wait)[ ,]{0,2}(?:wait|sorry|make|i mean|i meant)|i meant?|should(?:'ve| have)? be(?:en)?|let's (?:do|go with|make|say)|better (?:make|do|get)|call it \d|instead|on second thought|mejor|que sean)\b`,
@@ -54,11 +56,9 @@ export interface Changeable {
   changed: string | null;
 }
 
-const says = (piece: Piece) => piece.ask.words.some(({ role }) => role !== "support" && role !== "unknown");
-
 /** The line a change is about. */
-function targetOf<Line extends Changeable>(lines: Line[], { piece, back }: Change, matcher: Matcher): Line | null {
-  if (!says(piece)) return lines.at(-1) ?? null;
+export function targetOf<Line extends Changeable>(lines: Line[], { piece, back }: Pick<Change, "piece" | "back">, matcher: Matcher): Line | null {
+  if (!names(piece)) return lines.at(-1) ?? null;
   const same = piece.answer.match && lines.findLast((line) => line.piece.answer.match?.item === piece.answer.match!.item);
   if (same) return same;
   const picked = matcher.pick(piece.ask, lines.map((line) => line.piece.answer.match?.item ?? null));
@@ -98,11 +98,11 @@ export function applyChange<Line extends Changeable>(lines: Line[], change: Chan
       if (was !== null) set(Math.ceil(was / 2), `Cut from ${was} to ${Math.ceil(was / 2)} further down.`);
       return true;
     case "more":
-      if (qty === null || !(says(piece) || back)) return false;
+      if (qty === null || !(names(piece) || back)) return false;
       set((was ?? 0) + qty, `${qty} more were added further down, on top of ${count(was)}.`);
       return true;
     default: {
-      const other = says(piece) && piece.answer.match && piece.answer.match.item !== line.piece.answer.match?.item;
+      const other = names(piece) && piece.answer.match && piece.answer.match.item !== line.piece.answer.match?.item;
       if (qty === null && !other) return false;
       // "Make that QO130": the count stays and the item goes.
       if (other && back) {

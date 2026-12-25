@@ -372,6 +372,11 @@ export async function decideLine(
 export async function acceptLine(desk: Desk, orderId: string, lineId: string): Promise<StoredOrder> {
   const before = await holdOpenOrder(desk, orderId);
   const line = lineOf(before, lineId);
+  if (!before.order.lines.find((l) => l.id === lineId)!.sku) {
+    throw new ApiProblem("validation-failed", "This line has no item, so there is nothing to accept.", {
+      errors: [{ path: "lineId", message: "Pick an item for the line first" }],
+    });
+  }
   const decision = recommendedDecision(line, before.decisions[lineId], before.ctx);
   const after = await saveOrder(desk, before, {
     decisions: { ...before.decisions, [lineId]: { ...decision, approved: true } },

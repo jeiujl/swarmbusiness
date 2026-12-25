@@ -54,7 +54,7 @@ export function Message({
           </LinkButton>
         ) : null}
       </div>
-      <Sheet doc={doc} received={now ? arrived(doc.receivedAt, now) : null} result={result} />
+      <Sheet doc={doc} received={now ? arrived(doc.receivedAt, now) : null} result={result} heading="h2" />
     </div>
   );
 }

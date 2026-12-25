@@ -76,7 +76,8 @@ export function useSecondWindow(board: Board | null, onAct: (act: Act) => void) 
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("pagehide", leaving);
-      send({ say: "gone" });
+      // Not for a show that goes on: the notes would close.
+      if (usePitch.getState().phase === "off") send({ say: "gone" });
       line.current = null;
       channel.close();
     };

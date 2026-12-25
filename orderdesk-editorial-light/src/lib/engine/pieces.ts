@@ -6,7 +6,7 @@ import type { Answer, Matcher } from "@/lib/engine/match";
 import type { Price } from "@/lib/engine/prices";
 import type { Range } from "@/lib/engine/segments";
 import type { Reader, Token } from "@/lib/engine/tokens";
-import { isCount, stated, tells } from "@/lib/engine/traits";
+import { isCount, tells } from "@/lib/engine/traits";
 
 /**
  * One thing asked for, read every sensible way and kept in the way that makes
@@ -37,6 +37,9 @@ export interface Piece {
   /** 0 to 100: how much sense this reading makes. */
   worth: number;
 }
+
+/** Whether a piece says anything about goods, rather than only how many or how much. */
+export const names = ({ ask }: Piece) => ask.words.some(({ role }) => role !== "support" && role !== "unknown");
 
 /** Takes some atoms out of others. */
 export function without(ranges: Range[], out: Range[]): Range[] {
@@ -96,11 +99,20 @@ export class Weigher {
       const ask = askOf(words, this.reader.atoms, this.index, loan?.tokens);
       const answer = this.matcher.answer(ask);
       const misfit = answer.match && !sells(answer.match.item.sku, option.unit) ? WRONG_UNIT : 0;
-      const worth = option.prior * FORM + answer.quality * SENSE - misfit;
+      // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name.
+      const figureOnly = ask.words.every(({ role }) => role === "number");
+      const quality = figureOnly ? Math.min(answer.quality, 20) : answer.quality;
+      const worth = option.prior * FORM + quality * SENSE - misfit;
       if (!best || worth > best.worth) best = { ranges, reading: option, price, item, tokens: words, ask, answer, loan, worth };
-      if (option.prior >= PLAIN && answer.quality >= 80 && !misfit) break;
+      if (option.prior >= PLAIN && quality >= 80 && !misfit) break;
     }
     return best!;
+  }
+
+  /** Words that ask for something without saying what: "2 of these", "same as last time". */
+  pointer(item: Range, reading: Reading): Piece {
+    const ask = askOf([], this.reader.atoms, this.index);
+    return { ranges: [item], reading, price: null, item: [item], tokens: [], ask, answer: this.matcher.answer(ask), loan: null, worth: 0 };
   }
 
   /** The stretch of words that names the item, without the talk around it. */
@@ -122,39 +134,4 @@ export class Weigher {
     const [from, to] = [tokens[first].at, tokens[last].next];
     return ranges.map(([a, b]): Range => [Math.max(a, from), Math.min(b, to)]).filter(([a, b]) => a < b);
   }
-}
-
-/** Attributes some words state. */
-const statedBy = (tokens: Token[]) => new Set(tokens.flatMap((token) => [...stated(token).keys()]));
-
-/**
- * What one piece says that another leaves out: "10 couplings" after "10 3/4 emt
- * connectors" lacks the 3/4 and the EMT, and has a noun of its own.
- */
-export function lentBy(giver: Piece, taker: Piece): Token[] {
-  const own = statedBy(taker.tokens);
-  const numbered = taker.tokens.some((token) => token.kind === "number");
-  const lent: Token[] = [];
-  for (const { token, role } of giver.ask.words) {
-    if (role === "noun" && !taker.ask.hasNoun) lent.push(token);
-    if (role === "feature" && !taker.tokens.some((other) => other.means.some((m) => token.means.includes(m)))) lent.push(token);
-    if (role === "brand" && !taker.tokens.some((other) => other.kind === "brand")) lent.push(token);
-    if (role === "fact" && ![...stated(token).keys()].some((name) => own.has(name))) lent.push(token);
-    if (role === "number" && !numbered && ![...stated(token).keys()].some((name) => own.has(name))) lent.push(token);
-  }
-  return [...new Set(lent)];
-}
-
-/** What an item we already know says about the ones around it: "4 QO120 and 2 30 amps". */
-export function lentByItem(giver: Piece, taker: Piece): Token[] {
-  const item = giver.answer.match?.item;
-  const [first] = giver.tokens;
-  if (!item || !first) return [];
-  const own = statedBy(taker.tokens);
-  const make = (kind: Token["kind"], means: string[]): Token => ({ ...first, kind, means, value: "", hits: [], n: NaN });
-  const facts = ["family", "material", "stranding"].flatMap((name) => {
-    const value = item.sku.attrs[name as "family" | "material" | "stranding"];
-    return value && !own.has(name) ? [make("fact", [`@${name}=${value}`])] : [];
-  });
-  return [...facts, ...(taker.ask.hasNoun ? [] : [make("word", [...item.nouns])])];
 }

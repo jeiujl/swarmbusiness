@@ -2,41 +2,63 @@
 
 import { useMemo, useState } from "react";
 import { SearchList } from "@/components/ui";
+import type { BookIndex } from "@/lib/book";
 import { money } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
-import { searchItems } from "@/lib/search";
-import { pickItem } from "./actions";
+import { searchItems, type ItemHit } from "@/lib/search";
+import type { Sku, WorkingLine } from "@/lib/types";
 import { ItemName } from "./item-name";
-import { itemWords, whatIf, type LineView } from "./line-view";
+
+/** The items it may well be, then whatever the same words find. */
+function startWith(book: BookIndex, likely: string[], words: string): ItemHit[] {
+  const first = likely.flatMap((id): ItemHit[] => {
+    const sku = book.sku(id);
+    return sku ? [{ sku, via: null }] : [];
+  });
+  return [...first, ...searchItems(book, words).filter(({ sku }) => !likely.includes(sku.id))];
+}
 
 /** The whole catalog, with stock and price as this account would get them. */
-export function ItemSearch({ view, onDone }: { view: LineView; onDone: () => void }) {
-  const { book } = view.ctx;
-  // Their own words are the best first question. When those find nothing, start empty.
-  const [query, setQuery] = useState(() => {
-    const words = itemWords(view.read);
-    return searchItems(book, words, 1).length > 0 ? words : "";
-  });
-  const hits = useMemo(() => searchItems(book, query), [book, query]);
+export function ItemSearch({
+  label,
+  book,
+  words = "",
+  likely = [],
+  currentId,
+  asLine,
+  onPick,
+}: {
+  label: string;
+  book: BookIndex;
+  /** Their own words, which are the best first question. */
+  words?: string;
+  /** Items to show before anyone types. */
+  likely?: string[];
+  currentId?: string;
+  /** The line as it would be with this item on it. */
+  asLine: (skuId: string) => WorkingLine;
+  onPick: (sku: Sku) => void;
+}) {
+  const [started] = useState(() => startWith(book, likely, words));
+  // Words that find nothing are only in the way.
+  const [query, setQuery] = useState(started.length > 0 ? words : "");
+  const hits = useMemo(() => (query === words ? started : searchItems(book, query)), [book, query, words, started]);
 
   return (
     <SearchList
-      label={`Item for line ${view.n}`}
+      label={label}
       placeholder="Part number, or a few words and sizes"
       query={query}
       onQuery={setQuery}
       items={hits}
       itemKey={({ sku }) => sku.id}
-      isCurrent={({ sku }) => sku.id === view.line.sku?.id}
-      onPick={({ sku }) => {
-        pickItem(view, sku.id);
-        onDone();
-      }}
+      isCurrent={({ sku }) => sku.id === currentId}
+      onPick={({ sku }) => onPick(sku)}
       empty={query.trim() ? "Nothing in the catalog matches that. Try fewer words, or part of the number." : "Search by part number, maker, size or what the trade calls it."}
       className="rounded-control border border-edge bg-paper"
     >
       {({ sku, via }) => {
-        const as = whatIf(view, { skuId: sku.id });
+        const as = asLine(sku.id);
         return (
           <span className="flex items-start justify-between gap-4">
             <span className="min-w-0">

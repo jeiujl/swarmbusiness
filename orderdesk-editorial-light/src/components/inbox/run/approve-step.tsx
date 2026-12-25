@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Landing, Step } from "@/components/shell/task";
-import { Button, Checkbox, Kbd, LinkButton, Quoted, Td, Th } from "@/components/ui";
+import { Button, Checkbox, KeyHint, LinkButton, Quoted, Td, Th } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { count, money, percent, plural } from "@/lib/format";
 import { useGoTo } from "@/lib/inbox";
@@ -36,12 +36,12 @@ function Lines({ open }: { open: OpenOrder }) {
           <li key={line.id} className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small">
             <span className="text-right text-ink-2">{line.sku ? count(line.qty) : null}</span>
             {line.sku ? (
-              <span className="truncate">
+              <span title={`${line.sku.mpn} ${line.sku.description}`} className="truncate">
                 <span className="font-medium">{line.sku.mpn}</span>{" "}
                 <span className="text-ink-2">{line.sku.description}</span>
               </span>
             ) : (
-              <span className="truncate">
+              <span title={line.source.text} className="truncate">
                 <Quoted>{line.source.text}</Quoted> <span className="text-ink-2">The quote says we are sourcing it.</span>
               </span>
             )}
@@ -130,7 +130,7 @@ function Rest({ title, orders, detail, action }: { title: string; orders: OpenOr
       <ul className="mt-2 border-t border-line">
         {orders.map((open) => (
           <li key={idOf(open)} className="flex min-h-12 items-center gap-4 border-b border-line px-4 py-1.5">
-            <p className="min-w-0 flex-1 truncate">
+            <p title={open.doc.title} className="min-w-0 flex-1 truncate">
               <span className="font-medium">{nameOf(open)}</span> <Quoted className="ml-1">{open.doc.title}</Quoted>
             </p>
             <p className="text-ink-2 @max-[40rem]:hidden">{detail(open)}</p>
@@ -190,7 +190,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
       actions={
         <Button variant="primary" disabled={going.length === 0} onClick={() => approve(going.map(idOf))}>
           {label}
-          <Kbd keys="mod+enter" onInk className="touch:hidden" />
+          <KeyHint keys="mod+enter" onInk />
         </Button>
       }
     >

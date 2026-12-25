@@ -18,11 +18,12 @@ const CUES = [
   "you had it at", "you had them at", "you had these at", "had them at", "had it at", "has them at", "has it at", "have them at", "have it at",
   "got them for", "got it for", "getting them for", "getting it for", "quoted me", "quoted us", "quoted at", "quoted",
   "we paid", "i paid", "last paid", "paid", "last price", "last time was", "was paying", "been paying", "paying",
-  "target price", "target", "price of", "unit price", "price", "our cost", "beat", "match", "at or under", "under", "not to exceed", "max", "around", "about", "at",
+  "target price", "target", "price of", "unit price", "price", "our cost", "beat", "match", "at or under", "under", "not to exceed", "max", "around", "about", "at", "for",
+  "me los dejo en", "me lo dejo en", "nos los dejo en", "me los dejaron en", "me lo dejaron en", "los dejaste en", "precio de", "pagamos", "pague", "a como", "en",
 ].map((cue) => cue.split(" "));
 /** A lone "at" or "about" is no sign of money unless the figure looks like money. */
-const WEAK_CUES = new Set(["around", "about", "at", "under", "max", "match", "price", "quoted"]);
-const AFTERWARDS = /^(?:last|time|before|previously|now|then|or|better|less|max|tops|this|week|month|order|from|you|guys|them|other|graybar|elsewhere|today)$/;
+const WEAK_CUES = new Set(["around", "about", "at", "under", "max", "match", "price", "quoted", "for", "en"]);
+const AFTERWARDS = /^(?:last|time|before|previously|now|then|or|better|less|max|tops|this|week|month|order|from|you|guys|them|other|graybar|elsewhere|today|la|ultima|vez|cada|uno)$/;
 /** Money for the whole order, or for something that is not a part. */
 const NOT_A_LINE = /^(?:total|budget|freight|shipping|minimum|credit|invoice|balance|limit|subtotal|tax|deposit|order)$/;
 
@@ -34,28 +35,29 @@ const CENTS = new Set(["cents", "cent", "centavos", "\u00a2"]);
 const unitAt = (atom: Atom | undefined): Unit | null => (atom?.kind === "word" ? (LARGE[atom.text] ?? unitOf(atom.text)) : null);
 
 /** The unit after a price: "/ft", "per roll", "a foot", "ea", "/100". */
-function perAt(atoms: Atom[], at: number): { per: Unit | null; next: number } {
+function perAt(atoms: Atom[], at: number): { per: Unit | null; next: number; linked: boolean } {
   const [mark, word, more] = [atoms[at], atoms[at + 1], atoms[at + 2]];
-  if (!mark || mark.gap > SPACED) return { per: null, next: at };
+  const found = (per: Unit | null, next: number, linked = false) => ({ per, next, linked });
+  if (!mark || mark.gap > SPACED) return found(null, at);
   if (PER_WORDS.has(mark.text) && word && word.gap <= SPACED) {
-    if (word.text === "100" || word.text === "1000") return { per: word.text === "100" ? "HUNDRED" : "THOUSAND", next: at + (unitAt(more) && more.gap <= SPACED ? 3 : 2) };
+    if (word.text === "100" || word.text === "1000") return found(word.text === "100" ? "HUNDRED" : "THOUSAND", at + (unitAt(more) && more.gap <= SPACED ? 3 : 2), true);
     const unit = unitAt(word);
-    if (unit) return { per: unit, next: at + 2 };
+    if (unit) return found(unit, at + 2, true);
   }
   const direct = unitOf(mark.text);
-  if (direct === "EA") return { per: "EA", next: at + 1 };
+  if (direct === "EA") return found("EA", at + 1);
   // "$95 roll", "$4.10/ea" read from the slash on.
-  return direct && direct !== "FT" && mark.kind === "word" ? { per: direct, next: at + 1 } : { per: null, next: at };
+  return direct && direct !== "FT" && mark.kind === "word" ? found(direct, at + 1) : found(null, at);
 }
 
-function cueBefore(atoms: Atom[], from: number, at: number): { start: number; weak: boolean } | null {
+function cueBefore(atoms: Atom[], from: number, at: number): { start: number; weak: boolean; words: string } | null {
   let end = at;
   if (atoms[end - 1]?.text === ":" || atoms[end - 1]?.text === "=" || atoms[end - 1]?.text === "is") end--;
   for (const cue of CUES) {
     const start = end - cue.length;
     if (start < from || !cue.every((word, i) => atoms[start + i].text === word)) continue;
     const mine = /^(?:i|we|you)$/.test(atoms[start - 1]?.text ?? "") && start - 1 >= from;
-    return { start: mine ? start - 1 : start, weak: cue.length === 1 && WEAK_CUES.has(cue[0]) };
+    return { start: mine ? start - 1 : start, weak: cue.length === 1 && WEAK_CUES.has(cue[0]), words: cue.join(" ") };
   }
   return null;
 }
@@ -83,12 +85,13 @@ export function pricesIn(atoms: Atom[], tokens: Token[], from: number, to: numbe
     const said = atoms[at + 1];
     const cents = CENTS.has(said?.text ?? "") && said.gap <= SPACED;
     const spoken = cents || (MONEY.has(said?.text ?? "") && said.gap <= SPACED);
-    const { per, next } = perAt(atoms, at + (spoken ? 2 : 1));
+    const { per, next, linked } = perAt(atoms, at + (spoken ? 2 : 1));
     const slashed = atoms[at + 1]?.text === "/" && atoms[at + 1].gap === TOUCHING;
     const priced = per !== null && ((looksLikeMoney && !(per === "FT" && !slashed)) || (slashed && (per === "FT" || per === "THOUSAND")));
 
     const sure = dollar || sign || spoken || (cue !== null && !cue.weak) || priced;
-    const likely = cue !== null && (looksLikeMoney || per !== null);
+    // "for 91 a roll" is a price, and "for 12 ea" is a count.
+    const likely = cue !== null && (looksLikeMoney || (per !== null && (linked || cue.words !== "for")));
     // "QO120  12  4.10": two decimals at the end of a row that already has its count.
     const last = next >= to || /^[,;|]$/.test(atoms[next].text);
     const closing = looksLikeMoney && last && at > from + 1;

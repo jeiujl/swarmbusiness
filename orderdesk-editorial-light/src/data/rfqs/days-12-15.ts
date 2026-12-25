@@ -123,7 +123,7 @@ kip`,
     attachment: {
       filename: "halden_fax_order.pdf",
       kind: "scan",
-      cover: "Tomas, your fax was busy all morning so I scanned it instead. Arne needs the overload the most.\nJodi",
+      cover: "Tomas, your fax was busy every time I tried, so I scanned it instead. Arne needs the overload the most.\nJodi",
     },
     body: `HALDEN DAIRY SYSTEMS          MONROE, WISCONSIN
 FAX ORDER TO: PECATONICA SUPPLY, MADISON
@@ -183,7 +183,7 @@ Calder Mill Packaging, 608-555-0187`,
         line("2 Gates A48", "GAT-A48", 2),
         line("10 LPJ-30SP", "BUS-LPJ-30SP", 10),
         line("1 HBL2711 plug", "HUB-HBL2711", 1),
-        line("12 safety glasses, clear", "RAD-SG-CLR", 12),
+        line("12 safety glasses, clear", "RAD-MR0110ID", 12),
       ],
     },
   },

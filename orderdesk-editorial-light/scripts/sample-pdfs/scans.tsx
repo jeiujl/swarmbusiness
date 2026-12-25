@@ -209,7 +209,7 @@ const KPG_3264: Misread[] = [
   ["5VX9OO", "5VX900"],
   ["H36IRB", "H361RB"], ["3OA 6OOV", "30A 600V"],
   ["FR5-R-2O", "FRS-R-20"], ["2O AMP 6OO V", "20 AMP 600 V"],
-  ["5G-CLR", "SG-CLR"],
+  ["MRO11OID", "MR0110ID"],
 ];
 
 const QUARRY: Misread[] = [

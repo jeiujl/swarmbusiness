@@ -21,7 +21,7 @@ export const HVAC_PARTS: Sku[] = [
     ["36J22-214", "gas valve", `GAS VALVE SINGLE STAGE FAST OPEN HSI/DSI 1/2" X 1/2" 24V`, { ...V24, size: "1/2" }, 83.6, [8, 5, 0],
       ["1/2 gas valve 24v", "single stage gas valve 1/2"]],
     ["760-401", "flame sensor", `FLAME SENSOR UNIVERSAL REMOTE MOUNT 30" LEAD`, {}, 8.9, [22, 14, 11],
-      ["universal flame sensor", "flame rod universal"], {
+      ["universal flame sensor", "flame rod"], {
         replaces: [["Supco", "FLS401"], ["Packard", "PFS401"], ["MARS", "67970"]],
       }],
   ]),
@@ -62,7 +62,7 @@ export const HVAC_PARTS: Sku[] = [
       { volts: "120/208/240/480", coil: "24" }, 26.8, [19, 14, 9], ["75va transformer", "24v transformer 75va"]],
   ]),
   ...shelf(maker("ROB", "Robertshaw", 6), [
-    ["1980-036", "thermocouple", `THERMOCOUPLE SNAP FIT 36" 30MV`, {}, 5.65, [27, 11, 23], ["robertshaw 36 thermocouple"], {
+    ["1980-036", "thermocouple", `THERMOCOUPLE SNAP FIT 36" 30MV`, {}, 5.65, [27, 11, 23], ["36 inch thermocouple", "robertshaw 36 thermocouple"], {
       subs: [["HON-Q340A1090", "equivalent", "Same 36 in lead and 30 mV output from another maker. Fits the usual pilot brackets."]],
     }],
   ]),
@@ -139,7 +139,7 @@ export const HVAC_PARTS: Sku[] = [
   ]),
   ...shelf(maker("WAT", "Watts", 6, 2.12), [
     ["1156F", "feed valve", `VALVE BOILER FEED PRESSURE REDUCING 1/2" NPT 15PSI`, { size: "1/2" }, 53.8, [6, 3, 7],
-      ["boiler fill valve", "water feeder prv", "auto fill valve"]],
+      ["boiler fill valve", "boiler feed valve", "water feeder prv", "auto fill valve"]],
   ]),
   ...shelf(maker("APR", "Aprilaire", 5, 2.12), [
     ["600M", "humidifier", "HUMIDIFIER BYPASS 24V MANUAL HUMIDISTAT", V24, 139, [7, 5, 3], ["aprilaire 600", "bypass humidifier"]],
@@ -153,7 +153,7 @@ export const HVAC_PARTS: Sku[] = [
       }],
     ["WHIP-075-6-8", "ac whip", `WHIP AC LIQUIDTIGHT 3/4" X 6FT 8/2 W/GROUND`, { size: "3/4", lengthFt: 6, awg: "8" }, 18.9, [47, 26, 19],
       ["3/4 ac whip", "3/4 whip 6 ft", "40 amp whip"]],
-    ["CT-075", "condensate trap", `TRAP CONDENSATE PVC 3/4" W/CLEANOUT`, { size: "3/4", material: "PVC" }, 6.2, [25, 17, 13],
+    ["DTK113B", "condensate trap", `TRAP CONDENSATE KIT PVC 3/4" W/CLEANOUT AND BRUSH`, { size: "3/4", material: "PVC" }, 6.2, [25, 17, 13],
       ["ez trap", "3/4 condensate trap", "p trap for condensate"]],
   ]),
 ];

@@ -112,7 +112,10 @@ function CheckRow({
           <span className="font-semibold">{item?.mpn ?? (part || "No part number")}</span>{" "}
           <span className="text-ink-2">{item?.brand}</span>
         </span>
-        <span className="block truncate text-micro text-ink-2 @max-[60rem]:col-span-2 @max-[60rem]:col-start-2 @max-[60rem]:row-start-2">
+        <span
+          title={item?.description ?? said}
+          className="block truncate text-micro text-ink-2 @max-[60rem]:col-span-2 @max-[60rem]:col-start-2 @max-[60rem]:row-start-2"
+        >
           {item?.description ?? said}
         </span>
       </td>

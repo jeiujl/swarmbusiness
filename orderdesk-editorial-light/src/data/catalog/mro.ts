@@ -32,7 +32,7 @@ export const MRO: Sku[] = [
     ["05103", "contact cleaner", "CLEANER ELECTRONIC QD 11OZ AEROSOL", {}, 9.35, [54, 36, 41],
       ["contact cleaner", "electrical contact cleaner", "qd cleaner"], GROUND],
     ["05089", "parts cleaner", "CLEANER BRAKE AND PARTS BRAKLEEN 19OZ AEROSOL NON-FLAMMABLE", {}, 7.9, [31, 17, 39],
-      ["brake clean", "brakleen", "parts cleaner spray"], GROUND],
+      ["brake clean", "brake cleaner", "brakleen", "parts cleaner spray"], GROUND],
   ]),
   ...shelf(supply("WDF", "WD-40"), [
     ["490057", "penetrating lubricant", "LUBRICANT PENETRATING WD-40 12OZ AEROSOL SMART STRAW", {}, 7.45, [63, 41, 57],
@@ -51,7 +51,7 @@ export const MRO: Sku[] = [
       ["rectorseal 5", "number 5 pipe dope", "yellow pipe dope"], GROUND],
   ]),
   ...shelf(supply("OAT", "Oatey"), [
-    ["31013V", "pvc cement", "CEMENT PVC CLEAR REGULAR BODY 8OZ LOW VOC", {}, 5.15, [57, 29, 33],
+    ["31013", "pvc cement", "CEMENT PVC CLEAR REGULAR BODY 8OZ LOW VOC", {}, 5.15, [57, 29, 33],
       ["pvc glue", "clear pvc cement", "pvc cement 8 oz"], GROUND],
   ]),
   ...shelf(supply("LOC", "Loctite", 5), [
@@ -59,7 +59,7 @@ export const MRO: Sku[] = [
       ["blue loctite", "loctite 242"]],
   ]),
   ...shelf(supply("HAR", "Harris", 5, 1.96), [
-    ["SS15-1LB", "brazing rod", "BRAZING ROD STAY-SILV 15 SILVER 1LB TUBE", { weightLb: 1 }, 176, [14, 9, 5],
+    ["15620F1", "brazing rod", `BRAZING ROD STAY-SILV 15 1/8" X 20" 1LB TUBE 28 STICKS`, { weightLb: 1 }, 176, [14, 9, 5],
       ["15 percent silver solder", "stay silv 15", "silfos 15", "brazing rods 15%"]],
   ]),
   ...shelf(supply("MIL", "Milwaukee", 4, 1.94), [
@@ -72,9 +72,9 @@ export const MRO: Sku[] = [
     ["11055", "wire stripper", "WIRE STRIPPER AND CUTTER 10-18AWG SOLID 12-20AWG STRANDED", {}, 17.6, [24, 19, 11],
       ["klein strippers", "wire strippers"]],
     ["D213-9NE", "pliers", `PLIERS SIDE CUTTING LINEMANS 9"`, { size: "9" }, 33.2, [17, 13, 6],
-      ["linemans pliers", "klein linemans", "9 inch side cutters"]],
+      ["linemans pliers", "klein linemans", "kleins", "9 inch side cutters"]],
     ["NCVT1P", "voltage tester", "TESTER VOLTAGE NON-CONTACT PEN 50-1000VAC", {}, 13.8, [29, 26, 14],
-      ["klein tick tracer", "voltage pen", "non contact tester"]],
+      ["tick tracer", "klein tick tracer", "voltage pen", "non contact tester"]],
   ]),
   ...shelf(supply("FLU", "Fluke", 9, 1.86), [
     ["FLUKE-116", "multimeter", "MULTIMETER HVAC TRUE RMS W/TEMPERATURE AND MICROAMPS", {}, 214, [3, 2, 0],
@@ -84,10 +84,12 @@ export const MRO: Sku[] = [
     ["EN91", "battery", "BATTERY AA ALKALINE INDUSTRIAL BX/24", {}, 11.9, [48, 37, 42], ["aa batteries", "box of double a batteries"], boxOf(24)],
     ["EN22", "battery", "BATTERY 9V ALKALINE INDUSTRIAL BX/12", {}, 17.8, [36, 29, 31], ["9v batteries", "9 volt batteries for smokes"], boxOf(12)],
   ]),
-  ...shelf(supply("RAD", "Radians"), [
-    ["NG6-L-BLK", "gloves", "GLOVES NITRILE DISPOSABLE 6MIL BLACK LARGE BX/100", { color: "black" }, 8.6, [71, 48, 63],
+  ...shelf(supply("SAS", "SAS Safety"), [
+    ["66518", "gloves", "GLOVES NITRILE DISPOSABLE RAVEN 6MIL BLACK LARGE BX/100", { color: "black" }, 8.6, [71, 48, 63],
       ["nitrile gloves large", "black nitrile gloves"], boxOf(100)],
-    ["SG-CLR", "safety glasses", "GLASSES SAFETY CLEAR LENS ANTI-FOG", { color: "clear" }, 1.85, [146, 118, 92],
+  ]),
+  ...shelf(supply("RAD", "Radians"), [
+    ["MR0110ID", "safety glasses", "GLASSES SAFETY MIRAGE CLEAR LENS CLEAR FRAME", { color: "clear" }, 1.85, [146, 118, 92],
       ["clear safety glasses", "safety glasses"]],
   ]),
   ...shelf(supply("DOT", "L.H. Dottie", 3), [

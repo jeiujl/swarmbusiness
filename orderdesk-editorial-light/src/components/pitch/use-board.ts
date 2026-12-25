@@ -25,7 +25,7 @@ export function useBoard(roi: Roi): Board | null {
   const quotes = useDesk((s) => s.quotes);
 
   return useMemo(() => {
-    const { phase, track, stepId, before, who, when, clock, notes } = show;
+    const { phase, track, stepId, before, who, when, clock, notes, leftover } = show;
     if (!cast || phase === "off") return null;
 
     const { inputs, company, isEdited } = roi;
@@ -65,7 +65,7 @@ export function useBoard(roi: Roi): Board | null {
       link: linkTo(roi),
       worked: (id) => (before && id in before.work ? before.work[id] !== null : work[id] !== undefined),
       left: phase === "prep" && stepId && clock.startedAt !== null ? { stepId, clock } : null,
-      used: roi.changed || company !== "" || inputs.monthlyPrice !== null,
+      leftover,
     });
   }, [show, own, cast, wanted, status, pathname, roi, rows, asks, work, quotes]);
 }

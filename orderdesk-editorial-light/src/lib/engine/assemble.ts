@@ -5,9 +5,9 @@ import type { Piece } from "@/lib/engine/pieces";
 import type { Range } from "@/lib/engine/segments";
 import type { Reader } from "@/lib/engine/tokens";
 import { stated } from "@/lib/engine/traits";
-import { unitWord } from "@/lib/engine/units";
+import { unitWord, type Unit } from "@/lib/engine/units";
 import { candidateOf, crossedFrom, differenceBetween } from "@/lib/engine/wording";
-import type { Candidate, ConfidenceBand, Issue, LineSource, OrderLine, SourcePartKind } from "@/lib/types";
+import type { Candidate, ConfidenceBand, Issue, LineSource, OrderLine, Sku, SourcePartKind } from "@/lib/types";
 
 /** Turns what was read into an order line, with everything a person has to look at said plainly. */
 
@@ -53,6 +53,11 @@ function lengthIn(piece: Piece): number | null {
   return null;
 }
 
+/** "Filter 16x20x1 MERV 8, case" with a 2 in the count column is two cases, not two filters. */
+function packNamed({ uom, pack }: Sku, { tokens }: Piece, qty: number): Unit | null {
+  return pack?.unit === "EA" && qty < pack.qty && tokens.at(-1)?.unit === uom ? uom : null;
+}
+
 const isPlural = (word: string) => /[^s]s$/.test(word);
 
 /** What is unclear about the count, or null. */
@@ -92,14 +97,8 @@ function matchIssue({ match, others, rivals }: Answer, confidence: number, piece
   return { code: "low-confidence", severity, message: reason ? `${reason}. Please check it.` : "This is the closest item, and not a sure one." };
 }
 
-export interface Drafted {
-  line: OrderLine;
-  /** Confidence in the item, before it was rounded into a candidate. */
-  match: Found | null;
-}
-
 export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean): OrderLine {
-  const { piece, shared } = draft;
+  const { piece, shared, riddle } = draft;
   const { answer, loan, price } = piece;
   const reading = shared ?? piece.reading;
   const trusted = (found: Found) => Math.round(found.confidence * (loan?.trust ?? 1));
@@ -109,14 +108,18 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
 
   const amount = reading.qty ?? 1;
   const plain: Converted = { qty: Math.max(1, Math.ceil(amount)), conversion: null, rounded: false, doubt: null };
-  const converted = sku ? toSellingUnits(sku, amount, reading.unit, lengthIn(piece), reading.inEach) : plain;
+  const unit = reading.unit ?? (sku ? packNamed(sku, piece, amount) : null);
+  const converted = sku ? toSellingUnits(sku, amount, unit, lengthIn(piece), reading.inEach) : plain;
 
   const issues: Issue[] = [];
   const add = (issue: Issue | null) => {
     if (issue) issues.push(issue);
   };
-  add(matchIssue(answer, confidence, piece));
-  add(countIssue(draft, converted, found));
+  if (riddle) add({ code: "no-match", severity: "stop", message: riddle });
+  else {
+    add(matchIssue(answer, confidence, piece));
+    add(countIssue(draft, converted, found));
+  }
   const crossed = crossedFrom(found);
   if (crossed && sku) add({ code: "cross-referenced", severity: "info", message: `They asked for ${crossed.brand} ${crossed.mpn}. We stock ${sku.brand} ${sku.mpn} in its place.` });
   if (converted.conversion) add({ code: "unit-converted", severity: converted.rounded ? "check" : "info", message: `${converted.conversion}.` });
@@ -128,7 +131,7 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
     id,
     source: sourceOf(reader, draft),
     qty: converted.qty,
-    written: { qty: reading.qty, unit: reading.unit ? unitWord(reading.unit, reading.qty ?? 1) : null },
+    written: { qty: reading.qty, unit: unit ? unitWord(unit, reading.qty ?? 1) : null },
     conversion: converted.conversion,
     requestedPrice: sku && price ? pricePerSellingUnit(sku, price) : (price?.value ?? null),
     match,

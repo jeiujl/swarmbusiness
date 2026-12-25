@@ -4,6 +4,7 @@ import { create } from "zustand";
 import {
   clearInput,
   editInputs,
+  isFilledIn,
   resetCalculator,
   restoreSnapshot,
   setCompany,
@@ -57,11 +58,9 @@ interface Stage {
   read: Pick<DeskState, "book" | "floors"> | null;
   wanted: Wanted | null;
   status: Status;
-  /** What a step points at lies at the foot of the page, where the caption would be. */
-  low: boolean;
 }
 
-const EMPTY: Stage = { cast: null, read: null, wanted: null, status: "there", low: false };
+const EMPTY: Stage = { cast: null, read: null, wanted: null, status: "there" };
 export const useStage = create<Stage>(() => EMPTY);
 
 export const pageOf = (path: string): string => path.split(/[?#]/)[0];
@@ -74,6 +73,13 @@ export function connect(by: Travel): () => void {
   return () => {
     if (travel === by) travel = null;
   };
+}
+
+/** Path and query of the open page, or null while the app is still on its way to the page of the step before. */
+function openPage(by: Travel): string | null {
+  const here = by.here();
+  const { wanted, status } = useStage.getState();
+  return status === "moving" && wanted && pageOf(wanted.path) !== pageOf(here) ? null : here;
 }
 
 /** The cast, read again when prices or floors changed under it, unless that would write out the step on show. */
@@ -95,8 +101,10 @@ export function enter() {
   if (useStage.getState().cast) return;
   const { phase, stepId, numbers, theirs } = usePitch.getState();
   if (!numbers) {
-    usePitch.setState({ numbers: takeSnapshot() });
+    // Both before anything is typed on the card: on the calculator's own page that changes the address.
+    usePitch.setState({ numbers: takeSnapshot(), home: travel?.here() ?? "/" });
     if (theirs) restoreSnapshot(theirs);
+    usePitch.setState({ leftover: isFilledIn() ? takeSnapshot().company : null });
   }
   castNow();
   if (phase === "on") go(stepId ?? "");
@@ -113,19 +121,19 @@ export function go(id: string) {
   announce(`Step ${at + 1} of ${steps.length}. ${title}`);
   if (!scene || !before || !travel) return useStage.setState({ wanted: null, status: "there" });
 
-  const here = pageOf(travel.here());
-  const set = setScene(scene, before, { here, rep: cast.rep.id });
+  const open = openPage(travel);
+  const set = setScene(scene, before, { here: pageOf(travel.here()), rep: cast.rep.id });
   usePitch.setState({ before: set.before });
   useStage.setState({
     wanted: { path: set.path, at: scene.at ?? null, dim: scene.dim ?? true },
     status: "moving",
   });
-  if (set.path !== here) travel.push(set.path);
+  if (open === null || set.path !== pageOf(open)) travel.push(set.path);
 }
 
 function begin(stepId: string, clock = started(Date.now())) {
-  const { before } = usePitch.getState();
-  usePitch.setState({ phase: "on", clock, before: before ?? remember(travel?.here() ?? "/") });
+  const { before, home } = usePitch.getState();
+  usePitch.setState({ phase: "on", clock, before: before ?? remember(home) });
   for (const { scene } of stepsNow()) if (scene && !scene.path.includes("{")) travel?.prefetch(scene.path);
   go(stepId);
 }
@@ -152,13 +160,16 @@ export const showNotes = (notes: NotesAt) => usePitch.setState({ notes });
 
 /** Ends the show and puts back the desk, the calculator, the person and the page. */
 export function end() {
-  const { phase, before, numbers, clock, stepId } = usePitch.getState();
+  const { phase, track, before, numbers, clock, stepId } = usePitch.getState();
   if (phase === "off") return;
   const theirs = takeSnapshot();
   const changed = numbers !== null && JSON.stringify(theirs) !== JSON.stringify(numbers);
-  const finished = stepId === stepsNow().at(-1)?.id;
+  // Not read from the desk again: the way out has to work whatever state that is in.
+  const { cast } = useStage.getState();
+  const finished = cast !== null && stepId === stepsFor(track, cast).at(-1)?.id;
   // The notes leave the page with the phase, and take the router with them.
   const by = travel;
+  const open = by && openPage(by);
 
   if (before) {
     putBack(before);
@@ -175,7 +186,7 @@ export function end() {
     theirs: changed ? theirs : null,
   });
   if (!before) return;
-  if (by && by.here() !== before.path) by.push(before.path);
+  if (open !== before.path) by?.push(before.path);
 
   const whose = theirs.company ? `the numbers for ${theirs.company}` : "the numbers you entered";
   toast({
@@ -211,7 +222,7 @@ function fill(id: GapId, value: string | number | null) {
 /** For the next prospect. What the presenter said about their own business stays. */
 function clear() {
   resetCalculator();
-  usePitch.setState({ who: "", when: "", theirs: null, stepId: null });
+  usePitch.setState({ who: "", when: "", theirs: null, leftover: null, stepId: null });
 }
 
 const setTrack = (track: TrackId) => usePitch.setState({ track, stepId: null });

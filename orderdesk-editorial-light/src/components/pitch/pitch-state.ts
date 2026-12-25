@@ -22,12 +22,15 @@ interface Show {
   stepId: string | null;
   notes: NotesAt;
   clock: Clock;
+  /** The calculator before the card was opened, and path and query of the page that was open. */
+  numbers: Numbers | null;
+  home: string;
   /** The desk before the first step. null until there was one. */
   before: Before | null;
-  /** The calculator before the card was opened. */
-  numbers: Numbers | null;
   /** The prospect's numbers from an earlier show in this tab, for going on with it. */
   theirs: Numbers | null;
+  /** The company whose numbers were in when the card was opened, empty when it had no name. null: none were in. */
+  leftover: string | null;
   who: string;
   when: string;
   /** Names the line to the second window, so shows in two tabs stay apart. */
@@ -40,9 +43,11 @@ const NEW: Show = {
   stepId: null,
   notes: "open",
   clock: NOT_STARTED,
-  before: null,
   numbers: null,
+  home: "/",
+  before: null,
   theirs: null,
+  leftover: null,
   who: "",
   when: "",
   showId: "",

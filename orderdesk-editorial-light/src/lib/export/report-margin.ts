@@ -104,7 +104,7 @@ const partColumns = (header: string, all: Tally): Column<Part>[] => [
 /* ------------------------------------------------------------------ */
 
 const categoryName = ({ category }: Pick<QuoteLine, "category">): string =>
-  category ? CATEGORY_BY_ID[category].label : "Not in a category";
+  (category && CATEGORY_BY_ID[category]?.label) || "Not in a category";
 
 const basis = ({ recoveredFrom }: QuoteLine): string => (recoveredFrom === "last-paid" ? "Paid last time" : "Asked for");
 const amount = ({ qty, uom }: Pick<QuoteLine, "qty" | "uom">): string => `${count(qty)} ${uom}`;
@@ -232,7 +232,7 @@ function refusedSection(asks: AskRecord[]): Section[] {
               { header: "Unit", value: ({ uom }) => uom },
             ],
           },
-          { header: "Price asked for", share: 1, right: true, cell: ({ exception }) => dollars(exception.price) },
+          { header: "Price asked", share: 1, right: true, cell: ({ exception }) => dollars(exception.price) },
           { header: "Floor", share: 0.8, right: true, cell: ({ floorPrice }) => dollars(floorPrice) },
           {
             header: "Turned down by, and why",
@@ -369,7 +369,9 @@ export function marginProtection(scope: Scope): Pick<Report, "lead" | "figures" 
             body:
               quotes.length === 0
                 ? "No quotes were approved in these days with these filters."
-                : `None of the ${plural(quotes.length, "quote")} from these days had a price under its floor.`,
+                : quotes.length === 1
+                  ? "The one quote from these days had no price under its floor."
+                  : `None of the ${count(quotes.length)} quotes from these days had a price under its floor.`,
           }
         : null,
     lead: lead(all, accounts, categories),

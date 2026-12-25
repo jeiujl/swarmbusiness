@@ -1,9 +1,10 @@
 import type { BookIndex } from "@/lib/book";
+import { floorKey, type FloorChange } from "@/lib/floors";
 import { accountName } from "@/lib/inbox-filters";
 import { workingOrder } from "@/lib/order";
 import { marginPct, marginStatus, priceForMargin, roundCents } from "@/lib/pricing";
 import type { OpenOrder } from "@/lib/store";
-import type { MarginRules, Quote, QuoteLine, Tier, WorkingLine } from "@/lib/types";
+import type { CategoryId, IssueCode, MarginRules, Quote, Tier, WorkingLine } from "@/lib/types";
 
 /**
  * What a change to costs or floors does to work that is already on the desk and
@@ -13,9 +14,14 @@ import type { MarginRules, Quote, QuoteLine, Tier, WorkingLine } from "@/lib/typ
 const isOpen = ({ work, order }: OpenOrder): boolean =>
   !work.approved && !work.setAside && order.lines.length > 0;
 
-/** Under its floor, and nobody has allowed that. */
-const isStopped = ({ removed, issues }: WorkingLine): boolean =>
-  !removed && issues.some(({ code, severity }) => severity === "stop" && (code === "below-floor" || code === "below-cost"));
+const stoppedBy = ({ removed, issues }: WorkingLine, ...codes: IssueCode[]): boolean =>
+  !removed && issues.some(({ code, severity }) => severity === "stop" && codes.includes(code));
+
+/** Under its floor, and nobody has done anything about it. */
+const isStopped = (line: WorkingLine): boolean => stoppedBy(line, "below-floor", "below-cost");
+
+/** Under its floor, whether or not a manager has been asked. */
+const isHeld = (line: WorkingLine): boolean => stoppedBy(line, "below-floor", "below-cost", "awaiting-approval");
 
 /* ------------------------------------------------------------------ */
 /* New costs                                                           */
@@ -99,14 +105,85 @@ export function impactOfCosts(before: Snapshot, orders: (OpenOrder | null)[]): C
 /* New floors                                                          */
 /* ------------------------------------------------------------------ */
 
+/** A line as it went out on a quote. */
+export interface Sold {
+  /** "Q-10431:3" */
+  key: string;
+  quoteId: string;
+  customer: string;
+  item: string;
+  category: CategoryId;
+  tier: Tier;
+  qty: number;
+  cost: number;
+  price: number;
+  marginPct: number;
+  /** The price they had asked for or paid last, when we held it at a higher one. */
+  asked: number | null;
+  /** The floor it was held to. */
+  floorPct: number;
+  /** A manager approved it under that floor. */
+  allowed: boolean;
+}
+
+const isUnder = (price: number, cost: number, floorPct: number): boolean => {
+  const status = marginStatus(marginPct(price, cost), floorPct);
+  return status === "below-floor" || status === "below-cost";
+};
+
+/** The price that met the floor: what they had asked for, or what a manager approved. */
+const wantedPrice = ({ asked, allowed, price }: Sold): number | null => asked ?? (allowed ? price : null);
+
+/** What another floor would have done to a line that went out. */
+export function heldTo(line: Sold, floorPct: number): "stops" | "passes" | null {
+  const { cost, price } = line;
+  if (!isUnder(price, cost, line.floorPct) && isUnder(price, cost, floorPct)) return "stops";
+  // Held then, or let through by a manager: either way nobody would have had to look at it.
+  const wanted = wantedPrice(line);
+  return wanted !== null && isUnder(wanted, cost, line.floorPct) && !isUnder(wanted, cost, floorPct) ? "passes" : null;
+}
+
+/** Every line quoted from a day on. */
+export function soldSince(quotes: Quote[], since: Date, rules: MarginRules, book: BookIndex): Sold[] {
+  const from = since.toISOString();
+  return quotes.flatMap((quote) =>
+    quote.createdAt < from
+      ? []
+      : quote.lines.flatMap((line): Sold[] => {
+          const category = line.category ?? book.sku(line.skuId)?.category;
+          if (!category || line.qty === 0) return [];
+          const { tier, name } = quote.customer;
+          const { cost, qty, unitPrice, recovered } = line;
+          return [
+            {
+              key: `${quote.id}:${line.position}`,
+              quoteId: quote.id,
+              customer: name,
+              item: line.mpn,
+              category,
+              tier,
+              qty,
+              cost,
+              price: unitPrice,
+              marginPct: marginPct(unitPrice, cost),
+              asked: recovered > 0 ? roundCents(unitPrice - recovered / qty) : null,
+              floorPct: line.floorPct ?? rules[category].floor[tier],
+              allowed: line.exception !== undefined,
+            },
+          ];
+        }),
+  );
+}
+
 export interface Shift {
   key: string;
-  /** Where to read more: "/rfq/RFQ-2050" or "/quotes/Q-1042". */
-  href: string;
+  /** Where to read more: "/rfq/RFQ-2050" or "/quotes/Q-1042". Null for pasted requests, which have no address. */
+  href: string | null;
+  docId?: string;
   customer: string;
   item: string;
   qty: number;
-  /** The price it was, or is, about to go out at. */
+  /** The price it went out at, or is about to, or that they had asked for. */
   price: number;
   marginPct: number;
   /** The floor it would be held to. */
@@ -116,13 +193,13 @@ export interface Shift {
 }
 
 export interface Impact {
-  /** Prices the draft would stop that pass today. */
+  /** Under the new floors, and not under the old ones. */
   stopped: Shift[];
-  /** Prices the draft would let through that are stopped today. */
+  /** Under the old floors, and not under the new ones. */
   passed: Shift[];
 }
 
-/** What draft floors would do to orders that are still open. */
+/** What changed floors would do to orders that are still open. */
 export function impactOnOrders(orders: (OpenOrder | null)[], draft: MarginRules): Impact {
   const impact: Impact = { stopped: [], passed: [] };
   for (const open of orders) {
@@ -131,12 +208,13 @@ export function impactOnOrders(orders: (OpenOrder | null)[], draft: MarginRules)
     const then = workingOrder(result, work.decisions, { ...ctx, rules: draft });
     order.lines.forEach((now, i) => {
       const next = then.lines[i];
-      const [was, will] = [isStopped(now), isStopped(next)];
+      const [was, will] = [isHeld(now), isHeld(next)];
       if (was === will || !next.sku) return;
       const floor = (will ? next : now).price!.floorPrice;
       impact[will ? "stopped" : "passed"].push({
-        key: `${doc.id}:${now.id}`,
-        href: `/rfq/${doc.id}`,
+        key: keyOf(open, now),
+        href: doc.origin === "rfq" ? `/rfq/${doc.id}` : null,
+        docId: doc.id,
         customer: accountName({ doc, open }),
         item: next.sku.mpn,
         qty: next.qty,
@@ -150,54 +228,28 @@ export function impactOnOrders(orders: (OpenOrder | null)[], draft: MarginRules)
   return biggestFirst(impact);
 }
 
-/** What the customer had asked for or paid last, before we held the price. */
-const offeredOn = ({ unitPrice, recovered, qty }: QuoteLine): number => unitPrice - recovered / qty;
-
-const isUnder = (price: number, cost: number, floorPct: number): boolean => {
-  const status = marginStatus(marginPct(price, cost), floorPct);
-  return status === "below-floor" || status === "below-cost";
-};
-
-const categoryOf = (line: QuoteLine, book: BookIndex) => line.category ?? book.sku(line.skuId)?.category ?? null;
-
-/** What draft floors would have done to quotes that went out from a day on. */
-export function impactOnQuotes(
-  quotes: Quote[],
-  current: MarginRules,
-  draft: MarginRules,
-  book: BookIndex,
-  since: Date,
-): Impact {
+/** What changed floors would have done to lines that already went out. */
+export function impactOnSold(sold: Sold[], changes: FloorChange[]): Impact {
   const impact: Impact = { stopped: [], passed: [] };
-  const from = since.toISOString();
-  for (const quote of quotes) {
-    if (quote.createdAt < from) continue;
-    const tier: Tier = book.customer(quote.customer.id)?.tier ?? "counter";
-    for (const line of quote.lines) {
-      const category = categoryOf(line, book);
-      if (!category || line.qty === 0) continue;
-      const [today, next] = [line.floorPct ?? current[category].floor[tier], draft[category].floor[tier]];
-      if (today === next) continue;
-      const { cost, qty, unitPrice } = line;
-      const shift = (price: number, money: number): Shift => ({
-        key: `${quote.id}:${line.position}`,
-        href: `/quotes/${quote.id}`,
-        customer: quote.customer.name,
-        item: line.mpn,
-        qty,
-        price,
-        marginPct: marginPct(price, cost),
-        floorPct: next,
-        money: roundCents(money),
-      });
-      if (next > today && !isUnder(unitPrice, cost, today) && isUnder(unitPrice, cost, next)) {
-        impact.stopped.push(shift(unitPrice, (priceForMargin(cost, next) - unitPrice) * qty));
-      }
-      const offered = offeredOn(line);
-      if (next < today && line.recovered > 0 && isUnder(offered, cost, today) && !isUnder(offered, cost, next)) {
-        impact.passed.push(shift(offered, line.recovered));
-      }
-    }
+  const next = new Map(changes.map(({ key, to }) => [key, to]));
+  for (const line of sold) {
+    const floorPct = next.get(floorKey(line.category, line.tier));
+    if (floorPct === undefined) continue;
+    const fate = heldTo(line, floorPct);
+    if (!fate) continue;
+    const { key, quoteId, customer, item, qty, cost, price } = line;
+    const at = fate === "stops" ? price : wantedPrice(line)!;
+    impact[fate === "stops" ? "stopped" : "passed"].push({
+      key,
+      href: `/quotes/${quoteId}`,
+      customer,
+      item,
+      qty,
+      price: at,
+      marginPct: marginPct(at, cost),
+      floorPct,
+      money: roundCents((fate === "stops" ? priceForMargin(cost, floorPct) - price : price - at) * qty),
+    });
   }
   return biggestFirst(impact);
 }
@@ -207,4 +259,18 @@ function biggestFirst({ stopped, passed }: Impact): Impact {
   return { stopped: stopped.sort(byMoney), passed: passed.sort(byMoney) };
 }
 
-export const moneyIn = (shifts: Shift[]): number => roundCents(shifts.reduce((sum, { money }) => sum + money, 0));
+export const moneyIn = (shifts: Shift[]): number =>
+  roundCents(shifts.reduce((sum, { money }) => sum + money, 0));
+
+/** What the floors have been worth: prices they held, and the ones a manager let go under them. */
+export function floorsAtWork(sold: Sold[]): { held: number; kept: number; allowed: number; givenUp: number } {
+  const held = sold.filter(({ asked }) => asked !== null);
+  const allowed = sold.filter((line) => line.allowed);
+  const total = (lines: Sold[], of: (line: Sold) => number) => roundCents(lines.reduce((sum, line) => sum + of(line), 0));
+  return {
+    held: held.length,
+    kept: total(held, ({ price, asked, qty }) => (price - asked!) * qty),
+    allowed: allowed.length,
+    givenUp: total(allowed, ({ cost, floorPct, price, qty }) => Math.max(0, priceForMargin(cost, floorPct) - price) * qty),
+  };
+}

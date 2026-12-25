@@ -30,7 +30,8 @@ function OrderLink({ open }: { open: OpenOrder }) {
   const goTo = useGoTo();
   const { doc } = open;
   const name = accountName({ doc, open });
-  const look = "rounded-tag text-left font-medium hover:text-carbon hover:underline";
+  const look =
+    "rounded-tag text-left font-medium hover:text-carbon hover:underline touch:-my-2.5 touch:inline-block touch:py-2.5";
   return doc.origin === "rfq" ? (
     <Link href={`/rfq/${doc.id}`} className={look}>
       {name}
@@ -53,7 +54,9 @@ function Lines({ label, lines, children }: { label: string; lines: MovedLine[]; 
         >
           <p>
             <OrderLink open={entries[0].open} />
-            <Quoted className="block truncate text-small">{entries[0].open.doc.title}</Quoted>
+            <Quoted title={entries[0].open.doc.title} className="block truncate text-small">
+              {entries[0].open.doc.title}
+            </Quoted>
           </p>
           <ul className="flex flex-col gap-2.5 @max-[48rem]:mt-1.5">
             {entries.map((entry) => (

@@ -115,7 +115,8 @@ function BrandingForm({ id, onClose, quote }: { id: string; onClose: () => void;
             Go back to the original
           </Button>
         </div>
-        <div className="max-h-[480px] overflow-hidden rounded-control border border-line bg-desk p-4 max-sm:p-0">
+        {/* A picture of the quote: nothing in it can be pressed. */}
+        <div inert className="max-h-[480px] overflow-hidden rounded-control border border-line bg-desk p-4 max-sm:p-0">
           {sample ? (
             <PaperSheet html={preview} />
           ) : (

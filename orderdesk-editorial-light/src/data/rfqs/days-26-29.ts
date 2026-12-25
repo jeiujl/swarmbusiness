@@ -47,8 +47,8 @@ QTY  UNIT  PART NO.    DESCRIPTION
  2   EA    5VX9OO      V BELT, LEG DRIVE
  1   EA    H36IRB      DISCONNECT 3OA 6OOV OUTDOOR
  3   EA    FR5-R-2O    FUSE 2O AMP 6OO V
- 12  EA    5G-CLR      SAFETY GLASSES
- 1   BX    NG6-L-BLK   GLOVES, BLACK, LARGE
+ 12  EA    MRO11OID    SAFETY GLASSES
+ 1   BX    66518       GLOVES, BLACK, LARGE
 
 P.O. 11842
 REQUESTED BY: W. HAGEMANN     APPROVED: E. DVORAK`,
@@ -61,8 +61,8 @@ REQUESTED BY: W. HAGEMANN     APPROVED: E. DVORAK`,
         line("2   EA    5VX9OO      V BELT, LEG DRIVE", "GAT-5VX900", 2, { traits: ["ocr"] }),
         line("1   EA    H36IRB      DISCONNECT 3OA 6OOV OUTDOOR", "SQD-H361RB", 1, { traits: ["ocr", "below-floor"] }),
         line("3   EA    FR5-R-2O    FUSE 2O AMP 6OO V", "BUS-FRS-R-20", 3, { traits: ["ocr"] }),
-        line("12  EA    5G-CLR      SAFETY GLASSES", "RAD-SG-CLR", 12, { traits: ["ocr"] }),
-        line("1   BX    NG6-L-BLK   GLOVES, BLACK, LARGE", "RAD-NG6-L-BLK", 1, { traits: ["uom"] }),
+        line("12  EA    MRO11OID    SAFETY GLASSES", "RAD-MR0110ID", 12, { traits: ["ocr"] }),
+        line("1   BX    66518       GLOVES, BLACK, LARGE", "SAS-66518", 1, { traits: ["uom"] }),
       ],
     },
   },
@@ -90,8 +90,8 @@ Ferncliff Senior Living
       lines: [
         line("Filters 16x20x1 - 4 cases", "FLA-PL8-16201", 4, { alsoAcceptable: ["FLA-PL13-16201"], traits: ["uom"] }),
         line("Filters 20x20x1 - 6 cases", "FLA-PL8-20201", 6, { alsoAcceptable: ["FLA-PL13-20201"], traits: ["uom"] }),
-        line("LED bulbs A19 60 watt soft white - 48", "SAT-LED-A19-9W-27K", 48),
-        line("LED floods BR30 - 24", "SAT-LED-BR30-8W-27K", 24, { traits: ["slang"] }),
+        line("LED bulbs A19 60 watt soft white - 48", "SAT-S11412", 48),
+        line("LED floods BR30 - 24", "SAT-S9620", 24, { traits: ["slang"] }),
         line("Nightlights with sensor - 12", null, 12, { traits: ["not-carried"] }),
         line("9 volt batteries - 2 boxes", "ENR-EN22", 2, { traits: ["uom"] }),
       ],

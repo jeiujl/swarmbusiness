@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test as base, type Download, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserContext, type Download, type Locator, type Page } from "@playwright/test";
 
 export { expect };
 export type { Download, Locator, Page };
@@ -10,17 +10,20 @@ export const MORNING = new Date("2027-01-12T10:30:00-06:00");
 /** The pinned clock also tries to start inside previews, which are sandboxed on purpose. Not the app's doing. */
 const OUR_OWN = /^console: Blocked script execution in 'about:srcdoc'/;
 
-/** Collects everything the browser complains about while a test runs. */
+/** Collects everything the browser complains about while a test runs, in every window it opens. */
 export class Problems {
   readonly list: string[] = [];
   private readonly allowed = [OUR_OWN];
 
-  constructor(page: Page) {
-    page.on("console", (message) => {
+  constructor(context: BrowserContext) {
+    context.on("console", (message) => {
       if (message.type() === "error") this.add(`console: ${message.text()} (${message.location().url})`);
     });
-    page.on("pageerror", (error) => this.add(`uncaught: ${error.stack ?? error.message}`));
-    page.on("response", (response) => {
+    context.on("weberror", (thrown) => {
+      const { stack, message } = thrown.error();
+      this.add(`uncaught: ${stack || message || "something without a message"} (${thrown.page()?.url()})`);
+    });
+    context.on("response", (response) => {
       if (response.status() >= 400) this.add(`${response.status()} ${response.url()}`);
     });
   }
@@ -38,6 +41,9 @@ export class Problems {
     return this.list.filter((problem) => !this.allowed.some((pattern) => pattern.test(problem)));
   }
 }
+
+/** In every Chromium, not yet in TypeScript's list of what a browser has. */
+declare const scheduler: { postTask(task: () => void, options: { priority: "background" }): Promise<void> };
 
 /** The words the app uses for keys, as Playwright knows them. */
 const KEYS: Record<string, string> = {
@@ -81,13 +87,12 @@ export class Desk {
     await this.page.waitForFunction(() => {
       const taken = (el: Element) => Object.keys(el).some((key) => key.startsWith("__reactProps$"));
       // Pages with filters in the address arrive empty and are filled in by the browser.
-      const parts = [...document.querySelectorAll("main :is(h1, h2, button, input, textarea)")];
+      const page = document.querySelector("main") ?? document.body;
+      const parts = [...page.querySelectorAll(":is(h1, h2, button, input, textarea)")];
       return parts.length > 0 && parts.every(taken);
     });
-    // Shortcuts are registered right after the first paint.
-    await this.page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))),
-    );
+    // Shortcuts are registered in React's last task, so let everything that is queued run first.
+    await this.page.evaluate(() => scheduler.postTask(() => undefined, { priority: "background" }));
   }
 
   /** Sends a shortcut the way a person types it: "g i", "mod+k", "shift+p", "?". */
@@ -123,7 +128,10 @@ export class Desk {
   /** Sets one filter over a list: filter("Owner", "Everyone"). */
   async filter(name: string, choice: string) {
     await this.main.getByRole("button", { name: new RegExp(`^${name}\\b`) }).first().click();
-    await this.dialog(name).getByRole("radio", { name: startsWith(choice) }).check();
+    // People click on the words, not on the small ring in front of them.
+    const radio = this.page.getByRole("radio", { name: startsWith(choice) });
+    await this.dialog(name).locator("label").filter({ has: radio }).click();
+    await expect(this.dialog(name).getByRole("radio", { name: startsWith(choice) })).toBeChecked();
     await this.press("esc");
     await expect(this.dialog(name)).toBeHidden();
   }
@@ -207,8 +215,8 @@ interface Fixtures {
 
 export const test = base.extend<Fixtures>({
   problems: [
-    async ({ page }, provide) => {
-      const problems = new Problems(page);
+    async ({ context }, provide) => {
+      const problems = new Problems(context);
       await provide(problems);
       expect(problems.unexpected, "The browser reported problems").toEqual([]);
     },

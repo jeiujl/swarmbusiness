@@ -23,8 +23,26 @@ import { useListKeys } from "@/lib/list";
 import { useDesk, useMe, useQuotes } from "@/lib/store";
 import { RequestTable } from "./request-table";
 import { assignTo, SelectionBar, setAside } from "./selection-bar";
-import { Summary } from "./summary";
+import { Summary, SummaryLoading } from "./summary";
 import { Toolbar, type Change } from "./toolbar";
+
+const Actions = ({ run }: { run: boolean }) => (
+  <>
+    <Button onClick={() => runCommand("request.new")}>New request</Button>
+    {run ? (
+      <LinkButton href={runHref()} variant="primary" icon={<CirclePlay className="size-4" />}>
+        Run everything that is new
+      </LinkButton>
+    ) : null}
+  </>
+);
+
+/** What the server sends: the page at the size it will have. */
+export const InboxLoading = () => (
+  <Page title="Inbox" description={<SummaryLoading />} actions={<Actions run />}>
+    <Opening />
+  </Page>
+);
 
 export function InboxView() {
   const now = useNow();
@@ -39,18 +57,9 @@ export function InboxView() {
     <Page
       title="Inbox"
       description={<Summary rows={rows} ctx={ctx} quotes={quotes} onShow={(next) => change({ ...INBOX_DEFAULTS, ...next })} />}
-      actions={
-        <>
-          <Button onClick={() => runCommand("request.new")}>New request</Button>
-          {news > 0 || !ctx ? (
-            <LinkButton href={runHref()} variant="primary" icon={<CirclePlay className="size-4" />}>
-              Run everything that is new
-            </LinkButton>
-          ) : null}
-        </>
-      }
+      actions={<Actions run={news > 0 || !ctx} />}
     >
-      {ctx ? <List rows={rows} filters={filters} ctx={ctx} change={change} /> : <Placeholder />}
+      {ctx ? <List rows={rows} filters={filters} ctx={ctx} change={change} /> : <Opening />}
     </Page>
   );
 }
@@ -153,6 +162,15 @@ function NothingShown({ filters, change }: { filters: InboxFilters; change: Chan
 }
 
 /** The list before it is read, at the size it will have. */
+/** The controls and the list in outline, until the browser says who is looking and what day it is. */
+const Opening = () => (
+  <div aria-hidden="true">
+    <Skeleton className="h-9 w-[34rem] max-w-full touch:h-10" />
+    <Skeleton className="mt-3 h-8 w-[40rem] max-w-full touch:h-10" />
+    <Placeholder />
+  </div>
+);
+
 function Placeholder() {
   return (
     <div aria-hidden="true" className="mt-10 divide-y divide-line border-y border-line">

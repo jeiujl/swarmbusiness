@@ -167,6 +167,29 @@ function Waiting({ waiting, asks }: { waiting: Ask[]; asks: Ask[] }) {
   );
 }
 
+const DescriptionLoading = () => (
+  <>
+    <Unread>3 prices under the floor wait for an answer. Yes to all of them gives up $60.00.</Unread>
+    <span className="sr-only">Reading the orders that wait for an answer</span>
+  </>
+);
+
+/** What the server sends: the page at the size it will have. */
+export const ApprovalsLoading = () => (
+  <Page title="Approvals" description={<DescriptionLoading />}>
+    <Segmented
+      label="State"
+      value="waiting"
+      onChange={() => {}}
+      options={[
+        { value: "waiting", label: "Waiting" },
+        { value: "answered", label: "Answered" },
+      ]}
+    />
+    <Opening />
+  </Page>
+);
+
 /** Every price a rep wants to sell under the floor, for the manager to answer, and the answers so far. */
 export function ApprovalsView() {
   const now = useNow();
@@ -187,16 +210,7 @@ export function ApprovalsView() {
   return (
     <Page
       title="Approvals"
-      description={
-        ready ? (
-          <Description waiting={waiting} />
-        ) : (
-          <>
-            <Unread>3 prices under the floor wait for an answer. Yes to all of them gives up $60.00.</Unread>
-            <span className="sr-only">Reading the orders that wait for an answer</span>
-          </>
-        )
-      }
+      description={ready ? <Description waiting={waiting} /> : <DescriptionLoading />}
     >
       <Segmented
         label="State"

@@ -2,7 +2,7 @@ import { count, moneyWhole, plural } from "@/lib/format";
 import { gap, say, type GapId, type Live, type Source, type TrackId, type Words } from "@/lib/pitch";
 import type { Cast } from "@/lib/pitch-cast";
 import { FIRMS, NEXT_FIRMS } from "@/lib/pitch-market";
-import { capital, several } from "@/lib/pitch-speech";
+import { several } from "@/lib/pitch-speech";
 import { calculate, payback, rounded } from "@/lib/roi";
 import { fieldValue } from "@/lib/roi-fields";
 import { CITED } from "@/lib/roi-sources";
@@ -175,10 +175,10 @@ export const OBJECTIONS: Objection[] = [
     tracks: ["investor"],
     they: "Isn't this just reading a PDF?",
     answer: (_, { messy, branches }) => [
-      say`Reading is the easy third.${
-        messy?.example ? ` Getting from “${messy.example.typed}” to ${messy.example.item} is the next one.` : ""
+      say`Reading is the easy part.${
+        messy?.example ? ` Getting from “${messy.example.typed}” to ${messy.example.item} is harder.` : ""
       }`,
-      say`${capital(several(branches, "branch", "branches"))}, a price floor and a substitute that really fits are the rest.`,
+      say`Then come ${several(branches, "branch", "branches")}, a price floor, and a substitute that really fits.`,
     ],
   },
   {

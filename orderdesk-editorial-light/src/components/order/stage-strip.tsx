@@ -2,6 +2,7 @@
 
 import clsx from "clsx";
 import { Check } from "lucide-react";
+import { isAdded } from "@/lib/added-lines";
 import { STAGES } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import type { EngineResult } from "@/lib/types";
@@ -10,9 +11,17 @@ import { GUTTER } from "./issue-frame";
 /** "read in 6 ms". What this browser measured, all five stages together. */
 export const readIn = (ms: number) => `read in ${ms < 1 ? "under 1" : Math.round(ms)} ms`;
 
+const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
+
 /** What each stage found, in its own words. Fills in left to right as the work is shown. */
-export function StageStrip({ result: { stages: reports, ms }, stage }: { result: EngineResult; stage: number }) {
+export function StageStrip({ result, stage }: { result: EngineResult; stage: number }) {
+  const { stages: reports, ms } = result;
   const running = stage < STAGES.length;
+  const read = result.lines.filter((line) => !isAdded(line));
+  const swapped = read.some((line) => line.substitute);
+  // Said in one breath, "None needed" and "Nothing to match" mean nothing.
+  const worthSaying = reports.filter(({ id }) => id === "read" || (read.length > 0 && (swapped || id !== "substitute")));
+  const told = `${[...worthSaying.map((r) => r.summary), sentence(readIn(ms))].join(". ")}.`;
   const now = STAGES[Math.min(stage, STAGES.length - 1)];
   return (
     <section
@@ -57,7 +66,7 @@ export function StageStrip({ result: { stages: reports, ms }, stage }: { result:
       </ol>
       {/* Five columns of sentences do not fit a phone, so the latest one stands for all. */}
       <p className="mt-1 text-micro text-ink-2 @min-lg/order:hidden">
-        {running ? `${now.label}...` : `${reports.map((r) => r.summary).join(". ")}, ${readIn(ms)}.`}
+        {running ? `${now.label}...` : told}
       </p>
     </section>
   );

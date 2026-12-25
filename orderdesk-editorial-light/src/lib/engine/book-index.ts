@@ -1,6 +1,6 @@
 import { coolantValues, voltValues } from "@/lib/engine/figures";
 import { LOOSE_NOUNS, NAMED_BY } from "@/lib/engine/lexicon";
-import { asFraction } from "@/lib/engine/numbers";
+import { asFraction, pairKind } from "@/lib/engine/numbers";
 import { isWeakKey, PartNumbers } from "@/lib/engine/part-numbers";
 import { Speller } from "@/lib/engine/speller";
 import { atomize, bare, plain, type Atom } from "@/lib/engine/text";
@@ -54,6 +54,8 @@ export interface Item {
   /** The features a buyer who wants them would mention: "gfci", "compression". */
   special: Meaning[];
   aliases: Alias[];
+  /** "12/2", "45/5": printed on it, so that it is none of the others. */
+  pairs: string[];
   /** 0 to 1: how much of it we keep, which says how often it is asked for. */
   usual: number;
 }
@@ -64,6 +66,8 @@ export interface CatalogIndex extends Knowledge {
   postings: Map<Meaning, number[]>;
   /** Every noun some item goes by. */
   nouns: Set<Meaning>;
+  /** What the things of one maker are called, by brand. */
+  madeBy: Map<Meaning, Set<Meaning>>;
 }
 
 const loose = new Map<string, string[]>(
@@ -112,7 +116,9 @@ const spelledOut = (description: string): string =>
 
 /** Words with one space between them, so that slang can be recognised as written. */
 export const literalOf = (atoms: Atom[]): string =>
-  atoms.filter((atom) => atom.kind !== "sign" || atom.text === "#").map((atom) => singular(atom.text)).join(" ");
+  atoms.filter((atom) => atom.kind !== "sign" || atom.text === "#").map((atom) => singular(atom.text)).join(" ")
+    // "1-1/2 emt" does not say "1/2 emt".
+    .replace(/\b(\d+) (\d+\/\d+)\b/g, "$1-$2");
 
 /** A word that says something about an item, as against an attribute, a brand, a number or padding. */
 const isTelling = (key: Meaning) => key.length > 1 && !/^(?:@|#|n:|c:|p:)/.test(key) && !isFiller(key) && !isEveryday(key);
@@ -225,6 +231,7 @@ class ItemReader {
       features: features.filter((key) => !SPECIAL.has(key)),
       special: features.filter((key) => SPECIAL.has(key)),
       aliases,
+      pairs: [...this.keys].flatMap(([key, how]) => (how > CALLED && key.startsWith("n:") && pairKind(key.slice(2)) ? [key.slice(2)] : [])),
       usual: Math.min(1, Math.log(1 + Math.max(0, onHand)) / Math.log(500)),
     };
   }
@@ -234,11 +241,13 @@ function build(skus: Sku[]): CatalogIndex {
   const items = skus.map((sku) => new ItemReader(sku).read());
   const postings = new Map<Meaning, number[]>();
   const nouns = new Set<Meaning>();
+  const madeBy = new Map<Meaning, Set<Meaning>>();
   items.forEach((item, i) => {
     for (const key of item.keys.keys()) {
       const posted = postings.get(key);
       if (posted) posted.push(i);
       else postings.set(key, [i]);
+      if (key.startsWith("#")) madeBy.set(key, new Set([...(madeBy.get(key) ?? []), ...item.names]));
     }
     for (const noun of item.nouns) nouns.add(noun);
   });
@@ -248,6 +257,7 @@ function build(skus: Sku[]): CatalogIndex {
     items,
     postings,
     nouns,
+    madeBy,
     parts: new PartNumbers(skus),
     answers: (meaning) => postings.has(meaning),
     correct: (word) => speller.correct(word),

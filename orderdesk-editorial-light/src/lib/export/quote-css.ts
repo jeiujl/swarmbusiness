@@ -48,7 +48,7 @@ const onPaper = (inks: FormInks) => `
 .head{display:flex;justify-content:space-between;padding-bottom:${LETTERHEAD.gap - LETTERHEAD.rule}pt;margin-bottom:${LETTERHEAD.gap}pt;border-bottom:${LETTERHEAD.rule}pt solid ${inks.accent};color:${INK2}}
 .head .title,.head .strong{color:#0f172a}
 .logo{display:block;height:${LETTERHEAD.logo - 4}pt;max-width:210pt;margin-bottom:4pt;object-fit:contain;object-position:0 0}
-.reach span+span{margin-left:7pt}
+.reach{display:flex;flex-wrap:wrap;column-gap:7pt}
 .about{text-align:right}
 .parties{display:flex;margin-bottom:${PARTY.gap}pt}
 .parties>div{width:${CONTENT / 3}pt;padding-right:12pt}
@@ -102,6 +102,7 @@ const onPhone = (inks: FormInks) => `
 .running,.page:not(.last) .foot,.spring,.again,.quote thead,.quote colgroup{display:none}
 .title{font-size:20px;line-height:26px}
 .head{display:block;padding-bottom:14px;margin-bottom:14px}
+.reach span{overflow-wrap:anywhere}
 .about{text-align:left;margin-top:14px}
 .parties{flex-wrap:wrap;margin-bottom:16px;row-gap:14px}
 .parties>div{width:50%}

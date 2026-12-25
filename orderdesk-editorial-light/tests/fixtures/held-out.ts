@@ -917,7 +917,7 @@ Thank you for your continued partnership.`,
       rush: false,
       lines: [
         { text: "20 &ndash; 3/4&quot; EMT<br>", skuId: "ALD-EMT-075", qty: 20 },
-        { text: "20 &ndash; 3/4&quot; EMT compression couplings", skuId: "RAC-2923", qty: 20 },
+        { text: "20 &ndash; 3/4&quot; EMT compression couplings", skuId: "RAC-2923RT", qty: 20 },
         { text: "8 &ndash; 3/4&quot; PVC LB", skuId: "CAR-E986E", qty: 8 },
         { text: "4 &ndash; weatherproof in-use covers, single gang", skuId: "TAY-MM420C", qty: 4 },
       ],

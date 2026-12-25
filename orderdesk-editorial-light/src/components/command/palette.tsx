@@ -243,7 +243,7 @@ function Row({
             event.stopPropagation();
             onMore(subject);
           }}
-          className="-my-1 -mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-tag text-ink-3 opacity-0 group-data-[selected=true]:opacity-100 hover:bg-line hover:text-ink touch:size-9 touch:opacity-100"
+          className="-my-1 -mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-tag text-ink-3 opacity-0 group-data-[selected=true]:opacity-100 hover:bg-line hover:text-ink touch:size-10 touch:opacity-100"
         >
           <ChevronRight aria-hidden="true" className="size-4" />
         </button>

@@ -63,10 +63,11 @@ const RELATIVE: [RegExp, Reading][] = [
 
 const EXACT: [RegExp, Reading][] = [
   [/(?<![\d/.-])(20\d{2})-(\d{1,2})-(\d{1,2})(?![\d/-])/g, ([, y, m, d], today) => calendarDay(today, +m, +d, +y)],
-  [/(?<![\d/.-])(\d{1,2})[/-](\d{1,2})[/-](20\d{2}|\d{2})(?![\d/-])/g, ([, m, d, y], today) => calendarDay(today, +m, +d, +y)],
+  // The same mark twice: 1/7/27 is a day, and 1-7/16 is a bore.
+  [/(?<![\d/.-])(\d{1,2})([/-])(\d{1,2})\2(20\d{2}|\d{2})(?![\d/-])/g, ([, m, , d, y], today) => calendarDay(today, +m, +d, +y)],
   [/(?<![\d/.#-])(\d{1,2})\/(\d{1,2})(?![\d/"'x-]|\s?(?:in\b|inch|emt|awg|nm|romex|hp|v\b))/g, ([, m, d], today) => calendarDay(today, +m, +d)],
   [new RegExp(`\\b${MONTH} (\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s?["'/x])(?:,? (20\\d{2}))?`, "g"), ([, m, d, y], today) => calendarDay(today, MONTHS.indexOf(m) + 1, +d, y ? +y : undefined)],
-  [new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? (20\\d{2}))?`, "g"), ([, d, m, y], today) => calendarDay(today, MONTHS.indexOf(m) + 1, +d, y ? +y : undefined)],
+  [new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?! ?(?:box|bx|j-?box|cover|ring|ext|plate|blank))(?:,? (20\\d{2}))?`, "g"), ([, d, m, y], today) => calendarDay(today, MONTHS.indexOf(m) + 1, +d, y ? +y : undefined)],
   [/\bthe (\d{1,2})(?:st|nd|rd|th)\b/g, ([, d], today) => {
     const month = new Date(today.getFullYear(), today.getMonth() + (+d < today.getDate() ? 1 : 0), 1);
     return calendarDay(month, month.getMonth() + 1, +d, month.getFullYear());

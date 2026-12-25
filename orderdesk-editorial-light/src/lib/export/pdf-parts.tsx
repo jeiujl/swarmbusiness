@@ -117,7 +117,7 @@ export function Letterhead({
   lines: string[];
 }) {
   const address = brand.address.filter(Boolean).join(", ");
-  const contact = [brand.phone, brand.email].filter(Boolean).join("   ");
+  const contact = [brand.phone, brand.email].filter(Boolean).map(printable).join("   ");
   return (
     <View
       style={{

@@ -41,6 +41,9 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
+/** Taller for a finger, without taking more room. */
+const TALL = "touch:-my-2.5 touch:inline-block touch:py-2.5";
+
 /** Another item, one click away. */
 function ItemLink({ sku, onOpen, children }: { sku: Sku; onOpen: (skuId: string) => void; children?: ReactNode }) {
   return (
@@ -51,7 +54,7 @@ function ItemLink({ sku, onOpen, children }: { sku: Sku; onOpen: (skuId: string)
         event.preventDefault();
         onOpen(sku.id);
       }}
-      className="rounded-tag hover:text-carbon hover:underline"
+      className={clsx("rounded-tag hover:text-carbon hover:underline", TALL)}
     >
       <span className="font-medium">{sku.mpn}</span> {children ?? <span className="text-ink-2">{sku.brand}</span>}
     </a>
@@ -150,7 +153,10 @@ function Asked({ sku, onOpen }: { sku: Sku; onOpen: (skuId: string) => void }) {
   const line = ({ open, qty, swap }: AskedFor, i: number) => (
     <li key={`${open.doc.id}:${i}`} className="flex items-baseline justify-between gap-4 py-2.5">
       <span className="min-w-0">
-        <Link href={`/rfq/${open.doc.id}`} className="rounded-tag font-medium hover:text-carbon hover:underline">
+        <Link
+          href={`/rfq/${open.doc.id}`}
+          className={clsx("rounded-tag font-medium hover:text-carbon hover:underline", TALL)}
+        >
           {accountName({ doc: open.doc, open })}
         </Link>
         <span className="block text-small text-ink-2">

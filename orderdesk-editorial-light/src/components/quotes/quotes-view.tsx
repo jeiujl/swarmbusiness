@@ -3,7 +3,7 @@
 import { FileSpreadsheet, FilterX, Palette, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Button, EmptyState, LinkButton, Page, Skeleton, toast } from "@/components/ui";
+import { Button, EmptyState, LinkButton, Page, toast } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { download } from "@/lib/download";
 import {
@@ -23,6 +23,7 @@ import { useQuotes } from "@/lib/store";
 import type { Quote, QuoteStatus } from "@/lib/types";
 import { markSent } from "./actions";
 import { BrandingDialog } from "./branding-dialog";
+import { QuotesLoading } from "./quotes-loading";
 import { QuotesSelection } from "./quotes-selection";
 import { QuotesSummary } from "./quotes-summary";
 import { QuotesTable } from "./quotes-table";
@@ -35,13 +36,14 @@ export function QuotesView() {
   const [filters, change] = useFilters(LEDGER_DEFAULTS);
   const [branding, setBranding] = useState(false);
   const shown = useMemo(() => (now ? ledgerRows(quotes, filters, now) : []), [quotes, filters, now]);
+  if (!now) return <QuotesLoading />;
 
-  function saveCsv() {
-    if (!now || shown.length === 0) return;
+  const saveCsv = () => {
+    if (shown.length === 0) return;
     const { filename, text } = ledgerCsv(shown, now);
     download(filename, text, "text/csv");
     toast({ title: `${plural(shown.length, "quote")} saved`, body: filename });
-  }
+  };
 
   return (
     <Page
@@ -56,9 +58,7 @@ export function QuotesView() {
         </>
       }
     >
-      {!now ? (
-        <Placeholder />
-      ) : quotes.length === 0 ? (
+      {quotes.length === 0 ? (
         <EmptyState
           title="No quotes yet"
           action={
@@ -191,26 +191,5 @@ function NothingShown({ filters, change }: { filters: LedgerFilters; change: Cha
     <EmptyState title="No quotes match" action={<Button onClick={() => change(LEDGER_DEFAULTS)}>Clear filters</Button>}>
       {filters.q ? `Nothing here has "${filters.q}" in it with these filters.` : "Try fewer filters, or a longer period."}
     </EmptyState>
-  );
-}
-
-/** The list before it is read, at the size it will have. */
-function Placeholder() {
-  return (
-    <div aria-hidden="true">
-      <Skeleton className="h-9 w-full max-w-lg" />
-      <Skeleton className="mt-3 h-8 w-full max-w-2xl" />
-      <div className="mt-11 divide-y divide-line border-y border-line">
-        {Array.from({ length: 9 }, (_, i) => (
-          <div key={i} className="flex h-14 items-center gap-6 px-2">
-            <Skeleton className="size-4" />
-            <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-4 flex-1" />
-            <Skeleton className="h-4 w-24 max-md:hidden" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }

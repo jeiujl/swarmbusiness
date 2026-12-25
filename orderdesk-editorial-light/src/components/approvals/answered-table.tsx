@@ -97,18 +97,19 @@ function Filters({
 
 /** Who it was for and why, in its own column or, where there is no room for one, under the answer. */
 function Request({ ask, withItem = false, className }: { ask: Ask; withItem?: boolean; className?: string }) {
-  const { line } = ask;
+  const { line, exception } = ask;
   return (
     <span className={className}>
       <Link href={`/rfq/${ask.docId}`} className="rounded-tag font-medium hover:text-carbon hover:underline">
         {accountOf(ask)}
       </Link>
       <span className="block text-small text-pretty text-ink-2">
-        {ask.exception.askedBy}: {ask.exception.reason}
+        {exception.askedBy}: {exception.reason}
       </span>
       {withItem ? (
-        <span className="block text-small wrap-anywhere text-ink-2">
-          {count(line.qty)} {line.sku?.uom} {line.sku?.mpn}
+        <span className="mt-1.5 block text-small text-pretty text-ink-2">
+          {count(line.qty)} {line.sku?.uom} {line.sku?.mpn} at {money(exception.price)}, floor{" "}
+          {money(line.price?.floorPrice ?? 0)}
         </span>
       ) : null}
     </span>
@@ -156,7 +157,7 @@ function Row({ ask }: { ask: Ask }) {
           {count(line.qty)} {sku?.uom}
         </span>
       </Td>
-      <Td align="right" className="py-2.5 align-top">
+      <Td align="right" className="py-2.5 align-top @max-[60rem]:hidden">
         {money(exception.price)}
         <span className="block text-small whitespace-nowrap text-ink-2">Floor {money(price?.floorPrice ?? 0)}</span>
       </Td>
@@ -235,7 +236,7 @@ export function AnsweredTable({
               <Th className="w-[26%] @max-[60rem]:w-auto">Answer</Th>
               <Th className="@max-[60rem]:hidden">Account and reason</Th>
               <Th className="w-40 @max-[60rem]:hidden">Item</Th>
-              <Th align="right" className="w-32 @max-[60rem]:w-auto">Asked</Th>
+              <Th align="right" className="w-32 @max-[60rem]:hidden">Asked</Th>
               <Th align="right" className="w-28 @max-[60rem]:hidden">Given up</Th>
               <Th align="right" className="w-28 @max-[60rem]:hidden">Answered</Th>
               <Th className="w-14">

@@ -3,9 +3,10 @@
 import clsx from "clsx";
 import { Check } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Button, Progress, Quoted } from "@/components/ui";
+import { Button, Progress } from "@/components/ui";
 import { count } from "@/lib/format";
 import { briefOf, GROUP_LABEL, GROUPS, unanswered, wordsOf, type RunGroup, type RunQuestion } from "./questions";
+import { Words } from "./words";
 
 /** Every question of the run: what is left, what was answered, and a way to any of them. */
 export function Outline({
@@ -41,9 +42,9 @@ export function Outline({
         return (
           <section key={group} aria-label={GROUP_LABEL[group]} className="mt-3">
             <div className="flex min-h-8 items-center justify-between gap-2 px-4">
-              <h3 className="font-medium">
+              <h2 className="font-medium">
                 {GROUP_LABEL[group]} <span className="font-normal text-ink-3">{open > 0 ? count(open) : null}</span>
-              </h3>
+              </h2>
               {open > 1 ? (
                 <Button
                   variant="quiet"
@@ -59,21 +60,23 @@ export function Outline({
             <ul>
               {questions.map((question) => {
                 const at = question.id === current?.id;
+                const words = wordsOf(question);
                 return (
                   <li key={question.id}>
                     <button
                       ref={at ? here : undefined}
                       type="button"
                       aria-current={at || undefined}
+                      title={words || undefined}
                       onClick={() => onShow(question)}
                       className={clsx(
                         "relative block w-full py-1.5 pr-4 pl-4 text-left -outline-offset-2",
                         at ? "bg-paper before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-carbon" : "hover:bg-well",
                       )}
                     >
-                      <Quoted className={clsx("block truncate", at ? "text-ink!" : question.answer && "text-ink-3!")}>
-                        {wordsOf(question)}
-                      </Quoted>
+                      <Words className={clsx("block truncate", at ? "text-ink!" : question.answer && "text-ink-3!")}>
+                        {words}
+                      </Words>
                       <span className="flex items-center gap-1 text-small text-ink-2">
                         {question.answer ? (
                           <>

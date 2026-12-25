@@ -28,7 +28,10 @@ const problem: Step = {
   seconds: 30,
   say: ({ todo, filled }) => [
     say`About ${count(Math.round(FIRMS / 100) * 100)} companies in this country sell electrical, heating, plumbing and industrial parts and take in 5 to 50 million dollars a year.`,
-    say`Their customers are contractors, who order by email, by PDF and by text, in their own words. This is one rep's morning: ${several(todo, "request")}.`,
+    say`Their customers are contractors, who order by email, by PDF and by text, in their own words.`,
+    todo > 0
+      ? say`This is one rep's morning: ${several(todo, "request")}.`
+      : say`This is one rep's list for the morning. It's empty because I went through it before we spoke.`,
     say`${filled.heard ? "What I hear from them: " : ""}${gap("heard")}.`,
   ],
   notice: "One rep's morning at a parts distributor. No two of these requests look alike.",
@@ -144,7 +147,7 @@ const hardToCopy = ({ catalog, cross }: Cast): Step => ({
   say: () => [
     ...(cross
       ? [say`Reading the email is the easy part. A customer writes ${cross.brand} ${cross.mpn}, and somebody has to know that here it's the ${cross.item}.`]
-      : [say`Reading the email is the easy part. Knowing the parts is the rest.`]),
+      : [say`Reading the email is the easy part. Somebody has to know what another maker's number means here.`]),
     say`There are ${count(catalog.crossed)} numbers like that behind these ${count(catalog.items)} items, ${count(catalog.swaps)} substitutes with what differs, and a margin floor for every kind of customer.`,
     say`Every distributor's version of this is different, and once it's in, nobody wants to do that twice. It doesn't learn from corrections by itself yet. That's what I would build next.`,
   ],
@@ -163,7 +166,11 @@ const wedge: Step = {
   title: "Where it starts, and where it goes",
   seconds: 35,
   say: ({ todo, quote }) => [
-    quote ? say`That order is off the list, ${several(todo, "request")} to go.` : say`${capital(several(todo, "request"))} to go.`,
+    todo === 0
+      ? say`That was the last order on this list.`
+      : quote
+        ? say`That order is off the list, ${several(todo, "request")} to go.`
+        : say`${capital(several(todo, "request"))} to go.`,
     say`We start here because the hours are here, and nobody has to change their ERP to try it.`,
     say`Next to it sit orders by phone, purchase orders that should match the quote, and buying what ran short. They need the same catalog and the same rules.`,
     say`Those are plans. None of them is built.`,

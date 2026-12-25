@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { needLabel } from "@/components/inbox/words";
 import { ItemName } from "@/components/order/item-name";
-import { Button, Change, Fact, Facts, Field, Kbd, LinkButton, NumberInput, Popover } from "@/components/ui";
+import { Button, Change, Fact, Facts, Field, KeyHint, LinkButton, NumberInput, Popover } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
 import { allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
 import { count, money, percent, plural, receivedLabel } from "@/lib/format";
@@ -210,7 +210,7 @@ export function AskItem({
         </p>
         <p className="mt-3 max-w-[60ch] text-pretty text-ink-2">
           “{exception.reason}”
-          {now ? <span className="text-ink-3">, {receivedLabel(exception.askedAt, now)}</span> : null}
+          {now ? <span className="ml-1.5 text-small whitespace-nowrap text-ink-3">{receivedLabel(exception.askedAt, now)}</span> : null}
         </p>
         <PriceLadder price={price!} asked={exception.price} askedLabel="Asked" lastPaid={paid} className="mt-6 max-w-[44rem]" />
         <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -222,7 +222,7 @@ export function AskItem({
                 onClick={() => onApprove(ask)}
               >
                 Approve {money(exception.price)}
-                {current ? <Kbd keys="y" onInk className="touch:hidden" /> : null}
+                {current ? <KeyHint keys="y" onInk /> : null}
               </Button>
               <Popover
                 label="Approve another price"
@@ -231,7 +231,7 @@ export function AskItem({
                 trigger={
                   <>
                     Another price
-                    {current ? <Kbd keys="p" className="touch:hidden" /> : null}
+                    {current ? <KeyHint keys="p" /> : null}
                   </>
                 }
               >
@@ -247,7 +247,7 @@ export function AskItem({
               </Popover>
               <Button className={current ? undefined : ROOM_FOR_KEY} onClick={() => onDecline(ask)}>
                 Decline
-                {current ? <Kbd keys="d" className="touch:hidden" /> : null}
+                {current ? <KeyHint keys="d" /> : null}
               </Button>
             </>
           ) : mine ? (
@@ -255,7 +255,7 @@ export function AskItem({
               Sell at {money(price!.recommended)} instead
             </Button>
           ) : null}
-          <LinkButton href={`/rfq/${open.doc.id}`} variant="quiet">
+          <LinkButton href={`/rfq/${open.doc.id}`} variant={manager || mine ? "quiet" : "secondary"}>
             Open the order
           </LinkButton>
         </div>

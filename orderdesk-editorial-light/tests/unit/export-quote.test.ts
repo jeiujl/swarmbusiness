@@ -1,11 +1,7 @@
-import path from "node:path";
-import { renderToBuffer } from "@react-pdf/renderer";
-import { createElement, type ReactElement } from "react";
-import { extractText, getDocumentProxy, getMeta } from "unpdf";
-import { beforeAll, describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { describe, expect, it } from "vitest";
 import { seedQuotes } from "@/lib/desk";
 import { eml } from "@/lib/export/eml";
-import { registerPdfFonts } from "@/lib/export/pdf-theme";
 import { quoteEmail, quoteMessage, quoteTable, quoteText } from "@/lib/export/quote-email";
 import { quoteHtml } from "@/lib/export/quote-html";
 import { layoutQuote } from "@/lib/export/quote-layout";
@@ -14,37 +10,15 @@ import { quoteSheet } from "@/lib/export/quote-sheet";
 import { money } from "@/lib/format";
 import type { Quote } from "@/lib/types";
 import { BRAND, line, longQuote, ONE_LINE, quoteOf, SECRETS, TYPICAL } from "./export-fixtures";
+import { readPdf, visible } from "./export-reading";
 
-beforeAll(() => registerPdfFonts(path.join(process.cwd(), "public/fonts")));
-
-async function pdfOf(quote: Quote, brand = BRAND) {
-  const element = createElement(QuotePdf, { quote, brand }) as unknown as Parameters<typeof renderToBuffer>[0];
-  return new Uint8Array(await renderToBuffer(element as ReactElement<never>));
-}
-
-async function readPdf(quote: Quote, brand = BRAND) {
-  const pdf = await getDocumentProxy(await pdfOf(quote, brand));
-  const { text } = await extractText(pdf, { mergePages: false });
-  const { info } = await getMeta(pdf);
-  return { pdf, pages: text.map((page) => page.replace(/\s+/g, " ")), info: JSON.stringify(info) };
-}
-
-const visible = (html: string) =>
-  html
-    .replace(/<style>[\s\S]*?<\/style>/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/\s+/g, " ");
+const readQuote = (quote: Quote) => readPdf(createElement(QuotePdf, { quote, brand: BRAND }));
 
 const fromBase64 = (text: string) => Buffer.from(text, "base64").toString("utf8");
 
 /** Every form a customer can receive, as the text someone could dig out of it. */
 async function everyForm(quote: Quote): Promise<Record<string, string>> {
-  const { pages, info } = await readPdf(quote);
+  const { pages, info } = await readQuote(quote);
   const mail = quoteEmail(quote, BRAND);
   const draft = eml({ ...mail, to: ["mike@dorsey.example"], attachments: [] }, quote.id);
   return {
@@ -108,9 +82,11 @@ describe("what a customer receives", () => {
     expect(Math.round((subtotal + freight + tax) * 100)).toBe(Math.round(total * 100));
   });
 
-  it("holds for every quote on file", async () => {
-    for (const quote of seedQuotes().slice(0, 12)) {
-      const { pdf, pages } = await readPdf(quote);
+  it("holds for the quotes on file", async () => {
+    const quotes = seedQuotes().slice(0, 12);
+    expect(quotes).toHaveLength(12);
+    for (const quote of quotes) {
+      const { pdf, pages } = await readQuote(quote);
       expect(pdf.numPages).toBe(layoutQuote(quoteSheet(quote, BRAND)).pages.length);
       const text = pages.join(" ");
       expect(text).toContain(money(quote.totals.total));
@@ -127,12 +103,12 @@ describe("what a customer receives", () => {
 
 describe("the quote on paper", () => {
   it("fits one page when it can", async () => {
-    for (const quote of [ONE_LINE, TYPICAL]) expect((await readPdf(quote)).pages).toHaveLength(1);
+    for (const quote of [ONE_LINE, TYPICAL]) expect((await readQuote(quote)).pages).toHaveLength(1);
   });
 
   it("carries 38 lines over with the table header on every page and the totals in company", async () => {
     const quote = longQuote(38);
-    const { pages } = await readPdf(quote);
+    const { pages } = await readQuote(quote);
     const laid = layoutQuote(quoteSheet(quote, BRAND));
     expect(pages.length).toBeGreaterThan(1);
     expect(pages).toHaveLength(laid.pages.length);
@@ -181,7 +157,7 @@ describe("the quote on paper", () => {
           })),
         },
       );
-      const { pdf, pages } = await readPdf(quote);
+      const { pdf, pages } = await readQuote(quote);
       expect(pdf.numPages).toBe(layoutQuote(quoteSheet(quote, BRAND)).pages.length);
       for (let n = 1; n <= pdf.numPages; n++) {
         const { items } = await (await pdf.getPage(n)).getTextContent();
@@ -195,7 +171,7 @@ describe("the quote on paper", () => {
   }, 60_000);
 
   it("prints a revision as one, and names the pick-up counter for will call", async () => {
-    const { pages } = await readPdf({ ...ONE_LINE, revision: 2, delivery: "will-call" });
+    const { pages } = await readQuote({ ...ONE_LINE, revision: 2, delivery: "will-call" });
     expect(pages[0]).toContain("Revision 2");
     expect(pages[0]).toContain("Quote Q-10432, revision 2, page 1 of 1");
     expect(pages[0]).toContain("Pick up at Rockford branch");

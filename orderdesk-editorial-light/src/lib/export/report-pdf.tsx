@@ -60,8 +60,8 @@ function DeskHead({ report, brand }: { report: Report; brand: Brand }) {
 
 const Facts = ({ items }: { items: Figure[] }) => (
   <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 4 }}>
-    {items.map(({ label, value }) => (
-      <Text key={label + value} style={{ marginRight: 16 }}>
+    {items.map(({ label, value }, at) => (
+      <Text key={at} style={{ marginRight: 16 }}>
         <Text style={paper.label}>{`${printable(label)}  `}</Text>
         {printable(value)}
       </Text>

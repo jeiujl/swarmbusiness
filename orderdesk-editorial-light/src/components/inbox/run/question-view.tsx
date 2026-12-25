@@ -6,7 +6,7 @@ import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { asWritten, type LineView } from "@/components/order/line-view";
 import { Landing } from "@/components/shell/task";
-import { announce, Button, Fact, Facts, Kbd, NumberInput, Quoted, TextInput } from "@/components/ui";
+import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextInput } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
@@ -20,6 +20,7 @@ import { ChoiceForm, ChoiceRow, choiceFrame } from "./choice-row";
 import { ItemPicker } from "./item-picker";
 import { choicesFor, leaveItOff, typedChoice, wordingOf, type Choice, type RunQuestion } from "./questions";
 import { answer, orderIn } from "./session";
+import { Words } from "./words";
 
 /** Who is asking, and what else about their order bears on the answer. */
 function About({ question: { open, view } }: { question: RunQuestion }) {
@@ -192,7 +193,7 @@ function Reasons({ choice, onPick, onBack }: { choice: Choice; onPick: (reason: 
       <div className="mt-4">
         <Button variant="quiet" size="sm" className="-ml-2.5" onClick={onBack}>
           Back to the question
-          <Kbd keys="escape" className="touch:hidden" />
+          <KeyHint keys="escape" />
         </Button>
       </div>
     </>
@@ -202,7 +203,7 @@ function Reasons({ choice, onPick, onBack }: { choice: Choice; onPick: (reason: 
 const Side = ({ children }: { children: ReactNode }) => <div className="mt-4 flex flex-wrap gap-1">{children}</div>;
 
 /** One question, everything needed to answer it, and the ways to. Keyed by question, so it starts fresh. */
-export function QuestionView({ question, message }: { question: RunQuestion; message?: ReactNode }) {
+export function QuestionView({ question }: { question: RunQuestion }) {
   const me = useMe();
   const { kind, view, open, answer: given } = question;
   const { title, detail } = wordingOf(question);
@@ -271,11 +272,10 @@ export function QuestionView({ question, message }: { question: RunQuestion; mes
     <article className="@container w-full max-w-[46rem]">
       <About question={question} />
       {view ? (
-        <p className="mt-6 font-serif text-heading text-pretty">
-          <Quoted className="text-ink!">{asWritten(view.read)}</Quoted>
+        <p className="mt-6 text-heading text-pretty">
+          <Words className="text-ink!">{asWritten(view.read)}</Words>
         </p>
       ) : null}
-      {message}
       <Landing key={asking ? "why" : "question"} className={clsx(view ? "mt-3" : "mt-6")}>
         {asking ? `Why sell at ${money(asking.act.do === "ask" ? asking.act.price : 0)}?` : title}
       </Landing>
@@ -327,7 +327,7 @@ export function QuestionView({ question, message }: { question: RunQuestion; mes
                   onClick={() => setSearching(true)}
                 >
                   Another item
-                  <Kbd keys="s" className="touch:hidden" />
+                  <KeyHint keys="s" />
                 </Button>
                 <Button
                   variant={given?.choiceId === "off" ? "secondary" : "quiet"}
@@ -337,7 +337,7 @@ export function QuestionView({ question, message }: { question: RunQuestion; mes
                   onClick={() => commit(leaveItOff)}
                 >
                   Leave it off
-                  <Kbd keys="x" className="touch:hidden" />
+                  <KeyHint keys="x" />
                 </Button>
               </Side>
             ) : null}

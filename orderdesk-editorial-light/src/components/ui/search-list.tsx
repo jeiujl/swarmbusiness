@@ -91,6 +91,8 @@ export function SearchList<T>({
         id={`${id}-list`}
         role="listbox"
         aria-label={label}
+        // The field moves through it. Left alone, the browser makes a scrolling list a stop of its own.
+        tabIndex={-1}
         className={clsx("max-h-72 min-h-0 overflow-y-auto overscroll-contain p-1", listClassName)}
       >
         {items.map((item, i) => (

@@ -138,8 +138,10 @@ export function Thread({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
 
     const draw = (now: number) => {
       scheduled = 0;
+      const g = group.current;
+      // React lets go of the drawing a moment before it stops this effect.
+      if (!g) return;
       const ends = findEnds();
-      const g = group.current!;
       if (!ends) {
         g.style.opacity = "0";
         drawn = glide = null;

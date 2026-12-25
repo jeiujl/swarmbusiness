@@ -23,6 +23,8 @@ interface SheetProps {
   received: string | null;
   result: EngineResult | null;
   sweeping?: boolean;
+  /** Their subject heads the page, unless the page has a heading of its own. */
+  heading?: "h1" | "h2";
 }
 
 export type Look = "email" | "message" | "form" | "scan" | "plain";
@@ -34,8 +36,13 @@ export function lookOf(doc: SheetDoc): Look {
   return doc.channel === "text" && doc.from ? "message" : "plain";
 }
 
+type HeaderProps = Pick<SheetProps, "doc" | "received" | "heading">;
+
 /** Holds its line while the date is still unknown, so nothing moves when it arrives. */
 const When = ({ received }: { received: string | null }) => <span>{received ?? "\u00a0"}</span>;
+
+/** "Text message, yesterday, 2:20 PM" */
+const midSentence = (received: string) => received.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
 
 function Paper({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -61,10 +68,10 @@ const Sender = ({ from }: { from: SheetDoc["from"] }) => {
   ) : null;
 };
 
-function EmailHeader({ doc, received }: Pick<SheetProps, "doc" | "received">) {
+function EmailHeader({ doc, received, heading: Heading = "h1" }: HeaderProps) {
   return (
     <header className="border-b border-line px-7 pt-6 pb-4 @max-[24rem]/source:px-5">
-      <h1 className="font-serif text-heading font-semibold text-pretty">{doc.title}</h1>
+      <Heading className="font-serif text-heading font-semibold text-pretty">{doc.title}</Heading>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-small text-ink-2">
         <dt className="text-ink-3">From</dt>
         <dd className="min-w-0">
@@ -80,7 +87,7 @@ function EmailHeader({ doc, received }: Pick<SheetProps, "doc" | "received">) {
 }
 
 /** The email a PDF came with, clipped to the top of it. */
-function CoverNote({ doc, received }: Pick<SheetProps, "doc" | "received">) {
+function CoverNote({ doc, received, heading: Heading = "h1" }: HeaderProps) {
   return (
     <aside
       aria-label="Email it came with"
@@ -92,7 +99,7 @@ function CoverNote({ doc, received }: Pick<SheetProps, "doc" | "received">) {
       <p className="text-small text-ink-3">
         <When received={received} />
       </p>
-      <h1 className="mt-1.5 font-serif text-lead font-semibold text-pretty">{doc.title}</h1>
+      <Heading className="mt-1.5 font-serif text-lead font-semibold text-pretty">{doc.title}</Heading>
       {doc.attachment!.cover ? (
         <p className="mt-1 font-serif text-body whitespace-pre-line text-ink-2">{doc.attachment!.cover}</p>
       ) : null}
@@ -104,19 +111,35 @@ function CoverNote({ doc, received }: Pick<SheetProps, "doc" | "received">) {
   );
 }
 
+/** A file opened here by hand. Nothing came with it but its name. */
+function FileName({ doc, received, heading: Heading = "h1" }: HeaderProps) {
+  return (
+    <header className="mx-auto mb-3 flex w-full max-w-[680px] items-baseline gap-x-2 px-1">
+      <Paperclip aria-hidden="true" className="size-3.5 shrink-0 self-center text-ink-3" />
+      <Heading className="min-w-0 font-medium wrap-anywhere">{doc.title}</Heading>
+      <p className="ml-auto shrink-0 text-small text-ink-3">
+        <When received={received && `Opened ${midSentence(received)}`} />
+      </p>
+    </header>
+  );
+}
+
+const AttachmentHeader = (props: HeaderProps) =>
+  props.doc.origin === "file" ? <FileName {...props} /> : <CoverNote {...props} />;
+
 /** Toner specks and the dark edge every shop copier leaves. */
 export const TONER =
   "before:pointer-events-none before:absolute before:inset-0 before:bg-[url('/paper/toner.svg')] before:opacity-60 before:mix-blend-multiply";
 
 const BODY = "font-serif text-[0.9375rem] leading-6";
 
-export function Sheet({ doc, received, result, sweeping }: SheetProps) {
+export function Sheet({ doc, received, result, sweeping, heading: Heading = "h1" }: SheetProps) {
   const text = { text: doc.text, result, sweeping };
   switch (lookOf(doc)) {
     case "email":
       return (
         <Paper>
-          <EmailHeader doc={doc} received={received} />
+          <EmailHeader doc={doc} received={received} heading={Heading} />
           <SourceText {...text} className={clsx(BODY, "px-7 pt-5 pb-9 @max-[24rem]/source:px-5")} />
         </Paper>
       );
@@ -124,10 +147,8 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
       return (
         <article className="mx-auto w-full max-w-[560px]">
           <header className="border-b border-line-2 pb-3">
-            <h1 className="text-lead font-semibold">{doc.from!.name}</h1>
-            <p className="text-small text-ink-2">
-              Text message{received ? `, ${received.toLowerCase().replace(/ (am|pm)$/, (m) => m.toUpperCase())}` : ""}
-            </p>
+            <Heading className="text-lead font-semibold">{doc.from!.name}</Heading>
+            <p className="text-small text-ink-2">Text message{received ? `, ${midSentence(received)}` : ""}</p>
           </header>
           <SourceText {...text} layout="message" className="pt-2 font-serif text-lead" />
         </article>
@@ -135,7 +156,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
     case "form":
       return (
         <>
-          <CoverNote doc={doc} received={received} />
+          <AttachmentHeader doc={doc} received={received} heading={Heading} />
           <Paper>
             <SourceText {...text} className="px-7 pt-8 pb-10 font-serif text-body leading-5.5 @max-[24rem]/source:px-5" />
           </Paper>
@@ -144,7 +165,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
     case "scan":
       return (
         <>
-          <CoverNote doc={doc} received={received} />
+          <AttachmentHeader doc={doc} received={received} heading={Heading} />
           <Paper className={clsx("relative -rotate-[0.6deg] overflow-hidden bg-well", TONER)}>
             <SourceText
               {...text}
@@ -157,7 +178,7 @@ export function Sheet({ doc, received, result, sweeping }: SheetProps) {
     case "plain":
       return (
         <Paper>
-          <h1 className="sr-only">{doc.title}</h1>
+          <Heading className="sr-only">{doc.title}</Heading>
           <SourceText {...text} className={clsx(BODY, "px-7 pt-7 pb-9 @max-[24rem]/source:px-5")} />
         </Paper>
       );

@@ -6,21 +6,34 @@ const BROWNING = { category: "belts", code: "BRO", brand: "Browning", leadDays: 
 
 type BeltRow = readonly [code: string, cost: number, stock: OnHand, subs?: Sub[]];
 
-/** Gates names its lines, but the counter asks by section and length, so that is what the row carries. */
-const belts = (line: string, kind: string, rows: BeltRow[], alsoSold?: (code: string) => string): Sku[] =>
-  rows.map(([code, cost, stock, subs = []]) =>
-    item({ ...GATES, kind }, code, `V-BELT ${line} ${code}`, { code }, cost, stock, {
-      aliases: [`${code.toLowerCase()} belt`],
-      subs,
-      replaces: alsoSold ? [["Browning", alsoSold(code)]] : [],
-    }),
-  );
+interface AlsoKnown {
+  /** Browning's number for the same belt. */
+  browning?: string;
+  /** Width by outside length, from somebody holding the old belt. */
+  measures?: string;
+}
 
-/** Outside length runs 2 inches over an A number and 3 inches over a B number: A42 is a 4L440. */
-const asFhp = (code: string): string => {
-  const length = Number(code.replace(/\D/g, ""));
-  return code.startsWith("A") ? `4L${(length + 2) * 10}` : `5L${(length + 3) * 10}`;
+/** Gates names its lines, but the counter asks by section and length, so that is what the row carries. */
+const belts = (line: string, kind: string, rows: BeltRow[], also: (code: string) => AlsoKnown = () => ({})): Sku[] =>
+  rows.map(([code, cost, stock, subs = []]) => {
+    const { browning, measures } = also(code);
+    return item({ ...GATES, kind }, code, `V-BELT ${line} ${code}`, { code }, cost, stock, {
+      aliases: [`${code.toLowerCase()} belt`, ...(measures ? [`${measures} belt`] : [])],
+      subs,
+      replaces: browning ? [["Browning", browning]] : [],
+    });
+  });
+
+/** Outside length runs 2 inches over an A number and 3 inches over a B number: A42 is 1/2 x 44, or a 4L440. */
+const classical = (code: string): AlsoKnown => {
+  const length = Number(code.slice(1));
+  return code.startsWith("A")
+    ? { browning: `4L${length + 2}0`, measures: `1/2 x ${length + 2}` }
+    : { browning: `5L${length + 3}0`, measures: `5/8 x ${length + 3}` };
 };
+
+/** A 4L number is the outside length in tenths of an inch. */
+const lightDuty = (code: string): AlsoKnown => ({ measures: `1/2 x ${Number(code.slice(2)) / 10}` });
 
 const cogged = (code: string): Sub => [
   `GAT-${code}`,
@@ -42,7 +55,7 @@ export const BELTS: Sku[] = [
       ["A55", 7.15, [0, 0, 0], [cogged("AX55")]],
       ["A60", 7.6, [16, 8, 13]],
     ],
-    asFhp,
+    classical,
   ),
   ...belts(
     "HI-POWER II B SECTION",
@@ -55,7 +68,7 @@ export const BELTS: Sku[] = [
       ["B75", 11.6, [9, 4, 13]],
       ["B85", 12.9, [0, 0, 0]],
     ],
-    asFhp,
+    classical,
   ),
   ...belts("TRI-POWER COGGED", "cogged v-belt", [
     ["AX42", 8.35, [19, 11, 8]],
@@ -69,11 +82,16 @@ export const BELTS: Sku[] = [
     ["3VX560", 14.7, [0, 0, 0]],
     ["5VX900", 34.2, [2, 1, 4]],
   ]),
-  ...belts("LIGHT DUTY FHP", "v-belt", [
-    ["4L340", 4.55, [17, 9, 11]],
-    ["4L360", 4.7, [21, 12, 14]],
-    ["4L380", 4.85, [15, 8, 0]],
-  ]),
+  ...belts(
+    "LIGHT DUTY FHP",
+    "v-belt",
+    [
+      ["4L340", 4.55, [17, 9, 11]],
+      ["4L360", 4.7, [21, 12, 14]],
+      ["4L380", 4.85, [15, 8, 0]],
+    ],
+    lightDuty,
+  ),
   ...shelf(BROWNING, [
     ["AK56H", "sheave", `SHEAVE 1 GROOVE A SECTION 5.45" OD CAST IRON TAKES H BUSHING`, { code: "AK56H" }, 16.4, [6, 4, 5],
       ["ak56 sheave", "ak56 pulley"]],

@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useReducedMotion } from "@/lib/hooks";
 import { pageOf, useStage } from "./director";
@@ -10,10 +11,6 @@ import { boxOf, places, type Box } from "./targets";
 const AIR = 6;
 const RADIUS = 8;
 const TRAVEL_MS = 260;
-/** Frames something has to stand still before the caption makes room for it. */
-const AT_REST = 8;
-/** Height at the foot of the page the caption needs. */
-const CAPTION = 150;
 
 const settle = (t: number) => 1 - (1 - t) ** 3;
 
@@ -43,7 +40,9 @@ const round = ({ left, top, right, bottom }: Box): Box => ({
  */
 export function Spotlight() {
   const wanted = useStage((s) => s.wanted);
-  const lit = useStage((s) => s.status === "there") && wanted !== null && wanted.at !== null && wanted.dim;
+  // Not on a page somebody went to by hand.
+  const here = pageOf(wanted?.path ?? "") === usePathname();
+  const lit = useStage((s) => s.status === "there") && here && wanted !== null && wanted.at !== null && wanted.dim;
   const calm = useReducedMotion();
   const shade = useRef<SVGPathElement>(null);
   const ring = useRef<SVGPathElement>(null);
@@ -57,7 +56,6 @@ export function Spotlight() {
     const start = performance.now();
     let frame = 0;
     let drawn = "";
-    let still = 0;
 
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
@@ -70,15 +68,7 @@ export function Spotlight() {
       const holes = [box, words && round(words)].filter((hole) => hole !== null && hole !== undefined);
       const area = outline(main, false);
       const next = holes.map((hole) => outline(hole, true)).join("");
-      if (next === drawn) {
-        still += 1;
-        if (still === AT_REST && box) {
-          const low = box.bottom > main.bottom - CAPTION && box.top > main.top + CAPTION;
-          if (useStage.getState().low !== low) useStage.setState({ low });
-        }
-        return;
-      }
-      still = 0;
+      if (next === drawn) return;
       drawn = next;
       // With the target scrolled away there is nothing to dim the rest for.
       shade.current?.setAttribute("d", next ? area + next : "");

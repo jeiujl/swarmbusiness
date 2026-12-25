@@ -1,4 +1,4 @@
-import { expect, ONE_CLICK, test } from "./support/app";
+import { expect, ONE_CLICK, startsWith, test } from "./support/app";
 import { ACCOUNT, emailFrom, PLENTY, SHORT, SUBSTITUTE } from "./support/world";
 
 test("a request goes from pasted to filed quote without touching the mouse", async ({ desk, page }) => {
@@ -33,5 +33,27 @@ test("Tab reaches the first control on every page, past a link that skips the ra
     await expect(page.getByRole("link", { name: /^Skip to/ })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(desk.main).toBeFocused();
+  }
+});
+
+test("Escape closes whatever is open and gives the keyboard back to what opened it", async ({ desk, page }) => {
+  const PANELS: [path: string, ...openers: string[]][] = [
+    ["/inbox", "Owner", "Views"],
+    ["/quotes", "Account", "Branding"],
+    ["/catalog", "Maker"],
+    ["/connections", "Another call"],
+  ];
+  const panel = page.locator(":is([role=dialog], [role=menu]):popover-open, dialog[open]");
+  for (const [path, ...openers] of PANELS) {
+    await desk.go(path);
+    for (const name of openers) {
+      const opener = desk.main.getByRole("button", { name: startsWith(name) }).first();
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      await expect(panel, `${name} on ${path}`).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      await expect(opener).toBeFocused();
+    }
   }
 });

@@ -124,7 +124,14 @@ function NothingToRun({ asked }: { asked: boolean }) {
   );
 }
 
-/** The server's page, and the first moment in the browser. */
+/** What the server sends: the first step at the size it will have. */
+export const RunLoading = () => (
+  <TaskWindow title="Morning run" steps={STEPS} current={READ} leave="Leave" onLeave={() => {}}>
+    <Opening />
+  </TaskWindow>
+);
+
+/** The first moment in the browser. */
 const Opening = () => (
   <Centre>
     <div aria-hidden="true">

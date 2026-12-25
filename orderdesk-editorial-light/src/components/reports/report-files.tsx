@@ -42,6 +42,7 @@ export function ReportFiles({ report }: { report: Report | null }) {
       {button("Download HTML", downloadReportHtml)}
       <Menu
         label="Save as CSV"
+        align="start"
         disabled={tables.length === 0}
         items={tables.map((table) => ({
           label: table.name,

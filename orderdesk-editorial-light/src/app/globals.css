@@ -156,6 +156,15 @@
 }
 
 @layer components {
+  /* Notices stand clear of a bar of buttons at the foot of the page, if there is one. */
+  .page-foot {
+    anchor-name: --page-foot;
+  }
+  .toasts {
+    inset: auto 1rem 1rem auto;
+    bottom: calc(anchor(--page-foot top, 0px) + 1rem);
+  }
+
   /*
    * One order line: what it is and what it comes to, and under that what they
    * wrote and what we call it. The line number and the confidence stand in a
@@ -163,6 +172,10 @@
    * same edge. Long names take the room they need, and the figures keep to the
    * first line of whatever they stand beside. In a narrow pane the figures get a
    * row to themselves. The order pane is the container.
+   */
+  /*
+   * The figures' columns below are the usual widths. An order with larger figures sets
+   * --qty, --stock, --price and --amount (figure-columns.ts).
    */
   .line-grid,
   .line-head {
@@ -177,15 +190,15 @@
     align-items: baseline;
     column-gap: 0.625rem;
     row-gap: 0.125rem;
-    grid-template:
-      "no item item amount" auto
-      "sure words words margin" auto
-      "qty stock price actions" auto
-      / 3.625rem minmax(0, 1fr) 4.5rem 5.25rem;
-    /* Under a finger the match and the quantity below it are both 40px tall. */
-    @variant touch {
-      row-gap: 0.5rem;
-    }
+    /* The amount stands at the end of the item's first line, so a description has the full width below it. */
+    grid-template-columns:
+      max(3.625rem, var(--qty, 0rem)) minmax(0, 1fr) max(4.5rem, var(--price, 0rem))
+      [amount-start] max(5.25rem, var(--amount, 0rem)) [amount-end];
+    grid-template-rows: [amount-start] auto [amount-end] auto auto;
+    grid-template-areas:
+      "no item item item"
+      "sure words words margin"
+      "qty stock price actions";
   }
   /* Lines words up with the item, for whatever hangs under a line. */
   .line-indent {
@@ -202,7 +215,9 @@
     .line-head {
       display: grid;
       column-gap: 0.5rem;
-      grid-template-columns: 3.625rem minmax(0, 1fr) 3rem 5.75rem 4.25rem 4.75rem var(--acts);
+      grid-template-columns:
+        3.625rem minmax(0, 1fr) max(3rem, var(--qty, 0rem)) max(5.75rem, var(--stock, 0rem))
+        max(4.25rem, var(--price, 0rem)) max(4.75rem, var(--amount, 0rem)) var(--acts);
     }
     .line-grid {
       grid-template-areas:
@@ -222,7 +237,9 @@
     .line-grid,
     .line-head {
       column-gap: 0.625rem;
-      grid-template-columns: 3.625rem minmax(0, 1fr) 3.25rem 6.25rem 4.25rem 5rem var(--acts);
+      grid-template-columns:
+        3.625rem minmax(0, 1fr) max(3.25rem, var(--qty, 0rem)) max(6.25rem, var(--stock, 0rem))
+        max(4.25rem, var(--price, 0rem)) max(5rem, var(--amount, 0rem)) var(--acts);
     }
     .line-indent {
       column-gap: 0.625rem;

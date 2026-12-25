@@ -1,7 +1,8 @@
 import { literalOf, type CatalogIndex } from "@/lib/engine/book-index";
 import type { Atom } from "@/lib/engine/text";
 import type { Token } from "@/lib/engine/tokens";
-import { isDescribing, type Meaning } from "@/lib/engine/words";
+import { isNoun } from "@/lib/engine/traits";
+import type { Meaning } from "@/lib/engine/words";
 
 /** What one line asks for: its words with the part each of them plays. */
 
@@ -44,11 +45,6 @@ export interface Ask {
 /** After these comes what the item is for, not what it is. */
 const PURPOSE = new Set(["for", "para", "fits", "fit"]);
 
-const isNoun = (token: Token, index: CatalogIndex) =>
-  token.means.some((m) => index.nouns.has(m)) ||
-  // "hole saw": a thing we know of and do not stock.
-  token.means.some((m) => /^[a-z]/.test(m) && !m.includes(":") && !index.answers(m) && !isDescribing(m));
-
 function roleOf(token: Token, index: CatalogIndex): Role | null {
   switch (token.kind) {
     case "part":
@@ -77,6 +73,14 @@ function nameByBend(words: AskWord[]) {
   words.push({ token: { ...bend.token, kind: "fact", means: degrees }, role: "fact", head: false, lent: false });
 }
 
+/** "Loctite 242, small tube": nothing Loctite makes is called a tube, so that is only what it comes in. */
+function setContainersAside(words: AskWord[], index: CatalogIndex) {
+  const makers = words.flatMap(({ role, token }) => (role === "brand" ? token.means : []));
+  if (makers.length === 0) return;
+  const sold = (token: Token) => makers.some((maker) => token.means.some((key) => index.madeBy.get(maker)?.has(key)));
+  for (const word of words) if (word.role === "noun" && word.token.unit && !sold(word.token)) word.role = "support";
+}
+
 /** The noun that says what kind of thing is asked for: the last one, or what stands right behind it. */
 function headOf(words: AskWord[]): AskWord | undefined {
   const head = words.findLast((word) => word.role === "noun");
@@ -103,6 +107,7 @@ export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: To
   }
   purpose = false;
   for (const token of back) add(token, true);
+  setContainersAside(words, index);
   if (!words.some((word) => word.role === "noun")) nameByBend(words);
   const head = headOf(words);
   if (head) head.head = true;

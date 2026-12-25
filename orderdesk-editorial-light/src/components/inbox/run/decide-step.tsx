@@ -5,7 +5,7 @@ import { ListChecks, MailOpen, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SourceDialog } from "@/components/order/source-dialog";
 import { Landing, Step } from "@/components/shell/task";
-import { announce, Button, Drawer, Kbd } from "@/components/ui";
+import { announce, Button, Drawer, Kbd, KeyHint } from "@/components/ui";
 import { useBench } from "@/components/workbench/bench";
 import { useCommands, type Command } from "@/lib/commands";
 import { plural } from "@/lib/format";
@@ -111,10 +111,12 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       status={
         last ? (
           <p className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{last}</span>
+            <span title={last} className="truncate">
+              {last}
+            </span>
             <Button variant="quiet" size="sm" icon={<Undo2 className="size-3.5" />} onClick={takeBack}>
               Take it back
-              <Kbd keys="u" className="touch:hidden" />
+              <KeyHint keys="u" />
             </Button>
           </p>
         ) : current ? (
@@ -124,7 +126,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       actions={
         <Button variant={left === 0 ? "primary" : "secondary"} onClick={() => go(APPROVE)}>
           {left === 0 || ready === 0 ? "Go to approval" : `Approve the ${ready} that ${ready === 1 ? "is" : "are"} ready`}
-          {left === 0 && !current ? <Kbd keys="enter" onInk className="touch:hidden" /> : null}
+          {left === 0 && !current ? <KeyHint keys="enter" onInk /> : null}
         </Button>
       }
     >

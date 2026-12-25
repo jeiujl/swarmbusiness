@@ -23,14 +23,16 @@ export function useReveal(open: OpenOrder | null) {
   const calm = useReducedMotion();
   const docId = open?.doc.id;
   const running = docId !== undefined && stage < STAGES.length;
+  // With no lines there is nothing to show once the page has been read.
+  const done = open?.order.lines.length === 0 && stage > 0;
 
   useEffect(() => {
     if (!running) return;
     const { advance, skip } = useDesk.getState();
-    if (calm) return skip();
+    if (calm || done) return skip();
     const timer = window.setTimeout(advance, PACE_MS[stage]);
     return () => window.clearTimeout(timer);
-  }, [running, stage, calm, docId]);
+  }, [running, stage, calm, done, docId]);
 
   useEffect(() => {
     if (!open || running) return;

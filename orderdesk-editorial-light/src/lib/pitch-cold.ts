@@ -25,7 +25,7 @@ const onOrder = (part: Part, at: Target, rest: Partial<NonNullable<Scene["order"
 const live = (part: Part): Step => ({
   id: "live",
   title: "Read one in front of them",
-  seconds: 20,
+  seconds: 18,
   say: () => [
     say`Take this one from ${sender(part)}. It's ${sentAs(part)}, ${several(part.lines, "line")}, the way people really write.`,
     say`Nobody has touched it. Watch what happens.`,
@@ -79,7 +79,7 @@ function stopped(part: PricePart, before: Part | null): Step {
         ? say`${first} wants the ${called(item)} for ${dollars(asked)}.`
         : say`The last price on file for the ${called(item)} is ${dollars(asked)}. Your cost has moved since then.`,
       limit,
-      say`On a busy morning somebody types that in and it goes out. Here it stops first, and only your side sees why.`,
+      say`On a busy morning that gets typed in and goes out. Here it stops first, and only your side sees why.`,
     ],
     notice: "A price under the margin floor stops before the customer ever sees it.",
     scene: onOrder(part, { tour: TOUR.marginAlert, line: lineId }),
@@ -91,9 +91,9 @@ function stopped(part: PricePart, before: Part | null): Step {
 const held = (part: PricePart): Step => ({
   id: "held",
   title: "Hold it",
-  seconds: 10,
+  seconds: 12,
   say: () => [
-    say`One click and it's back at ${dollars(part.held)}. That keeps ${dollars(part.kept)}, on one line of one request.`,
+    say`One click and it's back at ${dollars(part.held)}. That keeps ${dollars(part.kept)}, on one line.`,
     say`Want to give it to them anyway? A rep asks the manager, and the reason stays on file.`,
   ],
   notice: `Held at ${dollars(part.held)}. That is ${dollars(part.kept)} of margin kept on this line.`,
@@ -195,7 +195,7 @@ function quoteAndFile({ final }: Cast): Step[] {
 const numbers: Step = {
   id: "numbers",
   title: "Their numbers",
-  seconds: 20,
+  seconds: 18,
   say: ({ volumeKnown }) => [
     volumeKnown
       ? say`Now your numbers instead of mine. You said ${gap("requests")} requests a day. What does a typical order come to?`
@@ -238,10 +238,10 @@ const worth: Step = {
 const next: Step = {
   id: "next",
   title: "Ask for twenty requests",
-  seconds: 10,
+  seconds: 12,
   say: () => [
     say`Don't take my word for it. Send me twenty of last week's requests, names blacked out.`,
-    say`I'll run them while you watch, ${gap("when")}. Where it gets one wrong, you'll see that too.`,
+    say`I'll run them while you watch, ${gap("when")}, the ones it gets wrong included.`,
   ],
   notice: "Twenty of your own requests, run in front of you.",
   scene: { path: "/roi", at: { tour: TOUR.roiResult } },
@@ -257,7 +257,9 @@ export function coldSteps(cast: Cast): Step[] {
     title: "Start with their morning",
     seconds: 15,
     say: ({ todo }) => [
-      say`${gap("who")}, this is one inside sales rep, first thing in the morning. ${capital(several(todo, "request"))} to do, out of emails, PDFs and text messages.`,
+      todo > 0
+        ? say`${gap("who")}, this is one inside sales rep, first thing in the morning. ${capital(several(todo, "request"))} to do, out of emails, PDFs and text messages.`
+        : say`${gap("who")}, this is one inside sales rep's list for the morning. It's empty because I went through it before we spoke.`,
       say`How many did ${gap("company")} get yesterday?`,
     ],
     notice: "Every request in one list, however it came in. What is needed first is on top.",

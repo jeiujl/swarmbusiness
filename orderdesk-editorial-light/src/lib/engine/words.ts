@@ -1,8 +1,10 @@
+import { EVERYDAY_WORDS } from "@/lib/engine/everyday";
 import {
   BRAND_WORDS,
   DESCRIBING_WORDS,
-  EVERYDAY_WORDS,
   FILLER_WORDS,
+  NOT_FOR_SALE,
+  NUMBERED,
   SPECIAL_WORDS,
   TRADE_WORDS,
 } from "@/lib/engine/lexicon";
@@ -54,11 +56,16 @@ function learn(written: string, means: Meaning) {
   phrases.set(spelled[0], siblings);
 }
 
+const tradeNames = new Set<string>();
+
 function learnTable(table: string, meaning: (name: string) => Meaning, nameToo: boolean) {
   for (const row of table.trim().split("\n")) {
     const colon = row.indexOf(": ");
     const name = row.slice(0, colon);
-    if (nameToo && !name.startsWith("@")) learn(name, meaning(name));
+    if (nameToo && !name.startsWith("@")) {
+      learn(name, meaning(name));
+      tradeNames.add(name);
+    }
     for (const written of row.slice(colon + 2).split(", ")) learn(written, meaning(name));
   }
 }
@@ -74,8 +81,16 @@ export const isEveryday = (word: string) => everyday.has(word);
 const describing = listOf(DESCRIBING_WORDS);
 /** Says what an item is like, not what it is. */
 export const isDescribing = (word: string) => describing.has(word);
+/** The trade has a word for such a thing, whether we stock it or not: "hole saw". */
+export const isTradeNoun = (word: string) => tradeNames.has(word) && !describing.has(word);
 /** The features a buyer who wants them would mention. */
 export const SPECIAL = listOf(SPECIAL_WORDS);
+
+const notForSale = listOf(NOT_FOR_SALE);
+export const isNotForSale = (word: string) => notForSale.has(word);
+const numbered = listOf(NUMBERED);
+/** "Van 3", "phase 2": a number behind one of these is a name. */
+export const isNumbered = (word: string) => numbered.has(word);
 
 /** Words that end in s and are not plurals. */
 const NOT_PLURAL =
@@ -117,7 +132,9 @@ export function phraseAt(
         j++;
         gap = after;
       }
-      if (atoms[j].text !== spelled[k] || gap > (tight[k] ? TOUCHING : SPACED)) break;
+      // "arc faults", "flame rods", "single gang nail ons": the last word may stand in the plural.
+      const same = atoms[j].text === spelled[k] || (k === spelled.length - 1 && spelled[k].length > 1 && atoms[j].text === `${spelled[k]}s`);
+      if (!same || gap > (tight[k] ? TOUCHING : SPACED)) break;
       j++;
       k++;
     }

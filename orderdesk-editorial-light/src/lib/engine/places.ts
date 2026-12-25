@@ -5,7 +5,7 @@ import type { Span } from "@/lib/types";
 
 /** Finds street addresses and towns, so that "1450 Kilburn Ave" is never 1450 of something. */
 
-const WHOLE_WORDS = "street|avenue|road|boulevard|drive|lane|court|highway|parkway|circle|trail|pike|terrace";
+const WHOLE_WORDS = "street|avenue|road|boulevard|drive|lane|court|highway|parkway|circle|trail|pike|terrace|spur|crossing|crescent|turnpike|plaza|commons|expressway|esplanade";
 const SHORT_WORDS = "st|ave?|rd|blvd|dr|ln|ct|hwy|pkwy|pl|cir|trl";
 const STREET = new RegExp(
   String.raw`\b\d{1,5} (?:[nsew]\.? |north |south |east |west )?((?:[a-z\d][a-z\d.']{0,20} ){1,4}?)(?:(${WHOLE_WORDS})|(?:${SHORT_WORDS}))\b\.?(?:,? (?:suite|ste|unit|bldg|building|floor|fl|#) ?[a-z\d-]{1,6})?`,
@@ -16,10 +16,12 @@ const TOWN = /\b[a-z][a-z .'-]{1,30},? (?:al|ar|az|ca|co|ct|fl|ga|ia|id|il|in|ks
 /** "500 ft 12 thhn rd" ends in red wire, not in a road. */
 const isTradeWord = (word: string) => /\d/.test(word) || unitOf(word) !== null || meaningsOf(word) !== null;
 
-export function placesIn(row: TextRow): Span[] {
+/** `isPart` tells "4 ECRG RD M6", which is a sign, from "4 Elm Rd". */
+export function placesIn(row: TextRow, isPart: (span: Span) => boolean = () => false): Span[] {
   const found: Span[] = [];
   for (const match of row.text.matchAll(STREET)) {
     if (!match[2] && match[1].trim().split(" ").some(isTradeWord)) continue;
+    if (isPart({ start: row.start + match.index, end: row.start + match.index + match[0].length })) continue;
     found.push({ start: row.start + match.index, end: row.start + match.index + match[0].length });
   }
   for (const match of row.text.matchAll(TOWN)) {

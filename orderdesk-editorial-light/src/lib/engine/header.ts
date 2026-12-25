@@ -26,6 +26,8 @@ interface Page {
   /** The same text in plain lower case. */
   text: string;
   today: Date;
+  /** Whether a part number of ours stands there. */
+  isPart?: (span: Span) => boolean;
 }
 
 /** Runs a pattern over one row and hands back positions in the document. */
@@ -85,7 +87,7 @@ function readJob({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; cl
 const WANTED = /(?:need(?:s|ed|ing)?|want(?:ed)?|requir(?:e|ed|es)|ha(?:ve|s) to (?:have|be)|must (?:have|be)|gotta have|deliver(?:y|ed)?|ship(?:ped|ping)?|arrive|in hand|on ?site|here|there|get (?:it|them|these)|pick(?:ing)? (?:it |them |this )?up|due|ready|start(?:ing)?|eta|para|antes)\b/;
 const BEFORE_IT = /\b(?:by|before|no later than|not later than|until|for|on|due|para|antes del?)(?: (?:the|el|la|this))?[ :]{0,3}$/;
 /** Another date on the page: when an answer is due, when something happened. */
-const OTHER_DATE = /\b(?:quotes?|bids?|proposals?|pricing|prices|respon(?:d|se|ses)|repl(?:y|ies)|answer|submit(?:ted)?|submittals?|close[sd]?|opening|valid|expires?|dated?|invoice[ds]?|ordered|received|shipped|sent|last|since|was|were|yesterday|picked up|called|talked|spoke|meeting|issued|revised|rev|good thru|good through)\b[^.;]{0,40}$/;
+const OTHER_DATE = /\b(?:quotes?|bids?|proposals?|pricing|prices|respon(?:d|se|ses)|repl(?:y|ies)|answer|submit(?:ted)?|submittals?|turn(?:ing)? (?:this|it|them|that) in|hand(?:ing)? (?:this|it) in|leav(?:e|ing)|out of (?:the )?office|vacation|let me know|hear (?:back|from)|get back to|call me|met|inspect(?:ion|or)s?|close[sd]?|opening|valid|expires?|dated?|invoice[ds]?|ordered|received|shipped|sent|last|since|was|were|yesterday|picked up|called|talked|spoke|meeting|issued|revised|rev|good thru|good through)\b[^.;]{0,40}$/;
 
 function scoreOf(text: string, row: TextRow, date: DateWords): number {
   const before = text.slice(Math.max(row.start, date.start - 70), date.start);
@@ -106,7 +108,8 @@ function readNeedBy({ raw, text, today }: Page, rows: TextRow[]): { value: Extra
     for (const date of datesIn(row.text, today)) {
       const placed = { ...date, start: row.start + date.start, end: row.start + date.end };
       const score = scoreOf(text, row, placed);
-      if (score === 0 && date.exact && !/\/|-/.test(raw.slice(placed.start, placed.end))) continue;
+      // "10 rolls 12/2 mc" is cable, whatever day the rest of the message names. A year settles it.
+      if (score === 0 && date.exact && !/\d[/-]\d{1,2}[/-]\d/.test(raw.slice(placed.start, placed.end))) continue;
       claims.push({ start: placed.start, end: placed.end });
       if (score === 0) continue;
       // The first delivery is the one that has to be met.
@@ -117,7 +120,7 @@ function readNeedBy({ raw, text, today }: Page, rows: TextRow[]): { value: Extra
   return { value: { value: isoOf(best.date.day), span: { start: best.date.start, end: best.date.end } }, claims };
 }
 
-const RUSH = /\b(?:asap|a\.s\.a\.p|rush(?: order| job)?|urgent(?:ly|e)?|emergency(?= (?:order|call|service|job|repair)|[.!,]|$)|right away|immediately|(?:unit|line|system|machine|plant|we|store|cooler|freezer|building|furnace|boiler|rtu|compressor|conveyor)(?:'re|'s| is| are) (?:all )?(?:down|dead)|(?:unit|line|system|machine|freezer|cooler|furnace) down|down unit|no (?:heat|cooling|a\/?c|hot water)(?= (?:call|situation|at|in|and|since|right)|[.!,]|$)|needed (?:it |them )?yesterday|dead in the water|soon as (?:possible|you can|humanly)|quick as you can|(?:super |really |this is |red )hot(?= (?:one|job|order|item)|[.!,]|$)|hot (?:job|order|item|shot)|expedited?|overnight(?: it| them)?|next day air|critical(?= (?:order|down|need)|[.!,]|$)|lo antes posible|lo mas pronto posible|para ayer|drop everything)/g;
+const RUSH = /\b(?:asap|a\.s\.a\.p|rush(?: order| job)?|urgent(?:ly|e)?|emergency(?= (?:order|call|service|job|repair)|[.!,]|$)|right away|immediately|(?:units?|lines?|systems?|machines?|plant|production|we|store|cooler|freezer|building|furnace|boiler|rtus?|compressor|conveyor|elevator|pump|oven|chiller)(?: (?:# ?)?[a-z]?-?\d{1,3}[a-z]?)?(?:'re|'s| is| are)? (?:all |completely |hard )?(?:down|dead)(?! (?:the|to|by|there|below|on|from|at))|down unit|(?:truck|driver|guy|guys|crew|someone) (?:is |are )?(?:waiting|standing (?:by|around))|(?:losing|lose) product|without (?:heat|power|cooling|air|a\/?c|hot water)|right now|in a (?:bind|jam|pinch)|no (?:heat|cooling|a\/?c|hot water)(?= (?:call|situation|at|in|and|since|right)|[.!,]|$)|needed (?:it |them )?yesterday|dead in the water|soon as (?:possible|you can|humanly)|quick as you can|(?:super |really |this is |red )hot(?= (?:one|job|order|item)|[.!,]|$)|hot (?:job|order|item|shot)|expedited?|overnight(?: it| them)?|next day air|critical(?= (?:order|down|need)|[.!,]|$)|lo antes posible|lo mas pronto posible|para ayer|drop everything)/g;
 const NOT_RUSH = /\b(?:no|not|isn't|not a|nothing|without a|don't)(?: (?:real|big|super|that|an?|need to))?\s?$/;
 
 function readRush({ raw, text }: Page, rows: TextRow[]): Extracted<string> | null {
@@ -188,7 +191,7 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const claims: Span[] = [po?.claim, job?.claim, shipTo?.claim, ...(needBy?.claims ?? [])].filter((span) => span != null);
   for (const row of rows) {
     if (LABELLED.test(row.text)) claims.push({ start: row.start, end: row.end });
-    claims.push(...placesIn(row));
+    claims.push(...placesIn(row, page.isPart));
     for (const found of inRow(row, NEVER_A_LINE)) claims.push({ start: found.start, end: found.start + found[0].length });
   }
   return {

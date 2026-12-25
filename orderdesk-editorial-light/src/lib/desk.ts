@@ -1,8 +1,10 @@
 import { PERSON_BY_ID } from "@/data/company";
 import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
 import { RFQS } from "@/data/rfqs";
+import { withAdded, type AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
-import { findRfq, receivedAt, rfqToDoc } from "@/lib/documents";
+import { correctionsFor } from "@/lib/corrections";
+import { findRfq, isWeekend, receivedAt, rfqToDoc } from "@/lib/documents";
 import { runEngine } from "@/lib/engine";
 import {
   approveAll,
@@ -35,6 +37,8 @@ import type {
 /** What people have done with one document. The engine's answer is recomputed, not saved. */
 export interface Work {
   decisions: Decisions;
+  /** Lines put on the order by hand. */
+  added?: AddedLine[];
   /** Set when a person picked the account. Absent means the engine's answer stands. */
   customerId?: string | null;
   /** Person id of whoever it was handed to. Absent means the owner on the request. */
@@ -179,9 +183,10 @@ export function assemble(
   if (last && last.work === work && last.floors === floors && last.book === book) return last.open;
 
   const rules = withFloors(floors);
-  const result = resultFor(doc, work.customerId, book, rules);
-  const customerId = work.customerId === undefined ? result.header.customerId : work.customerId;
-  const ctx = orderContext(result, doc.receivedAt, rules, customerId, book);
+  const read = resultFor(doc, work.customerId, book, rules);
+  const customerId = work.customerId === undefined ? read.header.customerId : work.customerId;
+  const ctx = orderContext(read, doc.receivedAt, rules, customerId, book);
+  const result = withAdded(read, work.added, doc.text, ctx);
   const order = workingOrder(result, work.decisions, ctx);
   const open = { doc, result, work, ctx, order, readiness: readiness(order) };
   orders.set(doc, { work, floors, book, open });
@@ -233,8 +238,8 @@ function seedQuoteId(rfq: Rfq): string {
 }
 
 /** Puts the price exceptions already on file onto the lines they are about. */
-function seededDecisions(rfq: Rfq, doc: SourceDoc, result: EngineResult): Decisions {
-  const decisions: Decisions = {};
+function withAsks(before: Decisions, rfq: Rfq, doc: SourceDoc, result: EngineResult): Decisions {
+  const decisions = { ...before };
   for (const ask of rfq.asks ?? []) {
     const at = doc.text.indexOf(ask.text);
     const line = result.lines.find(
@@ -243,6 +248,7 @@ function seededDecisions(rfq: Rfq, doc: SourceDoc, result: EngineResult): Decisi
     if (!line) continue;
     const received = Date.parse(doc.receivedAt);
     decisions[line.id] = {
+      ...before[line.id],
       price: ask.price,
       exception: {
         price: ask.price,
@@ -267,14 +273,17 @@ function seededDecisions(rfq: Rfq, doc: SourceDoc, result: EngineResult): Decisi
 function seededEvents(rfq: Rfq, filedAt: Date): QuoteEvent[] {
   const { by, outcome, outcomeAfterDays = 1, lostReason } = rfq.quoted!;
   const name = PERSON_BY_ID[by].name;
-  const after = (minutes: number) => new Date(filedAt.getTime() + minutes * 60_000).toISOString();
+  const answered = new Date(filedAt);
+  answered.setDate(answered.getDate() + outcomeAfterDays);
+  while (isWeekend(answered)) answered.setDate(answered.getDate() + 1);
+  const after = (from: Date, minutes: number) =>
+    new Date(from.getTime() + minutes * 60_000).toISOString();
+
   const events: QuoteEvent[] = [];
-  if (rfq.daysAgo > 0) events.push({ kind: "sent", at: after(4), by: name });
+  if (rfq.daysAgo > 0) events.push({ kind: "sent", at: after(filedAt, 4), by: name });
   if (outcome) {
-    events.push({ kind: outcome, at: after(outcomeAfterDays * 1440), by: name, note: lostReason });
-    if (outcome === "won") {
-      events.push({ kind: "released", at: after(outcomeAfterDays * 1440 + 6), by: name });
-    }
+    events.push({ kind: outcome, at: after(answered, 38), by: name, note: lostReason });
+    if (outcome === "won") events.push({ kind: "released", at: after(answered, 44), by: name });
   }
   return events.filter((e) => e.at <= sessionStart().toISOString());
 }
@@ -286,9 +295,9 @@ export function seedIsReady(rfqId: string): boolean {
 }
 
 /**
- * Work and quotes that exist before anyone touches the demo. None of it is
- * written by hand: every figure is the engine's own answer to the request, so
- * the ledger always agrees with the catalog and the margin rules.
+ * Work and quotes that exist before anyone touches the demo. No figure is
+ * written by hand: each is worked out from the request, with what the rep put
+ * right, so the ledger always agrees with the catalog and the margin rules.
  */
 export function seedFor(rfqId: string): Seed | null {
   const known = seeds.get(rfqId);
@@ -297,31 +306,48 @@ export function seedFor(rfqId: string): Seed | null {
   if (!rfq?.quoted && !rfq?.asks) return null;
 
   const doc = rfqDoc(rfqId)!;
-  const base = newWork(DEMO_BOOK, Date.parse(doc.receivedAt));
-  const { result, ctx } = assemble(doc, base, DEFAULT_FLOORS, DEMO_BOOK);
-  const decisions = seededDecisions(rfq, doc, result);
-  const touches = Object.keys(decisions).length;
+  const fresh = newWork(DEMO_BOOK, Date.parse(doc.receivedAt));
+  const read = assemble(doc, fresh, DEFAULT_FLOORS, DEMO_BOOK).result;
+  const base = { ...fresh, seconds: rfq.quoted?.handlingSeconds ?? 0 };
 
-  const seconds = rfq.quoted?.handlingSeconds ?? 0;
-
-  let seed: Seed = { work: { ...base, seconds, decisions, touches }, quote: null };
+  const asks = withAsks({}, rfq, doc, read);
+  let seed: Seed = {
+    work: { ...base, decisions: asks, touches: Object.keys(asks).length },
+    quote: null,
+  };
   if (rfq.quoted) {
-    const signed = approveAll(result, decisions, ctx);
+    const by = PERSON_BY_ID[rfq.quoted.by].name;
+    const right = correctionsFor(doc.text, rfq.expected.lines, read.lines, by);
+    const { added } = right;
+    const { result, ctx } = assemble(doc, { ...base, added }, DEFAULT_FLOORS, DEMO_BOOK);
+    const decisions = withAsks(right.decisions, rfq, doc, result);
+    const touches = Object.keys(decisions).length + added.length;
+    const asMeant: EngineResult = {
+      ...result,
+      lines: result.lines.map((line) =>
+        right.named.has(line.id) ? { ...line, requestedPrice: right.named.get(line.id) ?? null } : line,
+      ),
+    };
+    const signed = approveAll(asMeant, decisions, ctx);
+    // Pinned, so the order shows the price on the quote and not one that was misread.
+    for (const { id, price, unitPrice } of workingOrder(asMeant, signed, ctx).lines) {
+      if (price && right.named.has(id)) signed[id] = { ...signed[id], price: unitPrice };
+    }
     const filedAt = approvedAt(rfq);
-    const quote = buildQuote(result, signed, ctx, {
+    const quote = buildQuote(asMeant, signed, ctx, {
       id: seedQuoteId(rfq),
       revision: 1,
       doc,
       approvedAt: filedAt,
-      by: PERSON_BY_ID[rfq.quoted.by].name,
-      seconds,
+      by,
+      seconds: base.seconds,
       touches: touches + 1,
     });
     quote.events.push(...seededEvents(rfq, filedAt));
     seed = {
       work: {
         ...base,
-        seconds,
+        added,
         decisions: signed,
         touches: touches + 1,
         quoteId: quote.id,

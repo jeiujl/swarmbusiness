@@ -120,6 +120,7 @@ export const SourceText = memo(function SourceText({
 
   return (
     <div
+      data-source-text=""
       onPointerMove={(event: PointerEvent) => {
         const line = lineAt(event.target);
         // Content scrolling under a resting pointer is not someone pointing.

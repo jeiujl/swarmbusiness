@@ -5,7 +5,7 @@ import type {
   SubstituteGrade,
   WorkingOrder,
 } from "@/lib/types";
-import { plural } from "@/lib/format";
+import { count, plural } from "@/lib/format";
 
 /** One name per thing, so every screen, report and message uses the same words. */
 
@@ -47,11 +47,11 @@ export function nextStepLabel(readiness: Readiness, order: WorkingOrder): string
 export function stockLabel(stock: StockCheck): string {
   switch (stock.status) {
     case "in-stock":
-      return `${stock.onHand} here`;
+      return `${count(stock.onHand)} here`;
     case "transfer":
-      return `${stock.network} by transfer`;
+      return `${count(stock.network)} by transfer`;
     case "partial":
-      return `${stock.short} short`;
+      return `${count(stock.short)} short`;
     case "backorder":
       return "Out";
   }

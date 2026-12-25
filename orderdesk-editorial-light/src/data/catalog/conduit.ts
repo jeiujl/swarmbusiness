@@ -10,7 +10,7 @@ const coil = (feet: number) => ({ qty: feet, unit: "FT", label: `${feet} ft coil
 
 /** "1-1/4" as "125", the way pipe sizes run in part numbers. */
 const SIZE_CODE: Record<string, string> = {
-  "1/2": "050", "3/4": "075", "1": "100", "1-1/4": "125", "1-1/2": "150", "2": "200", "3": "300",
+  "1/2": "050", "3/4": "075", "1": "100", "1-1/4": "125", "2": "200",
 };
 
 const sticks = (
@@ -67,10 +67,13 @@ const strap = (holes: 1 | 2, size: string, cost: number, stock: OnHand, own?: Ow
   );
 };
 
-/** Compression fits the same pipe and knockout and is raintight, so it can always stand in for set screw. */
+/** Raintight compression fits the same pipe and knockout, so it can always stand in for set screw. */
 const compression = (mpn: string): Own => ({
   subs: [[`RAC-${mpn}`, "upgrade", "Same trade size for the same pipe. Compression instead of set screw, and raintight."]],
 });
+
+/** RACO makes the same fitting without the raintight listing, and people still write that number. */
+const dry = (mpn: string): Own => ({ replaces: [["RACO", mpn]] });
 
 export const CONDUIT: Sku[] = [
   ...sticks(ALLIED, "EMT", "EMT", "EMT GALV",
@@ -79,40 +82,40 @@ export const CONDUIT: Sku[] = [
       ["3/4", 7.46, [936, 618, 287]],
       ["1", 12.4, [421, 263, 138]],
       ["1-1/4", 19.95, [128, 74, 39]],
-      ["1-1/2", 24.2, [93, 61, 22]],
       ["2", 30.35, [112, 68, 34]],
-      ["3", 71.8, [17, 12, 0]],
     ]),
 
   ...fittings({ ...RACO, kind: "set screw connector" }, EMT,
     (s) => `CONNECTOR EMT ${s}" SET SCREW STEEL INSULATED THROAT`,
     (s) => [`${s} emt connector`, `${s} set screw connector`, `${s} ss conn`], [
-      ["2122", "1/2", 0.49, [1870, 1124, 596], compression("2902")],
-      ["2123", "3/4", 0.78, [1312, 845, 433], compression("2903")],
-      ["2124", "1", 1.36, [488, 291, 167]],
+      ["2122", "1/2", 0.49, [1870, 1124, 596], compression("2902RT")],
+      ["2123", "3/4", 0.78, [1312, 845, 433], compression("2903RT")],
+      ["2124", "1", 1.36, [488, 291, 167], compression("2904RT")],
       ["2125", "1-1/4", 2.71, [86, 53, 31]],
       ["2128", "2", 5.62, [74, 42, 18]],
     ]),
   ...fittings({ ...RACO, kind: "set screw coupling" }, EMT,
     (s) => `COUPLING EMT ${s}" SET SCREW STEEL`,
     (s) => [`${s} emt coupling`, `${s} set screw coupling`, `${s} ss coup`], [
-      ["2022", "1/2", 0.44, [2215, 1390, 712], compression("2922")],
-      ["2023", "3/4", 0.71, [1586, 973, 508], compression("2923")],
-      ["2024", "1", 1.21, [534, 318, 172]],
+      ["2022", "1/2", 0.44, [2215, 1390, 712], compression("2922RT")],
+      ["2023", "3/4", 0.71, [1586, 973, 508], compression("2923RT")],
+      ["2024", "1", 1.21, [534, 318, 172], compression("2924RT")],
       ["2025", "1-1/4", 2.38, [0, 0, 0]],
       ["2028", "2", 4.94, [83, 51, 22]],
     ]),
   ...fittings({ ...RACO, kind: "compression connector" }, EMT,
     (s) => `CONNECTOR EMT ${s}" COMPRESSION STEEL RAINTIGHT`,
     (s) => [`${s} compression connector`, `${s} emt compression conn`, `${s} raintight connector`], [
-      ["2902", "1/2", 0.92, [365, 184, 97]],
-      ["2903", "3/4", 1.33, [278, 156, 83]],
+      ["2902RT", "1/2", 1.12, [365, 184, 97], dry("2902")],
+      ["2903RT", "3/4", 1.64, [278, 156, 83], dry("2903")],
+      ["2904RT", "1", 2.46, [92, 54, 27], dry("2904")],
     ]),
   ...fittings({ ...RACO, kind: "compression coupling" }, EMT,
     (s) => `COUPLING EMT ${s}" COMPRESSION STEEL RAINTIGHT`,
     (s) => [`${s} compression coupling`, `${s} emt compression coup`, `${s} raintight coupling`], [
-      ["2922", "1/2", 1.04, [342, 171, 88]],
-      ["2923", "3/4", 1.47, [251, 133, 0]],
+      ["2922RT", "1/2", 1.28, [342, 171, 88], dry("2922")],
+      ["2923RT", "3/4", 1.82, [251, 133, 0], dry("2923")],
+      ["2924RT", "1", 2.71, [86, 49, 22], dry("2924")],
     ]),
   ...fittings({ ...PIPE, ...ALLIED, kind: "conduit elbow" }, EMT,
     (s) => `ELBOW EMT ${s}" 90 DEG STD RADIUS`,
@@ -129,10 +132,8 @@ export const CONDUIT: Sku[] = [
 
   ...sticks({ code: "CTX", brand: "Cantex" }, "PVC40", "PVC", "PVC SCH 40",
     (s) => [`${s} pvc`, `${s} sch 40 pvc`, `${s} pvc conduit`], [
-      ["1/2", 2.94, [385, 172, 248]],
       ["3/4", 3.81, [462, 214, 306]],
       ["1", 5.57, [268, 139, 187]],
-      ["1-1/2", 9.35, [84, 36, 57]],
       ["2", 11.95, [146, 63, 91], {
         subs: [["CTX-PVC80-200", "upgrade",
           "Schedule 80 takes the same fittings with a heavier wall. The inside is smaller, so check fill."]],
@@ -161,10 +162,12 @@ export const CONDUIT: Sku[] = [
     (s) => [`${s} pvc lb`, `${s} plastic lb`], [
       ["E986E", "3/4", 3.42, [88, 34, 52]],
       ["E986F", "1", 4.36, [57, 21, 38]],
+      ["E986J", "2", 9.85, [24, 9, 17]],
     ]),
   ...fittings({ ...PIPE, ...CANTEX, kind: "conduit elbow" }, PVC,
     (s) => `ELBOW PVC ${s}" 90 DEG SCH 40 STD RADIUS`,
     (s) => [`${s} pvc 90`, `${s} pvc elbow`, `${s} pvc sweep`], [
+      ["EL90-PVC-075", "3/4", 1.42, [176, 81, 119]],
       ["EL90-PVC-100", "1", 1.94, [114, 52, 78]],
       ["EL90-PVC-200", "2", 4.75, [69, 27, 46]],
     ]),
@@ -203,14 +206,14 @@ export const CONDUIT: Sku[] = [
     ]),
   ...fittings({ ...ARLINGTON, kind: "liquidtight connector" }, {},
     (s) => `CONNECTOR LIQUIDTIGHT ${s}" STRAIGHT ZINC DIECAST`,
-    (s) => [`${s} straight sealtite connector`, `${s} liquidtight connector`, `${s} lt straight`], [
+    (s) => [`${s} sealtite connector`, `${s} straight sealtite connector`, `${s} liquidtight connector`, `${s} lt straight`], [
       ["LT50", "1/2", 1.86, [216, 124, 73]],
       ["LT75", "3/4", 2.74, [137, 82, 41]],
       ["LT100", "1", 4.65, [0, 0, 0]],
     ]),
   ...fittings({ ...ARLINGTON, kind: "liquidtight 90 connector" }, {},
     (s) => `CONNECTOR LIQUIDTIGHT ${s}" 90 DEG ZINC DIECAST`,
-    (s) => [`${s} 90 sealtite connector`, `${s} liquidtight 90`, `${s} lt 90`], [
+    (s) => [`${s} sealtite 90`, `${s} 90 sealtite connector`, `${s} liquidtight 90`, `${s} lt 90`], [
       ["LT9050", "1/2", 2.63, [168, 91, 57]],
       ["LT9075", "3/4", 3.98, [94, 58, 26]],
     ]),

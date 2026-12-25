@@ -1,4 +1,4 @@
-import { figureAt, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engine/figures";
+import { figureAt, gasOf, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engine/figures";
 import { isWeakKey, type PartHit, type PartNumbers } from "@/lib/engine/part-numbers";
 import { atomize, bare, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { unitOf, type Unit } from "@/lib/engine/units";
@@ -73,6 +73,12 @@ export const shortPartKey = (key: string): Meaning => `p:${key}`;
 const PART_SIGNS = new Set(["-", "/", ".", "+", "_"]);
 /** Single letters that carry on from a figure: 10/3 w/g, 12x, 3/4s. */
 const TAILS = new Set(["w", "g", "x", "s"]);
+
+/** In front of these, "one" counts. Behind any other word it stands for the thing itself: "the stem mount one". */
+const COUNTING = new Set(["need", "want", "get", "just", "only", "send", "take", "give", "have", "plus", "and", "or", "add", "order", "quote", "grab", "make", "qty", "x"]);
+const AFTER_ONE = new Set(["with", "that", "for", "in", "on", "is", "and", "or", "from", "to", "at", "you", "we", "i"]);
+
+const PRONOUNS = new Set(["i", "we", "you", "he", "she", "they", "it", "someone", "somebody", "anyone", "anybody", "that", "this", "who"]);
 
 const near = (atom: Atom | undefined, gap: number): atom is Atom => atom !== undefined && atom.gap <= gap;
 
@@ -175,14 +181,20 @@ export class Reader {
   private number(at: number, figure: NonNullable<ReturnType<typeof figureAt>>): Token {
     const { atoms } = this;
     const { next, value, n, spoken, loose } = figure;
+    if (next === at + 1 && atoms[at].text === "one" && this.standsForIt(at)) return this.make("chat", at, next);
     if (figure.labelled) return this.make("fact", at, next, { means: figure.means, value, n, spoken, loose });
     const means = [...figure.means];
+    const gas = this.gasByNumber(at, next, value);
+    if (gas) return this.make("fact", at, next, { means: [gas], value });
     if (/^\d{2,4}$/.test(value) && this.book?.answers(shortPartKey(value))) means.push(shortPartKey(value));
     // "1 inch pvc 90": the trade calls an elbow by its bend.
     if (value === "90" || value === "45") means.push("elbow", attribute("degrees", value));
 
     const after = atoms[next];
-    const unit = !near(after, SPACED) ? null : after.text === "'" ? "FT" : after.kind === "word" ? unitOf(after.text) : null;
+    // "6 of the 30s", "sealtite 90s": a size, and never a count.
+    if (near(after, TOUCHING) && after.text === "s") return this.make("number", at, next + 1, { means, value });
+    const startsPart = after !== undefined && after.gap > TOUCHING && near(atoms[next + 1], TOUCHING) && atoms[next + 1].kind === "number";
+    const unit = !near(after, SPACED) || startsPart ? null : after.text === "'" ? "FT" : after.kind === "word" ? unitOf(after.text) : null;
     // "3/4 lb" is a conduit body. "25 lb" is a weight.
     if (!unit || Number.isNaN(n) || (unit === "LB" && value.includes("/"))) {
       return this.make("number", at, next, { means, value, n, spoken, loose });
@@ -192,8 +204,31 @@ export class Reader {
     return this.make("number", at, measured ? next + 1 : next, { means, value, n, spoken, loose, unit, unitNext: next + 1 });
   }
 
+  /** "2 jugs of 22", "2 22 jugs": refrigerant goes by its number alone. */
+  private gasByNumber(at: number, next: number, value: string): Meaning | null {
+    const { atoms } = this;
+    const jugs = (k: number) => near(atoms[k], SPACED) && unitOf(atoms[k].text) === "CYL";
+    const behind = atoms[at - 1]?.text === "of" ? at - 2 : at - 1;
+    const told = jugs(behind) || (jugs(next) && atoms[at - 1]?.kind === "number");
+    return told ? gasOf(value) : null;
+  }
+
+  /** "the stem mount one", "the big one for the lobby". */
+  private standsForIt(at: number): boolean {
+    const [before, , after] = [this.atoms[at - 1], this.atoms[at], this.atoms[at + 1]];
+    if (before?.kind !== "word" || this.atoms[at].gap > SPACED || COUNTING.has(before.text)) return false;
+    return !near(after, SPACED) || after.kind === "sign" || AFTER_ONE.has(after.text);
+  }
+
+  /** "Can we pay", "if you can": no can of anything. */
+  private isAsking(at: number): boolean {
+    const [before, after] = [this.atoms[at - 1]?.text ?? "", this.atoms[at + 1]?.text ?? ""];
+    return this.atoms[at].text === "can" && (PRONOUNS.has(before) || PRONOUNS.has(after));
+  }
+
   private word(at: number): Token {
     const { text } = this.atoms[at];
+    if (this.isAsking(at)) return this.make("chat", at, at + 1);
     const unit = unitOf(text);
     const means = meaningsOf(text);
     if (means) return this.meaningful(at, at + 1, means, { unit });
@@ -234,6 +269,8 @@ export class Reader {
         if (atom.kind === "number" && atoms[j - 1].kind === "number" && key.length < 6) break;
         // The article in "a 42 inch" is not the A of an A42 belt.
         if (j === at + 1 && atoms[at].text === "a" && this.raw[atoms[at].start] === "a") break;
+        // "4 L5-30 plugs" are four plugs, not a 4L530 belt.
+        if (j === at + 1 && atoms[at].kind === "number" && plugShapeAt(atoms, j)) break;
       }
       key += bare(atom.text);
       if (!book.parts.begins(key)) break;

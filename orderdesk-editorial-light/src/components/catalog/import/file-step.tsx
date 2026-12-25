@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import { FileDown, Upload } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { Landing, Step, StepBody } from "@/components/shell/task";
@@ -108,7 +109,8 @@ export function FileStep() {
 
   return (
     <Step
-      status={<p>Nothing changes until you have seen every row.</p>}
+      // On a phone the button takes its place, so the bar keeps its height.
+      status={<p className={clsx(pasted && "max-sm:hidden")}>Nothing changes until you have seen every row.</p>}
       actions={
         pasted ? (
           <Button variant="primary" onClick={read.run}>
@@ -154,7 +156,7 @@ export function FileStep() {
               spellCheck={false}
               wrap="off"
               rows={12}
-              placeholder={"Catalog No.\tDescription\tU/M\tYour Net\nQO120\tBREAKER 1P 20A QO\tE\t6.42"}
+              placeholder={"Catalog No.\tDescription\tYour Net\nQO120\tBREAKER 1P 20A QO\t6.42"}
               className="mt-2 block w-full resize-y rounded-control border border-edge bg-paper px-3.5 py-3 text-small leading-6 [tab-size:26] outline-none placeholder:text-ink-3 focus:border-carbon focus:ring-1 focus:ring-carbon"
             />
             <input

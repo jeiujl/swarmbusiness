@@ -1,5 +1,5 @@
 import { DEFAULT_BRAND } from "@/data/company";
-import type { Brand, Quote, QuoteLine } from "@/lib/types";
+import type { Brand, Quote, QuoteEvent, QuoteLine } from "@/lib/types";
 
 /**
  * Filed quotes written out by hand, so what an export prints can be checked
@@ -183,3 +183,38 @@ export const longQuote = (count: number, more: Partial<Quote> = {}): Quote =>
     ),
     more,
   );
+
+/* ------------------------------------------------------------------ */
+/* Quotes on days, for the ledger and the reports                      */
+/* ------------------------------------------------------------------ */
+
+/** A Thursday, at noon. */
+export const NOW = new Date(2027, 0, 14, 12);
+
+/** A moment in 2027. Month 0 is the December before. */
+export const at = (month: number, day: number, hour = 9, minute = 0): string =>
+  new Date(2027, month - 1, day, hour, minute).toISOString();
+
+export const event = (kind: QuoteEvent["kind"], when: string, note?: string, by = "Renee Kowalczyk"): QuoteEvent => ({
+  kind,
+  at: when,
+  by,
+  note,
+});
+
+export const DORSEY = quoteOf([]).customer;
+export const KETTLE = { ...DORSEY, id: "C-1088", name: "Kettle Valley Refrigeration", tier: "key" as const };
+export const COUNTER = { ...DORSEY, id: null, name: "Counter sale", tier: "counter" as const };
+
+/** A quote approved at a moment, good for thirty more days, with what happened to it since. */
+export function filed(id: string, approved: string, more: Partial<Quote> = {}, ...after: QuoteEvent[]): Quote {
+  const by = more.approval?.by;
+  return quoteOf(more.lines ?? [line(1)], {
+    id,
+    receivedAt: approved,
+    createdAt: approved,
+    validUntil: new Date(Date.parse(approved) + 30 * 86_400_000).toISOString(),
+    events: [event("approved", approved, undefined, by), ...after],
+    ...more,
+  });
+}

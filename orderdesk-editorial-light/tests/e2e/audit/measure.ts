@@ -40,13 +40,24 @@ export async function settled(page: Page) {
 /* Contrast, from the pixels that were really painted                  */
 /* ------------------------------------------------------------------ */
 
+/** The light around a step of a pitch dims the rest of the page on purpose. Its words are judged without that. */
+const shade = (page: Page, visibility: "hidden" | "") =>
+  page.evaluate((visibility) => {
+    for (const svg of document.querySelectorAll("svg")) {
+      const { position, pointerEvents } = getComputedStyle(svg);
+      if (position === "fixed" && pointerEvents === "none") svg.style.visibility = visibility;
+    }
+  }, visibility);
+
 /**
  * The background of a run of text is the commonest colour in its box, wherever
  * that colour came from. The text's own colour is taken from its style, because
  * the edges of letters are blended.
  */
 async function contrast(page: Page, texts: TextRun[]): Promise<Finding[]> {
+  await shade(page, "hidden");
   const png = await page.screenshot({ animations: "disabled", scale: "css" });
+  await shade(page, "");
   const lab = await page.context().newPage();
   try {
     return await lab.evaluate(
@@ -164,7 +175,8 @@ export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Fi
         const y = (Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2;
         const top = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
         const off = box.bottom < 0 || box.top > innerHeight || box.right < 0 || box.left > innerWidth;
-        const covered = !off && box.width > 1 && top != null && !el.contains(top) && !top.contains(el) && !top.closest(PASSING);
+        const covered =
+          !off && box.width > 1 && s.pointerEvents !== "none" && top != null && !el.contains(top) && !top.contains(el) && !top.closest(PASSING);
         // A ring drawn outside the element is lost when a parent cuts it off.
         const reach = s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
         let clipped = false;

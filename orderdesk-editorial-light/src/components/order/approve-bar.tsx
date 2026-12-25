@@ -27,7 +27,7 @@ const breakdown = ({ subtotal, freight, freightLabel, tax }: OrderTotals): strin
 
 function Totals({ totals }: { totals: OrderTotals }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 flex-[1_1_7rem]">
       <p className="flex flex-wrap items-baseline gap-x-2.5">
         <span className="text-title font-semibold proportional-nums">{money(totals.total)}</span>
         <span className="text-ink-2">
@@ -53,8 +53,13 @@ function useFixedTotals({ result, work, ctx, readiness }: OpenOrder): OrderTotal
   );
 }
 
+/** In a narrow pane it takes no more room than the button above it. */
 function Consequence({ children }: { children: ReactNode }) {
-  return <p className="mt-1 text-right text-small text-pretty text-ink-2 max-sm:text-left">{children}</p>;
+  return (
+    <p className="mt-1 text-right text-small text-balance text-ink-2 @max-[36rem]:w-0 @max-[36rem]:min-w-full">
+      {children}
+    </p>
+  );
 }
 
 function NextStep({ open }: { open: OpenOrder }) {
@@ -68,7 +73,7 @@ function NextStep({ open }: { open: OpenOrder }) {
   const idle = readiness.kind === "empty" || theirs;
 
   return (
-    <div className="shrink-0">
+    <div className="ml-auto shrink-0">
       <div className="flex justify-end gap-2">
         {theirs ? <LinkButton href="/approvals">Open Approvals</LinkButton> : null}
         <Button
@@ -78,7 +83,11 @@ function NextStep({ open }: { open: OpenOrder }) {
           onClick={() => nextStep(open)}
         >
           {mine ? `Answer line ${position}` : nextStepLabel(readiness, order)}
-          {idle ? null : <KeyHint keys="mod+enter" onInk />}
+          {idle ? null : (
+            <span className="contents @max-[32rem]:hidden">
+              <KeyHint keys="mod+enter" onInk />
+            </span>
+          )}
         </Button>
       </div>
       {fixed && fixed.total !== order.totals.total ? (
@@ -101,7 +110,7 @@ export function ApproveBar({ open }: { open: OpenOrder | null }) {
       aria-label="Total and approval"
       className="@container border-t border-line bg-paper"
     >
-      <div className={clsx("flex min-h-21 items-center justify-between gap-x-6 gap-y-2 py-3", GUTTER)}>
+      <div className={clsx("flex min-h-21 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3", GUTTER)}>
         {open ? (
           <>
             {open.readiness.kind === "empty" ? <span /> : <Totals totals={open.order.totals} />}

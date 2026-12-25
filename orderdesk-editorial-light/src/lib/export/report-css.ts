@@ -50,13 +50,13 @@ const onPaper = ({ accent, strong }: FormInks) => `
 .line+.line{margin-top:4px}
 .under{display:block;color:var(--quiet);font-size:12px;line-height:17px}
 .none,.more{margin-top:8px;padding:8px 0;color:var(--quiet);font-size:13px;line-height:18px}
-.none{border-top:1px solid var(--line)}
+.none{margin:0}
 .more{margin:0}
 .report details{display:inline}
 .report summary{display:inline;cursor:pointer;color:var(--quiet);text-decoration:underline dotted #94a3b8;text-underline-offset:3px;list-style:none}
 .report summary::-webkit-details-marker{display:none}
 .report details[open]{display:block;margin-top:2px}
-.id{white-space:nowrap}
+.id,.whole{white-space:nowrap}
 .chart{margin-top:14px}
 .plot{position:relative;height:${CHART_HEIGHT}px}
 .tick{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--line);font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}
@@ -64,7 +64,7 @@ const onPaper = ({ accent, strong }: FormInks) => `
 .tick span{position:absolute;right:calc(100% + 8px);top:-8px;white-space:nowrap}
 .bars{position:absolute;inset:0;display:flex}
 .bar{flex:1 1 0;min-width:0;position:relative;display:flex;justify-content:center;align-items:flex-end}
-.bar i{width:62%;min-width:2px;max-width:24px;border-radius:4px 4px 0 0;background:${strong};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bar i{width:62%;min-width:2px;max-width:24px;border-radius:4px 4px 0 0;background:${strong}}
 .bar b{position:absolute;margin-bottom:3px;padding:0 2px;background:#fff;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;visibility:hidden}
 .bar.named b,.bar:hover b{visibility:visible}
 .bars:hover .named:not(.each):not(:hover) b{visibility:hidden}
@@ -109,6 +109,7 @@ const onPhone = `
 .report .wide tbody tr>:first-child{font-weight:600}
 .wide [data-label]::before{content:attr(data-label);display:block;color:var(--label);font-size:12px;line-height:17px;font-weight:400}
 .wide .void{display:none}
+.whole{white-space:normal}
 .name.minor{display:none}
 }
 }
@@ -133,11 +134,26 @@ ${onPhone}
 @media print{
 html{background:none}
 body{padding:0}
-.report{max-width:none;box-shadow:none}
+.report{max-width:none;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.report a{text-decoration:none}
 .sheet{--sides:0px;padding:0;zoom:.925}
-.report section{margin-top:26px}
-.report tr,.figures,.chart,.notes p{break-inside:avoid}
+.head{padding-bottom:12px}
+.lead{margin-top:14px;font-size:14.5px;line-height:20px}
+.facts{gap:0 20px;margin-top:8px;font-size:13px;line-height:17px}
+.figures{margin-top:12px;font-size:13px;line-height:17px}
+.figures dd{line-height:28px}
+.figures dd+dd{line-height:17px}
+.report section{margin-top:18px}
+.points ul{margin-top:4px;font-size:13px;line-height:17px}
+.points li{margin-top:2px}
+.report table{margin-top:4px}
+.report th,.report td{padding-top:5px;padding-bottom:5px;line-height:17px}
+.report thead th{padding-bottom:5px}
+.chart+table{margin-top:24px}
+.none,.more{padding:4px 0}
+.notes{margin-top:14px;padding-top:8px;line-height:17px}
+.notes p+p{margin-top:2px}
+.report tr,.figures,.chart,.pair,.notes{break-inside:avoid}
 .report .heading,.about,.report thead{break-after:avoid}
-.report th,.report td{padding-top:6px;padding-bottom:6px}
 }
 `;

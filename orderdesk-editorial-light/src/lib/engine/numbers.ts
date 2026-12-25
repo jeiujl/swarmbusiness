@@ -26,12 +26,15 @@ const TENS: Record<string, number> = {
   twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
   veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50,
 };
+/** "two nineties", "some forty fives": a size, and never a count. */
+const PLURALS: Record<string, number> = { twenties: 20, thirties: 30, forties: 40, fifties: 50, sixties: 60, nineties: 90, fives: 5 };
 const SCALES: Record<string, number> = { hundred: 100, thousand: 1000, cien: 100, mil: 1000 };
 
 const isUnit = (word: string) => Object.hasOwn(UNITS, word);
 const isTens = (word: string) => Object.hasOwn(TENS, word);
 const isScale = (word: string) => Object.hasOwn(SCALES, word);
-export const isNumberWord = (word: string) => isUnit(word) || isTens(word);
+const isPlural = (word: string) => Object.hasOwn(PLURALS, word);
+export const isNumberWord = (word: string) => isUnit(word) || isTens(word) || isPlural(word);
 
 /** Trade sizes that exist, so "6 3/4" can be told from "1 1/4". */
 const TRADE_SIZES = new Set(["1-1/8", "1-1/4", "1-3/8", "1-1/2", "1-5/8", "1-3/4", "2-1/8", "2-1/4", "2-1/2", "3-1/2", "4-11/16"]);
@@ -64,6 +67,10 @@ export const isProperFraction = (value: string): boolean => {
   return over > 0 && over < under && [2, 3, 4, 8, 16, 32, 64].includes(under);
 };
 
+/** A size as printed: "3/4", "1-1/4", or "1.25" written for it. */
+export const isSize = (value: string): boolean =>
+  isProperFraction(value.slice(value.indexOf("-") + 1)) || asFraction(value) !== null;
+
 /** "twenty three quarter nineties" is twenty of 3/4, because nothing measures 23 quarters. */
 const startsFraction = (atoms: Atom[], at: number) =>
   /^(?:three|five|seven)$/.test(atoms[at].text) && /^(?:quarters?|eighths?|sixteenths?)$/.test(atoms[at + 1]?.text ?? "") && atoms[at + 1].gap <= SPACED;
@@ -83,6 +90,11 @@ function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
       continue;
     }
     if (kind !== "word" || (next > at && gap > SPACED)) break;
+    if (isPlural(text)) {
+      const whole = PLURALS[text] >= 20;
+      if (last !== (whole ? null : "tens") || scaled) break;
+      return { value: whole ? String(PLURALS[text]) : digits.slice(0, -1) + PLURALS[text], n: NaN, next: next + 1, spoken: true, loose: false };
+    }
     if (isTens(text)) {
       if (last === "tens" || last === "teen") break;
       digits += String(TENS[text]);
@@ -206,4 +218,10 @@ export function readNumber(atoms: Atom[], at: number, join = true): NumberRead |
   const text = first.text.replaceAll(",", "");
   const value = text.startsWith(".") ? `0${text}` : text;
   return { value, n: worth(value), next: at + 1, spoken: false, loose: false };
+}
+
+/** "12/2" is gauge and conductors, "45/5" a capacitor for two motors. Null for other pairs. */
+export function pairKind(value: string): "cable" | "capacitor" | null {
+  if (/^(?:1[02468]|[1-8])\/[2-5]$/.test(value) && !isProperFraction(value)) return "cable";
+  return /^[2-9][05]\/(?:3|4|5|6|7\.5|10|12\.5)$/.test(value) ? "capacitor" : null;
 }

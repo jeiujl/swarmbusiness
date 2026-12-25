@@ -49,8 +49,6 @@ for (const screen of SCREENS) {
       await watchShifts(page);
       await desk.go(screen.path);
       await screen.act?.(desk);
-      // The badge Next shows in development is not part of the product.
-      await page.evaluate(() => document.querySelectorAll("nextjs-portal").forEach((badge) => badge.remove()));
       await settled(page);
 
       await mkdir(OUT, { recursive: true });

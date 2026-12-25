@@ -8,6 +8,7 @@ import {
   number,
   quoteList,
   said,
+  sentence,
   share,
   table,
   wait,
@@ -241,8 +242,6 @@ function stillToQuote(open: RequestRecord[], now: Date): Section {
 /* ------------------------------------------------------------------ */
 
 const lostEvent = ({ events }: Quote): QuoteEvent | undefined => events.findLast(({ kind }) => kind === "lost");
-
-const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 function whyLost(lost: Quote[]) {
   return grouped(lost, (quote) => lostBecause(lostEvent(quote)?.note).reason)

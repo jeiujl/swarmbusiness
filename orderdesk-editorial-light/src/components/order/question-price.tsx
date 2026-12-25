@@ -99,7 +99,7 @@ export function WaitingQuestion({ view }: { view: LineView }) {
         me.role === "manager" ? (
           <>
             <Button size="sm" onClick={() => answer(docId, line.id, { approved: true })}>
-              Allow {asked}
+              Approve {asked}
             </Button>
             <Button size="sm" variant="quiet" onClick={() => answer(docId, line.id, { approved: false })}>
               Decline

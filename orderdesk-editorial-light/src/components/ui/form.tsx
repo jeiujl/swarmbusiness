@@ -226,7 +226,7 @@ export function SearchInput({
         type="button"
         aria-label="Clear search"
         onClick={clear}
-        className="absolute top-1/2 right-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-tag text-ink-3 peer-placeholder-shown:hidden hover:bg-well hover:text-ink"
+        className="absolute top-1/2 right-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-tag text-ink-3 peer-placeholder-shown:hidden hover:bg-well hover:text-ink touch:right-0 touch:size-10"
       >
         <X aria-hidden="true" className="size-3.5" />
       </button>

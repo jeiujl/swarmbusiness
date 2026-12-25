@@ -20,6 +20,7 @@ import { count } from "@/lib/format";
 import { QUOTE_STATUS_LABEL } from "@/lib/quotes";
 import type { Quote, QuoteStatus } from "@/lib/types";
 import { AccountFilter } from "./account-filter";
+import { ONE_ROW } from "./one-row";
 
 export type ChangeLedger = (next: Partial<LedgerFilters>) => void;
 type Choice = Omit<FilterOption, "count">;
@@ -54,9 +55,6 @@ export const LEDGER_SORTS = [
   { value: "-kept", label: "Most margin kept" },
   { value: "account", label: "Account, A to Z" },
 ];
-
-/** On a phone a row of controls scrolls sideways instead of piling up. Relative, so hidden words scroll with it. */
-const ONE_ROW = "relative max-sm:-mx-5 max-sm:overflow-x-auto max-sm:px-5 max-sm:[scrollbar-width:none]";
 
 const accountsIn = (quotes: Quote[]): Choice[] => {
   const names = new Map(quotes.map(({ customer }) => [customer.id ?? NO_ACCOUNT, customer.name]));

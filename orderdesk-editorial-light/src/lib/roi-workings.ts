@@ -113,7 +113,7 @@ export function workings(inputs: RoiInputs): Part[] {
     {
       id: "margin",
       title: "Margin kept",
-      claim: `${moneyWhole(margin.under)} of today's sales brought back up to your floor`,
+      claim: `${moneyWhole(margin.under)} of today's sales no longer sold under your floor`,
       value: shown.margin,
       steps: [
         {

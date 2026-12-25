@@ -26,8 +26,6 @@ export interface RequestRecord {
   account: Party;
   /** aside: there was nothing to quote in it. */
   standing: "open" | "quoted" | "aside";
-  /** While nobody has quoted it: the words for things that nothing in the catalog matches. */
-  unmatched: string[];
   /** Where to open it. Requests pasted into this browser have no address of their own. */
   href?: string;
 }
@@ -158,7 +156,7 @@ export function scopeWords({ branch, rep, account }: ReportFilters, accountName:
 /** Quotes that came with the demo are numbered below the first one made here. */
 export const isSample = ({ id }: Pick<Quote, "id">): boolean => Number(id.slice(2)) < FIRST_LIVE_QUOTE_NUMBER;
 
-export const SAMPLE_NOTE = `Sample data. The quotes numbered below Q-${FIRST_LIVE_QUOTE_NUMBER} came with the demo: the company, its customers and their requests are made up.`;
+export const SAMPLE_NOTE = `Sample data. This company, its customers and every quote numbered below Q-${FIRST_LIVE_QUOTE_NUMBER} are made up.`;
 
 /** Rows sorted into groups, in the order each group first comes up. */
 export function grouped<Row>(rows: Row[], keyOf: (row: Row) => string): [key: string, rows: Row[]][] {

@@ -65,8 +65,13 @@ export function Popover({
         popover="auto"
         role="dialog"
         aria-label={label}
-        onBeforeToggle={(event) => setOpen(event.newState === "open")}
-        onToggle={onToggle}
+        // The content goes once the panel has closed. Any sooner, and the focus inside would go with
+        // it, so the browser could not hand it back to the button.
+        onBeforeToggle={(event) => event.newState === "open" && setOpen(true)}
+        onToggle={(event) => {
+          if (event.newState === "closed") setOpen(false);
+          onToggle(event);
+        }}
         className={clsx(
           "fixed m-0 max-h-[calc(100dvh-1rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-panel bg-paper text-body text-ink shadow-pop open:animate-pop",
           panelClassName,

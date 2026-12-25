@@ -18,15 +18,25 @@ function focusFirst(dialog: HTMLDialogElement) {
 /** Opens and closes a native dialog, which traps focus, answers Escape and makes the page inert. */
 export function useModal(open: boolean) {
   const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      opener.current = document.activeElement;
       dialog.showModal();
       focusFirst(dialog);
     }
     if (!open && dialog.open) dialog.close();
   }, [open]);
+  // Closing gives the keyboard back. One that is taken off the page while open does not, so this does.
+  useEffect(
+    () => () => {
+      const from = opener.current;
+      if (document.activeElement === document.body && from instanceof HTMLElement) from.focus({ preventScroll: true });
+    },
+    [],
+  );
   return ref;
 }
 

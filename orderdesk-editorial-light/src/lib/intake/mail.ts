@@ -21,15 +21,16 @@ const DEEPEST = 12;
 /** Logos and icons in a signature are pictures too. */
 const SMALL_PICTURE = 25_000;
 
-/** "Mike Torres <mike@torres.example>", "\"Torres, Mike\" <mike@...>", "mike@torres.example (Mike Torres)". */
+/** "Mike Torres <mike@torres.example>", "Torres, Mike <mike@...>", "mike@torres.example (Mike Torres)": the first one named. */
 export function personIn(written: string): Mail["from"] {
-  const [first] = written.match(/(?:"[^"]{0,200}"|[^,"]){1,400}/) ?? [""];
-  const email = /[^\s<>"(),;:]{1,80}@[^\s<>"(),;:]{1,120}/.exec(first)?.[0].replace(/[.\]>]+$/, "").toLowerCase();
-  const note = /\(([^)]{1,100})\)/.exec(first)?.[1];
-  const name = first.replace(/<[^>]{0,300}>?|\([^)]{0,100}\)/g, " ").replace(/^["'\s]+|["'\s]+$/g, "").replace(/\s+/g, " ");
-  const called = !name || name.toLowerCase() === email ? (note ?? "") : name;
-  if (!email && !called) return null;
-  return { name: called || email!.split("@")[0], ...(email ? { email } : {}) };
+  const address = /[^\s<>"(),;:[\]]{1,80}@[^\s<>"(),;:[\]]{1,120}/.exec(written);
+  const email = address?.[0].replace(/\.+$/, "").toLowerCase();
+  const before = (address ? written.slice(0, address.index) : written).replace(/["'<]|\([^)]{0,100}\)/g, " ").replace(/\s+/g, " ").trim();
+  const [last, first, ...more] = before.split(",").map((part) => part.trim());
+  const name = first && more.length === 0 ? `${first} ${last}` : before;
+  const note = /\(([^)]{1,100})\)/.exec(written)?.[1].trim();
+  const called = name || note || email?.split("@")[0];
+  return called ? { name: called, ...(email ? { email } : {}) } : null;
 }
 
 /** A date header, or null when it holds none. */

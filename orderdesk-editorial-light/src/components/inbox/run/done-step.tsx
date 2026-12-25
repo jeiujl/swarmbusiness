@@ -103,7 +103,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
                     {quote.id}
                   </Link>
                 </Td>
-                <Td className="truncate @max-[40rem]:py-2 @max-[40rem]:whitespace-normal">
+                <Td title={quote.customer.name} className="truncate @max-[40rem]:py-2 @max-[40rem]:whitespace-normal">
                   {quote.customer.name}
                   {quote.customer.id === null && quote.contact ? <span className="text-ink-2">, {quote.contact}</span> : null}
                 </Td>

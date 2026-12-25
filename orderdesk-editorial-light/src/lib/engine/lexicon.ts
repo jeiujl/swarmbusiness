@@ -101,16 +101,16 @@ nema1: nema 1, type 1, n1, indoor
 nema4x: nema 4x, type 4x, n4x
 ac: a c, air conditioner, air conditioning
 enclosure: enclosures, encl, gabinete, can
-loadcenter: load center, load centers, load centre, loadcenters, panelboard, breaker panel
+loadcenter: load center, load centers, load centre, loadcenters, panelboard, breaker panel, panel, panels, panelboards
 mainbreaker: main breaker, mcb
 mainlug: main lug, main lugs, mlo
 fixture: fixtures, fxtr, luminaire
 troffer: troffers, layin, lay in
-flatpanel: flat panel, flat panels, panel light, led panel, led panels, led flat panel
+flatpanel: flat panel, flat panels, panel light, led panel, led panels, led flat panel, panel, panels
 highbay: high bay, high bays, highbays, hi bay, hibay
 wallpack: wall pack, wall packs, wallpacks
-exitsign: exit sign, exit signs, exit light, exit lights, exit
-emergency: emer, egress
+exitsign: exit sign, exit signs, exit light, exit lights, exit, sign, signs, exit and emergency, exit emergency, emergency exit
+emergency: emer, egress, exit and emergency, exit emergency, emergency exit
 bugeye: bug eye, bug eyes, bugeyes
 combo: combination
 vaportight: vapor tight, vapour tight, vaportite
@@ -186,7 +186,11 @@ belt: belts, v belt, v belts, vbelt, vbelts, banda, bandas, correa, correas
 cogged: cog, notched
 sheave: sheaves, pulley, pulleys, polea, poleas
 valve: valves, vlv, vlvs, vavle, valvula, valvulas
-ballvalve: ball valve, ball valves, ballvalves, valvula de bola
+plugonneutral: plug on neutral
+inuse: in use, while in use, bubble
+beamclamp: beam clamp, beam clamps, c clamp, c clamps
+leddriver: led driver, led drivers, led power supply, led power supplies
+ballvalve: ball valve, ball valves, ballvalves, valvula de bola, shutoff, shut off, shutoff valve, shut off valve, shutoffs
 gatevalve: gate valve, gate valves, gatevalves
 checkvalve: check valve, check valves, checkvalves, swing check, swing checks, spring check, spring checks
 threaded: thrd, thd, npt, fnpt, fip, ips, screwed, threads, roscado, fpt
@@ -218,9 +222,10 @@ sawblade: saw blade, saw blades, sawzall blade, sawzall blades, recip blade, rec
 drillbit: drill bit, drill bits, broca, brocas
 unibit: step bit, step bits, step drill, uni bit
 holesaw: hole saw, hole saws
-battery: batteries, batts, batt, pila, pilas, bateria, baterias
+battery: batteries, batts, batt, pila, pilas, bateria, baterias, 9 volts, nine volts
 rags: rag, shop towels, shop towel, wipers, trapos
 cleaner: cleaners, clnr, limpiador
+brakecleaner: brake cleaner, brake clean, brake parts cleaner, brakleen, brake kleen
 coilcleaner: coil cleaner, condenser cleaner, evap cleaner
 contactcleaner: contact cleaner, electrical cleaner, electronics cleaner
 cuttingoil: cutting oil, threading oil, dark cutting oil
@@ -294,6 +299,7 @@ kit: kits
 @gang=2: double gang, two gang
 @gang=3: three gang, triple gang
 @gang=4: four gang
+@volts=9: 9 volts, nine volts
 @hp=1/2: half horse, half hp, half horsepower
 @hp=1/4: quarter horse, quarter hp
 @hp=3/4: three quarter horse, three quarter hp
@@ -440,7 +446,7 @@ Rayovac: rayovac
 
 /** Words that say nothing about the item. They never count against a match. */
 export const FILLER_WORDS = `
-a an the of for with w and or in on at to by from as is are be it its it's that that's this these those them they
+a an the of for with w and or in on at to by from as is are be it its it's that that's this these those them they em
 my our your his their some any all each every per one ones same such so just also plus then not
 please pls plz need needs needed want wants get got give send ship quote price order looking look like add
 type style kind brand make model new regular standard std normal plain basic good cheap decent usual typical whatever
@@ -448,39 +454,8 @@ part parts item items number no num material product mfr mfg cat catalog class g
 x thx thanks ok okay yes yeah hey hi hello um uh oh well maybe probably think know
 de del la el los las un una unos unas para por con y o necesito quiero ocupo favor porfa gracias que
 total qty quantity amount count approx about around roughly
-rated rating size sized long length lg wide width high height tall thick diameter dia od id up
+rated rating size sized long length lg wide width high height tall thick diameter dia od id up off
 equal equivalent similar eq equiv approved match matching existing assorted misc
-`;
-
-/**
- * Everyday words. One of these says nothing about a part. A word that is neither
- * here nor in the catalog may name a product we have never heard of.
- */
-export const EVERYDAY_WORDS = `
-able above across actually after afternoon again ago ahead almost along already always am another answer anybody anyone
-anything anyway appreciate area ask asked away back bad because been before behind being best better between big bill
-both bottom bring brought building busy but buy call called came can can't cannot care cause change check clean close
-closed come coming company confirm contact copy correct cost could couple crew customer cut date day days deal dealing
-did didn't different do does doesn't doing don't done door down drive driver drop during early easy either else email
-end enough even evening ever everything exactly expect far fast few figure file fill final find fine first fix floor
-follow following forget found free friday front full game gave general getting given glad go goes going gone gonna gotta
-great group guess guy guys had half hand happen happy hard has have haven't having he head hear heard help her here him
-hold home hope hour hours house how i i'd i'll i'm i've if important include including info inside instead into issue
-job jobs keep kids knew know last late later least leave left less let let's letter line list little live load local lot
-lots low made main makes making man many me mean meet meeting message mid middle might mind mine minute minutes miss
-missing monday month months more morning most move much must name near never next nice night nobody note nothing now
-numbers office often old once only open other others out over own owner page paid parking pay paying people person phone
-pick picked picking picture place plan point possible problem project pull put question questions quick quickly quite
-rather reach read ready real really reason receive received remember reply rest right road roof room run running said
-saturday saw say says school second see seems seen sent several she shop short should show side since site small somebody
-someone something sometimes soon sooner sorry sort speak spot started state stay still stop store street stuff sunday
-supposed sure swing take taking talk team tell than thank their there thing things thought through thursday time times
-today together told tomorrow tonight too took top touch town truck trucks try trying tuesday turn two under understand
-until update upon us use used using usually very wait waiting walk was way we we'd we'll we're we've wednesday week
-weekend weeks went were what when where whether which while who whole why will window wish within without won't word work
-worked working works would wouldn't write wrong year years yesterday yet you you'll you're yours panel unit units
-hola buenos buenas dias tardes senor amigo jefe oye manana hoy tambien ahorita puede pueden tiene tienen esta estan son
-es mas cuando cuanto cuesta precio cotizacion urgente entrega obra trabajo jueves viernes lunes martes miercoles sabado
 `;
 
 /**
@@ -493,7 +468,25 @@ oldwork newwork nailon onehole twohole setscrew compression insulated flex liqui
 onetime definitepurpose icecube auxiliary pullout fused nonfused heavyduty generalduty nema3r nema1 nema4x ac mainbreaker
 mainlug emergency run start condenserfan blower programmable nonprogrammable wifi heatpump soft hard sweat pleated sealed
 shielded cogged threaded fullport blackiron galvanized selfdrilling hexhead fender wedge male female snapin stainless dpdt
-crankcase arcfault gfci dualfunction tandem flood combo gasket
+crankcase arcfault gfci dualfunction tandem flood combo gasket bare plugonneutral inuse
+`;
+
+/**
+ * Counted every day and sold by nobody: "2 of the guys", "within 14 days", "8 to
+ * 12 points". In the plural, because a floor box is goods and three floors are not.
+ */
+export const NOT_FOR_SALE = `
+guy guys men people persons workers helpers techs drivers crews customers day days week weeks month months year years hour hours hrs
+minute minutes mins second seconds weekends drops releases deliveries trips stops visits calls shifts phases pages copies cards tickets
+emails photos pictures drawings sheets questions items things times samples examples quotes orders bids points percent dollar dollars
+bucks mile miles doors docks gates floors buildings sites jobs houses apartments rooms stores locations dia dias semana semanas mes meses
+hora horas minuto minutos personas viajes paginas vez veces pisos
+`;
+
+/** What a number behind them names, instead of counting: "Van 3", "phase 2", "gate 4". */
+export const NUMBERED = `
+van truck unit phase page rev revision gate dock door suite ste apt apartment room rm building bldg floor lot site step section line cooler
+freezer rooftop rtu ahu release store shop route zone area bay level bid job ticket invoice po account acct highway hwy mile station number
 `;
 
 /**

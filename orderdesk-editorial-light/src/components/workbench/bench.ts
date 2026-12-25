@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import type { Picked } from "@/components/order/new-line";
 import { useDesk } from "@/lib/store";
 import type { FactId } from "./marks";
 
@@ -11,18 +12,27 @@ import type { FactId } from "./marks";
 
 export type EditField = "qty" | "price" | "item";
 
+/** Stands for the id of a line that is still being put on by hand. */
+export const NEW_LINE = "new";
+
 export interface Bench {
   /** The line being edited, and the field that gets the cursor. */
   editing: { lineId: string; field: EditField } | null;
-  /** ask: a price under the floor, for a manager. source: a part we do not carry. */
-  dialog: { kind: "ask"; lineId: string; price?: number } | { kind: "source"; lineId: string } | null;
+  /** A line is being put on by hand. picked is the words in the document it answers, if there are any. */
+  adding: { picked: Picked | null } | null;
+  /** ask: a price under the floor, for a manager. source: a part we do not carry. reply: to the contractor. */
+  dialog:
+    | { kind: "ask"; lineId: string; price?: number }
+    | { kind: "source"; lineId: string }
+    | { kind: "reply"; lineId?: never }
+    | null;
   /** The header fact whose words are lit in the document. */
   factId: FactId | null;
   /** Windows too narrow for both sides show one of them. */
   side: "document" | "order";
 }
 
-const CLEAR: Bench = { editing: null, dialog: null, factId: null, side: "order" };
+const CLEAR: Bench = { editing: null, adding: null, dialog: null, factId: null, side: "order" };
 
 export const useBench = create<Bench>(() => CLEAR);
 
@@ -31,20 +41,32 @@ export const clearBench = () => useBench.setState(CLEAR);
 
 export const editLine = (lineId: string, field: EditField = "qty") => {
   useDesk.getState().setActiveLine(lineId);
-  useBench.setState({ editing: { lineId, field }, factId: null, side: "order" });
+  useBench.setState({ editing: { lineId, field }, adding: null, factId: null, side: "order" });
 };
 export const closeEditor = () => useBench.setState({ editing: null });
+
+export const startLine = (picked: Picked | null = null) => {
+  useDesk.getState().setActiveLine(NEW_LINE);
+  useBench.setState({ adding: { picked }, editing: null, factId: null, side: "order" });
+};
+export const stopLine = () => {
+  useDesk.getState().setActiveLine(null);
+  useBench.setState({ adding: null });
+};
 
 /** price is what to ask for, when it is not the price the line has now. */
 export const askAbout = (lineId: string, price?: number) =>
   useBench.setState({ dialog: { kind: "ask", lineId, price } });
 export const findSource = (lineId: string) =>
   useBench.setState({ dialog: { kind: "source", lineId } });
+/** Opens one message to the contractor with everything that is still open. */
+export const writeBack = () => useBench.setState({ dialog: { kind: "reply" } });
+
 /** The button that opened it may be gone by now, so the keyboard goes back to the line itself. */
 export function closeDialog() {
-  const { dialog } = useBench.getState();
+  const lineId = useBench.getState().dialog?.lineId;
   useBench.setState({ dialog: null });
-  if (dialog) requestAnimationFrame(() => rowOf(dialog.lineId)?.focus({ preventScroll: true }));
+  if (lineId) requestAnimationFrame(() => rowOf(lineId)?.focus({ preventScroll: true }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -69,6 +91,36 @@ export const factMarksOf = (factId: FactId) => findAll(["data-fact-mark"], factI
 export function show(element: HTMLElement | null) {
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   element?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+}
+
+/** Longer than anything takes to unfold. */
+const UNFOLD_MS = 300;
+
+/** Goes along with something that is still growing, until all of it is in view. Returns the way to stop. */
+export function keepInView(element: HTMLElement): () => void {
+  const until = performance.now() + UNFOLD_MS;
+  let frame = 0;
+  const step = () => {
+    element.scrollIntoView({ block: "nearest" });
+    if (performance.now() < until) frame = requestAnimationFrame(step);
+  };
+  step();
+  return () => cancelAnimationFrame(frame);
+}
+
+/** Takes the keyboard to where a line is started. */
+export const focusAddLine = () =>
+  document.querySelector<HTMLElement>("[data-add-line]")?.focus({ preventScroll: true });
+
+/** Runs a change that takes a row away, and leaves the keyboard on the row beside it. */
+export function withoutRow(lineId: string, change: () => void) {
+  const row = rowOf(lineId);
+  const beside = row?.nextElementSibling ?? row?.previousElementSibling;
+  change();
+  requestAnimationFrame(() => {
+    if (beside instanceof HTMLElement && beside.isConnected) beside.focus({ preventScroll: true });
+    else focusAddLine();
+  });
 }
 
 /** Lights a line on both sides. focus moves the keyboard there as well. */

@@ -204,7 +204,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   const opens = (el: Element, frame: Element) => {
     const { textOverflow, maskImage, webkitLineClamp } = getComputedStyle(frame);
     const meant = textOverflow === "ellipsis" || maskImage !== "none" || webkitLineClamp !== "none";
-    return meant && (el.closest("a[href]") != null || el.closest("tr, li")?.querySelector("a[href]") != null);
+    return meant && (el.closest("a[href], [role=option]") != null || el.closest("tr, li")?.querySelector("a[href]") != null);
   };
   /** Whether the rest can be read some other way. A picture of a page, marked inert, has nothing to read. */
   const readable = (el: Element) => {
@@ -224,6 +224,10 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
       if ((wide || tall || lost) && !readable(el) && !opens(el, at)) {
         report("cut-off", `"${short(text, 90)}" does not fit, and there is no way to read the rest`);
       }
+      // However the rest can be read, five letters of a name tell nobody who it is.
+      if (wide && at.clientWidth < 90 && at.clientWidth < at.scrollWidth * 0.67 && !at.closest("[inert]")) {
+        report("squeezed", `"${short(text, 60)}" has ${at.clientWidth}px and needs ${at.scrollWidth}`);
+      }
       break;
     }
   }
@@ -236,6 +240,14 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     const { backgroundColor, backgroundImage } = getComputedStyle(el);
     return backgroundImage !== "none" || rgba(backgroundColor)[3] > 0.9;
   };
+  /** The block a word is set in. Words in one block have the space between them that was typed. */
+  const blockOf = (el: Element): Element => {
+    const parent = up(el);
+    return parent && getComputedStyle(el).display.startsWith("inline") ? blockOf(parent) : el;
+  };
+  /** How large something is drawn: a preview of a page can be half its size. */
+  const scaleOf = (el: Element) =>
+    el instanceof HTMLElement && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1;
   for (let i = 0; i < boxes.length; i++) {
     const a = boxes[i];
     for (let j = i + 1; j < boxes.length && boxes[j].rect.top < a.rect.bottom - 3; j++) {
@@ -245,6 +257,11 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
       const right = Math.min(a.rect.right, b.rect.right);
       const top = Math.max(a.rect.top, b.rect.top);
       const bottom = Math.min(a.rect.bottom, b.rect.bottom);
+      const space = (parseFloat(getComputedStyle(a.el).fontSize) * scaleOf(a.el)) / 4;
+      if (left - right < space && right - left < 3 && Math.abs(a.rect.bottom - b.rect.bottom) < 4 && blockOf(a.el) !== blockOf(b.el)) {
+        const [first, second] = a.rect.left < b.rect.left ? [a, b] : [b, a];
+        report("crowded", `"${short(first.text, 40)}" runs into "${short(second.text, 40)}"`);
+      }
       if (right - left < 3 || bottom - top < 4) continue;
       const stack = (a.el.getRootNode() as Document | ShadowRoot).elementsFromPoint((left + right) / 2, (top + bottom) / 2);
       const [first, second] = [stack.indexOf(a.el), stack.indexOf(b.el)].sort((x, y) => x - y);
@@ -284,6 +301,14 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     return el === at || el.contains(at) || (label != null && (label.contains(el) || label.htmlFor === el.id));
   };
 
+  /** How far a click still lands on the control, from its middle out to both sides. */
+  const reach = (el: HTMLElement, x: number, y: number, dx: number, dy: number) =>
+    [-1, 1].reduce((far, way) => {
+      let step = 0;
+      while (step < 40 && hits(el, x + way * dx * (step + 1), y + way * dy * (step + 1))) step++;
+      return far + step;
+    }, 1);
+
   /** A button is drawn over words that are not its own. */
   const drawn = (el: Element) => {
     const { borderTopWidth, borderTopColor, backgroundColor } = getComputedStyle(el);
@@ -308,7 +333,8 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
 
   for (const el of controls) {
     const box = el.getBoundingClientRect();
-    if (box.width < 1 || box.height < 1) continue;
+    // A slider can leave everything but its handle to what lies under it.
+    if (box.width < 1 || box.height < 1 || getComputedStyle(el).pointerEvents === "none") continue;
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     if (!inFrame(el, x, y)) continue;
@@ -319,8 +345,10 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     }
     if (touch && !inline(el)) {
       const { width, height } = target(el);
-      const wide = width >= 39.5 || (hits(el, x - 19, y) && hits(el, x + 19, y));
-      const tall = height >= 39.5 || (hits(el, x, y - 19) && hits(el, x, y + 19));
+      // A short word is as wide as it is. Its height is what a finger misses.
+      const word = el.matches("a, button") && squeeze(el.textContent) !== "" && !el.querySelector("svg");
+      const wide = Math.max(width, reach(el, x, y, 1, 0)) >= (word ? 24 : 39.5);
+      const tall = Math.max(height, reach(el, x, y, 0, 1)) >= 39.5;
       if (!wide || !tall) {
         report("tap-target", `${where(el)} is ${Math.round(box.width)} by ${Math.round(box.height)}px`);
       }
@@ -379,7 +407,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   /* ---------------------------------------------------------------- */
 
   const contractor = (el: Element) =>
-    el.closest("[data-line-mark], q, pre, blockquote") != null || /Source Serif|Courier/i.test(getComputedStyle(el).fontFamily.split(",")[0]);
+    el.closest("[data-line-mark], q, pre, blockquote") != null || /Source ?Serif|Courier/i.test(getComputedStyle(el).fontFamily.split(",")[0]);
   const RULED_OUT: [rule: string, pattern: RegExp][] = [
     ["broken-value", /\b(undefined|null|NaN|Infinity)\b|\[object|Invalid Date|\$-|-\$0\.00|\bn\/a%/],
     ["plural", /(^|[^\d.,/-])1 (lines|items|days|requests|quotes|fixes|hours|minutes|accounts|units|seconds|branches|prices|orders)\b/],

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ItemName } from "@/components/order/item-name";
-import { announce, Button, Checkbox, Dialog, Quoted } from "@/components/ui";
+import { announce, Button, Checkbox, Dialog } from "@/components/ui";
 import { money, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
 import { useMe } from "@/lib/store";
@@ -17,6 +17,7 @@ import {
   type RunQuestion,
 } from "./questions";
 import { acceptAll } from "./session";
+import { Words } from "./words";
 
 interface Pick {
   question: RunQuestion;
@@ -81,8 +82,10 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
                 label={
                   <span className="grid grid-cols-[2fr_3fr] gap-x-6 gap-y-1 max-sm:grid-cols-1">
                     <span className="min-w-0">
-                      <Quoted className="block truncate text-ink!">{wordsOf(question)}</Quoted>
-                      <span className="block truncate text-small text-ink-3">
+                      <Words title={wordsOf(question)} className="line-clamp-2 text-ink!">
+                        {wordsOf(question)}
+                      </Words>
+                      <span title={accountName({ doc: open.doc, open })} className="block truncate text-small text-ink-3">
                         {accountName({ doc: open.doc, open })}
                         {view ? `, line ${view.n}` : null}
                       </span>

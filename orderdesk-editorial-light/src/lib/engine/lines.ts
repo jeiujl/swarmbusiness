@@ -1,11 +1,13 @@
 import { NO_QUANTITY, readingsOf, type Reading } from "@/lib/engine/amounts";
+import { asksFor, countedBy, HINTED, TELLING } from "@/lib/engine/asking";
 import type { CatalogIndex } from "@/lib/engine/book-index";
+import { completed, underHeading } from "@/lib/engine/borrow";
 import type { Change, Changeable } from "@/lib/engine/changes";
 import type { Matcher } from "@/lib/engine/match";
-import { lentBy, lentByItem, Weigher, type Loan, type Piece } from "@/lib/engine/pieces";
+import { names, Weigher, without, type Piece } from "@/lib/engine/pieces";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { TextRow } from "@/lib/engine/rows";
-import { Grouper, type Group, type Range } from "@/lib/engine/segments";
+import { FIRM, Grouper, type Group, type Range } from "@/lib/engine/segments";
 import { StretchFinder, type Stretch } from "@/lib/engine/stretches";
 import { TableFinder, type Cell, type Table } from "@/lib/engine/tables";
 import type { Reader, Token } from "@/lib/engine/tokens";
@@ -20,14 +22,29 @@ export interface Draft extends Changeable {
   shared: Reading | null;
   /** Atoms of the remarks around it. */
   notes: Range[];
+  /** What to ask them, when they point at something that is not in the text. */
+  riddle: string | null;
 }
 
-export type Found = { draft: Draft } | { change: Change };
+export type Found =
+  | { draft: Draft }
+  | { change: Change }
+  /** Goods they speak of without a count: "they have hom120 at 4.55". `asks` when it would do as a line by itself. */
+  | { mention: Draft; asks: boolean }
+  /** A count of something named elsewhere: "need 12 of those", "and 12 rolls". */
+  | { count: Draft };
 
-/** Good enough to stand without help from its neighbours. */
-const CLEAR = 80;
-/** How much of our certainty is left after taking words from there. */
-const TRUST = { sentence: 0.95, heading: 0.97, same: 0.88, above: 0.88 };
+/** A price or a count that was said somewhere else on the page has no place in the line it is for. */
+export const elsewhere = (price: Price): Price => ({ ...price, used: [0, 0] });
+
+interface Weighed {
+  group: Group;
+  piece: Piece;
+}
+
+/** Two halves are one thing when the whole makes about as much sense as the first of them. */
+const AS_GOOD = 3;
+const SENSIBLE = 60;
 
 export class LineFinder {
   private readonly stretches: StretchFinder;
@@ -47,7 +64,7 @@ export class LineFinder {
     text: string,
     private readonly reader: Reader,
     index: CatalogIndex,
-    private readonly matcher: Matcher,
+    matcher: Matcher,
     private readonly claimed: (at: number) => boolean,
   ) {
     this.stretches = new StretchFinder(reader, index, claimed);
@@ -67,7 +84,25 @@ export class LineFinder {
     return this.found;
   }
 
-  private drafts = () => this.found.flatMap((one) => ("draft" in one ? [one.draft] : []));
+  private pieces = () => this.found.flatMap((one) => ("draft" in one ? [one.draft.piece] : []));
+
+  private draft = (piece: Piece, more: Partial<Draft> = {}): Draft => ({ piece, shared: null, notes: [], place: this.place, changed: null, riddle: null, ...more });
+
+  private lastDraft(): Draft | null {
+    const last = this.found.findLast((one) => "draft" in one);
+    return last && "draft" in last ? last.draft : null;
+  }
+
+  /** "Same as last time": a line that only somebody who was there can fill in. */
+  pointer([from, to]: Range, riddle: string): Draft {
+    return this.draft(this.weigher.pointer([from, to], NO_QUANTITY), { riddle });
+  }
+
+  /** What some tokens say, read as a heading. */
+  private about(tokens: Token[]): Piece | null {
+    const telling = tokens.filter(tells);
+    return telling.length > 0 ? this.weigher.weigh([[telling[0].at, telling[telling.length - 1].next]], null) : null;
+  }
 
   /* ---------------------------------------------------------------- */
   /* Lists and sentences                                               */
@@ -76,13 +111,14 @@ export class LineFinder {
   private loose(rows: TextRow[]) {
     const stretches = this.stretches.find(rows);
     let under = 0;
+    let mood: boolean | null = null;
     stretches.forEach((stretch, i) => {
       this.place++;
-      const groups = this.grouper.groups(stretch);
+      const groups = this.grouper.groups(stretch, stretch.opens ? null : mood);
+      mood = groups.at(-1)?.asked ?? null;
       if (stretch.opens && under > 0) this.heading = this.each = null;
       if (this.isHeading(stretch, groups, stretches[i + 1])) {
-        const about = groups.flatMap((group) => group.tokens).filter(tells);
-        this.heading = about.length > 0 ? this.weigher.weigh([[about[0].at, about[about.length - 1].next]], null) : null;
+        this.heading = this.about(groups.flatMap((group) => group.tokens));
         under = 0;
         return;
       }
@@ -98,8 +134,9 @@ export class LineFinder {
 
   /** A row that names what the rows below are about: "QO breakers:", "EMT FITTINGS". */
   private isHeading({ to, prose }: Stretch, groups: Group[], next: Stretch | undefined): boolean {
-    if (!next || groups.some((group) => group.counts || group.cue)) return false;
+    if (!next || groups.some((group) => group.counts > 0 || group.cue)) return false;
     if (this.reader.atoms[to - 1].text === ":") return true;
+    if (groups.some((group) => group.asked)) return false;
     const tokens = groups.flatMap((group) => group.tokens);
     if (prose || tokens.length > 5 || tokens.some((token) => token.kind === "part" || token.kind === "number") || !tokens.some(tells)) return false;
     const below = this.reader.tokens(next.from, next.to);
@@ -115,97 +152,85 @@ export class LineFinder {
 
   /** Reads the groups of one stretch and keeps those that ask for something. Answers how many. */
   private sentences(groups: Group[], prose: boolean): number {
-    let pieces = groups.map((group) => ({ group, piece: this.weigher.weigh(group.ranges, group.price, { prose }) }));
-    pieces = this.merged(pieces, prose);
+    const pieces = this.merged(groups.map((group) => ({ group, piece: this.weigher.weigh(group.ranges, group.price, { prose }) })), prose);
     pieces.forEach((one, i) => {
+      if (one.group.cue) return;
       const beside = [pieces[i - 1], pieces[i + 1]].filter((other) => other?.group.sentence === one.group.sentence).map((other) => other.piece);
-      one.piece = this.helped(one.piece, one.group, beside, prose);
+      one.piece = completed(one.piece, { colon: this.about(one.group.heading), heading: this.heading, beside, above: this.pieces() }, this.weigher, prose);
     });
 
     let kept = 0;
     for (const { group, piece } of pieces) {
       if (group.cue) {
-        const text = this.reader.raw.slice(this.reader.atoms[group.ranges[0][0]].start, this.reader.atoms[group.ranges[group.ranges.length - 1][1] - 1].end);
-        this.found.push({ change: { cue: group.cue, piece, back: /\b(?:that|it|those|actually|no|instead)\b/i.test(text) } });
+        this.found.push({ change: { cue: group.cue, piece, back: /\b(?:that|it|those|actually|no|instead)\b/i.test(this.written(group)) } });
         continue;
       }
-      if (!this.asksFor(piece, group, prose, pieces.length)) continue;
+      const asks = asksFor(piece, group, prose);
       const giver = pieces.find((other) => other.group.sentence === group.sentence && other.piece.reading.each && other.piece.reading.qty !== null);
       const shared = piece.reading.qty === null ? (giver?.piece.reading ?? this.each) : null;
-      this.add(piece, shared);
-      kept++;
+      const counted = countedBy(piece) >= HINTED || shared !== null;
+      if (group.price && !counted && !names(piece)) {
+        // "We paid 11.95 on the last wing" is about the line before it.
+        const last = this.lastDraft();
+        if (last && last.place >= this.place - 1) last.piece = { ...last.piece, price: last.piece.price ?? (last.place === this.place ? group.price : elsewhere(group.price)) };
+      } else if (!counted && prose && names(piece) && (group.price || (!asks && group.asked !== false && this.isClear(piece)))) {
+        this.found.push({ mention: this.draft(piece), asks });
+      } else if (asks) {
+        this.found.push({ draft: this.draft(piece, { shared }) });
+        kept++;
+      } else if (countedBy(piece) >= FIRM && !names(piece) && group.asked === true) {
+        this.found.push({ count: this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." }) });
+      }
     }
     return kept;
   }
 
-  private add(piece: Piece, shared: Reading | null = null, notes: Range[] = []) {
-    this.found.push({ draft: { piece, shared, notes, place: this.place, changed: null } });
+  /** Known for what it is without a count. */
+  private isClear({ answer, ask }: Piece): boolean {
+    return answer.match !== null && answer.match.confidence >= TELLING && (ask.parts.length > 0 || ask.hasNoun);
   }
 
-  /** "QO120, square d breaker" was cut in two, and reads better as one. */
-  private merged(pieces: { group: Group; piece: Piece }[], prose: boolean) {
-    const kept: { group: Group; piece: Piece }[] = [];
+  /** "2 of these": what follows the count stands for the item. */
+  private pointedAt({ ranges }: Group, { reading }: Piece): Piece {
+    const [rest] = without(ranges, reading.used).filter(([from]) => from >= (reading.used.at(-1)?.[1] ?? 0));
+    return this.weigher.pointer(rest ?? ranges[0], reading);
+  }
+
+  private written({ ranges }: Group): string {
+    const { atoms, raw } = this.reader;
+    return raw.slice(atoms[ranges[0][0]].start, atoms[ranges[ranges.length - 1][1] - 1].end);
+  }
+
+  /** "QO120, square d breaker" was cut in two, and reads better as one. So does "2 35/5 440 oval caps". */
+  private merged(pieces: Weighed[], prose: boolean): Weighed[] {
+    const kept: Weighed[] = [];
     for (const one of pieces) {
       const last = kept.at(-1);
-      const alone = one.group.counts || one.group.cue || one.group.tokens.some((token) => token.kind === "part");
-      if (last && !alone && !last.group.cue && last.group.sentence === one.group.sentence && last.piece.answer.match) {
-        const ranges = [...last.group.ranges, ...one.group.ranges];
-        const whole = this.weigher.weigh(ranges, last.group.price ?? one.group.price, { prose });
-        if (whole.answer.match && whole.answer.quality >= Math.max(60, last.piece.answer.quality - 3)) {
-          last.piece = whole;
-          last.group = { ...last.group, ranges, tokens: [...last.group.tokens, ...one.group.tokens] };
-          continue;
-        }
-      }
-      kept.push(one);
+      const whole = last && this.isLoose(last, one) ? this.joined(last, one, prose) : null;
+      if (whole) kept[kept.length - 1] = whole;
+      else kept.push(one);
     }
     return kept;
   }
 
-  /** Fills in what a line leaves out from the words around it. */
-  private helped(piece: Piece, group: Group, beside: Piece[], prose: boolean): Piece {
-    if (piece.ask.parts.length > 0 || piece.answer.quality >= CLEAR || group.cue || piece.ask.words.length === 0) return piece;
-    const loans: Loan[] = [];
-    const offer = (giver: Piece | null | undefined, from: string, trust: number) => {
-      if (!giver) return;
-      const tokens = giver.ask.parts.length > 0 ? lentByItem(giver, piece) : lentBy(giver, piece);
-      if (tokens.length > 0) loans.push({ tokens, from, trust });
-    };
-    if (group.heading.length > 0) {
-      const { heading } = group;
-      offer(this.weigher.weigh([[heading[0].at, heading[heading.length - 1].next]], null), "the words before the colon", TRUST.heading);
-    }
-    offer(this.heading, "the heading", TRUST.heading);
-    for (const other of beside) offer(other, "the same sentence", TRUST.sentence);
-    const earlier = this.drafts().map((draft) => draft.piece);
-    const nouns = new Set(piece.answer.match?.item.nouns ?? piece.answer.others[0]?.item.nouns ?? []);
-    offer(earlier.findLast((other) => other.answer.match && [...other.answer.match.item.nouns].some((noun) => nouns.has(noun))), "a line above", TRUST.same);
-    offer(earlier.at(-1), "the line above", TRUST.above);
-
-    let best = piece;
-    for (const loan of loans) {
-      const helped = this.weigher.weigh(group.ranges, group.price, { loan, prose });
-      const quality = (one: Piece) => one.answer.quality * (one.loan?.trust ?? 1);
-      if (helped.answer.match && quality(helped) > quality(best) + 8) best = helped;
-    }
-    return best;
+  /** Whether a piece may still belong to the one before it. */
+  private isLoose({ group: before, piece }: Weighed, { group }: Weighed): boolean {
+    if (before.cue || group.cue || !piece.answer.match) return false;
+    if (group.guessed) return before.counts >= FIRM;
+    const parts = group.tokens.filter((token) => token.kind === "part");
+    // "10 siemens 20a singles. q120": the number of what was just asked for.
+    if (parts.length > 0) return group.counts === 0 && group.tokens.length < 4 && !before.tokens.some((token) => token.kind === "part");
+    return group.counts < FIRM && before.sentence === group.sentence;
   }
 
-  /** Whether a piece really asks for goods, or only mentions them. */
-  private asksFor({ ask, answer, reading, tokens }: Piece, { asked, counts }: Group, prose: boolean, among: number): boolean {
-    const counted = reading.qty !== null && reading.prior >= 45;
-    const words = ask.words.filter(({ role }) => role !== "support");
-    if (words.length === 0) return false;
-    const known = words.some(({ role }) => role !== "unknown" && role !== "number" && role !== "feature");
-    if (asked === false) return false;
-    if (prose && asked === null && !counted) return false;
-    if (answer.match) return counted || ask.parts.length > 0 || known;
-    if (known) return counted || (!prose && ask.hasNoun);
-    // Something we have never heard of. It is a line when it is counted like one.
-    const spelled = tokens.some((token) => token.kind === "code" || (token.kind === "unknown" && token.value.length > 2));
-    if (!spelled) return false;
-    if (prose) return reading.qty !== null && reading.prior >= (among > 1 ? 45 : 60) && asked === true;
-    return counted || (counts && reading.qty !== null) || tokens.some((token) => token.kind === "code" && token.value.length > 3);
+  private joined({ group: before, piece }: Weighed, { group, piece: more }: Weighed, prose: boolean): Weighed | null {
+    const ranges = [...before.ranges, ...group.ranges];
+    const whole = this.weigher.weigh(ranges, before.price ?? group.price, { prose });
+    const { match, quality } = whole.answer;
+    if (!match || quality < Math.max(SENSIBLE, piece.answer.quality - AS_GOOD)) return null;
+    // "4 QO120 6 QO130": both halves are better off alone.
+    if (group.guessed && more.answer.quality > quality + AS_GOOD) return null;
+    return { piece: whole, group: { ...before, ranges, tokens: [...before.tokens, ...group.tokens], counts: Math.max(before.counts, group.counts) } };
   }
 
   /* ---------------------------------------------------------------- */
@@ -236,19 +261,13 @@ export class LineFinder {
       }
       if (!quantity && !words.some((token) => token.kind === "part" || token.kind === "code")) {
         // "ELECTRICAL" across the table is a heading.
-        const about = words.filter(tells);
-        this.heading = about.length > 0 ? this.weigher.weigh(ranges, null) : null;
+        this.heading = this.about(words);
         continue;
       }
-      const reading = quantity ?? NO_QUANTITY;
-      let piece = this.weigher.weigh(ranges, price, { reading });
-      if (this.heading && piece.ask.parts.length === 0 && piece.answer.quality < CLEAR) {
-        const tokens = lentBy(this.heading, piece);
-        const helped = this.weigher.weigh(ranges, price, { reading, loan: { tokens, from: "the heading", trust: TRUST.heading } });
-        if (helped.answer.quality > piece.answer.quality + 8) piece = helped;
-      }
-      this.add(piece, null, notes);
-      last = this.drafts().at(-1)!;
+      const inWords = price ? null : this.priceIn(ranges);
+      const piece = this.weigher.weigh(inWords ? without(ranges, [inWords.used]) : ranges, price ?? inWords, { reading: quantity ?? NO_QUANTITY });
+      last = this.draft(underHeading(piece, this.heading, this.weigher), { notes });
+      this.found.push({ draft: last });
     }
   }
 
@@ -262,6 +281,13 @@ export class LineFinder {
     if (!reading) return null;
     const unit = cells.filter(({ role }) => role === "unit").flatMap(({ from, to }) => this.reader.tokens(from, to)).find((token) => token.unit)?.unit;
     return { ...reading, prior: 100, unit: reading.unit ?? unit ?? null };
+  }
+
+  /** "Lamp LED T8. Target price $7.45 each" in one cell. */
+  private priceIn(ranges: Range[]): Price | null {
+    const { atoms } = this.reader;
+    const named = ranges.flatMap(([from, to]) => pricesIn(atoms, this.reader.tokens(from, to), from, to));
+    return named.find(({ used: [from, to] }) => to - from > 1) ?? null;
   }
 
   private priceOf(cells: Cell[]): Price | null {

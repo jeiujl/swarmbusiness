@@ -22,7 +22,7 @@ export function ReportList({
   className,
 }: {
   filters: ReportFilters;
-  current: ReportId;
+  current: ReportId | null;
   className?: string;
 }) {
   return (
@@ -54,16 +54,17 @@ export const ReportPicker = ({
   onPick,
   className,
 }: {
-  current: ReportId;
+  current: ReportId | null;
   onPick: (report: ReportId) => void;
   className?: string;
 }) => (
   <Select
     aria-label="Report"
-    value={current}
+    value={current ?? ""}
     onChange={(event) => onPick(event.target.value as ReportId)}
     className={className}
   >
+    {current ? null : <option value="" />}
     {REPORTS.map(({ id, title }) => (
       <option key={id} value={id}>
         {title}

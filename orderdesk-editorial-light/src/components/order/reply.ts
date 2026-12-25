@@ -1,0 +1,90 @@
+import { isAdded } from "@/lib/added-lines";
+import type { OpenOrder } from "@/lib/store";
+import type { Brand, SourceDoc } from "@/lib/types";
+import { candidatesOn } from "./actions";
+import { differences } from "./attributes";
+import { asWritten, questionsOn, type LineView } from "./line-view";
+
+/** First name of whoever wrote. A name that starts with an initial is used whole. */
+export function writerOf({ doc, result }: Pick<OpenOrder, "doc" | "result">): string | null {
+  const name = (doc.from?.name ?? result.header.contact)?.trim();
+  if (!name) return null;
+  const [first] = name.split(/\s+/);
+  return first.length === 1 || first.endsWith(".") ? name : first;
+}
+
+/** What a reply to the contractor is written from. */
+export interface ReplyFacts {
+  doc: Pick<SourceDoc, "origin" | "channel" | "title" | "text" | "attachment">;
+  /** Who gets it. Null when nobody signed. */
+  writer: string | null;
+  lines: LineView[];
+  /** Full name of whoever is signed in. */
+  me: string;
+  brand: Pick<Brand, "name" | "phone">;
+}
+
+const either = (choices: string[]) => `${choices.slice(0, -1).join(", ")} or ${choices.at(-1)}`;
+
+/** "is that 16x25x1, 20x20x1 or 24x24x2?" */
+function whichOne(view: LineView): string {
+  const items = candidatesOn(view).flatMap(({ skuId }) => view.ctx.book.sku(skuId) ?? []);
+  const apart = new Set(differences(items).map((ways) => ways.join(" ")));
+  apart.delete("");
+  const choices = apart.size > 1 ? [...apart] : items.map(({ brand, mpn }) => `${brand} ${mpn}`);
+  return choices.length > 1 ? `is that ${either(choices)}?` : `do you mean ${choices[0]}?`;
+}
+
+/** What a line leaves open that only the person who wrote it can say. Null when nothing does. */
+export function whatToAsk(view: LineView): string | null {
+  if (isAdded(view.read)) return null;
+  const open = new Set(questionsOn(view).map(({ kind }) => kind));
+  const questions = [
+    open.has("no-match") && "can you send the part number, or a photo of the label?",
+    open.has("match") && whichOne(view),
+    open.has("quantity") && "how many do you need?",
+  ].filter((question) => question !== false);
+  return questions.length > 0 ? `"${asWritten(view.read)}": ${questions.join(" And ")}` : null;
+}
+
+/** They point at something that is not there. Only a request we hold in full can tell. */
+function missing({ origin, text, attachment }: ReplyFacts["doc"]): string {
+  if (origin !== "rfq" || attachment) return "";
+  if (/\b(pics?|pictures?|photos?)\b/i.test(text)) return " You mention a picture, but none came with it.";
+  return /\battach(ed|ment)\b/i.test(text) ? " You mention an attachment, but none came with it." : "";
+}
+
+function questionsIn(asks: string[], total: number): string[] {
+  const all = total > 1 ? "all of it" : "it";
+  const clear = total - asks.length;
+  return [
+    asks.length === 1
+      ? `One question before I can price ${all}:`
+      : `${asks.length} questions before I can price ${all}:`,
+    "",
+    ...(asks.length === 1 ? asks : asks.map((ask, i) => `${i + 1}. ${ask}`)),
+    ...(clear > 0 ? ["", clear === 1 ? "The other line is clear." : `The other ${clear} lines are clear.`] : []),
+  ];
+}
+
+export const somethingToAsk = (lines: LineView[]): boolean =>
+  lines.length === 0 || lines.some((view) => whatToAsk(view) !== null);
+
+/** One message with every open question in it, or one that asks for a part when none was named. */
+export function writeReply({ doc, writer, lines, me, brand }: ReplyFacts): { subject: string; body: string } {
+  const asks = lines.flatMap((view) => whatToAsk(view) ?? []);
+  const questions =
+    asks.length > 0
+      ? questionsIn(asks, lines.length)
+      : [
+          `I could not find a part number or a description in your message.${missing(doc)}`,
+          "",
+          "Can you send me the part number, or a photo of the label on the old one? Then I can give you a price and tell you when you can have it.",
+        ];
+  const texted = doc.channel === "text";
+  const hello = writer ? `Hi ${writer},` : "Hello,";
+  const body = texted
+    ? [`${hello} this is ${me.split(" ")[0]} at ${brand.name.replace(/\.?$/, ".")}`, "", ...questions]
+    : [hello, "", ...questions, "", me, `${brand.name}, ${brand.phone}`];
+  return { subject: `Re: ${doc.title.replace(/^re:\s*/i, "")}`, body: body.join("\n") };
+}

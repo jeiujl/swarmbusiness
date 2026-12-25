@@ -99,9 +99,9 @@ export const LIGHTING: Sku[] = [
       }],
   ]),
   ...shelf(SATCO, [
-    ["LED-A19-9W-27K", "led lamp", "LAMP LED A19 9W 60W EQUAL 2700K E26 MEDIUM 120V", { volts: "120" }, 1.42, [264, 187, 143],
+    ["S11412", "led lamp", "LAMP LED A19 9W 60W EQUAL 2700K E26 MEDIUM 120V NON-DIM", { volts: "120" }, 1.42, [264, 187, 143],
       ["60 watt led bulb", "a19 led bulb", "regular led light bulb"]],
-    ["LED-BR30-8W-27K", "led lamp", "LAMP LED BR30 8W 65W EQUAL 2700K E26 MEDIUM 120V", { volts: "120" }, 2.65, [118, 94, 57],
+    ["S9620", "led lamp", "LAMP LED BR30 9.5W 65W EQUAL 2700K E26 MEDIUM 120V DIMMABLE", { volts: "120" }, 2.65, [118, 94, 57],
       ["br30 led bulb", "led flood bulb br30", "recessed can bulb"]],
   ]),
 ];

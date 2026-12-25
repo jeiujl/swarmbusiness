@@ -2,10 +2,9 @@
 
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, NotebookText, X } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { useLayoutEffect, type ReactNode, type Ref } from "react";
 import { Tooltip } from "@/components/ui";
 import type { Act, Board } from "@/lib/pitch-board";
-import { useStage } from "./director";
 
 /** A control the audience need not notice until the presenter reaches for it. */
 function Quiet({
@@ -36,7 +35,13 @@ function Quiet({
   );
 }
 
-/** With the notes out of sight, the one thing to notice, set like the caption of a film. */
+/** Shortens the app by the height of the caption. On a small screen the caption is simply the last thing in the column. */
+const ROOM = "lg:not-print:pb-16";
+
+/**
+ * With the notes out of sight, the one thing to notice, set under the app the way
+ * subtitles are set under a film. It has a strip of its own, so it covers nothing.
+ */
 export function Caption({
   board,
   act,
@@ -47,57 +52,63 @@ export function Caption({
   ref?: Ref<HTMLElement>;
 }) {
   const { steps, at, notice, status } = board;
-  const low = useStage((s) => s.low);
   const last = at === steps.length - 1;
+
+  useLayoutEffect(() => {
+    const app = document.getElementById("main")?.parentElement;
+    app?.classList.add(ROOM);
+    return () => app?.classList.remove(ROOM);
+  }, []);
+
   return (
     <section
       ref={ref}
       aria-label="Presenter"
       tabIndex={-1}
       className={clsx(
-        "pointer-events-none fixed inset-x-4 z-30 flex justify-center outline-none lg:left-60 print:hidden",
-        low ? "top-18 lg:top-6" : "bottom-6",
+        "flex shrink-0 items-center gap-4 bg-ink py-2 pr-3 pl-5 text-paper outline-none print:hidden",
+        "lg:fixed lg:inset-x-0 lg:bottom-0 lg:h-16 lg:pl-35",
       )}
     >
-      <div className="pointer-events-auto flex max-w-[640px] items-center gap-4 rounded-panel bg-ink py-2.5 pr-2.5 pl-5 text-paper shadow-pop">
+      <p className="min-w-0 flex-1 text-lead text-balance lg:text-center">
         {status === "away" ? (
           // What it would point at is on another page.
           <button
             type="button"
             onClick={() => act({ do: "again" })}
-            className="rounded-tag text-body text-paper/85 underline decoration-paper/40 underline-offset-4 hover:text-paper touch:min-h-10"
+            className="rounded-tag underline decoration-paper/40 underline-offset-4 hover:decoration-paper touch:min-h-10"
           >
             Take me back
           </button>
         ) : (
-          <p className="min-w-0 text-lead text-pretty">{notice}</p>
+          notice
         )}
-        <div className="flex shrink-0">
+      </p>
+      <div className="flex shrink-0">
+        <Quiet
+          label="Back"
+          keys="arrowleft"
+          icon={<ChevronLeft className="size-4" />}
+          disabled={at === 0}
+          onClick={() => act({ do: "back" })}
+        />
+        {last ? (
+          <Quiet key="end" label="End pitch" keys="escape" icon={<X className="size-4" />} onClick={() => act({ do: "end" })} />
+        ) : (
           <Quiet
-            label="Back"
-            keys="arrowleft"
-            icon={<ChevronLeft className="size-4" />}
-            disabled={at === 0}
-            onClick={() => act({ do: "back" })}
+            key="next"
+            label={`Next: ${steps[at + 1].title}`}
+            keys="arrowright"
+            icon={<ChevronRight className="size-4" />}
+            onClick={() => act({ do: "next" })}
           />
-          {last ? (
-            <Quiet key="end" label="End pitch" keys="escape" icon={<X className="size-4" />} onClick={() => act({ do: "end" })} />
-          ) : (
-            <Quiet
-              key="next"
-              label={`Next: ${steps[at + 1].title}`}
-              keys="arrowright"
-              icon={<ChevronRight className="size-4" />}
-              onClick={() => act({ do: "next" })}
-            />
-          )}
-          <Quiet
-            label="Show the notes"
-            keys="h"
-            icon={<NotebookText className="size-4" />}
-            onClick={() => act({ do: "notes", at: "open" })}
-          />
-        </div>
+        )}
+        <Quiet
+          label="Show the notes"
+          keys="h"
+          icon={<NotebookText className="size-4" />}
+          onClick={() => act({ do: "notes", at: "open" })}
+        />
       </div>
     </section>
   );

@@ -56,6 +56,7 @@ const BOOK = indexBook({
       stock: { RFD: 2, MSN: 0, DBQ: 0 },
       subs: [{ skuId: "TST-PLAIN1", grade: "direct", note: "Same frame." }],
     }),
+    item("ALONE1", 10, { stock: { RFD: 2, MSN: 0, DBQ: 0 } }),
   ],
 });
 
@@ -145,11 +146,29 @@ describe("prices under the floor", () => {
 });
 
 describe("stock and special orders", () => {
-  it("quotes a short item at its lead time when there is no stand-in on offer", () => {
+  it("takes the stand-in on offer when an item is short", () => {
     const id = put("6 SHORT1");
     expect(order(id).order.lines[0].issues[0]).toMatchObject({ code: "short-stock", severity: "stop" });
     const quote = desk().approveOrder(id)!;
-    expect(quote.lines[0].availability).toBe("2 now, 4 in 4 days");
+    expect(quote.lines[0]).toMatchObject({
+      mpn: "PLAIN1",
+      availability: "In stock, Rockford",
+      substitution: { kind: "stand-in", note: "In place of Test SHORT1. Same frame." },
+    });
+  });
+
+  it("quotes a short item at its lead time when nothing can stand in", () => {
+    const id = put("6 ALONE1");
+    expect(order(id).order.lines[0].issues[0]).toMatchObject({ code: "short-stock", severity: "stop" });
+    const quote = desk().approveOrder(id)!;
+    expect(quote.lines[0]).toMatchObject({ mpn: "ALONE1", availability: "2 now, 4 in 4 days" });
+  });
+
+  it("quotes the item they asked for when the rep says to ship it late", () => {
+    const id = put("6 SHORT1");
+    desk().decide(id, "L1", { acceptShort: true });
+    const quote = desk().approveOrder(id)!;
+    expect(quote.lines[0]).toMatchObject({ mpn: "SHORT1", availability: "2 now, 4 in 4 days" });
   });
 
   it("prices a sourced part by its category and never stops on stock", () => {
@@ -173,6 +192,57 @@ describe("stock and special orders", () => {
       availability: "Special order, 9 days",
       vendor: "Midwest Breaker Exchange",
     });
+  });
+});
+
+describe("lines added by hand", () => {
+  it("become a line like any other, where their words stand", () => {
+    const text = "2 PLAIN1\nand the usual twelve\n4 PLAIN1";
+    const id = put(text);
+    const start = text.indexOf("the usual");
+    const line = desk().addLine(id, { skuId: "TST-LOWPRICE", qty: 12, span: { start, end: start + 16 } })!;
+    const { order: o, work } = order(id);
+    expect(o.lines.map((l) => l.id)).toEqual(["L1", line, "L2"]);
+    expect(o.lines[1]).toMatchObject({ qty: 12, source: { text: "the usual twelve" }, unitPrice: 11 });
+    expect(o.lines[1].issues).toMatchObject([{ code: "below-floor" }]);
+    expect(work.touches).toBe(2); // the account, then this
+
+    const quote = desk().approveOrder(id)!;
+    expect(quote.lines[1]).toMatchObject({ mpn: "LOWPRICE", unitPrice: 13.52, asWritten: "the usual twelve" });
+  });
+
+  it("go to the end when they were asked for on the phone, and get a stand-in when short", () => {
+    const id = put("2 PLAIN1");
+    const line = desk().addLine(id, { skuId: "TST-SHORT1", qty: 6 })!;
+    const last = order(id).result.lines.at(-1)!;
+    expect(last).toMatchObject({ id: line, source: { text: "" }, substitute: { skuId: "TST-PLAIN1" } });
+    expect(last.match?.evidence).toEqual(["Added by Renee Kowalczyk"]);
+  });
+
+  it("keep numbers of their own, and leave no trace on the quote when taken off again", () => {
+    const id = put("2 PLAIN1");
+    const first = desk().addLine(id, { skuId: "TST-ALONE1", qty: 1 })!;
+    const second = desk().addLine(id, { skuId: "TST-PLAIN1", qty: 3 })!;
+    expect([first, second]).toEqual(["A1", "A2"]);
+    desk().decide(id, first, { removed: true });
+    const quote = desk().approveOrder(id)!;
+    expect(quote.lines.map(({ qty }) => qty)).toEqual([2, 3]);
+    expect(quote.notQuoted).toEqual([]);
+  });
+
+  it("cannot be put on an order that is filed", () => {
+    const id = put("2 PLAIN1");
+    desk().approveOrder(id);
+    expect(desk().addLine(id, { skuId: "TST-PLAIN1", qty: 1 })).toBeNull();
+  });
+
+  it("say so when an imported catalog no longer has the item", () => {
+    const id = put("2 PLAIN1");
+    const line = desk().addLine(id, { skuId: "TST-ALONE1", qty: 1 })!;
+    desk().setBook(indexBook({ version: "smaller", customers: [account], skus: [item("PLAIN1", 10)] }));
+    const { order: o, readiness } = order(id);
+    expect(o.lines.find((l) => l.id === line)?.issues).toMatchObject([{ code: "no-match", severity: "stop" }]);
+    expect(readiness.kind).toBe("ready"); // the rest can go out; this line stays off the quote
   });
 });
 

@@ -99,7 +99,8 @@ export function ErpColumns({
       <ol
         ref={list}
         onDragOver={(event) => dragged !== null && event.preventDefault()}
-        className="@max-[44rem]:mt-3 @max-[44rem]:border-t @max-[44rem]:border-line"
+        // The keyboard never lands under the preview above or the bar that offers to save.
+        className="@max-[44rem]:mt-3 @max-[44rem]:border-t @max-[44rem]:border-line [&_[data-control]]:scroll-mt-(--preview,0px) [&_[data-control]]:scroll-mb-28 max-sm:[&_[data-control]]:scroll-mb-36"
       >
         {columns.map((column, i) => (
           <ColumnRow

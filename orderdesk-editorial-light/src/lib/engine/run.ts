@@ -3,20 +3,22 @@ import { readAccount } from "@/lib/engine/account";
 import { flagDuplicates, lineOf } from "@/lib/engine/assemble";
 import { indexCatalog, type CatalogIndex } from "@/lib/engine/book-index";
 import { noSubsIn, readHeader, type HeaderRead } from "@/lib/engine/header";
-import { layOut } from "@/lib/engine/layout";
+import { noRequestIn } from "@/lib/engine/intent";
+import { layOut, type Section } from "@/lib/engine/layout";
 import { LineFinder, type Draft } from "@/lib/engine/lines";
 import { Matcher } from "@/lib/engine/match";
-import { readRequest } from "@/lib/engine/request";
+import { spanOfRows } from "@/lib/engine/messages";
+import { readRequest, type Request } from "@/lib/engine/request";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { skippedAtoms } from "@/lib/engine/skips";
 import { substituteFor } from "@/lib/engine/substitutes";
 import { atomize, plain } from "@/lib/engine/text";
 import { Reader } from "@/lib/engine/tokens";
 import { isCount, namesGoods, tells } from "@/lib/engine/traits";
-import { daysBetween, isoDay, plural } from "@/lib/format";
+import { daysBetween, plural } from "@/lib/format";
 import { checkPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
-import type { Book, Customer, EngineInput, EngineResult, Extracted, OrderHeader, OrderLine, StageId, StageReport } from "@/lib/types";
+import type { Book, Customer, EngineInput, EngineResult, Extracted, OrderHeader, OrderLine, Span, StageId, StageReport } from "@/lib/types";
 
 /** One request from text to order, step by step, each step timed. */
 
@@ -24,7 +26,7 @@ const HEADER_FIELDS = ["po", "job", "needBy", "rush", "shipTo"] as const;
 
 /** A row that asks for goods by itself, whatever stands around it. Used to tell a list from a signature. */
 function itemRow(row: TextRow, reader: Reader, index: CatalogIndex): boolean {
-  if (/@|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}/.test(row.text)) return false;
+  if (/[a-z0-9]@[a-z][a-z0-9-]{0,40}\.[a-z]|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}/.test(row.text)) return false;
   const tokens = reader.tokens(row.from, row.to);
   if (tokens.some((token) => token.kind === "part" && token.hits[0].sure > 90)) return true;
   const first = tokens.find((token) => tells(token) || isCount(token));
@@ -47,12 +49,14 @@ export function run(input: EngineInput, book: Book): EngineResult {
   const atoms = atomize(text);
   const reader = new Reader(raw, index, skippedAtoms(text, atoms), text, atoms);
   const rows = textRows(text, atoms);
-  const sections = layOut(raw, rows, (row) => itemRow(row, reader, index));
+  const sections = layOut(raw, rows, (row) => itemRow(row, reader, index), input.from?.name ?? null);
 
   const account = readAccount(input, sections, book.customers);
   const { customer } = account;
   const today = new Date(input.receivedAt);
-  const page = { raw, text, today };
+  const isPart = ({ start, end }: Span) =>
+    reader.tokens(firstAtom(atoms, start), firstAtom(atoms, end)).some((token) => token.kind === "part" && token.next - token.at > 1 && token.hits[0].sure > 90);
+  const page = { raw, text, today, isPart };
   const headers = new Map(sections.map((section) => [section, readHeader(page, section.request)]));
   const claimed = new Uint8Array(atoms.length);
   for (const { claims } of headers.values()) {
@@ -61,9 +65,10 @@ export function run(input: EngineInput, book: Book): EngineResult {
 
   const matcher = new Matcher(index, new Set(Object.keys(customer?.lastPaid ?? {})));
   const finder = new LineFinder(text, reader, index, matcher, (at) => claimed[at] === 1);
-  const { drafts, ignored, read } = readRequest(sections, finder, matcher);
+  const { drafts, ignored, read } = asksNothing(sections, customer !== null) ?? readRequest(sections, finder, matcher, reader);
 
-  const told = [...read.map((section) => headers.get(section)!), readSubject(input.subject ?? sections[0]?.subject, today)].filter((h) => h !== null);
+  const subject = read.length > 0 ? readSubject(input.subject ?? sections[0]?.subject, today) : null;
+  const told = [...read.map((section) => headers.get(section)!), subject].filter((h) => h !== null);
   const strict = restrictions(read.flatMap((section) => section.request), drafts, reader);
   const header: OrderHeader = {
     customerId: customer?.id ?? null,
@@ -87,6 +92,15 @@ export function run(input: EngineInput, book: Book): EngineResult {
   const checked = checkLines(lines, header, input, book, index, customer, marks);
   const ms = performance.now() - started;
   return { header, lines, ignored, stages: report(checked, lines, rows.length, marks), ms };
+}
+
+/** A sales message, or a customer who says there is nothing to order. Everything in it is set aside. */
+function asksNothing([top, ...older]: Section[], known: boolean): Request | null {
+  const reason = top && top.request.length > 0 ? noRequestIn([...top.request, ...top.signature].map((row) => row.text).join(" "), known) : null;
+  if (!reason) return null;
+  const rest = older.flatMap(({ header, body }) => [...header, ...body]);
+  const ignored = [...top.aside, { ...spanOfRows(top.request), reason }, ...(rest.length > 0 ? [{ ...spanOfRows(rest), reason: "Older message in the thread" }] : [])];
+  return { drafts: [], ignored: ignored.sort((a, b) => a.start - b.start), read: [] };
 }
 
 function firstAtom(atoms: { end: number }[], position: number): number {
@@ -210,4 +224,3 @@ export const nothingRead = (input: EngineInput): EngineResult => ({
   ms: 0,
 });
 
-export const todayOf = (input: EngineInput): string => isoDay(new Date(input.receivedAt));

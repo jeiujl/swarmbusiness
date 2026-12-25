@@ -2,7 +2,7 @@
 
 import { FileDown } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react";
-import { Button, EmptyState, LinkButton, Page, toast } from "@/components/ui";
+import { Button, EmptyState, LinkButton, Page, Skeleton, toast } from "@/components/ui";
 import {
   CATALOG_DEFAULTS,
   catalogColumns,
@@ -83,6 +83,39 @@ function NothingFound({ filters, hidden, change }: { filters: CatalogFilters; hi
   );
 }
 
+const ABOUT = "What we sell, what it costs us and what each kind of account pays.";
+
+const Actions = ({ onDownload }: { onDownload?: () => void }) => (
+  <>
+    <Button icon={<FileDown className="size-4" />} disabled={!onDownload} onClick={onDownload}>
+      Download CSV
+    </Button>
+    <LinkButton href="/catalog/import" variant="primary">
+      Import a price file
+    </LinkButton>
+  </>
+);
+
+/** What the server sends: the page at the size it will have. */
+export const CatalogLoading = () => (
+  <Page title="Catalog" description={ABOUT} actions={<Actions />}>
+    <div aria-hidden="true" className="@container">
+      <Skeleton className="h-10 w-full max-w-xl" />
+      <Skeleton className="mt-3 h-8 w-[56rem] max-w-full touch:h-10" />
+      <div className="mt-3 border-b border-line @min-[60rem]:pt-9">
+        {Array.from({ length: 12 }, (_, i) => (
+          <div key={i} className="flex h-13 items-center gap-8 border-t border-line px-3 @max-[60rem]:h-21">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-4 flex-1" />
+            <Skeleton className="h-4 w-20 max-md:hidden" />
+            <Skeleton className="h-4 w-20" />
+          </div>
+        ))}
+      </div>
+    </div>
+  </Page>
+);
+
 /** Every item we sell, with its price for a kind of account and its stock seen from a branch. */
 export function CatalogView() {
   const [filters, change] = useFilters(CATALOG_DEFAULTS);
@@ -142,20 +175,11 @@ export function CatalogView() {
       title="Catalog"
       description={
         <>
-          What we sell, what it costs us and what each kind of account pays.
+          {ABOUT}
           <PriceSource />
         </>
       }
-      actions={
-        <>
-          <Button icon={<FileDown className="size-4" />} disabled={rows.length === 0} onClick={() => downloadView(rows, lens)}>
-            Download CSV
-          </Button>
-          <LinkButton href="/catalog/import" variant="primary">
-            Import a price file
-          </LinkButton>
-        </>
-      }
+      actions={<Actions onDownload={rows.length > 0 ? () => downloadView(rows, lens) : undefined} />}
     >
       <div className="@container">
         <Toolbar rows={found} shown={rows.length} all={all.length} filters={filters} lens={lens} change={change} />

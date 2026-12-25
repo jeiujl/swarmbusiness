@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BREAKER, HARLAN, MANAGER, REP, WIRE } from "./support/book";
+import { BREAKER, CAPACITOR, HARLAN, MANAGER, REP, SCARCE_CAPACITOR, WIRE } from "./support/book";
 import {
   expectProblem,
   handIn,
@@ -220,6 +220,36 @@ describe("from a request to a released quote", () => {
 });
 
 describe("working on an order", () => {
+  it("accepts what is recommended: the substitute for an item that is out, and the floor for a price under it", async () => {
+    const order = await handIn(api, "3 97F9895\n12 QO120");
+    expect(order.lines[0]).toMatchObject({ sku: { id: SCARCE_CAPACITOR.id }, ready: false });
+    await api.patch(`/orders/${order.id}/lines/L2`, { price: 7 });
+
+    const swapped = await api.post<OrderBody>(`/orders/${order.id}/lines/L1/accept`);
+    expect(swapped.body.lines[0]).toMatchObject({ sku: { id: CAPACITOR.id }, ready: true, approved: true });
+    expect(swapped.body.lines[0].substituted).not.toBeNull();
+    const held = await api.post<OrderBody>(`/orders/${order.id}/lines/L2/accept`);
+    expect(held.body.lines[1]).toMatchObject({ ready: true, approved: true });
+    expect(held.body.lines[1].unitPrice).toBeGreaterThanOrEqual(held.body.lines[1].price!.floorPrice);
+    expect(held.body.readiness).toEqual({ kind: "ready" });
+
+    // Once more changes nothing.
+    const again = await api.post<OrderBody>(`/orders/${order.id}/lines/L2/accept`);
+    expect(again.body.lines).toEqual(held.body.lines);
+  });
+
+  it("does not pretend to accept a line that matches nothing, and lists it on the quote as not quoted", async () => {
+    const order = await handIn(api, "12 QO120\n5 ZZT-99913-Q");
+    expect(order.lines[1]).toMatchObject({ sku: null, ready: false });
+    expect(order.readiness).toEqual({ kind: "ready" });
+    const refused = expectProblem(await api.post(`/orders/${order.id}/lines/L2/accept`), 422, "validation-failed");
+    expect(refused.errors).toEqual([{ path: "lineId", message: "Pick an item for the line first" }]);
+
+    const filed = await api.post<QuoteBody>(`/orders/${order.id}/approve`);
+    expect(filed.body.quote.lines.map((line) => line.skuId)).toEqual([BREAKER.id]);
+    expect(filed.body.quote.notQuoted).toEqual([{ text: "5 ZZT-99913-Q", reason: expect.any(String) }]);
+  });
+
   it("goes back to the recommended price when nobody allowed a lower one", async () => {
     const order = await handIn(api, "3 QO120");
     await api.patch(`/orders/${order.id}/lines/L1`, { price: 5 });

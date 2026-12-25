@@ -63,6 +63,7 @@ interface Mark extends Span {
 
 const overlaps = (a: Span, b: Span) => a.start < b.end && a.end > b.start;
 const covers = (mark: Span, at: number) => mark.start <= at && at < mark.end;
+const size = ({ start, end }: Span) => end - start;
 
 function marksOf(result: EngineResult | null): Mark[] {
   if (!result) return [];
@@ -96,7 +97,8 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
   for (let i = 0; i < cuts.length - 1; i++) {
     const start = cuts[i];
     const here = near.filter((mark) => covers(mark, start));
-    const lineId = here.find((mark) => mark.lineId)?.lineId ?? null;
+    // Words added by hand can stand inside a longer line. They are the closer fit.
+    const lineId = here.filter((mark) => mark.lineId).sort((a, b) => size(a) - size(b))[0]?.lineId ?? null;
     const piece: Piece = {
       start,
       text: text.slice(start, cuts[i + 1]),

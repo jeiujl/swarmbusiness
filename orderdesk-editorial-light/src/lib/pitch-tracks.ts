@@ -9,10 +9,11 @@ import { investorSteps } from "@/lib/pitch-investor";
 export const stepsFor = (track: TrackId, cast: Cast): Step[] =>
   track === "cold" ? coldSteps(cast) : investorSteps(cast);
 
-/** What the presenter should know is missing, because the desk has nothing to show for it. */
-export function leftOut(track: TrackId, { price, swap, scan, final, asks }: Cast): string[] {
+/** What the presenter should know is missing, because the desk has nothing to show for it. todo is what the inbox has left. */
+export function leftOut(track: TrackId, { price, swap, scan, final, asks }: Cast, todo: number): string[] {
   const cold = track === "cold";
   return [
+    ...(todo > 0 ? [] : ["A full inbox: every request on that list is done. “Reset the demo” brings them back."]),
     ...(price ? [] : ["A price stopped at the floor: no sample asks for one today."]),
     ...(cold && !swap ? ["A substitute: no sample needs a part you are short of today."] : []),
     ...(!cold && !scan ? ["The scanned request: there is none among the samples."] : []),

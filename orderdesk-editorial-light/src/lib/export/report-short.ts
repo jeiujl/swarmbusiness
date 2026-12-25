@@ -223,7 +223,13 @@ export function shortAndSubstituted(scope: Scope): Pick<Report, "lead" | "figure
       lines.length === 0
         ? { title: "Nothing was quoted", body: "There are no quotes from these days with these filters, so nothing could run short." }
         : wanting.length === 0
-          ? { title: "Everything went out as asked", body: `All ${plural(lines.length, "line")} from these days were in stock at one of the branches.` }
+          ? {
+              title: "Everything went out as asked",
+              body:
+                lines.length === 1
+                  ? "The one line from these days was in stock at one of the branches."
+                  : `All ${count(lines.length)} lines from these days were in stock at one of the branches.`,
+            }
           : null,
     lead: [
       `${count(full.length)} of ${plural(lines.length, "line")} went out as asked.`,

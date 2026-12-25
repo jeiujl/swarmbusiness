@@ -1,8 +1,9 @@
+import { wantKey } from "@/lib/export/asked-for";
 import { sumMoney } from "@/lib/export/ledger";
 import { lostBecause } from "@/lib/export/lost";
-import { listed, said } from "@/lib/export/report-model";
+import { listed, NAMED, quoteList, sentence } from "@/lib/export/report-model";
 import { stopsOn } from "@/lib/export/report-margin";
-import { wantKey, wantsIn } from "@/lib/export/report-not-carried";
+import { wantsIn } from "@/lib/export/report-not-carried";
 import { grouped, type Scope } from "@/lib/export/report-records";
 import { fillings } from "@/lib/export/report-short";
 import { count, daysBetween, longDate, money, plural } from "@/lib/format";
@@ -14,9 +15,6 @@ import type { Quote } from "@/lib/types";
 /** With no answer for this long, or this close to its last day, a quote is worth a question. */
 const QUIET_DAYS = 5;
 const CLOSING_DAYS = 7;
-/** More than this and nobody remembers them in the truck. */
-const MOST = 6;
-
 const shortDay = (moment: string, now: Date) =>
   longDate(moment).replace(new RegExp(`, ${now.getFullYear()}$`), "");
 
@@ -39,7 +37,8 @@ function waiting(open: Quote[], now: Date): string[] {
 function notSent(open: Quote[], now: Date): string[] {
   const ids = open.filter((quote) => quoteStatus(quote, now) === "open").map(({ id }) => id);
   if (ids.length === 0) return [];
-  return [`${listed(ids)} ${ids.length === 1 ? "is" : "are"} approved but ${ids.length === 1 ? "has" : "have"} not been sent.`];
+  const one = ids.length === 1;
+  return [`${ids.length > NAMED + 1 ? quoteList(ids).text : listed(ids)} ${one ? "is" : "are"} approved but ${one ? "has" : "have"} not been sent.`];
 }
 
 const lost = (quotes: Quote[], now: Date): string[] =>
@@ -49,11 +48,11 @@ const lost = (quotes: Quote[], now: Date): string[] =>
     .slice(0, 2)
     .map((quote) => {
       const { reason, words } = lostBecause(quote.events.findLast(({ kind }) => kind === "lost")?.note);
-      return `We lost ${named(quote)}. ${words ? said(words).text : `${reason}.`}`;
+      return `We lost ${named(quote)}. ${sentence(words || reason)}`;
     });
 
-function missing(scope: Scope): string[] {
-  const [most] = grouped(wantsIn(scope).filter(({ special }) => !special), ({ text }) => wantKey(text)).sort(
+function missing(quotes: Quote[]): string[] {
+  const [most] = grouped(wantsIn(quotes).filter(({ special }) => !special), ({ text }) => wantKey(text)).sort(
     ([, a], [, b]) => b.length - a.length || b[0].at.localeCompare(a[0].at),
   );
   if (!most) return [];
@@ -92,15 +91,15 @@ function floors(quotes: Quote[]): string[] {
   ];
 }
 
-/** For the desk's own copy only: it names lost reasons and floors. */
+/** In the order they matter. For the desk's own copy only: it names lost reasons and floors. */
 export function toBringUp(scope: Scope, open: Quote[]): string[] {
   const { quotes, now } = scope;
   return [
     ...waiting(open, now),
     ...notSent(open, now),
     ...lost(quotes, now),
-    ...missing(scope),
+    ...missing(quotes),
     ...ranShort(quotes),
     ...floors(quotes),
-  ].slice(0, MOST);
+  ];
 }

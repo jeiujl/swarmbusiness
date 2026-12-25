@@ -1,7 +1,7 @@
 "use client";
 
 import { Ellipsis } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button, Dialog, Field, Menu, Notice, Page, Skeleton, TextInput, toast } from "@/components/ui";
 import { download } from "@/lib/download";
 import { ERP_CAVEAT, ERP_LAYOUTS, erpFile, erpRows, type ErpLayout } from "@/lib/export/erp";
@@ -10,7 +10,7 @@ import { useErpLayouts } from "@/lib/export/layouts";
 import { useFilters, useHydrated } from "@/lib/hooks";
 import { useQuotes } from "@/lib/store";
 import { ErpColumns } from "./erp-columns";
-import { ErpPreview } from "./erp-preview";
+import { BELOW_PREVIEW, ErpPreview } from "./erp-preview";
 import { FormatSettings, LayoutList } from "./erp-settings";
 
 const ADDRESS = { layout: "", quote: "" };
@@ -19,13 +19,26 @@ const ADDRESS = { layout: "", quote: "" };
 const newId = (saved: ErpLayout[]) =>
   `own-${Math.max(0, ...saved.map(({ id }) => Number(id.replace("own-", "")) || 0)) + 1}`;
 
+const Frame = ({ children }: { children: ReactNode }) => (
+  <Page title="ERP file" description={`Match the columns of the file to the ones your import expects. ${ERP_CAVEAT}`}>
+    {children}
+  </Page>
+);
+
+export const ErpFileLoading = () => (
+  <Frame>
+    <Skeleton className="h-96 w-full" />
+  </Frame>
+);
+
 /** Where the columns of the ERP file are matched to the ones an import expects. */
 export function ErpFileView() {
-  const hydrated = useHydrated();
+  // Own layouts are kept in this browser, so the server cannot know which one to show.
+  if (!useHydrated()) return <ErpFileLoading />;
   return (
-    <Page title="ERP file" description={`Match the columns of the file to the ones your import expects. ${ERP_CAVEAT}`}>
-      {hydrated ? <LayoutEditor /> : <Skeleton className="h-96 w-full" />}
-    </Page>
+    <Frame>
+      <LayoutEditor />
+    </Frame>
   );
 }
 
@@ -96,7 +109,7 @@ function LayoutEditor() {
           />
           <FormatSettings layout={layout} quote={quote} onChange={edit} />
         </aside>
-        <div className="flex min-w-0 flex-col gap-9">
+        <div className={`flex min-w-0 flex-col gap-9 ${BELOW_PREVIEW}`}>
           <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
             <div className="max-w-[60ch] min-w-0">
               <h2 className="text-heading font-semibold wrap-anywhere">{layout.label}</h2>

@@ -25,18 +25,21 @@ export interface DeskMeasure {
   /** Fraction of the selling price. */
   marginPct: number;
   won: number;
+  /** What the won ones came to, before tax and freight. */
+  wonSales: number;
   lost: number;
-  /** Margin added on lines whose price would otherwise have gone out under the floor. */
+  /**
+   * Margin added on lines whose price would otherwise have gone out under the
+   * floor. A price the customer named goes up to the floor, one that was only out
+   * of date goes up to today's.
+   */
   held: Held & {
     /** Against a price the customer named. */
     requested: Held;
     /** Against what the account paid last time. */
     lastPaid: Held;
-    /** The part on quotes that have been won. The rest is not money yet. */
-    onWon: number;
-    /** What those lines were quoted at, and value as a fraction of it. */
-    sales: number;
-    pct: number;
+    /** The part on quotes that have been won, and what those lines sold for. The rest is not money yet. */
+    onWon: Held & { sales: number };
   };
   /** Lines let out under the floor by a manager, and what that gave up. */
   exceptions: Held;
@@ -77,8 +80,8 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
   const held = lines.filter((line) => line.recovered > 0);
   const from = (basis: QuoteLine["recoveredFrom"]) =>
     tally(held.filter((line) => line.recoveredFrom === basis), (line) => line.recovered);
-  const heldValue = sum(held.map((line) => line.recovered));
-  const heldSales = sum(held.map((line) => line.extended));
+  const won = quotes.filter(isWon);
+  const heldOnWon = won.flatMap((quote) => quote.lines).filter((line) => line.recovered > 0);
 
   return {
     quotes: quotes.length,
@@ -91,16 +94,17 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
     valueAverage: average(values),
     sales: sum(values),
     marginPct: marginPct(sum(values), sum(quotes.map((quote) => quote.totals.cost))),
-    won: quotes.filter(isWon).length,
+    won: won.length,
+    wonSales: sum(won.map((quote) => quote.totals.subtotal)),
     lost: quotes.filter((quote) => outcome(quote) === "lost").length,
     held: {
-      lines: held.length,
-      value: heldValue,
+      ...tally(held, (line) => line.recovered),
       requested: from("requested"),
       lastPaid: from("last-paid"),
-      onWon: sum(quotes.filter(isWon).map((quote) => quote.totals.recovered)),
-      sales: heldSales,
-      pct: heldValue / (heldSales || 1),
+      onWon: {
+        ...tally(heldOnWon, (line) => line.recovered),
+        sales: sum(heldOnWon.map((line) => line.extended)),
+      },
     },
     exceptions: tally(lines.filter((line) => line.exception), givenUp),
     standIns: tally(

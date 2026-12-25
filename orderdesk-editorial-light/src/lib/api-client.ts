@@ -59,10 +59,10 @@ const STORED_AS = "orderdesk-api-key";
 interface ServerLink {
   key: string | null;
   checking: boolean;
-  /** What the server last said about itself, and about the key. */
+  /** What the server last said about itself, and about the key when it took it. */
   status: ServerStatus | null;
-  /** Why there is no status, or why the key was turned down. */
-  problem: string | null;
+  /** Why the key was turned down, or why there is no status at all. */
+  problem: ApiError | null;
 }
 
 /** For the Connections page. Other screens ask useApiStatus. */
@@ -75,22 +75,31 @@ export const useServerLink = create<ServerLink>(() => ({
 
 const { getState, setState } = useServerLink;
 
+/** The status, and what was wrong with the key or the server. */
+async function askStatus(key: string | null): Promise<Pick<ServerLink, "status" | "problem">> {
+  try {
+    return { status: await call<ServerStatus>("/status", { key }), problem: null };
+  } catch (error) {
+    const problem = error instanceof ApiError ? error : new ApiError(SILENT);
+    // A key that is turned down says nothing about the server. Ask again as a stranger.
+    const status = key && problem.status === 401 ? (await askStatus(null)).status : null;
+    return { status, problem };
+  }
+}
+
 let latest = 0;
 
 /** Asks the server what it can do, with the key when there is one. */
 export async function checkServer(): Promise<void> {
   const turn = (latest += 1);
   setState({ checking: true });
-  const { key } = getState();
-  try {
-    const status = await call<ServerStatus>("/status", { key });
-    if (turn === latest) setState({ checking: false, status, problem: null });
-  } catch (error) {
-    if (turn !== latest) return;
-    const problem = error instanceof ApiError ? error.message : SILENT;
-    setState({ checking: false, status: null, problem });
-  }
+  const found = await askStatus(getState().key);
+  if (turn === latest) setState({ checking: false, ...found });
 }
+
+/** Until the server has looked at the new key, all that is still known is the server itself. */
+const changeKey = (key: string | null) =>
+  setState(({ status }) => ({ key, status: status && { ...status, access: null }, problem: null }));
 
 export async function saveKey(key: string): Promise<void> {
   const wanted = key.trim() || null;
@@ -100,11 +109,17 @@ export async function saveKey(key: string): Promise<void> {
   } catch {
     // Private windows can refuse to store. The key then lasts until the page is closed.
   }
-  setState({ key: wanted, status: null, problem: null });
+  changeKey(wanted);
   await checkServer();
 }
 
 export const forgetKey = (): Promise<void> => saveKey("");
+
+/** Gets a key to a fresh copy of the demo and saves it. Only while the server has no database. */
+export async function openSandbox(): Promise<void> {
+  const { key } = await call<{ key: string }>("/sandbox/key", { method: "POST" });
+  await saveKey(key);
+}
 
 const readKey = (): string | null => {
   try {
@@ -124,7 +139,7 @@ export function wakeServerLink(): void {
   if (getState().key) void checkServer();
   window.addEventListener("storage", (event) => {
     if (event.key !== STORED_AS && event.key !== null) return;
-    setState({ key: readKey(), status: null, problem: null });
+    changeKey(readKey());
     void checkServer();
   });
 }
@@ -150,6 +165,8 @@ export function useApiStatus(): ApiStatus {
 /* ------------------------------------------------------------------ */
 
 interface Call {
+  /** POST when there is something to send, GET when there is not. */
+  method?: string;
   key?: string | null;
   json?: unknown;
   form?: FormData;
@@ -157,12 +174,15 @@ interface Call {
   timeoutMs?: number;
 }
 
-async function call<T>(path: string, { key, json, form, headers, timeoutMs = 45_000 }: Call = {}): Promise<T> {
+async function call<T>(
+  path: string,
+  { method, key, json, form, headers, timeoutMs = 45_000 }: Call = {},
+): Promise<T> {
   const sends = json !== undefined || form !== undefined;
   let response: Response;
   try {
     response = await fetch(`/api/v1${path}`, {
-      method: sends ? "POST" : "GET",
+      method: method ?? (sends ? "POST" : "GET"),
       headers: {
         ...(key ? { Authorization: `Bearer ${key}` } : {}),
         ...(json === undefined ? {} : { "Content-Type": "application/json" }),
@@ -201,7 +221,7 @@ async function send<T>(path: string, options: Omit<Call, "key">): Promise<T> {
 }
 
 /** Unlike crypto.randomUUID, this also works on a server in the office without https. */
-const newRepeatKey = (): string =>
+export const newRepeatKey = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** One key per message until it is out, so that trying again never sends it twice. */

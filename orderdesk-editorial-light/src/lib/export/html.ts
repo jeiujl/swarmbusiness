@@ -50,14 +50,20 @@ ${body}
 </html>
 `;
 
-const BREAK = html`<wbr>`;
+/** No part number is longer than this. */
+export const LONGEST_WORD = 24;
 
-/** Lets a run of letters that nobody expects break, so it cannot push a table off the page. */
-export const breakable = (text: string): Markup =>
-  html`${text
-    .split(/(\S{24})(?=\S)/)
-    .filter(Boolean)
-    .map((piece, i) => html`${i > 0 && BREAK}${piece}`)}`;
+/** The pieces of a word that may stand on lines of their own: one, unless nobody would call it a word. */
+export const piecesOf = (word: string): string[] => word.match(new RegExp(`.{1,${LONGEST_WORD}}`, "gsu")) ?? [];
+
+function keptWhole(word: string): Part {
+  const pieces = piecesOf(word);
+  if (pieces.length > 1) return pieces.map((piece, i) => html`${i > 0 && html`<wbr>`}${piece}`);
+  return word.includes("-") ? html`<span class="whole">${word}</span>` : word;
+}
+
+/** Keeps "THHN-12-BLK" on one line, and lets a run of letters nobody expects break, so it cannot push a table off the page. */
+export const breakable = (text: string): Markup => html`${text.split(/(\s+)/).map(keptWhole)}`;
 
 /** Text whose lines are already worked out. Each break has a class, so a narrow page can undo it. */
 export function brokenLines(source: string, lines: string[]): Markup {

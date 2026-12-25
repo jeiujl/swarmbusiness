@@ -56,8 +56,8 @@ export interface Prep {
   leftOut: string[];
   /** Where an earlier show was left. */
   goOn: { id: string; title: string; clock: Clock } | null;
-  /** Something is filled in or changed in the calculator, perhaps for somebody else. */
-  used: boolean;
+  /** Whose numbers were in the calculator already, empty when they had no name. null: nobody's. */
+  leftover: string | null;
 }
 
 export interface Board {
@@ -130,7 +130,7 @@ export interface Stand {
   worked: (docId: string) => boolean;
   /** Where an earlier show was left, with its clock. */
   left: { stepId: string; clock: Clock } | null;
-  used: boolean;
+  leftover: string | null;
 }
 
 export function boardOf(stand: Stand): Board {
@@ -174,10 +174,10 @@ export function boardOf(stand: Stand): Board {
     link: stand.link,
     prep: {
       props: propsOf(steps).map(({ docId: id, title }) => ({ title, worked: worked(id) })),
-      leftOut: leftOut(track, cast),
+      leftOut: leftOut(track, cast, live.todo),
       // Stopping at the first step leaves nothing to go on with.
       goOn: left && leftAt && leftAt !== steps[0] ? { id: leftAt.id, title: leftAt.title, clock: left.clock } : null,
-      used: stand.used,
+      leftover: stand.leftover,
     },
   };
 }

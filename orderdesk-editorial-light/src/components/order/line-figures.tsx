@@ -3,7 +3,7 @@ import { Ban, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
-import { money, percent } from "@/lib/format";
+import { count, money, percent } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import type { WorkingLine } from "@/lib/types";
 
@@ -27,7 +27,7 @@ export function StockFigure({ line }: { line: WorkingLine }) {
   if (!sku || !stock) return null;
   if (sourced) return <span className="text-ink-2">Special order</span>;
   const label = stockLabel(stock);
-  const byBranch = BRANCHES.map(({ id, city }) => `${city} ${sku.stock[id]}`).join(", ");
+  const byBranch = BRANCHES.map(({ id, city }) => `${city} ${count(sku.stock[id])}`).join(", ");
   return (
     <Tooltip text={byBranch}>
       <span className="inline-block">

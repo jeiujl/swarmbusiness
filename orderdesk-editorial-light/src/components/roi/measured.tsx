@@ -54,6 +54,16 @@ function JustApproved({ quotes }: { quotes: Quote[] }) {
   );
 }
 
+/** The report with the lines behind a figure, over the same quotes as this section. */
+const Behind = ({ report, children }: { report: "margin" | "short"; children: string }) => (
+  <Link
+    href={`/reports?report=${report}&period=all`}
+    className="inline-block font-medium text-carbon touch:-my-2 touch:py-2 hover:underline"
+  >
+    {children}
+  </Link>
+);
+
 function Figures({ desk, roi }: { desk: DeskMeasure; roi: Pick<Roi, "hoursToday" | "inputs"> }) {
   const { held, exceptions, standIns } = desk;
   const byHand = roi.inputs.linesPerRequest * roi.inputs.minutesPerLine;
@@ -85,10 +95,15 @@ function Figures({ desk, roi }: { desk: DeskMeasure; roi: Pick<Roi, "hoursToday"
         The average. Half took under {duration(desk.secondsMiddle)}. By hand, on your numbers, it is{" "}
         {span(byHand)}.
       </FigureRow>
-      <FigureRow label="Margin held at your floor" value={moneyWhole(held.value)}>
-        {held.lines === 0
-          ? "No line came in under the floor."
-          : `${moneyWhole(held.requested.value)} against a price the customer named, ${moneyWhole(held.lastPaid.value)} against what they paid last time. Only the ${moneyWhole(held.onWon)} on quotes you have won is money so far.`}
+      <FigureRow label="Margin held" value={moneyWhole(held.value)}>
+        {held.lines === 0 ? (
+          "No line came in under the floor."
+        ) : (
+          <>
+            {`${moneyWhole(held.requested.value)} against a price the customer named, ${moneyWhole(held.lastPaid.value)} against what they paid last time. Only the ${moneyWhole(held.onWon.value)} on quotes you have won is money so far. `}
+            <Behind report="margin">See every line</Behind>
+          </>
+        )}
       </FigureRow>
       <FigureRow label="Let through under the floor" value={plural(exceptions.lines, "line")}>
         {exceptions.lines === 0
@@ -96,9 +111,14 @@ function Figures({ desk, roi }: { desk: DeskMeasure; roi: Pick<Roi, "hoursToday"
           : `Each approved by a manager, with a reason${exceptions.value >= 1 ? `. Together they gave up ${moneyWhole(exceptions.value)}` : ""}.`}
       </FigureRow>
       <FigureRow label="Short items replaced from stock" value={plural(standIns.lines, "line")}>
-        {standIns.lines === 0
-          ? "Nothing asked for has been short."
-          : `${moneyWhole(standIns.value)} that stayed on the quote. Not counted in the year above.`}
+        {standIns.lines === 0 ? (
+          "Nothing asked for has been short."
+        ) : (
+          <>
+            {`${moneyWhole(standIns.value)} that stayed on the quote. Not counted in the year above. `}
+            <Behind report="short">See which</Behind>
+          </>
+        )}
       </FigureRow>
     </dl>
   );

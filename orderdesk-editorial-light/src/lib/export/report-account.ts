@@ -11,6 +11,7 @@ import {
   table,
   waited,
   words,
+  type Cell,
   type Figure,
   type Report,
   type Section,
@@ -46,8 +47,25 @@ export function accountShown(records: Records, filters: ReportFilters, now: Date
   return id ? { id, name: names.get(id)! } : null;
 }
 
-/** Rows there is room for, so that it stays on one page. */
-const ROOM = { open: 5, half: 5 };
+/** How much of each part is shown. */
+export interface Room {
+  points: number;
+  open: number;
+  half: number;
+}
+
+/** From all of it to the least that is any use, so that the fullest one that fits on a page can be taken. */
+export const ROOMS: Room[] = [
+  { points: 6, open: 5, half: 5 },
+  { points: 6, open: 5, half: 4 },
+  { points: 6, open: 5, half: 3 },
+  { points: 6, open: 4, half: 3 },
+  { points: 5, open: 4, half: 3 },
+  { points: 5, open: 3, half: 3 },
+  { points: 4, open: 3, half: 3 },
+  { points: 3, open: 3, half: 2 },
+  { points: 3, open: 2, half: 2 },
+];
 
 /** Has the customer seen this quote, or answered it? */
 const known = ({ events }: Quote): boolean => events.some(({ kind }) => kind === "sent" || kind === "won" || kind === "lost");
@@ -57,12 +75,12 @@ const openNow = (quotes: Quote[], now: Date, forCustomer: boolean) =>
     .filter((quote) => (forCustomer ? ["sent"] : ["open", "sent"]).includes(quoteStatus(quote, now)))
     .sort((a, b) => a.validUntil.localeCompare(b.validUntil));
 
-const openSection = (open: Quote[], now: Date): Section => ({
+const openSection = (open: Quote[], now: Date, room: number): Section => ({
   title: "Open quotes",
   table: table({
     name: "Open quotes",
     rows: open,
-    room: ROOM.open,
+    room,
     empty: "None are waiting for an answer.",
     columns: [
       { header: "Quote", share: 0.8, cell: ({ id }) => words(id, { href: `/quotes/${id}` }) },
@@ -79,7 +97,7 @@ const openSection = (open: Quote[], now: Date): Section => ({
   }),
 });
 
-function askedMost(quotes: Quote[]): Section {
+function askedMost(quotes: Quote[], room: number): Section {
   // Newest first, so the first line of a group has the latest price.
   const lines = quotes.flatMap((quote) => quote.lines);
   const items = grouped(lines, ({ brand, mpn }) => `${brand} ${mpn}`)
@@ -91,7 +109,7 @@ function askedMost(quotes: Quote[]): Section {
     table: table<(typeof items)[number]>({
       name: "Asked for most",
       rows: items,
-      room: ROOM.half,
+      room,
       empty: "Nothing was quoted in these days.",
       columns: [
         {
@@ -113,41 +131,49 @@ function askedMost(quotes: Quote[]): Section {
 
 const nameOf = ({ brand, mpn }: QuoteLine) => `${brand} ${mpn}`;
 
-/** What we did not have for them: not in the catalog, short, or swapped for something else. */
-function notAsAsked(scope: Scope): Section {
-  const missing = wantsIn(scope).map(({ text, at, special }) => ({
+interface Miss {
+  what: Cell;
+  at: string;
+  did: string;
+}
+
+/** What we did not have for them: not in the catalog, short, or swapped for something else. Newest first. */
+function missesIn(quotes: Quote[]): Miss[] {
+  const missing = wantsIn(quotes).map(({ text, at, special }): Miss => ({
     what: said(text),
     at,
     did: special ? "Bought it in" : "Not in our catalog",
   }));
-  const short = fillings(scope.quotes).flatMap(({ quote, line, filling }) => {
+  const short = fillings(quotes).flatMap(({ quote, line, filling }): Miss[] => {
     if (filling.how === "substitute") return [{ what: words(filling.asked), at: quote.receivedAt, did: `Sent ${nameOf(line)}` }];
     if (filling.how === "short") return [{ what: words(nameOf(line)), at: quote.receivedAt, did: `Short, ${plural(filling.days, "day")}` }];
     return [];
   });
-  return {
-    title: "Not supplied as asked",
-    half: true,
-    table: table({
-      name: "Not supplied as asked",
-      rows: [...missing, ...short].sort((a, b) => b.at.localeCompare(a.at)),
-      room: ROOM.half,
-      empty: "Everything went out as asked.",
-      columns: [
-        { header: "Asked for", share: 1.7, cell: ({ what }) => what },
-        { header: "What we did", share: 1.6, cell: ({ did }) => words(did) },
-        { header: "When", share: 0.6, right: true, cell: ({ at }) => day(at) },
-      ],
-    }),
-  };
+  return [...missing, ...short].sort((a, b) => b.at.localeCompare(a.at));
 }
 
-const orderedSection = (won: Quote[]): Section => ({
+const notAsAsked = (misses: Miss[], room: number): Section => ({
+  title: "Not supplied as asked",
+  half: true,
+  table: table({
+    name: "Not supplied as asked",
+    rows: misses,
+    room,
+    empty: "Everything went out as asked.",
+    columns: [
+      { header: "Asked for", share: 1.7, cell: ({ what }) => what },
+      { header: "What we did", share: 1.6, cell: ({ did }) => words(did) },
+      { header: "When", share: 0.6, right: true, cell: ({ at }) => day(at) },
+    ],
+  }),
+});
+
+const orderedSection = (won: Quote[], room: number): Section => ({
   title: "Ordered",
   table: table({
     name: "Ordered",
     rows: won,
-    room: ROOM.open,
+    room,
     empty: "No orders from quotes in these days.",
     columns: [
       { header: "Quote", share: 0.8, cell: ({ id }) => words(id, { href: `/quotes/${id}` }) },
@@ -178,10 +204,10 @@ function facts(account: Party, records: Records, quotes: Quote[], forCustomer: b
 function lead(name: string, quotes: Quote[], open: Quote[]): string {
   const first = open[0];
   return [
-    quotes.length === 0 ? `Nothing was quoted for ${name} in these days.` : `${plural(quotes.length, "quote")} for ${name} in these days.`,
-    open.length === 1 && `One is open, worth ${money(first.totals.total)}. It runs out on ${longDate(first.validUntil)}.`,
+    quotes.length === 0 ? `Nothing was quoted for ${name} in these days.` : `${name} got ${plural(quotes.length, "quote")} in these days.`,
+    open.length === 1 && `One quote is open today, worth ${money(first.totals.total)}. It runs out on ${longDate(first.validUntil)}.`,
     open.length > 1 &&
-      `${count(open.length)} are open today, worth ${money(ledgerTotals(open).total)} together. The first runs out on ${longDate(first.validUntil)}.`,
+      `${count(open.length)} quotes are open today, worth ${money(ledgerTotals(open).total)}. The first runs out on ${longDate(first.validUntil)}.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -192,6 +218,7 @@ export function accountReview(
   records: Records,
   account: Party,
   forCustomer: boolean,
+  room: Room,
 ): Pick<Report, "lead" | "facts" | "figures" | "points" | "sections" | "notes" | "empty"> {
   const scope = forCustomer ? { ...everything, quotes: everything.quotes.filter(known), requests: [] } : everything;
   const { quotes, now } = scope;
@@ -200,9 +227,10 @@ export function accountReview(
   const middle = measureDesk(quotes);
   const every = records.quotes.filter(({ customer }) => customer.id === account.id);
   const open = openNow(every, now, forCustomer);
-  const stocked = fillings(quotes).filter(({ filling }) => filling.how !== "special");
-  const full = stocked.filter(({ filling }) => filling.how === "shelf" || filling.how === "transfer");
-  const items = forCustomer ? [] : toBringUp(scope, open);
+  const misses = missesIn(quotes);
+  const full = fillings(quotes).filter(({ filling }) => filling.how === "shelf" || filling.how === "transfer").length;
+  const asked = full + misses.length;
+  const items = forCustomer ? [] : toBringUp(scope, open).slice(0, room.points);
 
   return {
     empty:
@@ -212,31 +240,45 @@ export function accountReview(
     lead: lead(account.name, quotes, open),
     facts: facts(account, records, every, forCustomer),
     figures: [
-      { label: "Quoted", value: money(all.subtotal), note: `${plural(all.quotes, "quote")}, before freight and tax` },
+      {
+        label: "Quoted",
+        value: money(all.subtotal),
+        note: quotes.length > 0 ? `${plural(all.quotes, "quote")}, before freight and tax` : "No quotes in these days",
+      },
       {
         label: "Ordered",
         value: money(ledgerTotals(won).subtotal),
         note: won.length > 0 ? `${count(won.length)} of ${plural(all.quotes, "quote")}` : "No orders so far",
       },
-      { label: "Time to answer", value: middle ? waited(middle.turnaround) : "n/a", note: middle ? middleOf(quotes.length, forCustomer ? undefined : duration(middle.secondsMiddle)) : undefined },
+      {
+        label: "Time to answer",
+        value: middle ? waited(middle.turnaround) : "n/a",
+        note: middle ? middleOf(quotes.length, forCustomer ? undefined : duration(middle.secondsMiddle)) : undefined,
+      },
       forCustomer
-        ? { label: "Filled as asked", value: percent(full.length / stocked.length), note: `${count(full.length)} of ${plural(stocked.length, "line")}` }
+        ? {
+            label: "Supplied as asked",
+            value: percent(full / asked),
+            note: asked > 0 ? `${count(full)} of ${plural(asked, "line")}` : undefined,
+          }
         : {
             label: "Margin",
             value: percent(quotes.length > 0 ? all.marginPct : NaN),
-            note: all.kept > 0 ? `${money(all.kept)} of it kept at the floor` : "Nothing had to be held at the floor",
+            note:
+              all.kept > 0
+                ? `${money(all.kept)} of it kept at the floor`
+                : quotes.length > 0
+                  ? "Nothing had to be held at the floor"
+                  : undefined,
           },
     ],
     points: items.length > 0 ? { title: "To bring up", items } : undefined,
     sections: [
-      openSection(open, now),
-      askedMost(quotes),
-      notAsAsked(scope),
-      ...(forCustomer ? [orderedSection(won)] : []),
+      openSection(open, now, room.open),
+      askedMost(quotes, room.half),
+      notAsAsked(misses, room.half),
+      ...(forCustomer ? [orderedSection(won, room.open)] : []),
     ],
-    notes: [
-      "Open quotes are all that are open today. Everything else is about quotes approved in these days.",
-      ...(forCustomer ? [] : ["This copy shows margin and account notes. Turn on \"Customer's copy\" for one that can be left behind."]),
-    ],
+    notes: ["Open quotes are all that are open today. Everything else is about quotes approved in these days."],
   };
 }

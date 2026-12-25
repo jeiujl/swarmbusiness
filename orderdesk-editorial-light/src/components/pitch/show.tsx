@@ -6,7 +6,7 @@ import { useRoi, type Roi } from "@/components/roi/roi-state";
 import { save } from "@/components/roi/take-away";
 import type { Act, Board } from "@/lib/pitch-board";
 import { Caption } from "./caption";
-import { connect, enter, perform } from "./director";
+import { connect, enter, perform, useStage } from "./director";
 import { FRAME } from "./frame";
 import { Notes } from "./notes";
 import { usePitch } from "./pitch-state";
@@ -21,17 +21,23 @@ export function Show() {
   const router = useRouter();
   const roi = useRoi();
   const board = useBoard(roi);
+  const empty = useStage((s) => s.cast === null);
 
   useEffect(
     () =>
       connect({
         here: () => window.location.pathname + window.location.search,
-        push: (path) => router.push(path),
+        // Last of all: the calculator writes its address when its numbers change, and the
+        // router gives up a journey when the address changes under it.
+        push: (path) => void window.setTimeout(() => router.push(path)),
         prefetch: (path) => router.prefetch(path),
       }),
     [router],
   );
-  useEffect(enter, []);
+  // When it opens, and whenever what it read from the desk is gone, so a show that is on always has its notes.
+  useEffect(() => {
+    if (empty) enter();
+  }, [empty]);
   useFollow();
 
   if (board) return <Presenting board={board} roi={roi} />;

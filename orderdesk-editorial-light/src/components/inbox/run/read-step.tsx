@@ -9,7 +9,7 @@ import { useCommands, type Command } from "@/lib/commands";
 import { count, decimal, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
 import { docOf, useDesk, type OpenOrder } from "@/lib/store";
-import { CHANNEL_ICON } from "../words";
+import { CHANNEL_ICON, Unread } from "../words";
 import { unanswered, type RunKind, type RunQuestion } from "./questions";
 import { APPROVE, DECIDE, go } from "./session";
 
@@ -95,16 +95,22 @@ export function ReadStep({
             ? `Reading ${plural(docIds.length, "request")}`
             : `${plural(docIds.length, "request")} read in ${count(Math.max(1, ms))} ms`}
         </Landing>
-        {reading ? (
-          <Progress label="Requests read" value={read.length} max={docIds.length} className="mt-4 max-w-md" />
-        ) : (
-          <p className="mt-1.5 max-w-[68ch] text-ink-2">
-            {left.length === 0
-              ? `${plural(lines, "line")} found, and nothing in them needs you.`
-              : `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person${waiting === 0 ? " and" : ","} ${rest}.`}
-          </p>
-        )}
-        <ul aria-label="Requests in this run" className="mt-8 border-t border-line">
+        <p className="mt-1.5 max-w-[68ch] text-ink-2">
+          {reading ? (
+            <Unread>45 lines found. 19 things need a person, one order waits on a manager, and the rest is settled.</Unread>
+          ) : left.length === 0 ? (
+            `${plural(lines, "line")} found, and nothing in them needs you.`
+          ) : (
+            `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person${waiting === 0 ? " and" : ","} ${rest}.`
+          )}
+        </p>
+        {/* On the line above the list, where it takes no room and leaves none behind. */}
+        <div className="relative mt-8 border-t border-line">
+          {reading ? (
+            <Progress label="Requests read" value={read.length} max={docIds.length} className="absolute inset-x-0 -top-0.5" />
+          ) : null}
+        </div>
+        <ul aria-label="Requests in this run">
           {docIds.map((id, i) => {
             const open = opens[i];
             const doc = open?.doc ?? docOf({ docs }, id);
@@ -118,11 +124,12 @@ export function ReadStep({
                   "grid min-h-12 items-center gap-x-4 gap-y-0.5 border-b border-line py-2",
                   "grid-cols-[1rem_minmax(0,1fr)_5rem_minmax(0,17rem)_6rem]",
                   "@max-[46rem]:grid-cols-[1rem_minmax(0,1fr)_auto]",
+                  "@max-[30rem]:min-h-19",
                   open && "animate-settle",
                 )}
               >
                 {Channel ? <Channel aria-hidden="true" className="size-4 text-ink-3" /> : <span />}
-                <p className="truncate @max-[30rem]:line-clamp-2 @max-[30rem]:whitespace-normal">
+                <p title={doc?.title} className="truncate @max-[30rem]:line-clamp-2 @max-[30rem]:whitespace-normal">
                   <span className="font-medium">{open ? accountName({ doc: open.doc, open }) : (doc?.from?.name ?? "")}</span>{" "}
                   <Quoted className="ml-1.5">{doc?.title}</Quoted>
                 </p>

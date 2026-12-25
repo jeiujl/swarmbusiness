@@ -49,9 +49,10 @@ function Frame({ sheet, todo, story }: { sheet: ReactNode; todo?: ReactNode; sto
         <section
           aria-label="The quote as it prints"
           tabIndex={0}
-          className={`order-2 bg-desk p-6 -outline-offset-2 max-sm:border-t max-sm:border-line max-sm:bg-paper max-sm:p-0 ${WIDE.sheet}`}
+          className={`isolate order-2 bg-desk p-6 -outline-offset-2 max-sm:border-t max-sm:border-line max-sm:bg-paper max-sm:p-0 ${WIDE.sheet}`}
         >
-          {sheet}
+          {/* Under the focus ring, which the sheet would cover where it reaches the edges. */}
+          <div className="relative -z-1">{sheet}</div>
         </section>
       </div>
     </div>

@@ -122,7 +122,7 @@ describe("the spreadsheet", () => {
       const { total, hours, first, margin } = calculate(inputs);
       expect(get("Worth of the hours")).toBeCloseTo(hours.value, 6);
       expect(get("Margin on those orders")).toBeCloseTo(first.value, 6);
-      expect(get("Margin kept at the floor")).toBeCloseTo(margin.value, 6);
+      expect(get("Margin kept")).toBeCloseTo(margin.value, 6);
       expect(get("Worth a year")).toBeCloseTo(total, 6);
       expect(get("Left over")).toBeCloseTo(payback(inputs)?.net ?? total, 6);
     }

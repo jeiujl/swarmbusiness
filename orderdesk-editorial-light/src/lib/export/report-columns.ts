@@ -1,3 +1,4 @@
+import { piecesOf } from "@/lib/export/html";
 import type { Cell, Table } from "@/lib/export/report-model";
 import { textWidth, type Weight } from "@/lib/export/text-fit";
 
@@ -26,7 +27,7 @@ function numberWidth(text: string, size: number, weight: Weight): number {
 
 /** The widest piece that cannot be broken across lines. */
 const longestPiece = (text: string, size: number): number =>
-  Math.max(0, ...text.split(/\s+|(?<=-)/).map((piece) => textWidth(piece, size)));
+  Math.max(0, ...text.split(/\s+/).flatMap(piecesOf).map((piece) => textWidth(piece, size)));
 
 const cellNeed = ({ text, under = "", quotes }: Cell, right: boolean, weight: Weight): number =>
   right

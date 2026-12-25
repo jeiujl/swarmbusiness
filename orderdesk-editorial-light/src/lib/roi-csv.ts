@@ -126,7 +126,7 @@ export function roiCsv(inputs: RoiInputs, of: BusinessCase): string {
       how: "Requests a year times win rate, times the average order",
     },
     {
-      name: "Margin kept at the floor",
+      name: "Margin kept",
       live: { formula: `${line(6)}*${at("linesUnderFloor")}/100*${at("pointsLost")}/100*${share}/100` },
       saved: cents(result.margin.value),
       unit: "dollars",

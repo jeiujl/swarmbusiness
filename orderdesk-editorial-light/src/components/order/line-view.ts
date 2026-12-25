@@ -1,5 +1,5 @@
 import { applyChange } from "@/lib/decisions";
-import { money, plural } from "@/lib/format";
+import { count, money, plural } from "@/lib/format";
 import { availabilityLabel, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
 import type { Issue, IssueCode, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
@@ -162,7 +162,7 @@ export function settledOn(view: LineView): Settled[] {
     settled.push({ id: "item", text: item, undo });
   }
   if (decision.qty != null && decision.qty !== read.qty) {
-    const text = `Quantity changed from ${read.qty} to ${decision.qty}.`;
+    const text = `Quantity changed from ${count(read.qty)} to ${count(decision.qty)}.`;
     settled.push({ id: "quantity", text, undo: { qty: undefined, approved: undefined } });
   }
   if (decision.acceptShort && line.stock && line.issues.some((i) => i.code === "short-stock" || i.code === "late")) {

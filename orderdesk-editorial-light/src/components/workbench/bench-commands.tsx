@@ -1,11 +1,25 @@
 "use client";
 
-import { Check, Copy, EyeOff, FastForward, FileCheck2, PencilLine, Repeat2, RotateCcw, Undo2, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  EyeOff,
+  FastForward,
+  FileCheck2,
+  PencilLine,
+  Plus,
+  Repeat2,
+  Reply,
+  RotateCcw,
+  Undo2,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import {
   acceptLine,
   candidatesOn,
+  canReset,
   canSubstitute,
   leaveOff,
   nextStep,
@@ -16,11 +30,12 @@ import {
 } from "@/components/order/actions";
 import { cannotAccept, linesOf, questionsOn, type LineView } from "@/components/order/line-view";
 import { setAsideWithUndo } from "@/components/order/order-header";
+import { somethingToAsk } from "@/components/order/reply";
 import { useCommands, type Command } from "@/lib/commands";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { nextStepLabel } from "@/lib/labels";
 import { STAGES, useDesk, type OpenOrder } from "@/lib/store";
-import { editLine, selectLine } from "./bench";
+import { editLine, selectLine, startLine, writeBack } from "./bench";
 import { copyText } from "./copy";
 
 const ORDER = "This order";
@@ -114,8 +129,7 @@ function lineCommands(lines: LineView[], active: LineView | undefined, locked: s
       keys: "u",
       icon: Undo2,
       keywords: ["reset"],
-      disabled:
-        why ?? (Object.keys(active!.decision).length === 0 ? "Nothing on this line was changed" : undefined),
+      disabled: why ?? (canReset(active!) ? undefined : "Nothing on this line was changed"),
       run: on(resetLine),
     },
     ...[0, 1, 2, 3].map(
@@ -206,6 +220,24 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
               },
             ]
           : [
+              {
+                id: "order.addLine",
+                label: "Add a line",
+                group: ORDER,
+                icon: Plus,
+                keywords: ["missing", "missed", "item", "phone", "also"],
+                disabled: running ? "Still reading" : undefined,
+                run: () => startLine(),
+              },
+              {
+                id: "order.reply",
+                label: "Write back with questions",
+                group: ORDER,
+                icon: Reply,
+                keywords: ["reply", "ask", "email", "contractor", "customer"],
+                disabled: running ? "Still reading" : somethingToAsk(lines) ? undefined : "Nothing is left to ask",
+                run: writeBack,
+              },
               {
                 id: "order.restart",
                 label: "Start over",

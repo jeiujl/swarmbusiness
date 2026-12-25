@@ -148,10 +148,12 @@ function sameColumns(a: Row, b: Row): boolean {
 /** Where a table ends. A row of one cell is part of it when the table goes on below, or when it hangs under a later column. */
 function tableEnd(rows: Row[], from: number): number {
   let end = from + 1;
+  let last = rows[from];
   for (let i = from + 1; i < rows.length && i < end + 3; i++) {
     const { cells } = rows[i];
     const apart = opens(rows, i) && rows[i].page === rows[i - 1].page;
-    if (apart && (cells.length < 2 || !sameColumns(rows[end - 1], rows[i]))) break;
+    if (apart && !(cells.length > 1 && sameColumns(last, rows[i]))) break;
+    if (cells.length > 1) last = rows[i];
     if (cells.length > 1 || (i === end && cells[0].x0 > rows[from].cells[0].x1)) end = i + 1;
   }
   return end;
@@ -166,10 +168,8 @@ export function pagesText(pages: Glyphs[][]): string {
   const out: string[] = [];
   for (let i = 0; i < rows.length; ) {
     const end = rows[i].cells.length > 1 ? tableEnd(rows, i) : i + 1;
-    lined(rows.slice(i, end)).forEach((text, k) => {
-      if (i + k > 0 && opens(rows, i + k)) out.push("");
-      out.push(text.trimEnd());
-    });
+    if (i > 0 && opens(rows, i)) out.push("");
+    out.push(...lined(rows.slice(i, end)).map((text) => text.trimEnd()));
     i = end;
   }
   return out.join("\n").trim();

@@ -34,7 +34,7 @@ export interface RoiInputs {
   lostToFaster: number;
   /** Percent of what is sold that goes out under the floor. */
   linesUnderFloor: number;
-  /** How far under it, in points of the selling price. */
+  /** What is given away on those lines, in points of the price they should have sold at. */
   pointsLost: number;
   workingDays: number;
   /** What OrderDesk costs a month. null until someone enters it. */

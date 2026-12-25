@@ -6,15 +6,36 @@ const rfqById = new Map(RFQS.map((rfq) => [rfq.id, rfq]));
 export const findRfq = (id: string | null | undefined): Rfq | null =>
   (id ? rfqById.get(id) : null) ?? null;
 
-/** Resolves a seed request's relative timestamp against the current session. */
+export const isWeekend = (day: Date): boolean => day.getDay() % 6 === 0;
+
+function workingDaysBefore(day: Date, count: number): Date {
+  const at = new Date(day);
+  for (let left = count; left > 0; ) {
+    at.setDate(at.getDate() - 1);
+    if (!isWeekend(at)) left--;
+  }
+  return at;
+}
+
+/** Working days from a Tuesday back to 0, 1, ... 6 days before it. A weekend counts as the Friday. */
+const WORKING_DAYS_BEFORE_TUESDAY = [0, 1, 2, 2, 2, 3, 4];
+
+/**
+ * When a seed request came in, counted back from this session. The set is laid
+ * out for a Tuesday, and any other day gets the same run of working days, so
+ * history keeps its order and its pace and nobody seems to have worked a Sunday.
+ */
 export function receivedAt(rfq: Pick<Rfq, "daysAgo" | "time">, now: Date): Date {
   const [hours, minutes] = rfq.time.split(":").map(Number);
-  const at = new Date(now);
-  at.setDate(at.getDate() - rfq.daysAgo);
-  at.setHours(hours, minutes, 0, 0);
+  const back = Math.floor(rfq.daysAgo / 7) * 5 + WORKING_DAYS_BEFORE_TUESDAY[rfq.daysAgo % 7];
+  const on = (daysBack: number): Date => {
+    const at = workingDaysBefore(now, daysBack);
+    at.setHours(hours, minutes, 0, 0);
+    return at;
+  };
+  const at = on(back);
   // Opening the demo at 6 AM should not show mail from 9 AM.
-  if (at > now) at.setDate(at.getDate() - 1);
-  return at;
+  return at > now ? on(back + 1) : at;
 }
 
 export function rfqToDoc(rfq: Rfq, now: Date): SourceDoc {

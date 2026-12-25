@@ -1,8 +1,9 @@
 import { safeFileName } from "@/lib/export/filenames";
 import { spanWords } from "@/lib/export/period";
-import { accountReview, accountShown } from "@/lib/export/report-account";
+import { accountReview, accountShown, ROOMS, type Room } from "@/lib/export/report-account";
 import { auditTrail } from "@/lib/export/report-audit";
 import { deskSummary } from "@/lib/export/report-desk";
+import { cutShort, fitsOnePage } from "@/lib/export/report-fit";
 import { marginProtection } from "@/lib/export/report-margin";
 import type { Report, ReportId } from "@/lib/export/report-model";
 import { notCarried } from "@/lib/export/report-not-carried";
@@ -98,10 +99,13 @@ function reviewOf(records: Records, filters: ReportFilters, now: Date, made: str
       empty: { title: "There are no accounts yet", body: "Accounts come from your customer file, or from the first quote for one." },
     };
   }
-  const body = accountReview(scope, records, account, forCustomer);
-  return {
-    ...about,
-    ...body,
-    notes: withSource(body.notes, records),
+  const reviewIn = (room: Room): Report => {
+    const body = accountReview(scope, records, account, forCustomer, room);
+    return { ...about, ...body, notes: withSource(body.notes, records) };
   };
+  for (const room of ROOMS) {
+    const review = reviewIn(room);
+    if (fitsOnePage(review)) return review;
+  }
+  return cutShort(reviewIn(ROOMS.at(-1)!));
 }

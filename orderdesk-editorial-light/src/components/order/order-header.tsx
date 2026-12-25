@@ -1,10 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { Ellipsis, EyeOff, RotateCcw, TriangleAlert } from "lucide-react";
+import { Ellipsis, EyeOff, Reply, RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Fact, Facts, KeyHint, Menu, toast } from "@/components/ui";
-import { selectFact, turnTo, useBench } from "@/components/workbench/bench";
+import { selectFact, turnTo, useBench, writeBack } from "@/components/workbench/bench";
 import type { FactId } from "@/components/workbench/marks";
 import { BRANCH_BY_ID } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
@@ -13,6 +13,8 @@ import { useNow } from "@/lib/hooks";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
 import { GUTTER, TextButton } from "./issue-frame";
+import { linesOf } from "./line-view";
+import { somethingToAsk } from "./reply";
 
 /** A value with its words in the document. Pressing it lights them up. */
 function Found({ factId, children }: { factId: FactId; children: ReactNode }) {
@@ -114,6 +116,13 @@ export function OrderHeader({
               label="More for this order"
               icon={<Ellipsis className="size-4" />}
               items={[
+                {
+                  label: "Write back",
+                  hint: "Every open question, in one message",
+                  icon: <Reply className="size-4" />,
+                  disabled: !somethingToAsk(linesOf(open)),
+                  onSelect: writeBack,
+                },
                 {
                   label: "Start over",
                   hint: "Drops every choice and reads it again",

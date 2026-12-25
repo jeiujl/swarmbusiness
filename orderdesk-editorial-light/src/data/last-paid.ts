@@ -47,7 +47,7 @@ export const LAST_PAID: Record<string, Paid[]> = {
     ["NRI-R404A-24", 348.79, 101], ["NRI-R134A-30", 262.81, 74], ["NRI-R448A-25", 401.04, 100],
     ["MUE-ACR-38-50", 61.86, 115], ["MUE-ACR-78-50", 213.3, 46], ["MUE-ACR-118-50", 307.29, 40],
     ["SPO-C-163-S", 34.35, 10], ["SPO-SA-13S", 37.1, 59], ["PAR-8145-20", 113.15, 86],
-    ["HAR-SS15-1LB", 263.6, 21], ["PKD-C330C", 32.82, 57], ["JCI-A421ABC-02C", 115.08, 89],
+    ["HAR-15620F1", 263.6, 21], ["PKD-C330C", 32.82, 57], ["JCI-A421ABC-02C", 115.08, 89],
     ["CHE-R449A-25", 350.69, 334],
   ],
   // Bluffline Mechanical
@@ -62,7 +62,7 @@ export const LAST_PAID: Record<string, Paid[]> = {
   "C-1119": [
     ["KEY-KT-LED15T8-48GC-840-DX2-G2", 8.63, 80], ["PHL-ICN-2P32-N", 21.29, 69],
     ["LIT-EXRG-EL-M6", 28.77, 124], ["FLA-PL8-16202", 71, 52], ["FLA-PL8-20202", 75.18, 75],
-    ["FLA-PL8-24242", 91.25, 12], ["LEV-BR20-W", 3.43, 81], ["RAD-NG6-L-BLK", 12.6, 47],
+    ["FLA-PL8-24242", 91.25, 12], ["LEV-BR20-W", 3.43, 81], ["SAS-66518", 12.6, 47],
     ["ENR-EN91", 17.72, 119], ["SYL-FO32-841-ECO", 131.27, 362],
   ],
   // Yahara Valley Medical Center
@@ -78,13 +78,13 @@ export const LAST_PAID: Record<string, Paid[]> = {
     ["SCH-LRD14", 47.63, 96], ["SCH-XB4BS8442", 41.48, 48], ["BAL-EM3558T", 524.47, 33],
     ["SKF-6205-2RSH", 9.5, 67], ["SKF-6206-2RS1", 12.53, 79], ["GAT-BX68", 22.08, 111],
     ["HUB-HBL2621", 25.95, 24], ["LIT-CSVT-L48-ALO3-MVOLT-SWW3-80CRI", 89.27, 66],
-    ["RAD-NG6-L-BLK", 11.97, 59], ["BAL-EM3611T", 498.68, 389],
+    ["SAS-66518", 11.97, 59], ["BAL-EM3611T", 498.68, 389],
   ],
   // Tillery Machine Works
   "C-1141": [
     ["GAT-A48", 11.37, 70], ["GAT-B68", 18.01, 75], ["SKF-6203-2RSH", 8.78, 26],
     ["SKF-6205-2RSH", 11.25, 57], ["BUS-FRN-R-30", 6.5, 59], ["CRC-05089", 12.95, 25],
-    ["LOC-24221", 22.33, 109], ["RAD-SG-CLR", 3.03, 27], ["MIL-48-00-5184", 23.47, 30],
+    ["LOC-24221", 22.33, 109], ["RAD-MR0110ID", 3.03, 27], ["MIL-48-00-5184", 23.47, 30],
     ["SKF-6308-2RS1", 32.84, 176],
   ],
   // Kishwaukee Prairie Grain
@@ -92,13 +92,13 @@ export const LAST_PAID: Record<string, Paid[]> = {
     ["SQD-QO120", 8.96, 59], ["SQD-QO230", 20.94, 52], ["BUS-FRS-R-60", 23.74, 40],
     ["BUS-LPJ-30SP", 21.81, 31], ["SKF-6205-2RSH", 11.15, 99], ["FYH-UCP207-23", 47.54, 67],
     ["SWR-SOOW-12-3", 1.56, 100], ["GAT-B68", 18.22, 46], ["GAT-5VX900", 57.21, 103],
-    ["RAD-SG-CLR", 3.02, 39], ["SQD-H361RB", 437.98, 412],
+    ["RAD-MR0110ID", 3.02, 39], ["SQD-H361RB", 437.98, 412],
   ],
   // Corbin Lane Properties
   "C-1165": [
     ["FLA-PL8-16251", 64.17, 53], ["FLA-PL8-20201", 64.87, 111], ["LEV-GFNT2-W", 22.86, 104],
     ["LEV-T5320-W", 1.51, 30], ["HON-TH1110D2009", 32.48, 49], ["REC-SS2", 25.63, 118],
-    ["SAT-LED-A19-9W-27K", 2.01, 117], ["ENR-EN22", 29.46, 19], ["BRK-SC9120B", 47.74, 231],
+    ["SAT-S11412", 2.01, 117], ["ENR-EN22", 29.46, 19], ["BRK-SC9120B", 47.74, 231],
   ],
   // Ledgerock Signs
   "C-1172": [
@@ -154,7 +154,7 @@ export const LAST_PAID: Record<string, Paid[]> = {
   // Ferncliff Senior Living
   "C-1250": [
     ["FLA-PL8-16201", 60.76, 73], ["FLA-PL8-20201", 65.55, 48], ["HON-TG511A1000", 40.02, 78],
-    ["LEV-GFTR2-W", 25.77, 83], ["SAT-LED-A19-9W-27K", 2.03, 58], ["SAT-LED-BR30-8W-27K", 3.81, 59],
+    ["LEV-GFTR2-W", 25.77, 83], ["SAT-S11412", 2.03, 58], ["SAT-S9620", 3.81, 59],
     ["BRK-9120B", 21.55, 88], ["LIT-LQM-S-W-3-R-120-277-EL-N-M6", 33.55, 226],
   ],
   // Village of Pine Hollow

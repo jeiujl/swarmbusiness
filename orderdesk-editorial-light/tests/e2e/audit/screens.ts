@@ -1,7 +1,7 @@
 import { CUSTOMERS } from "@/data/customers";
 import { RFQS } from "@/data/rfqs";
-import type { Desk } from "../support/app";
-import { ACCOUNT, emailFrom, PLENTY, priceUnderFloor, SAMPLES, SHORT } from "../support/world";
+import { expect, startsWith, type Desk } from "../support/app";
+import { ACCOUNT, DEEPEST, emailFrom, PLENTY, priceUnderFloor, SAMPLES, SHORT } from "../support/world";
 
 /** One screen in one state worth looking at. */
 export interface Screen {
@@ -17,6 +17,9 @@ export interface Screen {
 
 const [ITEM, OTHER] = PLENTY;
 const PUSHY = emailFrom(ACCOUNT, `10 ${ITEM.mpn} @ ${priceUnderFloor(ITEM, 10).toFixed(2)}\n5 ${OTHER.mpn}\n4 ${SHORT.mpn}`);
+
+/** Everything there is of the three items we have the most of. */
+const THOUSANDS = emailFrom(ACCOUNT, DEEPEST.map(({ mpn, stock }) => `${stock.RFD} ${mpn}`).join("\n"));
 
 /** Accounting stopped shipments to this one. */
 const HELD = CUSTOMERS.find(({ flags }) => flags?.some(({ kind }) => kind === "credit-hold")) ?? ACCOUNT;
@@ -47,6 +50,7 @@ const WORKBENCH: Screen[] = [
   })),
   { name: "order-longest", path: seeded((rfq) => rfq.expected.lines.length === mostLines), act: (desk) => desk.reviewed() },
   { name: "order-one-line", path: "/", act: paste(`2 ${ITEM.mpn}`) },
+  { name: "order-thousands", path: "/", act: paste(THOUSANDS) },
   { name: "order-nothing", path: seeded((rfq) => rfq.expected.lines.length === 0), act: (desk) => desk.reviewed() },
   { name: "order-line-selected", path: "/", act: paste(PUSHY, (desk) => desk.press("j")) },
   { name: "order-line-edited", path: "/", act: paste(PUSHY, async (desk) => {
@@ -82,6 +86,7 @@ const QUOTE: Screen[] = [
     await desk.page.reload();
     await desk.ready();
   }) },
+  { name: "quote-thousands", path: "/", act: paste(THOUSANDS, (desk) => desk.approve()) },
   { name: "quote-email", path: "/", act: filed(press("Email it")) },
   { name: "quote-branding", path: "/", act: filed(press("Change the branding")) },
   { name: "quote-lost", path: "/", act: filed(press("Mark as sent", "Mark as lost")) },
@@ -105,7 +110,7 @@ const run = (then?: (desk: Desk) => Promise<unknown>) => async (desk: Desk) => {
 };
 const toDecide = async (desk: Desk) => {
   await press(/^(Answer \d+ question|Go to approval)/)(desk);
-  await desk.main.getByRole("article").getByRole("heading", { level: 2 }).waitFor();
+  await desk.main.getByRole("group", { name: "Answers" }).waitFor();
 };
 const toApprove = async (desk: Desk) => {
   await toDecide(desk);
@@ -146,23 +151,137 @@ const LISTS: Screen[] = [
   { name: "quotes-selected", path: "/quotes", act: tick(3) },
   { name: "quotes-no-match", path: "/quotes?q=zzzz" },
   { name: "catalog", path: "/catalog" },
+  { name: "catalog-narrowed", path: "/catalog?q=breaker&stock=out&tier=counter&sort=-margin" },
+  { name: "catalog-filter", path: "/catalog", act: press(/^Maker/) },
   { name: "catalog-no-match", path: "/catalog?q=zzzz" },
   { name: "catalog-item", path: `/catalog?item=${SHORT.id}` },
-  { name: "catalog-import", path: "/catalog/import" },
+];
+
+const tryFloor = (category: string, tier: string, floor: string) => async (desk: Desk) => {
+  await desk.main.getByRole("spinbutton", { name: `${category}, ${tier}, floor` }).fill(floor);
+  await desk.main.getByRole("group", { name: "Changed floors" }).waitFor();
+};
+/** What it does stands beside the table, or behind a button where there is no room for that. */
+const itsEffect = async (desk: Desk) => {
+  const look = desk.main.getByRole("button", { name: "See the effect" });
+  if (await look.isVisible()) await look.click();
+  await desk.page.getByRole("region", { name: "On open orders" }).filter({ visible: true }).waitFor({ timeout: 20_000 });
+};
+
+const RULES: Screen[] = [
   { name: "margin-rules", path: "/margin-rules" },
+  { name: "margin-rules-tried", path: "/margin-rules", act: tryFloor("Circuit breakers", "Contract", "24") },
+  { name: "margin-rules-effect", path: "/margin-rules", act: async (desk) => {
+    await tryFloor("Conduit and fittings", "Key account", "17")(desk);
+    await itsEffect(desk);
+  } },
+  { name: "margin-rules-refused", path: "/margin-rules", act: tryFloor("Circuit breakers", "Contract", "88") },
+];
+
+/** The sample price file, up to one of the steps of an import. */
+const imported = (then?: (desk: Desk) => Promise<unknown>) => async (desk: Desk) => {
+  await press("Use the sample")(desk);
+  await button(desk, /^Check \d+ rows/).waitFor();
+  await then?.(desk);
+};
+const toCheck = press(/^Check \d+ rows/);
+
+const IMPORT: Screen[] = [
+  { name: "import-file", path: "/catalog/import" },
+  { name: "import-refused", path: "/catalog/import", act: async (desk) => {
+    await desk.main.getByRole("textbox").fill("call me about the new breaker prices");
+    await press("Read these rows")(desk);
+    await desk.main.getByText("We cannot see columns").waitFor();
+  } },
+  { name: "import-columns", path: "/catalog/import", act: imported() },
+  { name: "import-check", path: "/catalog/import", act: imported(toCheck) },
+  { name: "import-done", path: "/catalog/import", act: imported(async (desk) => {
+    await toCheck(desk);
+    await press(/^Update \d+/)(desk);
+    await desk.main.getByRole("heading", { name: /updated/ }).waitFor();
+  }) },
+];
+
+const report = (name: string, query: string): Screen => ({
+  name: `report-${name}`,
+  path: `/reports?report=${query}`,
+  act: (desk) => desk.main.getByRole("article").waitFor(),
+});
+
+const REPORTS: Screen[] = [
+  report("desk", "desk"),
+  report("margin", "margin"),
+  report("not-carried", "not-carried"),
+  report("short", "short"),
+  report("account", "account"),
+  report("customer-copy", "account&copy=customer"),
+  report("audit", "audit"),
+  report("empty", "margin&period=today&branch=DBQ&rep=dale"),
+];
+
+/** A pitch, up to one of its steps and what someone does there. */
+const show = (track: "cold" | "investor", step: number, then?: (desk: Desk) => Promise<unknown>) => ({
+  path: `/?pitch=${track}`,
+  act: async (desk: Desk) => {
+    const notes = desk.page.getByRole("region", { name: "Presenter" });
+    await notes.waitFor();
+    // Opening it pushes the page aside. That was asked for.
+    await desk.page.evaluate(() => (window as unknown as { auditShifts: string[] }).auditShifts.splice(0));
+    if (step > 0) {
+      await notes.getByRole("button", { name: /^Next/ }).click();
+      await notes.getByRole("button", { name: /^Step 1 of/ }).click();
+      await desk.dialog("All steps").getByRole("listitem").nth(step - 1).getByRole("button").click();
+      await notes.getByRole("button", { name: startsWith(`Step ${step} of`) }).waitFor();
+      await expect(notes.getByText("Opening the page")).toHaveCount(0);
+    }
+    await then?.(desk);
+  },
+});
+
+const PITCH: Screen[] = [
+  { name: "pitch-before", ...show("cold", 0) },
+  { name: "pitch-price", ...show("cold", 4) },
+  { name: "pitch-numbers", ...show("cold", 10) },
+  { name: "pitch-last", ...show("cold", 12) },
+  { name: "pitch-steps", ...show("cold", 4, press(/^Step 4 of/)) },
+  { name: "pitch-notes-hidden", ...show("cold", 4, (desk) => desk.press("h")) },
+  { name: "pitch-manager", ...show("investor", 6) },
+  { name: "pitch-no-show", path: "/presenter" },
+];
+
+const CONNECTIONS: Screen[] = [
+  { name: "connections", path: "/connections", act: (desk) => button(desk, "Get a sandbox key").waitFor() },
+  { name: "connections-setup", path: "/connections", act: (desk) => desk.main.getByRole("button", { name: /^Database/ }).click() },
+  { name: "connections-answered", path: "/connections", act: async (desk) => {
+    await press("Run all six")(desk);
+    await desk.main.getByText("All six went well").waitFor({ timeout: 30_000 });
+  } },
+  { name: "connections-calls", path: "/connections", act: press("Another call") },
 ];
 
 const REST: Screen[] = [
-  { name: "reports", path: "/reports" },
   { name: "roi", path: "/roi" },
-  { name: "connections", path: "/connections" },
+  { name: "roi-cautious", path: "/roi", act: (desk) => desk.main.getByRole("switch", { name: "Be cautious" }).click() },
   { name: "not-found", path: "/no-such-page", allow: /404/ },
   { name: "palette", path: "/inbox", act: (desk) => desk.press("mod+k") },
+  { name: "palette-found", path: "/inbox", act: async (desk) => {
+    await desk.press("mod+k");
+    await desk.dialog("Command palette").getByRole("combobox").fill(ITEM.mpn);
+  } },
   { name: "shortcuts", path: "/inbox", act: (desk) => desk.press("?") },
-  { name: "pitch-cold", path: "/?pitch=cold", widths: [1440, 1280, 768] },
-  { name: "pitch-investor", path: "/?pitch=investor", widths: [1440, 1280, 768] },
   { name: "person-menu", path: "/inbox", act: press(/Renee Kowalczyk/), widths: [1440] },
   { name: "menu", path: "/inbox", act: press("Menu"), widths: NARROW },
 ];
 
-export const SCREENS: Screen[] = [...WORKBENCH, ...QUOTE, ...RUN, ...LISTS, ...REST];
+export const SCREENS: Screen[] = [
+  ...WORKBENCH,
+  ...QUOTE,
+  ...RUN,
+  ...LISTS,
+  ...RULES,
+  ...IMPORT,
+  ...REPORTS,
+  ...PITCH,
+  ...CONNECTIONS,
+  ...REST,
+];

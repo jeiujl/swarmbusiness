@@ -113,7 +113,7 @@ export function Toaster() {
         ref={list}
         popover="manual"
         aria-label="Notifications"
-        className="pointer-events-none fixed inset-auto right-4 bottom-4 m-0 flex-col gap-2 overflow-visible bg-transparent open:flex"
+        className="toasts pointer-events-none fixed m-0 flex-col gap-2 overflow-visible bg-transparent open:flex"
       >
         {toasts.map((t) => (
           <ToastCard key={t.key} toast={t} />

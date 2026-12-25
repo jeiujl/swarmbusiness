@@ -62,11 +62,11 @@ export const FASTENERS: Sku[] = [
       ["1/4 tapcons", "1/4 x 1-3/4 tapcon"], boxOf(100)],
   ]),
   ...shelf(RED_HEAD, [
-    ["WA-038-3", "wedge anchor", `WEDGE ANCHOR 3/8" X 3" ZINC BX/50`, { ...ZINC, dims: "3/8x3" }, 27.4, [19, 14, 16],
+    ["WS-3830", "wedge anchor", `WEDGE ANCHOR TRUBOLT 3/8" X 3" ZINC BX/50`, { ...ZINC, dims: "3/8x3" }, 27.4, [19, 14, 16],
       ["3/8 wedge anchors", "3/8 x 3 wedge"], boxOf(50)],
-    ["WA-050-334", "wedge anchor", `WEDGE ANCHOR 1/2" X 3-3/4" ZINC BX/25`, { ...ZINC, dims: "1/2x3-3/4" }, 25.8, [0, 0, 0],
+    ["WS-1236", "wedge anchor", `WEDGE ANCHOR TRUBOLT 1/2" X 3-3/4" ZINC BX/25`, { ...ZINC, dims: "1/2x3-3/4" }, 25.8, [0, 0, 0],
       ["1/2 wedge anchors", "1/2 x 3-3/4 wedge"], boxOf(25)],
-    ["DI-038", "drop-in anchor", `DROP-IN ANCHOR 3/8-16 STEEL ZINC BX/50`, { ...ZINC, size: "3/8" }, 23.2, [22, 17, 9],
+    ["RM-38", "drop-in anchor", `DROP-IN ANCHOR MULTI-SET II 3/8-16 STEEL ZINC BX/50`, { ...ZINC, size: "3/8" }, 23.2, [22, 17, 9],
       ["3/8 drop ins", "drop in anchors 3/8"], boxOf(50)],
   ]),
   ...shelf(IDEAL, [

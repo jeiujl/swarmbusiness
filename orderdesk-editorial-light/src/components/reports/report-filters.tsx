@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { useMemo } from "react";
 import { FilterButton, FilterToggle, type FilterOption } from "@/components/filters/filter-button";
 import { AccountFilter, type AccountChoice } from "@/components/quotes/account-filter";
+import { ONE_ROW } from "@/components/quotes/one-row";
 import { Button } from "@/components/ui";
 import { BRANCHES, PEOPLE } from "@/data/company";
 import { ledgerCounts, NO_ACCOUNT } from "@/lib/export/ledger";
@@ -36,9 +37,6 @@ const KINDS: FilterOption[] = [
   { value: "", label: "Everything" },
   ...ENTRY_KINDS.map(({ value, label }) => ({ value, label })),
 ];
-
-/** On a phone a row of controls scrolls sideways instead of piling up. Relative, so hidden words scroll with it. */
-const ONE_ROW = "relative max-sm:-mx-5 max-sm:overflow-x-auto max-sm:px-5 max-sm:[scrollbar-width:none]";
 
 /** Everyone who asked for something or was quoted, by name, with the quotes these choices leave. */
 function accountsIn({ quotes, requests }: Records, filters: ReportFilters, now: Date): AccountChoice[] {

@@ -1,8 +1,9 @@
 import { announce } from "@/components/ui";
-import { selectLine } from "@/components/workbench/bench";
+import { clearBench, selectLine, stopLine, withoutRow } from "@/components/workbench/bench";
+import { isAdded } from "@/lib/added-lines";
 import { money } from "@/lib/format";
 import { useDesk, type OpenOrder } from "@/lib/store";
-import type { Candidate, LineDecision } from "@/lib/types";
+import type { Candidate, LineDecision, Span } from "@/lib/types";
 import { cannotAccept, questionsOn, type LineView } from "./line-view";
 
 /** What a person can do to a line. Buttons and shortcuts call the same functions. */
@@ -31,9 +32,22 @@ export const leaveOff = (view: LineView) =>
 export const putBack = (view: LineView) =>
   decide(view, { removed: undefined }, `Line ${view.n} is back on the quote`);
 
+/** Takes a line that was added by hand off again, as if it had never been there. */
+export function dropLine({ docId, line, n }: LineView) {
+  withoutRow(line.id, () => useDesk.getState().dropLine(docId, line.id));
+  announce(`Line ${n} is gone`);
+}
+
+const isTouched = ({ decision }: LineView) => Object.keys(decision).length > 0;
+
+/** Whether there is anything to take back on a line. Adding it by hand counts. */
+export const canReset = (view: LineView): boolean => isTouched(view) || isAdded(view.read);
+
+/** Takes back what was done to a line, and then the line itself if someone added it. */
 export function resetLine(view: LineView) {
+  if (!isTouched(view) && isAdded(view.read)) return dropLine(view);
   useDesk.getState().resetLine(view.docId, view.line.id);
-  announce(`Line ${view.n} is back to how it was read`);
+  announce(`Line ${view.n} is back to how it ${isAdded(view.read) ? "was added" : "was read"}`);
 }
 
 export function takeSubstitute(view: LineView) {
@@ -61,6 +75,14 @@ export const pickItem = (view: LineView, skuId: string) => {
   decide(view, { skuId, sourced: undefined }, `Line ${view.n} is ${mpn}`);
 };
 
+/** Puts an item on the order that was not read from the document. span is the words it answers, if they wrote any. */
+export function addItem(docId: string, skuId: string, qty: number, span?: Span) {
+  const lineId = useDesk.getState().addLine(docId, { skuId, qty, span });
+  stopLine();
+  // Its row is drawn by then.
+  if (lineId) requestAnimationFrame(() => selectLine(lineId, { focus: true }));
+}
+
 /** The items this line might be, best first. */
 export const candidatesOn = ({ read }: Pick<LineView, "read">): Candidate[] =>
   (read.match ? [read.match, ...read.alternatives] : read.alternatives).slice(0, 4);
@@ -75,7 +97,9 @@ export function nextStep({ doc, readiness }: OpenOrder) {
     case "ready":
     case "fixes": {
       const quote = useDesk.getState().approveOrder(doc.id);
-      if (quote) announce(`Quote ${quote.id} is filed for ${money(quote.totals.total)}`);
+      if (!quote) return;
+      clearBench();
+      announce(`Quote ${quote.id} is filed for ${money(quote.totals.total)}`);
       return;
     }
     case "look":

@@ -38,6 +38,8 @@ const COMPARED = 36;
 const RIVALS_COUNTED = 8;
 /** Below this share of the ask answered, it is something else. */
 const TOO_LITTLE = 0.43;
+/** A guess this thin is not worth a name. It is listed for the person who asks them. */
+const TOO_THIN = 25;
 
 export class Matcher {
   private readonly points: Float32Array;
@@ -132,7 +134,7 @@ export class Matcher {
     const crowd = rest.filter((c) => c.score > best.score - 1.2).length + 1;
     const share = crowd > RIVALS_COUNTED ? 1 / crowd : 1 / total;
     const match = found(best, share);
-    const hopeless = best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0;
+    const hopeless = best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0 || match.confidence < TOO_THIN;
     if (hopeless) return { match: null, others: [match, ...others].slice(0, 4), rivals: [], quality: 100 * best.fit * 0.5 };
     return {
       match,

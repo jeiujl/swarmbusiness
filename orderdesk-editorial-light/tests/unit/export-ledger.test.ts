@@ -11,36 +11,13 @@ import {
   type LedgerFilters,
 } from "@/lib/export/ledger";
 import { inSpan, spanOf, spanWords } from "@/lib/export/period";
-import type { Quote, QuoteEvent } from "@/lib/types";
-import { line, quoteOf } from "./export-fixtures";
-
-/** A Thursday, at noon. */
-const NOW = new Date(2027, 0, 14, 12);
-const at = (month: number, day: number, hour = 9) => new Date(2027, month - 1, day, hour).toISOString();
-const event = (kind: QuoteEvent["kind"], when: string, note?: string): QuoteEvent => ({ kind, at: when, by: "Renee Kowalczyk", note });
-
-/** A quote approved on a day, good for thirty more, with what happened to it since. */
-function filed(id: string, approved: string, more: Partial<Quote> = {}, ...after: QuoteEvent[]): Quote {
-  const validUntil = new Date(Date.parse(approved) + 30 * 86_400_000).toISOString();
-  return quoteOf([line(1)], {
-    id,
-    receivedAt: approved,
-    createdAt: approved,
-    validUntil,
-    events: [event("approved", approved), ...after],
-    ...more,
-  });
-}
-
-const DORSEY = quoteOf([]).customer;
-const KETTLE = { ...DORSEY, id: "C-1088", name: "Kettle Valley Refrigeration", tier: "key" as const };
-const COUNTER = { ...DORSEY, id: null, name: "Counter sale", tier: "counter" as const };
+import { at, COUNTER, DORSEY, event, filed, KETTLE, NOW } from "./export-fixtures";
 
 const OPEN = filed("Q-5", at(1, 14, 8), { rush: true });
 const SENT = filed("Q-4", at(1, 11), { customer: KETTLE, branch: "MSN" }, event("sent", at(1, 11, 10)));
 const WON = filed("Q-3", at(1, 6), { customer: COUNTER, po: null, job: null }, event("sent", at(1, 6)), event("won", at(1, 8), "PO DM-7781"));
 const LOST = filed("Q-2", at(1, 4), { approval: { by: "Tomas Reyes", seconds: 40, touches: 1 } }, event("sent", at(1, 4)), event("lost", at(1, 7), "Price: 4% over, they said"));
-const EXPIRED = filed("Q-1", new Date(2026, 11, 2, 9).toISOString(), { customer: KETTLE }, event("sent", new Date(2026, 11, 2, 9).toISOString()));
+const EXPIRED = filed("Q-1", at(0, 2), { customer: KETTLE }, event("sent", at(0, 2)));
 const ALL = [WON, OPEN, EXPIRED, SENT, LOST];
 
 const shown = (filters: Partial<LedgerFilters>, quotes = ALL) =>

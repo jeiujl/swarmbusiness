@@ -24,7 +24,8 @@ export function ItemName({
   const number = <span className="font-semibold wrap-anywhere">{item.mpn}</span>;
   return (
     <span className={clsx("min-w-0", wrap ? "block" : "flex flex-wrap items-baseline gap-x-2", className)}>
-      <span>
+      {/* In a narrow pane the line's total stands at the end of this one. */}
+      <span className={clsx(!wrap && "@max-[37rem]/order:basis-full @max-[37rem]/order:pr-23.5")}>
         {struck ? (
           <del className="decoration-ink-2 decoration-1">
             <span className="sr-only">Not </span>

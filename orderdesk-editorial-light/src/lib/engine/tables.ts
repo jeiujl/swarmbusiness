@@ -26,19 +26,29 @@ export interface Table {
 export type Block = { table: Table } | { rows: TextRow[] };
 
 const HEADINGS: Record<Role, string> = {
-  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs",
+  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs,order,to order,buy,reorder",
   unit: "uom,u/m,um,unit,units,unit of measure,unit of meas,u of m,unidad",
   part: "part,part #,part no,part no.,part num,part number,part numbers,p/n,pn,item #,item no,item no.,item number,catalog,catalog #,catalog no,catalog no.,catalog number,cat,cat #,cat no,cat no.,cat. no.,model,model #,model no,model number,mfr #,mfg #,mfr part,mfg part,mfr part #,mfg part #,mfr part no,mfg part no,mfr p/n,mfg p/n,sku,sku #,stock #,stock no,item code,vendor part,vendor part #,numero de parte,no. de parte,parte",
   item: "description,desc,item,items,item description,product,product description,material,materials,material description,details,descripcion,articulo,size,color,type,mfr,mfg,manufacturer,brand,make,marca,spec,name",
-  price: "price,unit price,unit cost,cost,target,target price,your price,price ea,price each,price/ea,net price,net,each,ea price,precio,$ ea,$/ea,bid price",
+  price: "price,unit price,unit cost,cost,target,target price,your price,price ea,price each,price/ea,net price,net,each,ea price,precio,$ ea,$/ea,bid price,budget",
   note: "note,notes,remarks,comment,comments,location,where used,area,tag,tags,equipment,unit tag,use,for",
-  skip: "ext,ext.,ext price,extended,extended price,extension,total,total price,amount,line total,importe,line,ln,line #,line no,line no.,#,no,no.,pos,seq,lead time,avail,availability,stock,on hand,date,need by,required,req'd by,date req,date needed,status,weight,upc,lead,page,cost code",
+  skip: "ext,ext.,ext price,extended,extended price,extension,total,total price,amount,line total,importe,line,ln,line #,line no,line no.,#,no,no.,pos,seq,lead time,avail,availability,stock,on hand,date,need by,required,req'd by,date req,date needed,status,weight,upc,lead,page,cost code,section,spec section,csi,division,bin,min,max,par,oh,qoh,used,last order,last price",
 };
+/** Longer headings, by the word that gives them away: "Qty to order", "Budget (each)", "Mfr. catalog no". */
+const TELLTALE: [RegExp, Role][] = [
+  [/\b(?:on hand|in stock|avail\w{0,6}|section|ext(?:ended)?|total|date|last|on order|back ?order\w{0,3})\b/, "skip"],
+  [/\b(?:qty|quantity|quan|cant|cantidad)\b/, "qty"],
+  [/\b(?:part|catalog|cat|model|mfr|mfg|sku|item|stock)\b.{0,2}(?:#|\bno\b|\bnum(?:ber)?\b|\bcode\b)/, "part"],
+  [/\bdesc\w{0,8}\b/, "item"],
+  [/\b(?:price|cost|budget|precio)\b/, "price"],
+];
 const ROLE_OF = new Map(Object.entries(HEADINGS).flatMap(([role, names]) => names.split(",").map((name) => [name, role as Role] as const)));
 
 const roleNamed = (text: string): Role | null => {
   const name = text.replace(/["*_:()]/g, " ").replace(/ {2,}/g, " ").trim();
-  return ROLE_OF.get(name) ?? ROLE_OF.get(name.replace(/\.$/, "")) ?? null;
+  const known = ROLE_OF.get(name) ?? ROLE_OF.get(name.replace(/\.$/, ""));
+  if (known || name.length > 30 || name.split(" ").length > 4) return known ?? null;
+  return TELLTALE.find(([words]) => words.test(name))?.[1] ?? null;
 };
 
 type Mark = "\t" | "|" | "," | ";";
@@ -159,7 +169,6 @@ export class TableFinder {
     const columns = header.map((cell, c) => ({ start: cell.start - origin, end: cell.end - origin, role: named[c] ?? ("item" as Role) }));
     const taken: TableRow[] = [];
     let j = i + 1;
-    let widowed = 0;
     for (; j < rows.length; j++) {
       const row = rows[j];
       // Rules drawn under the header.
@@ -167,15 +176,12 @@ export class TableFinder {
       if (this.roles(this.split(row, mark))) continue;
       const cells = this.split(row, mark);
       // A sentence under the table ends it.
-      if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t"))) {
-        widowed++;
-        break;
-      }
+      if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t"))) break;
       taken.push({ row, cells: mark ? this.byOrder(cells, columns) : this.byPlace(cells, columns, row) });
     }
     if (taken.length === 0) return null;
     this.demote(taken);
-    return { table: { header: rows[i], rows: taken }, rows: j - i - (widowed > 0 ? 0 : 0) };
+    return { table: { header: rows[i], rows: taken }, rows: j - i };
   }
 
   private cell(span: Span, role: Role): Cell {

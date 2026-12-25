@@ -38,6 +38,13 @@ const PAGE = `<!doctype html><html lang="en"><title>Flaws</title><style>
   <div style="position: relative; width: 300px"><p style="margin: 0; line-height: 44px">Hidden under a button</p><button class="big" style="position: absolute; left: 60px; top: 0">Save</button></div>
   <div class="stack"><span>Two lines printed</span><span>on top of each other</span></div>
   <div style="position: relative; width: 130px"><button class="big">Under a lid</button><div class="lid"></div></div>
+  <div style="display: flex"><span>1,243 EA</span><span>936 in stock</span></div>
+  <div style="display: flex; gap: 8px"><span>40 EA</span><span>12 in stock</span></div>
+  <p title="Northwood Mechanical" style="width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Northwood Mechanical</p>
+  <div style="width: 200px; transform: scale(0.3)"><div style="display: flex; gap: 8px"><span>A small</span><span>picture of a page</span></div></div>
+  <div style="position: relative; height: 44px; width: 200px"><input type="range" aria-label="Handle only" style="position: absolute; width: 200px; height: 44px; pointer-events: none"><i style="position: absolute; inset: 0"></i></div>
+  <p><span>We take</span> <button style="padding: 14px 0; border: 0">90</button> <span>calls a day</span></p>
+  <div style="position: relative; height: 48px"><button style="border: 0; padding: 0"><span style="position: absolute; inset: 0"></span>Row</button></div>
   <button style="width: 24px; height: 24px; padding: 0">S</button>
   <button class="big slow">Big enough</button>
   <button class="big"><svg width="16" height="16"></svg></button>
@@ -79,6 +86,8 @@ test("the audit notices one of every flaw, and leaves the good ones alone", asyn
     ["overlap", "Two lines printed"],
     ["overlap", 'drawn over "Total of the line"'],
     ["overlap", 'drawn over "Hidden under a button"'],
+    ["crowded", '"1,243 EA" runs into "936 in stock"'],
+    ["squeezed", '"Northwood Mechanical" has 56px'],
     ["covered", "Under a lid"],
     ["tap-target", '"S" is 24 by 24px'],
     ["small-text", "Eleven is too small"],
@@ -107,7 +116,8 @@ test("the audit notices one of every flaw, and leaves the good ones alone", asyn
 
   const fine = [
     "Dark enough", "read on hover", "Big enough", "RFQ-2041", '"Fine"', "with room", "In view", "Scrolled away",
-    "opens when you", "lights up", "may be small", "is the target", "A picture",
+    "opens when you", "lights up", "12 in stock", "calls a day", '"Row"', "may be small", "is the target", "A picture",
+    "picture of a page", "Handle only",
   ];
   expect(findings.filter((f) => fine.some((words) => f.detail.includes(words)))).toEqual([]);
   expect(stops.length).toBeGreaterThan(6);

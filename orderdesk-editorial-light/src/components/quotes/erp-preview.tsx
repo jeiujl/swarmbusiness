@@ -10,6 +10,9 @@ import type { Quote } from "@/lib/types";
 /** Rows enough to judge a layout by. */
 const LINES = 4;
 
+/** Goes around the preview and the columns: how much of the window the preview covers while it stays in view. */
+export const BELOW_PREVIEW = "[@media(min-height:44rem)]:@min-[60rem]:[--preview:20rem]";
+
 /** What the first rows of the file look like right now, as a spreadsheet and as the text an import reads. */
 export function ErpPreview({
   layout,
@@ -135,6 +138,7 @@ function RowsAsTable({ layout, cells, active }: { layout: ErpLayout; cells: stri
                 <td
                   key={j}
                   data-column={layout.header ? undefined : j}
+                  title={cell}
                   className={clsx("h-8 max-w-56 truncate border-r border-b border-line px-3 last:border-r-0", lit(j))}
                 >
                   {cell}

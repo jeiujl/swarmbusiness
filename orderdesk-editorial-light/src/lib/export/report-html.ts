@@ -140,7 +140,8 @@ function tableOf(table: Table, half: boolean | undefined, drawing: Drawing) {
 
 function chartOf(chart: Chart) {
   const { ticks, columns, summary } = drawChart(chart);
-  const gutter = Math.max(...ticks.map(({ label }) => (label ? label.length * 7 + 10 : 0)));
+  // Digits of equal width are seven tenths of the size. Eight pixels keep them off the plot.
+  const gutter = Math.max(...ticks.map(({ label }) => (label ? Math.ceil(label.length * 12 * 0.7) + 8 : 0)));
   const named = columns.filter(({ short }) => short !== null);
   return html`
 <div class="chart" role="img" aria-label="${summary}" style="padding:20px 0 24px ${gutter}px"><div class="plot">${ticks.map(

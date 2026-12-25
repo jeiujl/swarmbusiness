@@ -1,7 +1,7 @@
 import type { CatalogIndex } from "@/lib/engine/book-index";
-import { asFraction } from "@/lib/engine/numbers";
+import { asFraction, isSize } from "@/lib/engine/numbers";
 import type { Token } from "@/lib/engine/tokens";
-import { isDescribing } from "@/lib/engine/words";
+import { isTradeNoun } from "@/lib/engine/words";
 
 /** What a run of tokens gives away before anything is matched: whether it names a thing, counts it, or only describes it. */
 
@@ -9,6 +9,12 @@ import { isDescribing } from "@/lib/engine/words";
 const NAMING_FACTS = new Set(["cable", "mfd", "dims", "refrigerant", "code", "merv", "family"]);
 
 const nameOf = (meaning: string) => (meaning.startsWith("@") ? meaning.slice(1, meaning.indexOf("=")) : null);
+
+/** A word for a kind of thing: "breaker", or "hole saw", which we know of and do not stock. */
+export const isNoun = (token: Token, index: CatalogIndex): boolean => token.means.some((m) => index.nouns.has(m) || isTradeNoun(m));
+
+/** "208/230" and "120/277" are supplies, not things. */
+const isSupply = (value: string) => value.split("/").every((side) => Number(side) >= 100);
 
 /** Names a thing we know: a part number, a trade noun, or a figure only one kind of thing has. */
 export function namesGoods(token: Token, index: CatalogIndex): boolean {
@@ -18,12 +24,12 @@ export function namesGoods(token: Token, index: CatalogIndex): boolean {
     case "code":
       return token.means.length > 0;
     case "word":
-      return token.means.some((m) => index.nouns.has(m) || (/^[a-z]/.test(m) && !m.includes(":") && !isDescribing(m)));
+      return isNoun(token, index);
     case "fact":
       return token.means.some((m) => NAMING_FACTS.has(nameOf(m) ?? ""));
     case "number":
       // "45/5" and "12/2" are pairs. "3/4" is a size, and a size is no thing.
-      return Number.isNaN(token.n) && !asFraction(token.value) && token.means.some((m) => index.answers(m));
+      return token.value.includes("/") && !isSize(token.value) && !isSupply(token.value) && token.means.some((m) => index.answers(m));
     default:
       return false;
   }
@@ -41,7 +47,7 @@ export const tells = (token: Token): boolean =>
 /** Attributes a token states, with every value it may stand for. A bare fraction is a size. */
 export function stated(token: Token): Map<string, Set<string>> {
   const facts = new Map<string, Set<string>>();
-  if (token.kind === "number" && !token.spoken && asFraction(token.value) === token.value) facts.set("size", new Set([token.value]));
+  if (token.kind === "number" && isSize(token.value)) facts.set("size", new Set([asFraction(token.value) ?? token.value]));
   if (token.kind !== "fact" && token.kind !== "number") return facts;
   for (const meaning of token.means) {
     const name = nameOf(meaning);

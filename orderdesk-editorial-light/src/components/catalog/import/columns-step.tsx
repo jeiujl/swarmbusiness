@@ -27,6 +27,7 @@ function FieldRow({ field, table, columns }: { field: PriceFieldInfo; table: Pri
   const id = useId();
   const column = columns[field.id];
   const found = column !== undefined;
+  const sample = found ? sampleOf(table, column).join(", ") || "Empty" : undefined;
   return (
     <li className="grid items-center gap-x-6 gap-y-2 border-b border-line py-3 @min-[48rem]:grid-cols-[minmax(0,22rem)_14rem_minmax(0,1fr)]">
       <div>
@@ -53,8 +54,8 @@ function FieldRow({ field, table, columns }: { field: PriceFieldInfo; table: Pri
           </option>
         ))}
       </Select>
-      <p className={clsx("truncate text-ink-2", !found && "@max-[48rem]:hidden")}>
-        {found ? sampleOf(table, column).join(", ") || "Empty" : null}
+      <p title={sample} className={clsx("truncate text-ink-2", !found && "@max-[48rem]:hidden")}>
+        {sample}
       </p>
     </li>
   );
@@ -75,7 +76,9 @@ function FirstRows({ table, columns }: { table: PriceTable; columns: ColumnMap }
                   <span className={clsx("block truncate", taken.has(i) ? "font-medium text-ink" : "text-ink-3")}>
                     {taken.get(i) ?? "Not used"}
                   </span>
-                  <span className="block truncate text-ink-3">{name}</span>
+                  <span title={name} className="block truncate text-ink-3">
+                    {name}
+                  </span>
                 </th>
               ))}
             </tr>
@@ -84,7 +87,11 @@ function FirstRows({ table, columns }: { table: PriceTable; columns: ColumnMap }
             {table.rows.slice(0, 5).map(({ row, cells }) => (
               <tr key={row}>
                 {table.header.map((_, i) => (
-                  <td key={i} className={clsx("max-w-72 truncate py-1.5 pr-6", !taken.has(i) && "text-ink-3")}>
+                  <td
+                    key={i}
+                    title={cells[i]}
+                    className={clsx("max-w-72 truncate py-1.5 pr-6", !taken.has(i) && "text-ink-3")}
+                  >
                     {cells[i]}
                   </td>
                 ))}

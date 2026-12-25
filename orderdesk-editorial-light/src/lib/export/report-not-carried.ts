@@ -1,8 +1,10 @@
+import { wantKey, withoutQuantity } from "@/lib/export/asked-for";
 import { sumMoney } from "@/lib/export/ledger";
 import {
   day,
   dollars,
   listed,
+  NAMED,
   number,
   quoteList,
   said,
@@ -17,78 +19,46 @@ import { count, money, plural } from "@/lib/format";
 import { marginPct } from "@/lib/pricing";
 import type { Quote, QuoteLine } from "@/lib/types";
 
-/** Asked for, not carried: what contractors wanted that is not in the catalog. For whoever buys. */
+/**
+ * Asked for, not carried: what contractors wanted that is not in the catalog.
+ * For whoever buys. Only approved quotes count: until then nobody has said
+ * whether a line without a match is a part, a remark or a street.
+ */
 
 /** One time someone asked for something we do not stock. */
 export interface Want {
   account: Party;
   at: string;
-  /** The words they used, without the quantity in front. */
+  /** The words they used, without the quantity. The item's name when a rep took it down on the phone. */
   text: string;
-  /** Set once there is a quote. */
-  quoteId: string | null;
+  quoteId: string;
   /** We bought it in for them. */
   special: QuoteLine | null;
 }
 
-const UNITS = "ea|each|pcs?|pieces?|bx|box(?:es)?|cs|cases?|rl|rolls?|pk|packs?|ft|feet|bags?|pr|pairs?|sets?|units?|x";
-/** "2 bx ", "(4) ", "qty 6 - ". Not the 3 in 3/4 or the 20 in 20x25x1. */
-const QUANTITY_FIRST = new RegExp(`^\\s*(?:[-*]\\s+)?(?:qty\\.?:?\\s*)?\\(?\\d[\\d,]*\\)?(?![\\d/.x"'-]\\S)\\s*(?:(?:${UNITS})\\b\\.?)?\\s*(?:[-:]\\s+)?(?:of\\s+)?`, "i");
-/** " x 2", ", qty 4", " - 2 ea" */
-const QUANTITY_LAST = new RegExp(`[\\s,-]+(?:(?:x|qty\\.?:?)\\s*\\d+(?:\\s*(?:${UNITS}))?|\\d+\\s*(?:ea|each|pcs?|pieces?))\\s*$`, "i");
-
-/** What was asked for, without how many. The rest stays as it was written. */
-export function withoutQuantity(text: string): string {
-  const line = text.trim().replace(/\s+/g, " ");
-  return line.replace(QUANTITY_FIRST, "").replace(QUANTITY_LAST, "").trim() || line;
-}
-
-/** The part number in a line of text, when there is one: letters and digits together, four or more. */
-const partNumberIn = (text: string): string | null =>
-  text
-    .split(/[\s,;()]+/)
-    .map((word) => word.toUpperCase().replace(/[^A-Z0-9]/g, ""))
-    .filter((word) => word.length >= 4 && /[A-Z]/.test(word) && /\d/.test(word) && !/^\d+(FT|IN|LB|AMP|V|A|W|HP|MFD)$/.test(word))
-    .sort((a, b) => b.length - a.length)[0] ?? null;
-
-/** Two lines with the same key ask for the same thing: the same part number, or the same words. */
-export const wantKey = (text: string): string =>
-  partNumberIn(withoutQuantity(text)) ??
-  withoutQuantity(text)
-    .toLowerCase()
-    .replace(/[^a-z0-9/]+/g, " ")
-    .split(" ")
-    .map((word) => (word.length > 3 ? word.replace(/s$/, "") : word))
-    .join(" ")
-    .trim();
+const nameOf = ({ brand, mpn }: QuoteLine) => `${brand} ${mpn}`;
 
 /** quotes.notQuoted has two kinds of lines. One the rep left off may well be on our shelf. */
 const notInCatalog = (reason: string) => /not in our catalog/i.test(reason);
 
 const party = ({ customer }: Quote): Party => ({ id: customer.id, name: customer.name });
 
-export function wantsIn({ quotes, requests }: Pick<Scope, "quotes" | "requests">): Want[] {
-  return [
-    ...quotes.flatMap((quote): Want[] => {
-      const base = { account: party(quote), at: quote.receivedAt, quoteId: quote.id };
-      return [
-        ...quote.notQuoted
-          .filter(({ reason }) => notInCatalog(reason))
-          .map(({ text }) => ({ ...base, text: withoutQuantity(text), special: null })),
-        ...quote.lines
-          .filter(({ vendor }) => vendor)
-          .map((line) => ({ ...base, text: withoutQuantity(line.asWritten), special: line })),
-      ];
-    }),
-    ...requests.flatMap(({ account, receivedAt, unmatched }) =>
-      unmatched.map((text): Want => ({ account, at: receivedAt, text: withoutQuantity(text), quoteId: null, special: null })),
-    ),
-  ];
-}
+export const wantsIn = (quotes: Quote[]): Want[] =>
+  quotes.flatMap((quote): Want[] => {
+    const base = { account: party(quote), at: quote.receivedAt, quoteId: quote.id };
+    return [
+      ...quote.notQuoted
+        .filter(({ reason }) => notInCatalog(reason))
+        .map(({ text }) => ({ ...base, text: withoutQuantity(text), special: null })),
+      ...quote.lines
+        .filter(({ vendor }) => vendor)
+        .map((line) => ({ ...base, text: withoutQuantity(line.asWritten) || nameOf(line), special: line })),
+    ];
+  });
 
 const newestFirst = (a: Want, b: Want) => b.at.localeCompare(a.at);
 const names = (wants: Want[]) => [...new Set(wants.map(({ account }) => account.name))];
-const quotesOf = (wants: Want[]) => [...new Set(wants.flatMap(({ quoteId }) => quoteId ?? []))];
+const quotesOf = (wants: Want[]) => [...new Set(wants.map(({ quoteId }) => quoteId))];
 
 interface Wanted {
   text: string;
@@ -108,7 +78,7 @@ const wantedSection = (rows: Wanted[], total: number): Section => ({
     rows,
     empty: "Nothing.",
     columns: [
-      { header: "Asked for", share: 3, cell: ({ text }) => said(text) },
+      { header: "Asked for", share: 3, cell: ({ text, wants }) => (wants[0].special?.asWritten === "" ? words(text) : said(text)) },
       { header: "Times", share: 0.6, right: true, cell: ({ wants }) => number(wants.length), total: number(total) },
       {
         header: "By",
@@ -137,14 +107,11 @@ const wantedSection = (rows: Wanted[], total: number): Section => ({
 function outcome(wants: Want[]): string {
   const bought = wants.filter(({ special }) => special).length;
   if (bought === wants.length) return "Bought it in";
-  if (bought > 0) return `Bought in ${count(bought)} of ${count(wants.length)}`;
-  return wants.some(({ quoteId }) => quoteId) ? "Did not quote it" : "Nothing yet";
+  return bought > 0 ? `Bought in ${count(bought)} of ${count(wants.length)}` : "Did not quote it";
 }
 
-const bySale = (line: QuoteLine) => `${line.brand} ${line.mpn}`;
-
 function specialSection(bought: Want[]): Section {
-  const rows = grouped(bought, ({ special }) => bySale(special!)).map(([name, wants]) => {
+  const rows = grouped(bought, ({ special }) => nameOf(special!)).map(([name, wants]) => {
     const lines = wants.map(({ special }) => special!);
     const sales = sumMoney(lines.map(({ extended }) => extended));
     return {
@@ -164,7 +131,7 @@ function specialSection(bought: Want[]): Section {
     table: table({
       name: "Special orders",
       rows: rows.sort((a, b) => b.sales - a.sales),
-      empty: "None in these days.",
+      empty: "None.",
       columns: [
         {
           header: "Item",
@@ -187,6 +154,14 @@ function specialSection(bought: Want[]): Section {
   };
 }
 
+const things = (wants: Want[]) => [...new Map(wants.map(({ text }) => [wantKey(text), text])).values()];
+
+/** The first few, each on its own line, and how many more there are. */
+const someOf = (texts: string[]): string =>
+  texts.length <= NAMED + 1
+    ? texts.join("\n")
+    : [...texts.slice(0, NAMED), `and ${count(texts.length - NAMED)} more`].join("\n");
+
 const accountSection = (scope: Scope, wants: Want[]): Section => ({
   title: "Who asked",
   table: table({
@@ -197,7 +172,12 @@ const accountSection = (scope: Scope, wants: Want[]): Section => ({
       { header: "Account", share: 2.2, cell: ([key, own]) => words(own[0].account.name, { href: inLedger(scope, { account: key }) }) },
       { header: "Times", share: 0.6, right: true, cell: ([, own]) => number(own.length), total: number(wants.length) },
       { header: "Bought in", share: 0.95, right: true, cell: ([, own]) => number(own.filter(({ special }) => special).length), total: number(wants.filter(({ special }) => special).length) },
-      { header: "What", share: 3.2, cell: ([, own]) => said(listed([...new Map(own.map(({ text }) => [wantKey(text), text])).values()])) },
+      {
+        header: "What",
+        share: 3.2,
+        cell: ([, own]) => said(someOf(things(own))),
+        csv: [{ header: "What", value: ([, own]) => things(own).join("; ") }],
+      },
       { header: "Quotes", share: 1.6, cell: ([, own]) => quoteList(quotesOf(own)) },
     ],
   }),
@@ -210,7 +190,7 @@ function lead(wants: Want[], rows: Wanted[]): string {
     `Customers asked ${plural(wants.length, "time")} for something that is not in the catalog, ${plural(rows.length, "different thing")} in all.`,
     bought.length === 0
       ? "None of it was bought in."
-      : `${count(bought.length)} ${bought.length === 1 ? "was" : "were"} bought in as special orders and quoted at ${money(sumMoney(bought.map(({ special }) => special!.extended)))}.`,
+      : `${bought.length === 1 ? "One was bought in as a special order" : `${count(bought.length)} were bought in as special orders`} and quoted at ${money(sumMoney(bought.map(({ special }) => special!.extended)))}.`,
     again.length > 0 && `${again.length === 1 ? "One thing" : plural(again.length, "thing")} came up more than once.`,
   ]
     .filter(Boolean)
@@ -218,7 +198,7 @@ function lead(wants: Want[], rows: Wanted[]): string {
 }
 
 export function notCarried(scope: Scope): Pick<Report, "lead" | "figures" | "sections" | "notes" | "empty"> {
-  const wants = wantsIn(scope);
+  const wants = wantsIn(scope.quotes);
   const rows = wantedMost(wants);
   const bought = wants.filter(({ special }) => special);
   const missed = wants.length - bought.length;
@@ -233,16 +213,20 @@ export function notCarried(scope: Scope): Pick<Report, "lead" | "figures" | "sec
     lead: lead(wants, rows),
     figures: [
       { label: "Asked for", value: plural(rows.length, "thing"), note: `${plural(wants.length, "time")}, by ${plural(new Set(wants.map(({ account }) => accountKey(account))).size, "account")}` },
-      { label: "Not quoted", value: plural(missed, "time"), note: missed > 0 ? "Sales that went somewhere else, or are still open" : "Everything was bought in" },
+      { label: "Not quoted", value: plural(missed, "time"), note: missed > 0 ? "Left off the quote" : "Everything was bought in" },
       {
         label: "Bought in",
         value: money(sumMoney(bought.map(({ special }) => special!.extended))),
         note: bought.length > 0 ? plural(bought.length, "special order") : "No special orders",
       },
     ],
-    sections: [wantedSection(rows, wants.length), specialSection(bought), accountSection(scope, wants)],
+    sections: [
+      wantedSection(rows, wants.length),
+      ...(bought.length > 0 ? [specialSection(bought)] : []),
+      accountSection(scope, wants),
+    ],
     notes: [
-      "Counted from lines that nothing in the catalog matched, on quotes and on requests still to be quoted. Lines a person left off a quote for another reason are not in here.",
+      "Counted from approved quotes: lines that nothing in the catalog matched, and items bought in from a vendor. Lines a person left off for another reason are not in here, and neither is a request that is still to be quoted.",
     ],
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { forgetFloorDraft } from "@/components/catalog/rules/draft";
 import { forgetRecent } from "@/components/command/recent";
 import { resetCalculator } from "@/components/roi/roi-state";
 import { Button, Dialog, toast } from "@/components/ui";
@@ -73,6 +74,7 @@ function ResetButton() {
         resetCalculator();
         forgetRecent();
         forgetShown();
+        forgetFloorDraft();
         closeOverlay();
         router.push("/");
         toast({ title: "The demo is back to the start" });

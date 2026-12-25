@@ -60,17 +60,17 @@ export function RangeChart({
           </span>
         ))}
       </p>
-      <ul aria-label={label} className="flex flex-col">
+      <ul aria-label={label} className="@container flex flex-col">
         {ranges.map(({ id, label: name, lower, higher, note }) => (
           <li
             key={id}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 border-t border-line py-2.5 md:grid-cols-[13rem_minmax(0,1fr)_9.5rem]"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 border-t border-line py-2.5 @xl:grid-cols-[13rem_minmax(0,1fr)_9.5rem]"
           >
             <span className="min-w-0 text-small">
               {name}
               {note ? <span className="block text-micro text-ink-3">{note}</span> : null}
             </span>
-            <span className="relative order-last col-span-2 h-3 md:order-none md:col-span-1">
+            <span className="relative order-last col-span-2 h-3 @xl:order-none @xl:col-span-1">
               {arm(lower, "quiet")}
               {arm(higher, "accent")}
               <span

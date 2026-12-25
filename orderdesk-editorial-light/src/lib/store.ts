@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { DEFAULT_BRAND, PEOPLE, PERSON_BY_ID } from "@/data/company";
+import { nextAddedId, type AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { answeredDecision, applyChange, askedException, type Answer, type Ask } from "@/lib/decisions";
 import {
@@ -142,6 +143,14 @@ interface Actions {
    * back. Changing the item drops the price that was agreed for the old one.
    */
   decide: (docId: string, lineId: string, change: LineDecision) => void;
+  /**
+   * Puts a line on the order that we did not read: words we passed over (give
+   * their span), or something they asked for on the phone. Returns its id, and
+   * from then on it is a line like any other.
+   */
+  addLine: (docId: string, line: Pick<AddedLine, "skuId" | "qty" | "span">) => string | null;
+  /** Takes such a line off again, and everything decided on it. */
+  dropLine: (docId: string, lineId: string) => void;
   /** Drops every decision on one line, or puts it back to exactly what it was before. */
   resetLine: (docId: string, lineId: string, to?: LineDecision) => void;
   /** One click on one line: takes the recommended fix, if any, and signs it off. */
@@ -398,6 +407,23 @@ export const useDesk = create<DeskState>()(
         setAside: (docIds, setAside) => sort(docIds, { setAside }),
 
         decide: decideLine,
+
+        addLine: (docId, line) => {
+          let id: string | null = null;
+          const { name } = personOf(get());
+          change(docId, ({ work: { added = [] } }) => {
+            id = nextAddedId(added);
+            return { added: [...added, { ...line, id, by: name }] };
+          });
+          return id;
+        },
+
+        dropLine: (docId, lineId) =>
+          change(docId, ({ work: { added = [], decisions } }) => {
+            const rest = { ...decisions };
+            delete rest[lineId];
+            return { added: added.filter(({ id }) => id !== lineId), decisions: rest };
+          }),
 
         resetLine: (docId, lineId, to) =>
           change(docId, ({ work }) => {

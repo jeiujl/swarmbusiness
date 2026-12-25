@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { duration, isoDay, money, plural } from "@/lib/format";
@@ -25,6 +26,22 @@ const listed = (parts: ReactNode[]) =>
     </Fragment>
   ));
 
+/** Holds the place of the two sentences until every request is read. */
+export const SummaryLoading = () => (
+  <>
+    <span className="block text-heading font-medium">
+      <Unread>12 requests to do, 3 needed today.</Unread>
+    </span>
+    <span className="mt-1 block">
+      <Unread>
+        6 are ready to approve as they stand, 5 have fixes to accept, 4 have lines only you can settle and 2 have no parts
+        in them. 2 more wait on a manager. About 14 minutes of work at the pace of the last 20 orders.
+      </Unread>
+    </span>
+    <span className="sr-only">Reading the requests</span>
+  </>
+);
+
 /** What there is to do now, in two sentences. Every number in them opens the requests it counts. */
 export function Summary({
   rows,
@@ -38,24 +55,20 @@ export function Summary({
   onShow: (filters: Partial<InboxFilters>) => void;
 }) {
   const read = ctx !== null && rows.length > 0 && rows.every((row) => row.standing !== "todo" || row.open);
+  const busy = rows.some((row) => row.standing === "todo");
   return (
-    <span data-tour={TOUR.triage} className="block">
+    <span data-tour={TOUR.triage} className="grid *:[grid-area:1/1]">
       {read ? (
-        <Sentences rows={rows} ctx={ctx} quotes={quotes} onShow={onShow} />
-      ) : (
-        <>
-          <span className="block text-heading font-medium">
-            <Unread>12 requests to do, 3 needed today.</Unread>
-          </span>
-          <span className="mt-1 block">
-            <Unread>
-              6 are ready to approve as they stand, 5 have fixes to accept and 4 have lines only you can settle. 2 more
-              wait on a manager. About 14 minutes of work at the pace of the last 20 orders.
-            </Unread>
-          </span>
-          <span className="sr-only">Reading the requests</span>
-        </>
-      )}
+        <span>
+          <Sentences rows={rows} ctx={ctx} quotes={quotes} onShow={onShow} />
+        </span>
+      ) : null}
+      {/* Keeps its place under the words, so the list below stands still when they come. */}
+      {busy || !read ? (
+        <span className={clsx(read && "invisible")}>
+          <SummaryLoading />
+        </span>
+      ) : null}
     </span>
   );
 }

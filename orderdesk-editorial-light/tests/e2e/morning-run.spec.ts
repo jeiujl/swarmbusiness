@@ -26,8 +26,14 @@ async function startRun(desk: Desk) {
 }
 
 const heading = (desk: Desk, words: string) => desk.main.getByRole("heading", { level: 2, name: startsWith(words) });
-const question = (desk: Desk) => desk.main.getByRole("article").getByRole("heading", { level: 2 });
-const answers = (desk: Desk) => desk.main.getByRole("group", { name: "Answers" }).getByRole("button");
+const ANSWERS = { name: "Answers" };
+/** Their message stands beside the question, and has a heading of its own. */
+const question = (desk: Desk) =>
+  desk.main
+    .getByRole("article")
+    .filter({ has: desk.page.getByRole("group", ANSWERS) })
+    .getByRole("heading", { level: 2 });
+const answers = (desk: Desk) => desk.main.getByRole("group", ANSWERS).getByRole("button");
 
 test("requests picked in the inbox go from read to filed without leaving the keyboard", async ({ desk, page }) => {
   await startRun(desk);

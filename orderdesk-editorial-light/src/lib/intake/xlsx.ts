@@ -107,6 +107,8 @@ const columnOf = (reference: string): number => {
 function rowsOf(xml: string, shared: string[], styles: string[]): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
+  /** Number of the row being read, as Excel counts them. */
+  let at = 0;
   let hidden = false;
   let cell: { column: number; type: string; style: number; value: string | null } | null = null;
   let column = -1;
@@ -114,6 +116,10 @@ function rowsOf(xml: string, shared: string[], styles: string[]): string[][] {
     if (rows.length >= MOST_ROWS) return;
     if (name === "row") {
       if (kind !== "close") {
+        const number = Number(attribute("r") ?? at + 1);
+        // Rows with nothing in them are not in the file, and they keep a title apart from its table.
+        if (number > at + 1 && rows.length > 0) rows.push([]);
+        at = number;
         row = [];
         column = -1;
         // A filter hides rows from whoever sent it, so they did not mean them.
@@ -150,6 +156,13 @@ function rowsOf(xml: string, shared: string[], styles: string[]): string[][] {
 
 const isFilled = (row: string[]) => row.some(Boolean);
 
+/** The row that names the columns: the first of the widest ones. */
+function headingOf(rows: string[][]): string | null {
+  const filled = rows.map((row) => row.filter(Boolean).length);
+  const widest = Math.max(0, ...filled.slice(0, 40));
+  return widest > 1 ? rows[filled.indexOf(widest)].join("\t").toLowerCase() : null;
+}
+
 /** The sheets people can see, in the order of their tabs. */
 async function sheetsOf(zip: Zip): Promise<string[]> {
   const targets = new Map<string, string>();
@@ -174,13 +187,12 @@ export const isWorkbook = (zip: Zip): boolean => zip.has("xl/workbook.xml");
 export async function workbookRows(zip: Zip): Promise<string[][]> {
   const shared = sharedIn(await zip.text("xl/sharedStrings.xml"));
   const styles = stylesIn(await zip.text("xl/styles.xml"));
-  const heading = (rows: string[][]) => rows.find((row) => row.filter(Boolean).length > 1)?.join("\t").toLowerCase() ?? null;
   let first: string[][] | null = null;
   for (const name of await sheetsOf(zip)) {
     const rows = rowsOf((await zip.text(name)) ?? "", shared, styles);
     if (!rows.some(isFilled)) continue;
     if (!first) first = rows;
-    else if (heading(rows) !== null && heading(rows) === heading(first)) first = [...first, [], ...rows];
+    else if (headingOf(rows) !== null && headingOf(rows) === headingOf(first)) first = [...first, [], ...rows];
   }
   return first ?? [];
 }

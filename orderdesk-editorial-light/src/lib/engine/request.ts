@@ -1,15 +1,18 @@
 import { isOurs } from "@/lib/engine/account";
-import { applyChange } from "@/lib/engine/changes";
+import { applyChange, targetOf } from "@/lib/engine/changes";
 import type { Ignored, Section } from "@/lib/engine/layout";
-import type { Draft, Found, LineFinder } from "@/lib/engine/lines";
+import { elsewhere, type Draft, type Found, type LineFinder } from "@/lib/engine/lines";
 import type { Matcher } from "@/lib/engine/match";
 import { spanOfRows } from "@/lib/engine/messages";
+import { names, type Piece } from "@/lib/engine/pieces";
 import type { TextRow } from "@/lib/engine/rows";
+import type { Reader } from "@/lib/engine/tokens";
 
 /**
- * Decides which messages of a thread hold the request. The newest one counts.
- * When it only points at an older one ("same as below but make the EMT 40"),
- * the older one is read first and the newest one changes it.
+ * Decides which messages of a thread hold the request, and puts together what
+ * was said in several places. The newest message counts. When it only points at
+ * an older one ("same as below but make the EMT 40"), the older one is read
+ * first and the newest one changes it.
  */
 
 const POINTS_BACK =
@@ -18,6 +21,9 @@ const JUST_THANKS =
   /^\W{0,3}(?:(?:ok(?:ay)?|perfect|great|awesome|got it|received|will do|sounds good|you're the best|thanks|thank you|thx|ty|much appreciated|gracias)\b[\s,.!]{0,4}){1,4}(?:[a-z']{1,12}[\s,.!]{0,3}){0,6}$/;
 /** They take the price we gave them, so our own list is the order. */
 const ACCEPTS = /\b(?:go ahead|proceed|approved|let's do it|looks good|place (?:the|this) order|ship it|send it)\b/;
+/** An order that is not in the text at all: "same as last time", "the usual". */
+const EARLIER_ORDER =
+  /\bsame (?:order |thing |stuff |list |items? |parts? )?(?:as|like) (?:the |our |my )?(?:last|before|usual|always|previous)(?: (?:time|order|week|month|one))?\b|\b(?:the|my|our) usual(?: (?:order|stuff|list))?(?= ?(?:$|[.,;!]|and |plus |for ))|\brepeat (?:my|our|the|that) last (?:order|one)\b|\bre-?order (?:my|our|the) last (?:order|one|list)\b|\blo mismo (?:de|que) (?:la (?:ultima|otra)(?: vez)?|siempre)\b/;
 
 export interface Request {
   drafts: Draft[];
@@ -27,31 +33,88 @@ export interface Request {
 }
 
 const words = (rows: TextRow[]) => rows.map((row) => row.text).join(" ");
-const drafts = (found: Found[]) => found.flatMap((one) => ("draft" in one ? [one.draft] : []));
 const itemOf = (draft: Draft) => draft.piece.answer.match?.item;
+/** Lines, and goods spoken of that would do as lines. */
+const holdsLines = (found: Found[]) => found.some((one) => "draft" in one || ("mention" in one && one.asks));
 
-/** Lays what a message says over the lines read so far. */
-function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean) {
+/** Too little of a name to go by: "40 breakers". */
+const VAGUE = 70;
+
+/** Gives goods that were only mentioned the count that came later. */
+function counted(mention: Draft, { reading }: Piece): Draft {
+  const { qty, unit } = reading;
+  return {
+    ...mention,
+    piece: { ...mention.piece, reading: { ...mention.piece.reading, qty, unit, used: [], vague: reading.vague } },
+    changed: `They ask for ${qty ?? "some"} in another sentence.`,
+  };
+}
+
+/** Puts a price on the line it was named for. */
+function priced(lines: Draft[], { piece }: Draft, matcher: Matcher): boolean {
+  const line = piece.price && lines.length > 0 ? targetOf(lines, { piece, back: false }, matcher) : null;
+  if (!line) return false;
+  if (!line.piece.price) line.piece = { ...line.piece, price: elsewhere(piece.price!) };
+  return true;
+}
+
+/** Lays what a message says over the lines read so far. Answers with counts of things nobody named. */
+function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean): Draft[] {
+  const mentions: Extract<Found, { mention: Draft }>[] = [];
+  const pointers: Draft[] = [];
+  const take = (i: number) => mentions.splice(i, 1)[0].mention;
   for (const one of found) {
+    if ("mention" in one) {
+      if (!priced(lines, one.mention, matcher)) mentions.push(one);
+      continue;
+    }
+    if ("count" in one) {
+      const { unit } = one.count.piece.reading;
+      const meant = mentions.findLastIndex(({ mention }) => !unit || unit === "EA" || itemOf(mention)?.sku.uom === unit);
+      if (meant >= 0) lines.push(counted(take(meant), one.count.piece));
+      else pointers.push(one.count);
+      continue;
+    }
     if ("draft" in one) {
+      const { draft } = one;
+      const { piece } = draft;
+      const { qty } = piece.reading;
+      const meant = mentions.length > 0 && qty !== null && (piece.answer.match?.confidence ?? 0) < VAGUE ? matcher.pick(piece.ask, mentions.map(({ mention }) => itemOf(mention) ?? null)) : null;
+      if (meant !== null) {
+        lines.push(counted(take(meant), piece));
+        continue;
+      }
+      const same = itemOf(draft) ? lines.find((line) => itemOf(line) === itemOf(draft)) : undefined;
       // "Same as below but 40 of the EMT" is not 40 more.
-      const same = over && itemOf(one.draft) ? lines.find((line) => itemOf(line) === itemOf(one.draft)) : undefined;
-      const { qty } = one.draft.piece.reading;
-      if (same && qty !== null) {
-        const change = { cue: "set" as const, piece: one.draft.piece, back: false };
-        applyChange([same], change, matcher);
-      } else lines.push(one.draft);
+      if (same && over && qty !== null) applyChange([same], { cue: "set", piece, back: false }, matcher);
+      else if (same && qty === null && piece.price) priced([same], draft, matcher);
+      else lines.push(draft);
       continue;
     }
     const { change } = one;
     const applied = applyChange(lines, change, matcher);
     if (!applied && change.piece.reading.qty !== null && change.piece.ask.words.length > 0 && (change.piece.answer.match || change.piece.ask.hasNoun)) {
-      lines.push({ piece: change.piece, shared: null, notes: [], place: -1, changed: null });
+      lines.push({ piece: change.piece, shared: null, notes: [], place: -1, changed: null, riddle: null });
     }
   }
+  // "I need to be at 121 on the MC" may stand above the list.
+  for (const { mention, asks } of mentions) if (!priced(lines, mention, matcher) && asks) lines.push(mention);
+  return pointers;
 }
 
-export function readRequest(sections: Section[], finder: LineFinder, matcher: Matcher): Request {
+/** "Same as last time" with no last time to look at. */
+function earlierOrder(rows: TextRow[], finder: LineFinder, reader: Reader): Draft[] {
+  for (const row of rows) {
+    const found = EARLIER_ORDER.exec(row.text);
+    if (!found) continue;
+    const [from, to] = [row.start + found.index, row.start + found.index + found[0].length];
+    const inside = reader.atoms.slice(row.from, row.to).flatMap((atom, i) => (atom.start >= from && atom.end <= to ? [row.from + i] : []));
+    if (inside.length > 0) return [finder.pointer([inside[0], inside[inside.length - 1] + 1], "They mean an order from before. Ask which one.")];
+  }
+  return [];
+}
+
+export function readRequest(sections: Section[], finder: LineFinder, matcher: Matcher, reader: Reader): Request {
   const [top, ...older] = sections;
   if (!top) return { drafts: [], ignored: [], read: [] };
   const newest = finder.find(top.request);
@@ -60,21 +123,22 @@ export function readRequest(sections: Section[], finder: LineFinder, matcher: Ma
   const read = [top];
 
   const cancelled = newest.some((one) => "change" in one && one.change.cue === "cancel");
-  const own = drafts(newest).length;
-  const changesOnly = own === 0 || newest.some((one) => "change" in one && one.change.piece.ask.words.length > 0 && one.change.cue !== "set");
+  const changesOnly = !holdsLines(newest) || newest.some((one) => "change" in one && names(one.change.piece) && one.change.cue !== "set");
   const thanks = JUST_THANKS.test(said) && !POINTS_BACK.test(said);
   if (!cancelled && !thanks && (changesOnly || POINTS_BACK.test(said))) {
     const accepts = ACCEPTS.test(said);
     const theirs = older.filter((section) => !isOurs(section.from));
     for (const section of accepts ? [...theirs, ...older.filter((s) => isOurs(s.from))] : theirs) {
       const found = finder.find(section.request);
-      if (drafts(found).length === 0) continue;
+      if (!holdsLines(found)) continue;
       follow(lines, found, matcher, false);
       read.push(section);
       break;
     }
   }
-  follow(lines, newest, matcher, read.length > 1);
+  const pointers = follow(lines, newest, matcher, read.length > 1);
+  if (read.length === 1) lines.push(...earlierOrder(top.request, finder, reader));
+  if (lines.length === 0 && !cancelled) lines.push(...pointers.slice(0, 1));
 
   const ignored = sections.flatMap((section): Ignored[] => {
     if (read.includes(section)) return section.aside;

@@ -1,15 +1,17 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Copy, FilePlus2, FileText, PencilLine } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { withNewLine } from "@/components/order/new-line";
 import { Button, buttonClass, IconButton } from "@/components/ui";
 import { clockTime, daysBetween, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
-import { useDesk } from "@/lib/store";
-import type { EngineResult, SourceDoc } from "@/lib/types";
+import { STAGES, useDesk, type OpenOrder } from "@/lib/store";
+import { useBench } from "./bench";
 import { copyText } from "./copy";
 import { EditTextDialog } from "./edit-text-dialog";
+import { PickedWords } from "./picked-words";
 import { Sheet, type SheetDoc } from "./sheet";
 
 /** "Today, 7:42 AM", "Yesterday, 2:20 PM", "Tue, Jan 12, 2:20 PM" */
@@ -41,28 +43,41 @@ export function RequestSteps({ docId }: { docId: string | null }) {
   );
 }
 
+/** A request is known by its number. Anything else has its name on the sheet, so this says where it came from. */
+const labelFor = ({ origin }: SheetDoc, id: string | undefined) =>
+  ({ rfq: id ?? "\u00a0", paste: "Pasted here", file: "From a file" })[origin];
+
 /** A narrow pane has room for the icons only. */
 const Tool = ({ children }: { children: ReactNode }) => (
   <span className="@max-[27rem]/source:sr-only">{children}</span>
 );
 
+/** What was read, with the words of a line that is being added right now. */
+function useReading(open: OpenOrder | null) {
+  const picked = useBench((s) => s.adding?.picked);
+  return useMemo(
+    () => (open && picked ? withNewLine(open.result, open.doc.text, picked) : (open?.result ?? null)),
+    [open, picked],
+  );
+}
+
 /**
- * The contractor's document. doc is null until the browser knows what day it
+ * The contractor's document. open is null until the browser knows what day it
  * is; the sheet is already there by then, so only the date and the marks arrive.
  */
 export function SourcePane({
   sheet,
-  doc,
-  result,
-  sweeping,
+  open,
+  stage,
 }: {
   sheet: SheetDoc;
-  doc: SourceDoc | null;
-  result: EngineResult | null;
-  sweeping: boolean;
+  open: OpenOrder | null;
+  stage: number;
 }) {
   const now = useNow();
   const [editing, setEditing] = useState(false);
+  const reading = useReading(open);
+  const doc = open?.doc ?? null;
   const seeded = sheet.origin === "rfq";
 
   return (
@@ -71,9 +86,7 @@ export function SourcePane({
         <div className="max-lg:hidden">
           <RequestSteps docId={doc?.id ?? null} />
         </div>
-        <p className="ml-1.5 min-w-0 truncate text-small text-ink-2">
-          {seeded ? (doc?.id ?? "\u00a0") : sheet.title}
-        </p>
+        <p className="ml-1.5 min-w-0 truncate text-small text-ink-2">{labelFor(sheet, doc?.id)}</p>
         <div className="ml-auto flex shrink-0 items-center">
           <Button
             variant="quiet"
@@ -115,13 +128,14 @@ export function SourcePane({
           )}
         </div>
       </div>
-      <div data-pane="source" className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4">
+      <div data-pane="source" className="relative min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4">
         <Sheet
           doc={sheet}
           received={doc && now ? receivedAtLabel(doc.receivedAt, now) : null}
-          result={result}
-          sweeping={sweeping}
+          result={reading}
+          sweeping={open !== null && stage === 0}
         />
+        {open && stage === STAGES.length && !open.work.approved ? <PickedWords open={open} /> : null}
       </div>
       {doc ? <EditTextDialog doc={doc} open={editing} onClose={() => setEditing(false)} /> : null}
     </>

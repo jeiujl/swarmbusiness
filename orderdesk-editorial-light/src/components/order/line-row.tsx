@@ -2,9 +2,9 @@
 
 import clsx from "clsx";
 import { Check, RotateCcw, X } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button, IconButton, Quoted, Skeleton } from "@/components/ui";
-import { editLine, selectLine, turnTo, useBench } from "@/components/workbench/bench";
+import { editLine, selectLine, show, turnTo, useBench } from "@/components/workbench/bench";
 import { money, count } from "@/lib/format";
 import { useDesk } from "@/lib/store";
 import { leaveOff, putBack, toggleAccepted } from "./actions";
@@ -60,7 +60,7 @@ function EditableFigure({
       tabIndex={tabIndex}
       onClick={onEdit}
       className={clsx(
-        "relative -mr-1.5 rounded-tag px-1.5 py-px text-right outline -outline-offset-1 outline-transparent transition-[outline-color]",
+        "relative -mx-1.5 rounded-tag px-1.5 py-px text-right outline -outline-offset-1 outline-transparent transition-[outline-color]",
         "group-hover/row:outline-line-2 hover:bg-paper hover:outline-edge focus-visible:outline-2 focus-visible:outline-carbon",
         "touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5",
         className,
@@ -80,6 +80,7 @@ const FITS = 24;
 /** The line as it was typed. All of it lights up in the document. */
 function Written({ view }: { view: LineView }) {
   const words = asWritten(view.read);
+  if (!words) return <p className="min-w-0 text-small text-ink-3 [grid-area:words]">Not in the request</p>;
   return (
     <div className="flex min-w-0 [grid-area:words]">
       <Quoted
@@ -141,6 +142,16 @@ const Actions = ({ view, tabIndex }: { view: LineView; tabIndex?: number }) => {
   );
 };
 
+/** A line that becomes active can grow, and push the button that was just reached out of view. */
+function useFocusInView(active: boolean) {
+  const row = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (active && at !== row.current && row.current!.contains(at)) show(at as HTMLElement);
+  }, [active]);
+  return row;
+}
+
 /** One order line: the item, the words it came from, the figures, and whatever still needs an answer. */
 export const LineRow = memo(function LineRow({
   view,
@@ -157,6 +168,7 @@ export const LineRow = memo(function LineRow({
   const { sku } = line;
   const active = useDesk((s) => s.activeLineId === line.id);
   const field = useBench((s) => (s.editing?.lineId === line.id ? s.editing.field : null));
+  const row = useFocusInView(active);
 
   const revealing = stage < 5;
   const turn = revealing ? Math.min(n, LAST_IN_LINE) : 0;
@@ -168,11 +180,12 @@ export const LineRow = memo(function LineRow({
 
   return (
     <li
+      ref={row}
       data-line-row={line.id}
       data-active={active || undefined}
       tabIndex={active ? 0 : -1}
       aria-current={active || undefined}
-      aria-label={`Line ${n}: ${asWritten(read)}`}
+      aria-label={`Line ${n}: ${asWritten(read) || "added by hand"}`}
       onPointerMove={(event) => {
         if (event.movementX || event.movementY) useDesk.getState().setActiveLine(line.id);
       }}
@@ -186,7 +199,8 @@ export const LineRow = memo(function LineRow({
       <div className={clsx("line-grid py-2", GUTTER)}>
         <span className="text-right text-small text-ink-3 [grid-area:no]">{n}</span>
         {matched && sku ? (
-          <span className="flex items-baseline justify-end [grid-area:sure]">
+          // In a narrow pane the quantity is right below. Both have room for a finger.
+          <span className="flex items-baseline justify-end [grid-area:sure] touch:@max-[37rem]/order:mb-2">
             <MatchDetails view={view} tabIndex={tabIndex} />
           </span>
         ) : null}
@@ -270,9 +284,9 @@ export const LineRow = memo(function LineRow({
         </div>
       </div>
 
-      {active ? (
-        <div className={clsx("line-indent pb-2.5 lg:hidden", GUTTER)}>
-          <Button size="sm" className="col-start-2 justify-self-start" onClick={() => turnTo("document", line.id)}>
+      {active && read.source.text ? (
+        <div className={clsx("line-grid pb-2.5 lg:hidden", GUTTER)}>
+          <Button size="sm" className="justify-self-start [grid-area:item]" onClick={() => turnTo("document", line.id)}>
             Show in document
           </Button>
         </div>

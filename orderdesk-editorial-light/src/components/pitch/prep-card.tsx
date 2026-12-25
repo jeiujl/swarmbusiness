@@ -30,7 +30,7 @@ export function PrepCard({
 }) {
   const name = useId();
   const { track, asks, values, prep } = board;
-  const { props, leftOut, goOn, used } = prep;
+  const { props, leftOut, goOn, leftover } = prep;
 
   return (
     <div className="gap-x-8 md:max-lg:grid md:max-lg:grid-cols-2">
@@ -57,9 +57,9 @@ export function PrepCard({
           </Button>
         ) : null}
 
-        {used ? (
+        {leftover !== null ? (
           <Notice
-            title={values.company ? `The numbers for ${values.company} are still in` : "The calculator has numbers in it"}
+            title={leftover ? `The numbers for ${leftover} are still in` : "The calculator has numbers in it"}
             action={
               <Button size="sm" onClick={() => act({ do: "clear" })}>
                 Start clean

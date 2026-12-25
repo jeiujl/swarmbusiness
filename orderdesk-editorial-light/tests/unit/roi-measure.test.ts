@@ -70,14 +70,18 @@ describe("measureDesk", () => {
       value: 20,
       requested: { lines: 2, value: 15 },
       lastPaid: { lines: 1, value: 5 },
-      onWon: 12,
-      sales: 300,
+      onWon: { lines: 1, value: 12, sales: 100 },
     });
+    expect(desk.wonSales).toBe(100);
     expect(desk.held.requested.value + desk.held.lastPaid.value).toBe(desk.held.value);
   });
 
   it("does not call a revised quote won", () => {
-    expect(measureDesk([quote({ then: ["won", "revised"] })])).toMatchObject({ won: 0, held: { onWon: 0 } });
+    expect(measureDesk([quote({ then: ["won", "revised"] })])).toMatchObject({
+      won: 0,
+      wonSales: 0,
+      held: { onWon: { lines: 0, value: 0, sales: 0 } },
+    });
   });
 
   it("counts what a manager let through under the floor, and nothing for lines at the floor", () => {
@@ -132,6 +136,10 @@ describe("byRep", () => {
 });
 
 describe("defaults measured on the desk", () => {
+  /** A tenth of it was held at a better price. */
+  const partly = (then: QuoteEventKind) =>
+    quote({ lines: [heldLine(8, "requested"), line(2, { qty: 90, unitPrice: 10 })], then: [then] });
+
   const five = (more: Parameters<typeof quote>[0][] = []) =>
     measureDesk([...more, ...Array.from({ length: 6 - more.length }, () => ({ then: ["lost" as const] }))].map(quote));
 
@@ -150,13 +158,31 @@ describe("defaults measured on the desk", () => {
   });
 
   it("weighs lines under the floor by value, because the year is worked out on sales", () => {
-    const small = quote({ lines: [heldLine(8, "requested"), line(2, { qty: 90, unitPrice: 10 })] });
-    const desk = measureDesk(Array.from({ length: 5 }, () => small))!;
+    const desk = measureDesk(Array.from({ length: 5 }, () => partly("won")))!;
     const { inputs } = defaultsFor("regional", desk);
     expect(inputs.linesUnderFloor).toBe(10);
     expect(inputs.pointsLost).toBe(8);
     // Share of sales times points is the margin held, whatever the mix of lines.
-    expect((inputs.linesUnderFloor / 100) * (inputs.pointsLost / 100) * desk.sales).toBeCloseTo(desk.held.value);
+    expect((inputs.linesUnderFloor / 100) * (inputs.pointsLost / 100) * desk.wonSales).toBeCloseTo(
+      desk.held.onWon.value,
+    );
+  });
+
+  it("counts held prices only where the customer took them", () => {
+    const plain = quote({ then: ["won"] });
+    const desk = measureDesk([
+      partly("won"),
+      ...Array.from({ length: 4 }, () => plain),
+      ...Array.from({ length: 9 }, () => partly("lost")),
+    ])!;
+    // One held line of 100 in 1,000 + 4 x 100 won. The nine lost quotes say nothing about what is kept.
+    expect(defaultsFor("regional", desk).inputs.linesUnderFloor).toBe(7.1);
+  });
+
+  it("falls back to the assumption until enough has been won to tell", () => {
+    const desk = measureDesk(Array.from({ length: 8 }, (_, i) => partly(i < 4 ? "won" : "lost")));
+    expect(defaultsFor("regional", desk).sources.linesUnderFloor.kind).toBe("assumed");
+    expect(defaultsFor("regional", desk).sources.averageOrder.kind).toBe("measured");
   });
 
   it("does not lean on a handful of quotes", () => {

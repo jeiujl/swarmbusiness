@@ -1,6 +1,7 @@
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { SPACED, TOUCHING } from "@/lib/engine/text";
 import { TIMES, type Unit } from "@/lib/engine/units";
+import { isNotForSale, isNumbered, singular } from "@/lib/engine/words";
 
 /**
  * How many. One row can often be read more than one way: "12 thhn black 500" is
@@ -38,7 +39,20 @@ export const GROUPS = new Set(
   machine machines crew crews panel panels tech techs guys man men week weeks month months piso pisos`.split(/\s+/),
 );
 
+/** Between a count and what it counts. */
+const LINKS = new Set(["of", "the", "more", "other", "full", "whole", "business", "working", "different", "separate"]);
+/** One pair of these is one tool. */
+const PAIRED = new Set(["plier", "stripper", "cutter", "snip", "glove", "glasses", "shear", "scissors", "klein", "linemen", "lineman", "dike", "crimper", "guantes", "lentes"]);
+const WHOSE = new Set(["my", "your", "our", "their", "his", "her", "mi", "su", "tu"]);
+const WHEN = new Set(["at", "by", "before", "after", "until", "till", "since"]);
+/** A run of dots or dashes that leads the eye across to the count. */
+export const isLeader = (sign: string) => /^([._=~-])\1+$/.test(sign);
+
 const isMark = (token: Token) => token.kind === "sign" || token.kind === "chat" || token.kind === "skip";
+/** A part number, a maker or a measure is goods, whatever else the word may mean: "2 Gates A48". */
+const isGoods = (token: Token | undefined) => token !== undefined && (token.kind === "part" || token.kind === "code" || token.kind === "brand" || token.kind === "fact");
+/** "Scribbled 2 fuses": a word we do not know in front of a count. A short one may be half of a part number. */
+const isAside = (token: Token) => token.kind === "unknown" && token.value.length > 4 && !/\d/.test(token.value);
 const isBare = (token: Token) => token.kind === "number" && !Number.isNaN(token.n);
 const isCount = (token: Token) => isBare(token) && Number.isInteger(token.n) && token.n > 0 && token.n < 200_000;
 /** Lengths and weights are counts only when nothing better is in sight. */
@@ -49,6 +63,10 @@ const reading = (prior: number, qty: number | null, unit: Unit | null, used: [nu
 });
 
 export const NO_QUANTITY: Reading = reading(30, null, null, []);
+/** A bare number in the middle of the words. */
+const INSIDE = 22;
+/** From here on a count is plain enough to leave no other. */
+const COUNTED = 78;
 
 /** "dozen" and "hundred" after a number multiply it. */
 function multiplied(tokens: Token[], k: number, n: number, unit: Unit | null): { qty: number; unit: Unit | null; next: number } {
@@ -62,6 +80,7 @@ function multiplied(tokens: Token[], k: number, n: number, unit: Unit | null): {
     if (tokens[next]?.value === "of") next++;
     if (tokens[next]?.unit && tokens[next].kind !== "number") last = tokens[next++].unit;
   }
+  if (last === "PR" && tokens.some(({ value }) => PAIRED.has(singular(value)))) last = null;
   return { qty, unit: last, next };
 }
 
@@ -71,9 +90,8 @@ class Counter {
   private readonly last: number;
 
   constructor(private readonly tokens: Token[]) {
-    const telling = (token: Token) => !isMark(token) && token.kind !== "unit";
-    this.first = Math.max(0, tokens.findIndex(telling));
-    this.last = tokens.findLastIndex(telling);
+    this.first = Math.max(0, tokens.findIndex((token) => !isMark(token) && token.kind !== "unit" && !isAside(token)));
+    this.last = tokens.findLastIndex((token) => !isMark(token) && token.kind !== "unit");
   }
 
   private value(k: number): string {
@@ -82,7 +100,7 @@ class Counter {
 
   /** Nothing but marks and small words before it. */
   private leads(k: number): boolean {
-    return k <= this.first && this.tokens.slice(0, k).every((t) => isMark(t) || t.kind === "unit");
+    return k <= this.first && this.tokens.slice(0, k).every((t) => isMark(t) || t.kind === "unit" || isAside(t));
   }
 
   private trails(k: number, next: number): boolean {
@@ -93,14 +111,25 @@ class Counter {
     return this.value(k - 1) === "(" && this.value(next) === ")";
   }
 
+  /** "Van 3", "my 608 card", "14 days", "at 630": numbers that count nothing anybody sells. */
+  private countsNothing(k: number, next: number, unit: Unit | null): boolean {
+    let after = next;
+    while (LINKS.has(this.value(after))) after++;
+    const before = this.value(k - 1);
+    if ((isNotForSale(this.value(after)) && !isGoods(this.tokens[after])) || WHOSE.has(before)) return true;
+    return !unit && (isNumbered(before) || (WHEN.has(before) && this.trails(k, next)));
+  }
+
   /** How likely a number at this place, in this dress, is the count. */
   private prior(k: number, next: number, unit: Unit | null): number {
     const { tokens } = this;
     const before = this.value(k - 1);
     const label = before === ":" || before === "=" || before === "." || before === "#" ? this.value(k - 2) : before;
     if (QUANTITY_WORDS.has(label) || QUANTITY_WORDS.has(this.value(next))) return 100;
+    if (this.countsNothing(k, next, unit)) return 8;
     const leads = this.leads(k);
     const trails = this.trails(k, next);
+    if (trails && isLeader(before)) return 96;
     if (this.wrapped(k, next)) return leads || trails ? 95 : 70;
     if (isMeasure(unit)) {
       // "500' roll" says how long the roll is.
@@ -113,11 +142,13 @@ class Counter {
     if (unit) return leads ? 93 : trails ? 90 : 78;
     const spoken = tokens[k].spoken ? 4 : 0;
     // A thousand of anything without a unit is rare, and so is a part number that is asked for by its own count.
-    const doubt = (tokens[k].n >= 10_000 ? 45 : tokens[k].n >= 1000 ? 20 : 0) + (tokens[k].means.some((m) => m.startsWith("p:")) ? 12 : 0);
+    const doubt = (tokens[k].n >= 10_000 ? 45 : tokens[k].n >= 1000 ? 20 : 0) + (tokens[k].n >= 100 && tokens[k].means.some((m) => m.startsWith("p:")) ? 12 : 0);
     if (leads) return (this.value(next) === "-" ? 88 : 82) + spoken - doubt;
-    if (!trails) return 22;
+    if (!trails) return INSIDE;
     if (tokens[k].spoken && tokens[k].n === 1) return 5;
-    return (before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1]?.kind === "part" ? 78 : 60) - doubt;
+    // The grouper took out the comma in "portable generator, 1".
+    const parted = k > 0 && tokens[k - 1].next !== tokens[k].at;
+    return (parted || before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1]?.kind === "part" ? 78 : 60) - doubt;
   }
 
   /** The atoms of a stretch of tokens, with the brackets and the x around them. */
@@ -151,12 +182,17 @@ class Counter {
       const end = range ? range.next : next;
       const each = this.eachAfter(end);
       const to = each ?? end;
-      found.push(
-        reading(this.prior(k, to, unit), range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? null, [this.atoms(k, to)], {
-          each: each !== null,
-          vague: range ? `${token.value} to ${range.n}` : null,
-        }),
-      );
+      const prior = this.prior(k, to, unit);
+      const read = reading(prior, range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? null, [this.atoms(k, to)], {
+        each: each !== null,
+        vague: range ? `${token.value} to ${range.n}` : null,
+      });
+      found.push(read);
+      const size = this.tokens[to + 1];
+      if (unit && !isMeasure(unit) && this.value(to) === "of" && size && isCount(size) && !size.unit) {
+        // "2 boxes of 50 wire nuts", as against "2 rolls of 12 thhn".
+        found.push({ ...read, prior: prior + 1, inEach: size.n, used: [[read.used[0][0], size.next]] });
+      }
     });
     return found;
   }
@@ -236,8 +272,9 @@ class Counter {
     if (count.kind !== "number" || !/^\d{1,4}$/.test(count.text) || size.gap > SPACED) return [];
     const dashed = mark.text === "-" && mark.gap === TOUCHING;
     if (!dashed && !/^[x*]$/.test(mark.text)) return [];
-    // 1-1/4 is a size people really use. 10-3/4 is ten of 3/4.
-    const prior = dashed && size.text.includes("/") && Number(count.text) < 5 ? 42 : 76;
+    // 1-1/4 is a size people really use. 10-3/4 is ten of 3/4. And 20 x 25 x 2 is a filter.
+    const isSize = (dashed && size.text.includes("/") && Number(count.text) < 5) || token.means.some((m) => m.startsWith("@dims=") && m.split("x").length > 2);
+    const prior = isSize ? 42 : 76;
     return [reading(prior, Number(count.text), null, [[token.at, token.at + 2]])];
   }
 
@@ -253,7 +290,10 @@ class Counter {
 export function readingsOf(reader: Reader, tokens: Token[]): Reading[] {
   const counter = new Counter(tokens);
   const found = [...counter.groups(), ...counter.numbers(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
-  return [...found.sort((a, b) => b.prior - a.prior), NO_QUANTITY];
+  found.sort((a, b) => b.prior - a.prior);
+  // "1 ucp 210 pillow block": the count is there, so the other figure belongs to the item.
+  const likely = found.filter(({ prior }) => prior > INSIDE || (found[0]?.prior ?? 0) < COUNTED);
+  return [...likely, NO_QUANTITY];
 }
 
 /** Pack sizes said in passing: "100/box", "box of 100", "100 ct". They tell nothing new and count nothing. */
@@ -264,7 +304,6 @@ export function packSizes(tokens: Token[]): [from: number, to: number][] {
     const [next, after] = [tokens[k + 1], tokens[k + 2]];
     if (/^(?:\/|per|a)$/.test(next?.value ?? "") && after?.unit && !isMeasure(after.unit) && after.unit !== "EA") found.push([token.at, after.next]);
     else if (/^(?:ct|count)$/.test(next?.value ?? "")) found.push([token.at, next.next]);
-    else if (tokens[k - 1]?.value === "of" && tokens[k - 2]?.unit && !isMeasure(tokens[k - 2].unit) && !token.unit) found.push([tokens[k - 1].at, token.next]);
   });
   return found;
 }
