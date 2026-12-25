@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { useIsMac } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +14,7 @@ const NAMES: Record<string, string> = {
   arrowdown: "↓",
   arrowleft: "←",
   arrowright: "→",
+  backspace: "⌫",
 };
 
 function keyLabel(key: string, isMac: boolean): string {
@@ -31,7 +33,8 @@ export function ariaShortcut(keys: string | undefined): string | undefined {
 }
 
 /**
- * Keycaps for a shortcut, in useHotkeys syntax: <Kbd keys="mod+k" />, <Kbd keys="g p" />.
+ * Keycaps for a shortcut, in useHotkeys syntax: <Kbd keys="mod+k" />, or <Kbd keys="g p" />
+ * for "G then P".
  * Hidden on touch screens, where the hint is no use.
  */
 export function Kbd({
@@ -40,7 +43,7 @@ export function Kbd({
   className,
 }: {
   keys: string;
-  /** On a white button. */
+  /** Take the colour of the button it sits on. */
   inverse?: boolean;
   className?: string;
 }) {
@@ -50,20 +53,22 @@ export function Kbd({
       aria-hidden
       className={cn("inline-flex shrink-0 items-center gap-0.5 pointer-coarse:hidden", className)}
     >
-      {keys
-        .split(" ")
-        .flatMap((combo) => combo.split("+"))
-        .map((key, i) => (
-          <kbd
-            key={`${key}-${i}`}
-            className={cn(
-              "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm px-1 font-sans text-2xs font-medium",
-              inverse ? "bg-black/10 text-black/70" : "border bg-hover text-ink-2",
-            )}
-          >
-            {keyLabel(key, isMac)}
-          </kbd>
-        ))}
+      {keys.split(" ").map((combo, i) => (
+        <Fragment key={combo + i}>
+          {i > 0 && <span className="px-0.5 text-2xs font-normal text-ink-3">then</span>}
+          {combo.split("+").map((key) => (
+            <kbd
+              key={key}
+              className={cn(
+                "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm px-1 font-sans text-2xs font-medium",
+                inverse ? "bg-current/10" : "border bg-hover text-ink-2",
+              )}
+            >
+              {keyLabel(key, isMac)}
+            </kbd>
+          ))}
+        </Fragment>
+      ))}
     </span>
   );
 }

@@ -8,7 +8,13 @@ export const Tabs = Radix.Root;
 
 export function TabsList({ className, ...props }: ComponentProps<typeof Radix.List>) {
   return (
-    <Radix.List className={cn("flex gap-4 overflow-x-auto border-b", className)} {...props} />
+    <Radix.List
+      className={cn(
+        "scrollbar-none flex gap-4 overflow-x-auto overflow-y-hidden border-b",
+        className,
+      )}
+      {...props}
+    />
   );
 }
 
@@ -16,7 +22,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof Radix
   return (
     <Radix.Trigger
       className={cn(
-        "-mb-px inline-flex h-9 shrink-0 items-center gap-1.5 border-b border-transparent text-sm font-medium whitespace-nowrap text-ink-2 hover:text-ink data-[state=active]:border-ink data-[state=active]:text-ink pointer-coarse:h-11",
+        "inline-flex h-9 shrink-0 items-center gap-1.5 border-b-2 border-transparent pt-0.5 text-sm font-medium whitespace-nowrap text-ink-2 not-disabled:hover:text-ink focus-visible:rounded-sm focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-ink-3 data-[state=active]:border-ink data-[state=active]:text-ink pointer-coarse:h-11",
         className,
       )}
       {...props}
@@ -54,13 +60,16 @@ export function Segmented<T extends string>({
       value={value}
       onValueChange={(next) => onValueChange(next as T)}
       orientation="horizontal"
-      className={cn("inline-flex rounded-md border bg-card p-0.5", className)}
+      className={cn(
+        "scrollbar-none inline-flex max-w-full overflow-x-auto rounded-md border bg-card p-0.5",
+        className,
+      )}
     >
       {options.map((option) => (
         <RadioGroup.Item
           key={option.value}
           value={option.value}
-          className="inline-flex h-6.5 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:text-ink data-[state=checked]:bg-selected data-[state=checked]:text-ink pointer-coarse:h-9"
+          className="inline-flex h-6.5 shrink-0 grow items-center justify-center gap-1.5 rounded-sm px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:text-ink focus-visible:-outline-offset-2 data-[state=checked]:bg-selected data-[state=checked]:text-ink pointer-coarse:h-9.5 pointer-coarse:px-3 pointer-coarse:text-sm"
         >
           {option.label}
         </RadioGroup.Item>

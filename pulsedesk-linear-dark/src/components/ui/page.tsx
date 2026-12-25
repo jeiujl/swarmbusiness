@@ -33,12 +33,15 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header className={cn("flex flex-wrap items-end justify-between gap-x-6 gap-y-3", className)}>
+    <header className={cn("flex flex-wrap items-start justify-between gap-x-6 gap-y-4", className)}>
       <div className="min-w-0">
         <h1 className="text-xl font-semibold text-balance">{title}</h1>
         {description && <p className="mt-0.5 max-w-[68ch] text-base text-ink-2">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {/* Centered on the title's line, and no taller than it, so no control moves the title. */}
+      {actions && (
+        <div className="-my-1.5 flex min-h-10 flex-wrap items-center gap-2">{actions}</div>
+      )}
     </header>
   );
 }

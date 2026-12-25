@@ -15,12 +15,13 @@
   --color-canvas: #09090b;
   --color-card: #111113;
   --color-raised: #18181b;
+  --color-raised-hover: #1f1f23;
   --color-line: rgb(255 255 255 / 0.08);
   --color-line-strong: rgb(255 255 255 / 0.16);
   --color-hover: rgb(255 255 255 / 0.04);
   --color-selected: rgb(255 255 255 / 0.08);
 
-  /* Text. ink-3 is the quietest step that still clears 4.5:1 on a card. */
+  /* Text. ink-3 is the quietest step that still clears 4.5:1 on canvas, card and raised. */
   --color-ink: #ededef;
   --color-ink-2: #a1a1aa;
   --color-ink-3: #83838e;
@@ -77,7 +78,8 @@
   --radius-xl: 12px;
 
   --shadow-*: initial;
-  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 24px -4px rgb(0 0 0 / 0.6),
+  --shadow-pop:
+    0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 24px -4px rgb(0 0 0 / 0.6),
     0 24px 64px -12px rgb(0 0 0 / 0.7);
 
   --ease-snap: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -90,23 +92,40 @@
   --animate-shimmer: shimmer 1.6s ease-in-out infinite;
 
   @keyframes pop-in {
-    from { opacity: 0; transform: scale(0.98) translateY(-4px); }
+    from {
+      opacity: 0;
+      transform: scale(0.98) translateY(-4px);
+    }
   }
   @keyframes fade-in {
-    from { opacity: 0; }
+    from {
+      opacity: 0;
+    }
   }
   @keyframes rise-in {
-    from { opacity: 0; transform: translateY(6px); }
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
   }
   @keyframes sheet-right {
-    from { transform: translateX(100%); }
+    from {
+      transform: translateX(100%);
+    }
   }
   @keyframes sheet-bottom {
-    from { transform: translateY(100%); }
+    from {
+      transform: translateY(100%);
+    }
   }
   @keyframes shimmer {
-    0%, 100% { opacity: 0.5; }
-    50% { opacity: 1; }
+    0%,
+    100% {
+      opacity: 0.5;
+    }
+    50% {
+      opacity: 1;
+    }
   }
 }
 
@@ -116,6 +135,22 @@
     background: var(--color-canvas);
     /* Room for the presenter overlay; set by presentation mode. */
     --presenter-h: 0px;
+    /* Home indicator on phones without a button. */
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    /* Phone tab bar. */
+    --tabbar-h: 0px;
+    /* Everything docked to the bottom edge. Whatever sits above it adds this. */
+    --dock-h: calc(var(--presenter-h) + var(--tabbar-h) + var(--safe-bottom));
+    /* Anything scrolled to by keyboard stops clear of the top bar and the dock. */
+    scroll-padding-block: 4rem calc(var(--dock-h) + 1.5rem);
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
+
+  @media (width < 48rem) {
+    html:not([data-presenting="true"]) {
+      --tabbar-h: 3.5rem;
+    }
   }
 
   /* A shared screen is read from further away, so presentation mode scales everything in rem. */
@@ -129,6 +164,7 @@
   }
 
   body {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
     background: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
@@ -165,6 +201,31 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+
+  a,
+  button,
+  input,
+  label,
+  summary {
+    touch-action: manipulation;
+  }
+}
+
+/*
+ * A row that is pointed at or chosen is lighter, too light for ink-3. So these fills
+ * bring their own, which clears 4.5:1 on all of them.
+ */
+@utility bg-hover {
+  background-color: var(--color-hover);
+  --color-ink-3: #9494a0;
+}
+@utility bg-selected {
+  background-color: var(--color-selected);
+  --color-ink-3: #9494a0;
+}
+@utility bg-raised-hover {
+  background-color: var(--color-raised-hover);
+  --color-ink-3: #9494a0;
 }
 
 /* Geist Mono marks measured things: time, money in tables, phone numbers. Nothing else. */
@@ -172,6 +233,37 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+}
+
+/* A row that scrolls sideways on a phone and shows it by being cut off, not by a scrollbar. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/*
+ * Windows high contrast replaces every background, so "selected" would disappear.
+ * System colours are left alone, and always come in readable pairs.
+ */
+@media (forced-colors: active) {
+  a[aria-current="page"],
+  [data-highlighted],
+  [cmdk-item][data-selected="true"],
+  [role="radio"][data-state="checked"],
+  [role="tab"][data-state="active"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    &,
+    * {
+      color: HighlightText;
+    }
+    * {
+      background: none;
+      border-color: HighlightText;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

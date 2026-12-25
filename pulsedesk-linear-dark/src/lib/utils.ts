@@ -26,6 +26,11 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** Whether a dialog, a sheet or the command palette is on screen. */
+export function isDialogOpen(): boolean {
+  return document.querySelector("[role='dialog'][data-state='open']") !== null;
+}
+
 /** Small, fast seeded generator so generated history is identical on every load. */
 export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;

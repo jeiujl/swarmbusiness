@@ -11,11 +11,12 @@ export function applyProspect(business: BusinessProfile, prospect: Prospect): Bu
   };
 }
 
-/** Values for every token documented in lib/types.ts. */
+/** Values for every token documented in lib/types.ts. `slot` is the time of a visit, in words. */
 export function tokensFor(
   vertical: VerticalConfig,
   prospect: Prospect,
   lead?: Lead,
+  slot?: string,
 ): Record<string, string> {
   const business = applyProspect(vertical.business, prospect);
   const service = lead && vertical.services.find((s) => s.id === lead.serviceId);
@@ -30,6 +31,7 @@ export function tokensFor(
     callerCompany: prospect.callerCompany.trim() || "PulseDesk",
     ...(lead ? { first: firstName(lead.name) } : {}),
     ...(service ? { service: service.name.toLowerCase() } : {}),
+    ...(slot ? { slot } : {}),
   };
 }
 

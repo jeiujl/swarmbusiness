@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 /* One clock for the whole app, so two "4m ago" labels never disagree. */
 const TICK_MS = 10_000;
@@ -63,4 +69,36 @@ export function useIsMac(): boolean {
     () => /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent),
     () => true,
   );
+}
+
+interface ElementSize {
+  width: number;
+  /** Root font size in px. It grows in presentation mode, so drawings can grow with it. */
+  rem: number;
+  /** Device pixels per CSS pixel. */
+  dpr: number;
+}
+
+const UNMEASURED: ElementSize = { width: 0, rem: 16, dpr: 1 };
+
+/** Size of an element for drawings that need whole pixels. `width` is 0 until it is on screen. */
+export function useElementSize(ref: RefObject<HTMLElement | null>): ElementSize {
+  const [size, setSize] = useState(UNMEASURED);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const measure = () => {
+      const width = node.clientWidth;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const dpr = window.devicePixelRatio || 1;
+      setSize((last) =>
+        last.width === width && last.rem === rem && last.dpr === dpr ? last : { width, rem, dpr },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
 }

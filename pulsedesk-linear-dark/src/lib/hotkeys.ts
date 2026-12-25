@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { isDialogOpen } from "./utils";
 
 /**
  * One keydown listener for the whole app.
@@ -15,7 +16,7 @@ import { useEffect, useRef } from "react";
  */
 export type HotkeyMap = Record<string, (event: KeyboardEvent) => void>;
 
-export interface HotkeyOptions {
+interface HotkeyOptions {
   enabled?: boolean;
   allowInInput?: boolean;
   allowInDialog?: boolean;
@@ -56,6 +57,8 @@ function isTyping(target: EventTarget | null): boolean {
 
 function ownsKey(target: EventTarget | null, key: string): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  /* An open menu takes every key: typing a letter finds a row. */
+  if (target.closest("[role='menu']")) return true;
   if (key === "space" || key === "enter") return target.closest(PRESSABLE) !== null;
   if (key.startsWith("arrow") || key === "home" || key === "end") {
     return target.closest(ARROW_OWNERS) !== null || target instanceof HTMLInputElement;
@@ -107,7 +110,7 @@ function onKeyDown(event: KeyboardEvent): void {
 
   const combo = comboFor(event);
   const typing = isTyping(event.target);
-  const dialogOpen = document.querySelector("[role='dialog'][data-state='open']") !== null;
+  const dialogOpen = isDialogOpen();
   if (!combo.includes("mod+") && ownsKey(event.target, combo)) return;
 
   if (prefix) {

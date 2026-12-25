@@ -5,14 +5,19 @@ import { cn } from "@/lib/utils";
 
 /* 16px on touch screens: anything smaller makes iOS zoom the page on focus. */
 const CONTROL =
-  "w-full rounded-md border bg-raised px-2.5 text-sm text-ink placeholder:text-ink-3 hover:border-line-strong focus:border-white/40 focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed disabled:text-ink-3 aria-invalid:border-missed pointer-coarse:text-lg";
+  "w-full rounded-md border bg-raised px-2.5 text-sm text-ink transition-[border-color] duration-120 placeholder:text-ink-3 not-disabled:hover:border-line-strong not-disabled:focus:border-white/45 focus:outline-hidden disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-3 aria-invalid:border-missed not-disabled:aria-invalid:hover:border-missed not-disabled:aria-invalid:focus:border-missed-ink pointer-coarse:text-lg";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(CONTROL, "h-8 pointer-coarse:h-11", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return <textarea className={cn(CONTROL, "min-h-20 resize-y py-2", className)} {...props} />;
+  return (
+    <textarea
+      className={cn(CONTROL, "block min-h-20 resize-y py-1.5 pointer-coarse:py-2.5", className)}
+      {...props}
+    />
+  );
 }
 
 export interface FieldControlProps {
@@ -38,7 +43,7 @@ export function Field({
   const id = useId();
   const note = error ?? hint;
   return (
-    <div className={cn("grid gap-1.5", className)}>
+    <div className={cn("grid content-start gap-1.5", className)}>
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>

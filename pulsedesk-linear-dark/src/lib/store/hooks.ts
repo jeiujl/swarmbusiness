@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { VERTICALS } from "@/lib/data";
+import { INDUSTRIES, VERTICALS } from "@/lib/data";
+import { saySlotInFull } from "@/lib/data/calendar";
 import { applyProspect, fill, tokensFor } from "@/lib/fill";
 import { usePulse, verticalOfLead } from "@/lib/store/pulse";
 import type {
+  Appointment,
   BusinessProfile,
   Lead,
   TimelineEvent,
@@ -53,12 +55,25 @@ export function useBusiness(): BusinessProfile {
   return useMemo(() => applyProspect(vertical.business, prospect), [vertical, prospect]);
 }
 
+/** The lead's next visit, said in full in their language. */
+function nextVisit({ id, verticalId, language }: Lead, visits: Appointment[]): string | undefined {
+  const [next] = visits
+    .filter(({ leadId, status }) => leadId === id && (status === "held" || status === "confirmed"))
+    .sort((a, b) => a.startAt - b.startAt);
+  if (!next) return undefined;
+  return saySlotInFull(next.startAt, next.durationMin, INDUSTRIES[verticalId].schedule, language);
+}
+
 /** Replaces {tokens} in any copy that comes from the data files. */
 export function useFill(): (template: string, lead?: Lead) => string {
   const vertical = useVertical();
   const prospect = usePulse((state) => state.prospect);
+  const visits = usePulse((state) => state.workspaces[state.verticalId].appointments);
   return useCallback(
-    (template, lead) => fill(template, tokensFor(vertical, prospect, lead)),
-    [vertical, prospect],
+    (template, lead) => {
+      const slot = lead && template.includes("{slot}") ? nextVisit(lead, visits) : undefined;
+      return fill(template, tokensFor(vertical, prospect, lead, slot));
+    },
+    [vertical, prospect, visits],
   );
 }

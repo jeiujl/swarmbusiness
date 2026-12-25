@@ -28,11 +28,17 @@ export function Switch({
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}
-        className="relative inline-flex h-4.5 w-7.5 shrink-0 items-center rounded-full border border-line-strong bg-raised after:absolute after:-inset-2 data-[state=checked]:border-ink data-[state=checked]:bg-ink disabled:opacity-50"
+        className="relative inline-flex h-4.5 w-7.5 shrink-0 items-center rounded-full border border-line-strong bg-raised transition-[background-color,border-color] duration-120 after:absolute after:-inset-2 not-disabled:hover:border-white/30 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-ink data-[state=checked]:bg-ink not-disabled:data-[state=checked]:hover:border-white not-disabled:data-[state=checked]:hover:bg-white pointer-coarse:h-6 pointer-coarse:w-10 forced-colors:data-[state=checked]:bg-[Highlight]"
       >
-        <RadixSwitch.Thumb className="ml-0.5 size-3 rounded-full bg-ink-2 transition-transform duration-120 data-[state=checked]:translate-x-3 data-[state=checked]:bg-canvas" />
+        <RadixSwitch.Thumb className="ml-0.5 size-3 rounded-full bg-ink-2 transition-transform duration-120 ease-snap data-[state=checked]:translate-x-3 data-[state=checked]:bg-canvas pointer-coarse:size-4.5 pointer-coarse:data-[state=checked]:translate-x-4 forced-colors:bg-[ButtonText] forced-colors:data-[state=checked]:bg-[HighlightText]" />
       </RadixSwitch.Root>
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-sm"}>
+      <label
+        htmlFor={id}
+        className={cn(
+          hideLabel ? "sr-only" : "text-sm",
+          disabled ? "cursor-not-allowed text-ink-3" : "cursor-pointer",
+        )}
+      >
         {label}
       </label>
     </span>
@@ -68,15 +74,18 @@ export function Slider({
       min={min}
       max={max}
       step={step}
-      className={cn("relative flex h-6 w-full touch-none items-center select-none pointer-coarse:h-11", className)}
+      className={cn(
+        "group relative flex h-6 w-full cursor-pointer touch-none items-center select-none pointer-coarse:h-11",
+        className,
+      )}
     >
-      <RadixSlider.Track className="relative h-0.5 w-full grow rounded-full bg-line-strong">
-        <RadixSlider.Range className="absolute h-full rounded-full bg-ink" />
+      <RadixSlider.Track className="relative h-0.75 w-full grow overflow-hidden rounded-full bg-line-strong group-hover:bg-white/20 forced-colors:border">
+        <RadixSlider.Range className="absolute h-full bg-ink forced-colors:bg-[Highlight]" />
       </RadixSlider.Track>
       <RadixSlider.Thumb
         aria-label={label}
         aria-valuetext={valueText}
-        className="block size-3.5 rounded-full bg-ink ring-4 ring-card pointer-coarse:size-5"
+        className="block size-3.5 rounded-full border-2 border-canvas bg-ink shadow-[0_0_0_1px_var(--color-ink)] group-hover:bg-white pointer-coarse:size-6 forced-colors:bg-[Highlight]"
       />
     </RadixSlider.Root>
   );

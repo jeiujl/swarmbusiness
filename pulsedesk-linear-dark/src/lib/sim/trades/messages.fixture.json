@@ -1,0 +1,612 @@
+{
+  "roofing": [
+    {
+      "n": 1,
+      "outcome": "booked",
+      "text": "Got hail last night off Virginia Pkwy in McKinney. Cars are dinged up. Roof is 2011. Do yall do free inspections"
+    },
+    {
+      "n": 2,
+      "outcome": "handoff",
+      "text": "Hey, this is Denise Broussard over in Lake Highlands. I've got water coming through the light fixture in my hallway. I put a bucket down. Call me as soon as you get this please."
+    },
+    {
+      "n": 3,
+      "outcome": "booked",
+      "text": "Two systems, both original to the house, 2006. Last tech said the upstairs one is about done. Want a quote on one or both. After 5:30 works best."
+    },
+    {
+      "n": 4,
+      "outcome": "booked",
+      "text": "ac running but blowing warm since this afternoon. 84 upstairs and climbing. anybody tonight?"
+    },
+    {
+      "n": 5,
+      "outcome": "handoff",
+      "text": "heater wont kick on. just blows cold air. its 61 in here w a 4 month old"
+    },
+    {
+      "n": 6,
+      "outcome": "booked",
+      "text": "Under contract on a house in Allen, inspector flagged the roof. Option period ends Friday 5pm. Can someone look before then?"
+    },
+    {
+      "n": 7,
+      "outcome": "declined",
+      "text": "Hail claim got approved. Other company said they'd cover our deductible, it's $8,200. Match that and we'll go with you."
+    },
+    {
+      "n": 8,
+      "outcome": "declined",
+      "text": "im renting in garland and the heat is out, landlord wont answer. can yall fix it and bill him"
+    },
+    {
+      "n": 9,
+      "outcome": "declined",
+      "text": "Hi, I'm out in Tyler, need a whole roof, about 40 squares. My brother-in-law gave me your number."
+    },
+    {
+      "n": 10,
+      "outcome": "declined",
+      "text": "Need a bid on 28,000 sq ft TPO, strip center in Irving. Bids due the 15th."
+    },
+    {
+      "n": 11,
+      "outcome": "booked",
+      "text": "small brown spot on the ceiling in the guest bath, gets bigger when it rains. roof is 9 yrs old. not an emergency"
+    },
+    {
+      "n": 12,
+      "outcome": "handoff",
+      "text": "Adjuster says only the back slope is covered. Can you call them and tell them its the whole roof"
+    },
+    {
+      "n": 13,
+      "outcome": "handoff",
+      "text": "smell gas by the furnace closet, yall were here yesterday"
+    },
+    {
+      "n": 14,
+      "outcome": "handoff",
+      "text": "This is Greg Whitfield off Peavy. Your crew left nails all over my driveway and now I've got a flat. I want somebody to call me today, not a text."
+    },
+    {
+      "n": 15,
+      "outcome": "booked",
+      "text": "Annual furnace check, 2 units, house in Flower Mound. Any weekday morning."
+    },
+    {
+      "n": 16,
+      "outcome": "booked",
+      "text": "got quoted 19,400 for a 5 ton heat pump. does that sound right? want a second opinion before i sign"
+    },
+    {
+      "n": 17,
+      "outcome": "booked",
+      "text": "water dripping out of a pipe over my back window and the ac shut off. is that the ac?"
+    },
+    {
+      "n": 18,
+      "outcome": "booked",
+      "text": "Need gutters front and back, about 160 ft, 6 inch. Same time as the roof if possible."
+    },
+    {
+      "n": 19,
+      "outcome": "booked",
+      "text": "Interested in class 4 shingles, agent said we'd get a discount. 2 story, 2,900 sq ft in Keller. HOA wants weathered wood or close to it."
+    },
+    {
+      "n": 20,
+      "outcome": "booked",
+      "text": "Buenas tardes, se metió agua por el techo de la cocina con la lluvia de anoche. ¿Hablan español?"
+    },
+    {
+      "n": 21,
+      "outcome": "handoff",
+      "text": "My name is Walter Jernigan. I'm 81. The heat went out about noon and my wife's on oxygen. We're in Mesquite, off Belt Line."
+    },
+    {
+      "n": 22,
+      "outcome": "declined",
+      "text": "Hi, we deliver 50 exclusive roofing leads a month, guaranteed. When can I talk to the owner?"
+    },
+    {
+      "n": 23,
+      "outcome": "declined",
+      "text": "do yall sell just the capacitor? 45/5. i can put it in myself"
+    },
+    {
+      "n": 24,
+      "outcome": "booked",
+      "text": "how much for a new roof"
+    }
+  ],
+  "medspa": [
+    {
+      "n": 1,
+      "outcome": "booked",
+      "text": "Hi yes I just called about botox. I was going to someone in Chandler but she moved out of state. Forehead and the 11s, last time was end of August. Do you have anything Thursday or Friday"
+    },
+    {
+      "n": 2,
+      "outcome": "booked",
+      "text": "Interested in lip filler, never had it. I don't want people to notice, I just want my top lip to not disappear when I smile. I'm in a wedding in about 7 weeks so not sure how far ahead I need to do it"
+    },
+    {
+      "n": 3,
+      "outcome": "booked",
+      "text": "What do you charge for Morpheus8 lower face and neck. I have two quotes already, one is $4,200 for three. Also who does it, the nurse or a tech, and do you offer the laughing gas"
+    },
+    {
+      "n": 4,
+      "outcome": "booked",
+      "text": "do u guys do lip flips? how much and do you have anything tmrw"
+    },
+    {
+      "n": 5,
+      "outcome": "booked",
+      "text": "First time. Want the forehead lines and crows feet done before a conference in 3 weeks. Does it look frozen and how long am I there for"
+    },
+    {
+      "n": 6,
+      "outcome": "booked",
+      "text": "Hi, this is Patti Lindgren. We're back down here until the end of April. My girl in Minnesota does Sculptra, I had two vials in the fall and I'm due for the second round. I'd like to know if you carry it and who does it. I'm home most of the day. Thank you."
+    },
+    {
+      "n": 7,
+      "outcome": "booked",
+      "text": "Laser hair removal, full legs and underarms. I'm Indian and got burned at a place in Tempe a few years ago so before I book anything I want to know which laser you use"
+    },
+    {
+      "n": 8,
+      "outcome": "booked",
+      "text": "I have dark marks on both cheeks from old breakouts. The last spa told me IPL isn't a good idea on my skin, I'm Black. What would you do instead and what does it run"
+    },
+    {
+      "n": 9,
+      "outcome": "booked",
+      "text": "Good morning, can Megan fit me in for a hydrafacial before Friday? My daughter flies in that night. Afternoons are better"
+    },
+    {
+      "n": 10,
+      "outcome": "booked",
+      "text": "I have lost volume in my cheeks since losing 35 lbs. I would like to see the nurse practitioner, not a nurse. Weekday mornings only please."
+    },
+    {
+      "n": 11,
+      "outcome": "booked",
+      "text": "Hola, llamé hace rato por lo del láser, el bikini completo. ¿Cuánto sale el paquete y se puede en pagos? Salgo del trabajo a las 4"
+    },
+    {
+      "n": 12,
+      "outcome": "booked",
+      "text": "Hi my friend Shauna goes to you for Dysport and told me to text. Do you have anything Wed or Thurs after 3"
+    },
+    {
+      "n": 13,
+      "outcome": "booked",
+      "text": "for acne scars on the cheeks is SkinPen enough or do I need the one with heat? trying to stay around 1500 total"
+    },
+    {
+      "n": 14,
+      "outcome": "handoff",
+      "text": "Hi I got my lips done at 3 today and one side is turning white and gray and it really hurts, the other side is fine. Is that normal??"
+    },
+    {
+      "n": 15,
+      "outcome": "handoff",
+      "text": "Yes, this is Diane Abramowitz, I was in last Thursday. My left eyelid is hanging down, it started Monday, and I have a luncheon on Saturday. I'd like Kristen to call me please."
+    },
+    {
+      "n": 16,
+      "outcome": "handoff",
+      "text": "I had my legs lasered Tuesday and there are brown stripes with blisters on my shins now. What am I supposed to put on it"
+    },
+    {
+      "n": 17,
+      "outcome": "handoff",
+      "text": "I got charged $100 for Tuesday but I texted you Monday morning to cancel. Please reverse it or I'll go through my bank"
+    },
+    {
+      "n": 18,
+      "outcome": "handoff",
+      "text": "Quick question, my cardiologist put me on Eliquis since I booked. Can I still do the under eyes on Thursday"
+    },
+    {
+      "n": 19,
+      "outcome": "handoff",
+      "text": "My left eyebrow is higher than the right since my last visit and I look surprised in every picture. I paid $560. I want it fixed or refunded"
+    },
+    {
+      "n": 20,
+      "outcome": "declined",
+      "text": "hi im 16, can i get lip filler if my mom comes with me and signs"
+    },
+    {
+      "n": 21,
+      "outcome": "declined",
+      "text": "Do you take Blue Cross for Botox? It's for migraines, my neurologist retired"
+    },
+    {
+      "n": 22,
+      "outcome": "declined",
+      "text": "Can I buy a vial of Botox from you to take home? My cousin is a nurse, she'd be the one doing it"
+    },
+    {
+      "n": 23,
+      "outcome": "declined",
+      "text": "I have a mole on my back that got darker since summer. Can you laser it off, how much"
+    },
+    {
+      "n": 24,
+      "outcome": "declined",
+      "text": "Hey, this is Tyler, we help med spas get thirty to fifty new patients a month guaranteed. Who's the best person to talk to about your marketing?"
+    }
+  ],
+  "injury-law": [
+    {
+      "n": 1,
+      "outcome": "booked",
+      "text": "Rear ended on Dale Mabry by Waters yesterday around 5:30. Neck is really stiff today. Do I need a lawyer or is it too small"
+    },
+    {
+      "n": 2,
+      "outcome": "booked",
+      "text": "T-boned at Hillsborough and 56th. Other driver ran the red and got the ticket. Went to the ER by ambulance, 2 cracked ribs. My car is totaled."
+    },
+    {
+      "n": 3,
+      "outcome": "booked",
+      "text": "the uber i was in got hit on kennedy sat night. wrist is fractured. driver isnt answering me"
+    },
+    {
+      "n": 4,
+      "outcome": "booked",
+      "text": "Hi, it's Sheila McCandless. My husband was on his motorcycle on 301 and a car pulled right out in front of him. He's home now with a broken collarbone. He can't really type so I'm calling for him. We're up till about ten."
+    },
+    {
+      "n": 5,
+      "outcome": "booked",
+      "text": "hit and run on bayshore thursday morning, i was on my bike. got half the plate. road rash and my knee is huge"
+    },
+    {
+      "n": 6,
+      "outcome": "booked",
+      "text": "My daughter is 17, she was a passenger in her friend's car Friday. ER said whiplash and she keeps getting headaches. Am I the one who signs for her?"
+    },
+    {
+      "n": 7,
+      "outcome": "booked",
+      "text": "buenas cuanto cobran ustedes? me pegaron por detras en la 275 el martes y me duele la espalda"
+    },
+    {
+      "n": 8,
+      "outcome": "booked",
+      "text": "Slipped on wet tile by the pool at my apartment complex in Town n Country. No sign or anything. Broken wrist, cast for 6 weeks. I took pictures."
+    },
+    {
+      "n": 9,
+      "outcome": "booked",
+      "text": "filled out ur form at 11 last nite and nobody called. accident was on fowler. pain is worse today"
+    },
+    {
+      "n": 10,
+      "outcome": "booked",
+      "text": "Roger Applewhite. Got hit on the Howard Frankland Monday morning, stop and go traffic, fella behind me never stopped. I'm at work, so call me after three. Thank you."
+    },
+    {
+      "n": 11,
+      "outcome": "booked",
+      "text": "fell thru a rotted step at my friends apt in ybor fri nite. chipped my front tooth and my knee is messed up. is that something yall do"
+    },
+    {
+      "n": 12,
+      "outcome": "booked",
+      "text": "Delivering food in Valrico and their dog got me. 14 stitches in my forearm. Owner says dont worry about it but I cant work"
+    },
+    {
+      "n": 13,
+      "outcome": "handoff",
+      "text": "My mother fell at the grocery store this afternoon and broke her hip. They're operating in the morning. I don't know what I'm supposed to be doing right now."
+    },
+    {
+      "n": 14,
+      "outcome": "handoff",
+      "text": "mi esposo iba por la I-4 y lo choco un trailer. esta en el hospital y no puede hablar. que hago"
+    },
+    {
+      "n": 15,
+      "outcome": "handoff",
+      "text": "I have an attorney in Orlando already but it's been 5 months and nobody calls me back. Can I switch to you?"
+    },
+    {
+      "n": 16,
+      "outcome": "handoff",
+      "text": "Wreck was in March 2023. Never did anything about it and my back still isnt right. Is it too late?"
+    },
+    {
+      "n": 17,
+      "outcome": "handoff",
+      "text": "the other guys insurance says they will give me 4500 if i sign today. should i take it"
+    },
+    {
+      "n": 18,
+      "outcome": "handoff",
+      "text": "My brother was killed Sunday night on 60 in Brandon. I just... I'm trying to find out who I'm supposed to call."
+    },
+    {
+      "n": 19,
+      "outcome": "handoff",
+      "text": "A city truck backed into me on Nebraska this morning and my shoulder is killing me. Who do I even file with?"
+    },
+    {
+      "n": 20,
+      "outcome": "declined",
+      "text": "Someone hit my parked car in New Tampa overnight and took off. Nobody was hurt. I just want my bumper paid for."
+    },
+    {
+      "n": 21,
+      "outcome": "declined",
+      "text": "do yall do divorces? need somebody asap"
+    },
+    {
+      "n": 22,
+      "outcome": "declined",
+      "text": "Yeah, I rear-ended somebody last week and now I've got a letter from their lawyer. I need somebody to defend me."
+    },
+    {
+      "n": 23,
+      "outcome": "declined",
+      "text": "Landlord won't fix my AC. 9 days now and I have a baby in here. Can I sue him?"
+    },
+    {
+      "n": 24,
+      "outcome": "declined",
+      "text": "hurt my back lifting at the warehouse thursday. boss says use my sick days"
+    }
+  ],
+  "auto-body": [
+    {
+      "n": 1,
+      "outcome": "booked",
+      "text": "hit a deer on 71 by polaris last nite. 2021 crv. hood wont latch and one headlight is out. claim is started already. how soon can u look at it"
+    },
+    {
+      "n": 2,
+      "outcome": "booked",
+      "text": "2019 Accord, white pearl. Backed into a pole, rear bumper cracked on the right side and now a sensor light is on. Paying myself unless it's crazy. Can you give me a ballpark"
+    },
+    {
+      "n": 3,
+      "outcome": "booked",
+      "text": "Yes, this is Carol Dettweiler, D-E-T-T-W-E-I-L-E-R. A lady hit me on High Street Saturday. It was her fault and her insurance told me to get an estimate. It's a 2017 Buick Encore. I can drive it but the back hatch doesn't close right. I'm home most of the day. Thank you."
+    },
+    {
+      "n": 4,
+      "outcome": "booked",
+      "text": "do u guys do door dings? 2 small ones drivers side, paint isnt broke. black 22 silverado"
+    },
+    {
+      "n": 5,
+      "outcome": "booked",
+      "text": "Insurance app gave me an estimate for $1,140 but it only lists the front bumper. Fender is pushed in too and the tire rubs when I turn left. 2020 Corolla. Do I have to use the shop they picked?"
+    },
+    {
+      "n": 6,
+      "outcome": "booked",
+      "text": "whats it run to fix the bed side on a 2018 f150, creased above the wheel. and how long"
+    },
+    {
+      "n": 7,
+      "outcome": "handoff",
+      "text": "sorry was calling to see if I can drop off monday instead of wed. its the gray rav4"
+    },
+    {
+      "n": 8,
+      "outcome": "booked",
+      "text": "Somebody keyed my car in a parking garage downtown. Passenger side, both doors and the fender. 2023 Model Y, blue. I have a 500 deductible, not sure if I should even file it"
+    },
+    {
+      "n": 9,
+      "outcome": "booked",
+      "text": "slid on ice into the curb on the 270 ramp this morning. front wheel is bent in and the car pulls hard right. can I drive it to you or no"
+    },
+    {
+      "n": 10,
+      "outcome": "booked",
+      "text": "Never got the hail damage from last spring fixed, hood and roof mostly. Adjuster is finally coming Friday. Do you do paintless or does it have to be repainted? 2022 Outback"
+    },
+    {
+      "n": 11,
+      "outcome": "handoff",
+      "text": "Jim Ratliff here. Got a 2015 Equinox, the other fella's insurance is paying. They sent me a check for nineteen hundred and some dollars and I don't know if that covers it. I want somebody to look at it. Call me back, I don't text."
+    },
+    {
+      "n": 12,
+      "outcome": "booked",
+      "text": "my daughters 2016 civic got rear ended, trunk wont open and the taillight is busted. she needs it for school. other drivers insurance already has a claim open"
+    },
+    {
+      "n": 13,
+      "outcome": "booked",
+      "text": "Buenas, tengo un Nissan Rogue 2019, me pegaron atrás y la cajuela no cierra. El seguro del otro va a pagar. ¿Tienen a alguien que hable español?"
+    },
+    {
+      "n": 14,
+      "outcome": "booked",
+      "text": "need 2 estimates for my insurance, can you just email me one from pics. 21 palisade, rear door"
+    },
+    {
+      "n": 15,
+      "outcome": "handoff",
+      "text": "I run the vans for a plumbing company in Grove City, 14 Transits. Looking for a body shop that can turn small stuff in 2-3 days and bill us monthly. Who do I talk to"
+    },
+    {
+      "n": 16,
+      "outcome": "handoff",
+      "text": "its been 3 weeks and nobody has called me about my Pilot. I was told last friday. im paying for the rental myself now"
+    },
+    {
+      "n": 17,
+      "outcome": "handoff",
+      "text": "This is Stephanie in claims, calling on the supplement for the Malibu, RO ending four-four-seven. We need photos of the inner structure before we can approve it. Extension two-oh-six."
+    },
+    {
+      "n": 18,
+      "outcome": "handoff",
+      "text": "my husband was in a accident tonight. car is at a tow yard on the south side and they want 60 a day. airbags went off. hes at the hospital"
+    },
+    {
+      "n": 19,
+      "outcome": "declined",
+      "text": "how much to paint my whole car, 07 altima, clear coat is peeling on the roof and hood"
+    },
+    {
+      "n": 20,
+      "outcome": "declined",
+      "text": "Rockers are rusted through on my 2009 Ram and I'm trying to sell it. Whats the cheapest way to cover it up"
+    },
+    {
+      "n": 21,
+      "outcome": "declined",
+      "text": "can you write it up for a little more so it covers my deductible. last shop did it for me"
+    },
+    {
+      "n": 22,
+      "outcome": "declined",
+      "text": "check engine light is on and brakes are grinding, 2013 Fusion. can you get me in today"
+    },
+    {
+      "n": 23,
+      "outcome": "declined",
+      "text": "do you paint motorcycles? tank and both fenders, 04 softail"
+    },
+    {
+      "n": 24,
+      "outcome": "handoff",
+      "text": "other shop was 2800, you guys were 3350 on my pathfinder. why the difference"
+    }
+  ],
+  "cleaning": [
+    {
+      "n": 1,
+      "outcome": "booked",
+      "text": "Need a quote for cleaning 3 nights a week. 6,200 sq ft CPA office off Fairview, 3 restrooms + kitchenette. Current company skipped us twice last week. Would like to start by the 1st."
+    },
+    {
+      "n": 2,
+      "outcome": "booked",
+      "text": "yes i just called. dental office in matthews, 5 ops. need someone m-th after 6. do yall do medical"
+    },
+    {
+      "n": 3,
+      "outcome": "booked",
+      "text": "Hey, this is Rashad, I'm the super on an upfit over on Westinghouse. I got about nine thousand feet needs a final clean and the owner walks it Friday. Call me back quick as you can."
+    },
+    {
+      "n": 4,
+      "outcome": "booked",
+      "text": "Church fellowship hall, VCT is yellow and coming up by the kitchen door. About 2,400 sq ft. Can you strip and wax it before Easter? Building is free Mon-Wed."
+    },
+    {
+      "n": 5,
+      "outcome": "booked",
+      "text": "can u send someone to look at our carpet. coffee down the whole hallway + conf room. 2nd floor in ballantyne, board meeting is the 20th"
+    },
+    {
+      "n": 6,
+      "outcome": "booked",
+      "text": "Hi, this is Lorena with the childcare center on Idlewild. We need somebody Monday through Friday after six thirty, it's ten classrooms, and we're due for our sanitation inspection any day now. I'm on the floor after nine so try me before that."
+    },
+    {
+      "n": 7,
+      "outcome": "booked",
+      "text": "ballpark for 3x a week, 3 suites same building about 1800 sf each. university area. mostly carpet"
+    },
+    {
+      "n": 8,
+      "outcome": "booked",
+      "text": "Warehouse in Steele Creek. Office is only 1,500 sf but we have 4 restrooms and a breakroom for 60 people on 2 shifts. Restrooms are the problem. Daily."
+    },
+    {
+      "n": 9,
+      "outcome": "booked",
+      "text": "Storefront glass 14 panes plus the door, inside and out. want it on a schedule every 2 wks. plaza midwood"
+    },
+    {
+      "n": 10,
+      "outcome": "booked",
+      "text": "Good afternoon, I manage a four-story medical building in Huntersville, thirty-two thousand feet. This is just common areas, the lobby and the restrooms. Contract's up at the end of January and I'm getting three bids. I'll need your COI before anybody walks it."
+    },
+    {
+      "n": 11,
+      "outcome": "booked",
+      "text": "need a day porter 10-2 mon-fri asap, lobby restrooms coffee bar. last guy quit friday"
+    },
+    {
+      "n": 12,
+      "outcome": "handoff",
+      "text": "Back door was unlocked AGAIN this morning. alarm co called me at 2am. who had the building last night?? call me"
+    },
+    {
+      "n": 13,
+      "outcome": "handoff",
+      "text": "This is Denise at the title office. One of my closers had cash go missing out of her desk Tuesday night. I'm not accusing anybody, but I need to speak to the owner today."
+    },
+    {
+      "n": 14,
+      "outcome": "handoff",
+      "text": "employee slipped by the breakroom, floor was wet no sign out. we are filling out an incident report, who is your insurance carrier"
+    },
+    {
+      "n": 15,
+      "outcome": "handoff",
+      "text": "RFP for custodial services, 11 buildings, 412,000 SF. Mandatory pre-bid conference on the 9th. Please confirm intent to bid by Friday 5 PM."
+    },
+    {
+      "n": 16,
+      "outcome": "handoff",
+      "text": "Giving our 30 day notice, corporate went with a national company. Nothing personal, Tony's crew was great"
+    },
+    {
+      "n": 17,
+      "outcome": "handoff",
+      "text": "The toilet in the men's room backed up and it's out in the hallway carpet. We open at seven. Can y'all get somebody out here tonight?"
+    },
+    {
+      "n": 18,
+      "outcome": "handoff",
+      "text": "hi its walt from the church. can yall do 700 a month instead of 885? board meets tmrw night"
+    },
+    {
+      "n": 19,
+      "outcome": "declined",
+      "text": "how much for my house 3 bed 2 bath every other wk, indian trail"
+    },
+    {
+      "n": 20,
+      "outcome": "declined",
+      "text": "Yeah I need the hood and the ducts cleaned over my fryers, fire marshal's coming back out Thursday."
+    },
+    {
+      "n": 21,
+      "outcome": "declined",
+      "text": "roof leaked and theres black stuff up the wall in suite B. can yall take it out and test it"
+    },
+    {
+      "n": 22,
+      "outcome": "declined",
+      "text": "Exterior glass on a 14-story building, needs rope access or a swing stage. Twice a year."
+    },
+    {
+      "n": 23,
+      "outcome": "declined",
+      "text": "are yall hiring? i have 5 yrs cleaning offices, can only work nights, i have a car"
+    },
+    {
+      "n": 24,
+      "outcome": "declined",
+      "text": "This is Brandon with business funding. I can have a hundred and fifty thousand in your account by tomorrow, just need ten minutes of your time."
+    }
+  ]
+}

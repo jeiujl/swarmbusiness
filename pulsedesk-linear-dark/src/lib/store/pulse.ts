@@ -1,10 +1,14 @@
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import { VERTICALS, buildWorkspace } from "@/lib/data";
+import { INDUSTRIES, VERTICALS } from "@/lib/data";
+import { saySlotInFull } from "@/lib/data/calendar";
+import { type BoardPosition, place, positionOf, without } from "@/lib/store/board";
+import { EMPTY_PROSPECT, readExport, writeExport } from "@/lib/store/formats";
+import { afterEvent, inStage, stopSequence } from "@/lib/store/lead-rules";
+import { openStorage, plantAll } from "@/lib/store/persistence";
+import { plant } from "@/lib/store/sample";
 import {
-  STAGE_KEYS,
   VERTICAL_IDS,
   type Appointment,
   type ContactKind,
@@ -18,18 +22,7 @@ import {
   type VerticalId,
   type Workspace,
 } from "@/lib/types";
-import { clamp, uid } from "@/lib/utils";
-
-export const STORAGE_KEY = "pulsedesk";
-export const STORAGE_VERSION = 1;
-
-const EMPTY_PROSPECT: Prospect = {
-  business: "",
-  contact: "",
-  city: "",
-  callerName: "",
-  callerCompany: "",
-};
+import { uid } from "@/lib/utils";
 
 /** Everything the simulator hands over when a run finishes. */
 export interface LeadBundle {
@@ -38,17 +31,10 @@ export interface LeadBundle {
   appointment?: Omit<Appointment, "id" | "leadId">;
 }
 
-export interface BoardPosition {
-  stage: StageKey;
-  index: number;
-}
-
 export interface PulseState {
   verticalId: VerticalId;
   workspaces: Record<VerticalId, Workspace>;
   prospect: Prospect;
-  /** When the browser last wrote state, used to keep relative times fresh. */
-  savedAt: number;
 
   setVertical: (id: VerticalId) => void;
 
@@ -59,8 +45,9 @@ export interface PulseState {
   setKind: (leadId: string, kind: ContactKind) => void;
   /** Adds a lead with its history and booking in one update. Returns the lead id. */
   ingestLead: (bundle: LeadBundle) => string;
+  /** Adds to the history, with what follows from it: an answer, a stopped sequence, an opt-out. */
   appendEvent: (leadId: string, event: NewTimelineEvent) => void;
-  /** A person replies: the AI steps back and any sequence stops. */
+  /** A person replies: the AI steps back and any sequence stops. Never texts an opted-out number. */
   sendMessage: (leadId: string, body: string, channel?: "sms" | "email") => void;
   setAiPaused: (leadId: string, paused: boolean) => void;
   addNote: (leadId: string, body: string) => void;
@@ -86,7 +73,9 @@ export interface PulseState {
   resetVertical: (id?: VerticalId) => void;
   resetAll: () => void;
 
+  /** Every industry in full, for a file. */
   exportJson: () => string;
+  /** Changes nothing unless the whole file is sound. */
   importJson: (json: string) => { ok: true } | { ok: false; error: string };
 }
 
@@ -95,328 +84,207 @@ export function verticalOfLead(leadId: string): VerticalId | null {
   return VERTICAL_IDS.find((id) => id === prefix) ?? null;
 }
 
-export function buildAllWorkspaces(now: number): Record<VerticalId, Workspace> {
-  return Object.fromEntries(
-    VERTICAL_IDS.map((id) => [id, buildWorkspace(id, now)]),
-  ) as Record<VerticalId, Workspace>;
+interface Change {
+  lead: Lead;
+  events?: NewTimelineEvent[];
+  board?: Workspace["board"];
+  appointments?: Appointment[];
 }
 
-function withEvent(
-  workspace: Workspace,
-  leadId: string,
-  event: NewTimelineEvent,
-): Workspace["events"] {
-  const created = { ...event, id: uid("evt") } as TimelineEvent;
-  return { ...workspace.events, [leadId]: [...(workspace.events[leadId] ?? []), created] };
-}
-
-function positionOf(workspace: Workspace, leadId: string): BoardPosition | null {
-  for (const stage of STAGE_KEYS) {
-    const index = workspace.board[stage].indexOf(leadId);
-    if (index !== -1) return { stage, index };
-  }
-  return null;
-}
-
-function without(board: Workspace["board"], leadId: string): Workspace["board"] {
-  return Object.fromEntries(
-    STAGE_KEYS.map((stage) => [stage, board[stage].filter((id) => id !== leadId)]),
-  ) as Workspace["board"];
-}
-
-function place(
-  workspace: Workspace,
-  leadId: string,
-  to: StageKey,
-  index: number,
-): Workspace["board"] {
-  const board = without(workspace.board, leadId);
-  board[to].splice(clamp(index, 0, board[to].length), 0, leadId);
-  return board;
-}
-
-export const usePulse = create<PulseState>()(
-  persist(
-    (set, get) => {
-      /** Applies `change` to whichever industry owns the lead. */
-      const changeLead = (
-        leadId: string,
-        change: (workspace: Workspace, lead: Lead) => Partial<Workspace>,
-      ) => {
-        const verticalId = verticalOfLead(leadId);
-        if (!verticalId) return;
-        set((state) => {
-          const workspace = state.workspaces[verticalId];
-          const lead = workspace.leads[leadId];
-          if (!lead) return state;
-          return {
-            workspaces: {
-              ...state.workspaces,
-              [verticalId]: { ...workspace, ...change(workspace, lead) },
-            },
-          };
-        });
-      };
-
-      const changeWorkspace = (change: (workspace: Workspace) => Partial<Workspace>) =>
-        set((state) => {
-          const workspace = state.workspaces[state.verticalId];
-          return {
-            workspaces: {
-              ...state.workspaces,
-              [state.verticalId]: { ...workspace, ...change(workspace) },
-            },
-          };
-        });
-
-      const patchLead = (leadId: string, patch: Partial<Lead>) =>
-        changeLead(leadId, (workspace, lead) => ({
-          leads: { ...workspace.leads, [leadId]: { ...lead, ...patch } },
-        }));
-
-      return {
-        verticalId: "roofing",
-        workspaces: buildAllWorkspaces(Date.now()),
-        prospect: EMPTY_PROSPECT,
-        savedAt: Date.now(),
-
-        setVertical: (verticalId) => set({ verticalId }),
-
-        moveLead: (leadId, to, index = 0) => {
-          const verticalId = verticalOfLead(leadId);
-          const before = verticalId && positionOf(get().workspaces[verticalId], leadId);
-          if (!before) return null;
-          changeLead(leadId, (workspace, lead) => {
-            const board = place(workspace, leadId, to, index);
-            if (before.stage === to) return { board };
-            const at = Date.now();
-            return {
-              board,
-              leads: { ...workspace.leads, [leadId]: { ...lead, stage: to, lastActivityAt: at } },
-              events: withEvent(workspace, leadId, {
-                kind: "stage",
-                at,
-                from: before.stage,
-                to,
-                by: "human",
-              }),
-            };
-          });
-          return before;
-        },
-
-        updateLead: patchLead,
-
-        setKind: (leadId, kind) =>
-          changeLead(leadId, (workspace, lead) => ({
-            leads: { ...workspace.leads, [leadId]: { ...lead, kind } },
-            board:
-              kind === "lead"
-                ? place(workspace, leadId, lead.stage, 0)
-                : without(workspace.board, leadId),
-          })),
-
-        ingestLead: ({ lead, events, appointment }) => {
-          set((state) => {
-            const workspace = state.workspaces[lead.verticalId];
-            const created = events.map(
-              (event) => ({ ...event, id: uid("evt") }) as TimelineEvent,
-            );
-            return {
-              workspaces: {
-                ...state.workspaces,
-                [lead.verticalId]: {
-                  ...workspace,
-                  leads: { ...workspace.leads, [lead.id]: lead },
-                  board:
-                    lead.kind === "lead"
-                      ? place(workspace, lead.id, lead.stage, 0)
-                      : workspace.board,
-                  events: { ...workspace.events, [lead.id]: created },
-                  appointments: appointment
-                    ? [
-                        ...workspace.appointments,
-                        { ...appointment, id: uid("apt"), leadId: lead.id },
-                      ]
-                    : workspace.appointments,
-                },
-              },
-            };
-          });
-          return lead.id;
-        },
-
-        appendEvent: (leadId, event) =>
-          changeLead(leadId, (workspace, lead) => ({
-            events: withEvent(workspace, leadId, event),
-            leads: {
-              ...workspace.leads,
-              [leadId]: {
-                ...lead,
-                lastActivityAt: event.at,
-                unread:
-                  event.kind === "message" && event.direction === "in"
-                    ? lead.unread + 1
-                    : lead.unread,
-              },
-            },
-          })),
-
-        sendMessage: (leadId, body, channel = "sms") =>
-          changeLead(leadId, (workspace, lead) => {
-            const at = Date.now();
-            return {
-              events: withEvent(workspace, leadId, {
-                kind: "message",
-                at,
-                channel,
-                direction: "out",
-                author: "human",
-                body,
-              }),
-              leads: {
-                ...workspace.leads,
-                [leadId]: {
-                  ...lead,
-                  lastActivityAt: at,
-                  unread: 0,
-                  aiPaused: true,
-                  needsHuman: undefined,
-                  firstResponseMs: lead.firstResponseMs ?? at - lead.createdAt,
-                  answeredBy: lead.answeredBy ?? "human",
-                  sequence: lead.sequence && { ...lead.sequence, status: "paused" },
-                },
-              },
-            };
-          }),
-
-        setAiPaused: (leadId, aiPaused) => patchLead(leadId, { aiPaused }),
-
-        addNote: (leadId, body) =>
-          changeLead(leadId, (workspace, lead) => {
-            const at = Date.now();
-            return {
-              events: withEvent(workspace, leadId, { kind: "note", at, author: "You", body }),
-              leads: { ...workspace.leads, [leadId]: { ...lead, lastActivityAt: at } },
-            };
-          }),
-
-        markRead: (leadId) => {
-          const verticalId = verticalOfLead(leadId);
-          if (verticalId && get().workspaces[verticalId].leads[leadId]?.unread) {
-            patchLead(leadId, { unread: 0 });
-          }
-        },
-
-        bookAppointment: (leadId, appointment) => {
-          const id = uid("apt");
-          changeLead(leadId, (workspace, lead) => {
-            const at = Date.now();
-            const advances = lead.stage === "new" || lead.stage === "qualified";
-            return {
-              appointments: [...workspace.appointments, { ...appointment, id, leadId }],
-              board: advances ? place(workspace, leadId, "booked", 0) : workspace.board,
-              events: withEvent(workspace, leadId, {
-                kind: "booking",
-                at,
-                appointmentId: id,
-                label: appointment.title,
-              }),
-              leads: {
-                ...workspace.leads,
-                [leadId]: {
-                  ...lead,
-                  stage: advances ? "booked" : lead.stage,
-                  lastActivityAt: at,
-                },
-              },
-            };
-          });
-          return id;
-        },
-
-        enrollInSequence: (leadId, sequenceId) =>
-          patchLead(leadId, {
-            sequence: { sequenceId, stepIndex: 0, status: "active", enrolledAt: Date.now() },
-          }),
-
-        leaveSequence: (leadId) => patchLead(leadId, { sequence: undefined }),
-
-        setSequenceActive: (sequenceId, active) =>
-          changeWorkspace((workspace) => ({
-            sequences: workspace.sequences.map((sequence) =>
-              sequence.id === sequenceId ? { ...sequence, active } : sequence,
-            ),
-          })),
-
-        updateSequenceStep: (sequenceId, stepId, patch) =>
-          changeWorkspace((workspace) => ({
-            sequences: workspace.sequences.map((sequence) =>
-              sequence.id !== sequenceId
-                ? sequence
-                : {
-                    ...sequence,
-                    steps: sequence.steps.map((step) =>
-                      step.id === stepId ? { ...step, ...patch } : step,
-                    ),
-                  },
-            ),
-          })),
-
-        setRoi: (patch) =>
-          changeWorkspace((workspace) => ({ roi: { ...workspace.roi, ...patch } })),
-
-        resetRoi: () =>
-          changeWorkspace(() => ({ roi: { ...VERTICALS[get().verticalId].roiDefaults } })),
-
-        setProspect: (patch) => set((state) => ({ prospect: { ...state.prospect, ...patch } })),
-        clearProspect: () => set({ prospect: EMPTY_PROSPECT }),
-
-        resetVertical: (id = get().verticalId) =>
-          set((state) => ({
-            workspaces: { ...state.workspaces, [id]: buildWorkspace(id, Date.now()) },
-          })),
-
-        resetAll: () =>
-          set({ workspaces: buildAllWorkspaces(Date.now()), prospect: EMPTY_PROSPECT }),
-
-        exportJson: () => {
-          const { verticalId, workspaces, prospect } = get();
-          return JSON.stringify(
-            { app: "pulsedesk", version: STORAGE_VERSION, verticalId, prospect, workspaces },
-            null,
-            2,
-          );
-        },
-
-        importJson: (json) => {
-          try {
-            const data = JSON.parse(json) as Partial<PulseState> & { app?: string };
-            if (data.app !== "pulsedesk" || !data.workspaces) {
-              return { ok: false, error: "That file is not a PulseDesk export." };
-            }
-            set({
-              workspaces: { ...get().workspaces, ...data.workspaces },
-              prospect: { ...EMPTY_PROSPECT, ...data.prospect },
-              verticalId: data.verticalId ?? get().verticalId,
-            });
-            return { ok: true };
-          } catch {
-            return { ok: false, error: "That file is not valid JSON." };
-          }
-        },
-      };
+/** Writes one contact back, with the new lines in its history and what follows from them. */
+function apply(workspace: Workspace, { lead, events = [], ...lists }: Change): Workspace {
+  const added = events.map((event) => ({ ...event, id: uid("evt") }) as TimelineEvent);
+  return {
+    ...workspace,
+    ...lists,
+    leads: { ...workspace.leads, [lead.id]: events.reduce(afterEvent, lead) },
+    events: {
+      ...workspace.events,
+      [lead.id]: [...(workspace.events[lead.id] ?? []), ...added],
     },
-    {
-      name: STORAGE_KEY,
-      version: STORAGE_VERSION,
-      storage: createJSONStorage(() => localStorage),
-      partialize: ({ verticalId, workspaces, prospect }) => ({
-        verticalId,
-        workspaces,
-        prospect,
-        savedAt: Date.now(),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+
+const storage = openStorage(Date.now());
+
+export const usePulse = create<PulseState>()((set, get) => {
+  const changeWorkspace = (id: VerticalId, change: (workspace: Workspace) => Workspace) =>
+    set(({ workspaces }) => ({ workspaces: { ...workspaces, [id]: change(workspaces[id]) } }));
+
+  const changeCurrent = (change: (workspace: Workspace) => Partial<Workspace>) =>
+    changeWorkspace(get().verticalId, (workspace) => ({ ...workspace, ...change(workspace) }));
+
+  const find = (leadId: string) => {
+    const id = verticalOfLead(leadId);
+    const workspace = id && get().workspaces[id];
+    const lead = workspace?.leads[leadId];
+    return lead && { workspace, lead };
+  };
+
+  /** Does nothing when nobody has that id. */
+  const changeLead = (
+    leadId: string,
+    change: (lead: Lead, workspace: Workspace, now: number) => Change,
+  ) => {
+    const found = find(leadId);
+    if (!found) return;
+    const { lead, workspace } = found;
+    changeWorkspace(lead.verticalId, () => apply(workspace, change(lead, workspace, Date.now())));
+  };
+
+  const patchLead = (leadId: string, patch: Partial<Lead>) =>
+    changeLead(leadId, (lead) => ({ lead: { ...lead, ...patch } }));
+
+  return {
+    ...storage.state,
+
+    setVertical: (verticalId) => set({ verticalId }),
+
+    moveLead: (leadId, to, index = 0) => {
+      const found = find(leadId);
+      const before = found ? positionOf(found.workspace.board, leadId) : null;
+      if (!before) return null;
+      changeLead(leadId, (lead, workspace, at) => {
+        const board = place(workspace.board, leadId, { stage: to, index });
+        if (before.stage === to) return { lead, board };
+        const event = { kind: "stage", at, from: before.stage, to, by: "human" } as const;
+        return { lead: inStage(lead, to), board, events: [event] };
+      });
+      return before;
+    },
+
+    updateLead: patchLead,
+
+    setKind: (leadId, kind) =>
+      changeLead(leadId, (lead, { board }) => ({
+        lead: { ...lead, kind },
+        board:
+          kind === "lead"
+            ? place(board, leadId, { stage: lead.stage, index: 0 })
+            : without(board, leadId),
+      })),
+
+    ingestLead: ({ lead, events, appointment }) => {
+      const visit = appointment && { ...appointment, id: uid("apt"), leadId: lead.id };
+      const history = events.map(
+        (event): TimelineEvent => ({
+          ...event,
+          ...(event.kind === "booking" && visit && { appointmentId: visit.id }),
+          id: uid("evt"),
+        }),
+      );
+      changeWorkspace(lead.verticalId, (workspace) => ({
+        ...workspace,
+        leads: { ...workspace.leads, [lead.id]: lead },
+        board:
+          lead.kind === "lead"
+            ? place(workspace.board, lead.id, { stage: lead.stage, index: 0 })
+            : workspace.board,
+        events: { ...workspace.events, [lead.id]: history },
+        appointments: visit ? [...workspace.appointments, visit] : workspace.appointments,
+      }));
+      return lead.id;
+    },
+
+    appendEvent: (leadId, event) => changeLead(leadId, (lead) => ({ lead, events: [event] })),
+
+    sendMessage: (leadId, body, channel = "sms") => {
+      if (channel === "sms" && find(leadId)?.lead.textConsent === "opted_out") return;
+      changeLead(leadId, (lead, _, at) => ({
+        lead: {
+          ...lead,
+          unread: 0,
+          aiPaused: true,
+          needsHuman: undefined,
+          sequence: stopSequence(lead, "paused"),
+        },
+        events: [{ kind: "message", at, channel, direction: "out", author: "human", body }],
+      }));
+    },
+
+    setAiPaused: (leadId, aiPaused) => patchLead(leadId, { aiPaused }),
+
+    addNote: (leadId, body) =>
+      changeLead(leadId, (lead, _, at) => ({
+        lead,
+        events: [{ kind: "note", at, author: "You", body }],
+      })),
+
+    markRead: (leadId) => {
+      if (find(leadId)?.lead.unread) patchLead(leadId, { unread: 0 });
+    },
+
+    bookAppointment: (leadId, appointment) => {
+      const id = uid("apt");
+      changeLead(leadId, (lead, { appointments, board }, at) => {
+        const { title, startAt, durationMin } = appointment;
+        const { schedule } = INDUSTRIES[lead.verticalId];
+        const when = saySlotInFull(startAt, durationMin, schedule);
+        const isNext = lead.kind === "lead" && (lead.stage === "new" || lead.stage === "qualified");
+        const events: NewTimelineEvent[] = [
+          { kind: "booking", at, appointmentId: id, label: `${title}, ${when}` },
+        ];
+        if (isNext) {
+          events.push({ kind: "stage", at, from: lead.stage, to: "booked", by: appointment.bookedBy });
+        }
+        return {
+          lead: isNext ? inStage(lead, "booked") : lead,
+          board: isNext ? place(board, leadId, { stage: "booked", index: 0 }) : board,
+          appointments: [...appointments, { ...appointment, id, leadId }],
+          events,
+        };
+      });
+      return id;
+    },
+
+    enrollInSequence: (leadId, sequenceId) =>
+      patchLead(leadId, {
+        sequence: { sequenceId, stepIndex: 0, status: "active", enrolledAt: Date.now() },
       }),
+
+    leaveSequence: (leadId) => patchLead(leadId, { sequence: undefined }),
+
+    setSequenceActive: (sequenceId, active) =>
+      changeCurrent(({ sequences }) => ({
+        sequences: sequences.map((sequence) =>
+          sequence.id === sequenceId ? { ...sequence, active } : sequence,
+        ),
+      })),
+
+    updateSequenceStep: (sequenceId, stepId, patch) =>
+      changeCurrent(({ sequences }) => ({
+        sequences: sequences.map((sequence) => {
+          if (sequence.id !== sequenceId) return sequence;
+          const steps = sequence.steps.map((step) =>
+            step.id === stepId ? { ...step, ...patch } : step,
+          );
+          return { ...sequence, steps };
+        }),
+      })),
+
+    setRoi: (patch) => changeCurrent(({ roi }) => ({ roi: { ...roi, ...patch } })),
+
+    resetRoi: () => changeCurrent(() => ({ roi: { ...VERTICALS[get().verticalId].roiDefaults } })),
+
+    setProspect: (patch) => set(({ prospect }) => ({ prospect: { ...prospect, ...patch } })),
+    clearProspect: () => set({ prospect: EMPTY_PROSPECT }),
+
+    resetVertical: (id = get().verticalId) => changeWorkspace(id, () => plant(id, Date.now())),
+
+    resetAll: () => set({ workspaces: plantAll(Date.now()), prospect: EMPTY_PROSPECT }),
+
+    exportJson: () => writeExport(get(), Date.now()),
+
+    importJson: (json) => {
+      const file = readExport(json, Date.now());
+      if (!file.ok) return file;
+      const { verticalId, prospect, workspaces } = file;
+      set({ verticalId, prospect, workspaces: { ...get().workspaces, ...workspaces } });
+      return { ok: true };
     },
-  ),
-);
+  };
+});
+
+storage.keep(usePulse);
