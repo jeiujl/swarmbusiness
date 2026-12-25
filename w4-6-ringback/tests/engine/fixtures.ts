@@ -318,7 +318,7 @@ export const wentElsewhere = makeScenario(
   [
     { do: "greet" },
     { do: "caller", text: "how much to clear a drain", afterSec: 20 },
-    { do: "classify", fallback: "routine", because: "Slow drain, still usable" },
+    { do: "classify", fallback: "routine", because: "Asking for a price, nothing urgent" },
     { do: "say", text: "For a single drain it’s {low} to {high}." },
     { do: "caller", text: "gonna go with the cheap guy", afterSec: 30 },
     {

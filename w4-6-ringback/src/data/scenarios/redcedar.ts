@@ -297,7 +297,7 @@ export const REDCEDAR_SCENARIOS: readonly Scenario[] = [
     steps: [
       { do: "greet" },
       { do: "caller", text: "whats it cost to get rid of moss on a roof", afterSec: 28 },
-      { do: "classify", fallback: "routine", because: "Moss on the north side, no damage" },
+      { do: "classify", fallback: "routine", because: "Moss cleaning, no leak mentioned" },
       {
         do: "say",
         text: "Usually {low} to {high}. It depends how steep the roof is and how thick the moss has grown.",
@@ -320,7 +320,7 @@ export const REDCEDAR_SCENARIOS: readonly Scenario[] = [
       {
         do: "close",
         result: "lost",
-        text: "Any time, {name}. If the moss comes back, so can we.",
+        text: "Any time. If the moss comes back, so can we.",
         note: "Went with the kid next door and a pressure washer. Rental property in Richmond.",
       },
     ],
@@ -636,6 +636,11 @@ export const REDCEDAR_SCENARIOS: readonly Scenario[] = [
       },
       { do: "say", text: "When does council meet?" },
       { do: "caller", text: "3 weeks from now", afterSec: 22 },
+      {
+        do: "escalate",
+        trigger: "asks_for_person",
+        summary: "Parisa needs a call to set up a report for a 24 unit strata.",
+      },
       {
         do: "callback",
         text: "That leaves enough time. Our estimator will call you within 60 minutes to set up the visit.",

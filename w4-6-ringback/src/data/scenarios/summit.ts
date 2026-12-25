@@ -652,6 +652,11 @@ const YEAR_ROUND: readonly Scenario[] = [
         afterSec: 39,
       },
       {
+        do: "escalate",
+        trigger: "asks_for_person",
+        summary: "Marisol’s landlord has to approve the cost before anyone is sent.",
+      },
+      {
         do: "callback",
         text: "Good plan. {owner} will call within 45 minutes to get the OK and set a time.",
         withinMin: 45,
@@ -708,7 +713,7 @@ const YEAR_ROUND: readonly Scenario[] = [
       { do: "say", text: "Do mornings or afternoons suit you better?" },
       {
         do: "say",
-        text: "No rush, {name}. Text back any time and I’ll find you a slot.",
+        text: "No rush. Text back any time and I’ll find you a slot.",
       },
       {
         do: "escalate",

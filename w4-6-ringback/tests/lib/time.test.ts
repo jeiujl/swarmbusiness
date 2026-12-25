@@ -67,9 +67,9 @@ describe("wording", () => {
   });
 
   it("shortens spans", () => {
-    expect(formatSpan(8)).toBe("8 s");
-    expect(formatSpan(46 * 60)).toBe("46 m");
-    expect(formatSpan(12 * 3600 + 18 * 60)).toBe("12 h 18 m");
-    expect(formatSpan(3600)).toBe("1 h");
+    expect(formatSpan(8)).toBe("8\u00A0s");
+    expect(formatSpan(46 * 60)).toBe("46\u00A0m");
+    expect(formatSpan(12 * 3600 + 18 * 60)).toBe("12\u00A0h\u00A018\u00A0m");
+    expect(formatSpan(3600)).toBe("1\u00A0h");
   });
 });

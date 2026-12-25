@@ -328,10 +328,30 @@ describe("the controls", () => {
     const landed = deck.landedJobId;
     act(() => togglePlayback());
     expect(deck).toMatchObject({ status: "playing", playheadMs: 0, landedJobId: null });
+    // The board waits for the new result instead of giving the ending away.
+    expect(simulated()).toEqual([]);
     act(() => skipToEnd());
     expect(deck.landedJobId).toBe(landed);
     expect(recordRun).toHaveBeenCalledTimes(2);
     expect(simulated()).toHaveLength(1);
+  });
+
+  it("keeps a call’s job number when others have been filed since", () => {
+    mount();
+    const play = (scenarioId: string) => {
+      act(() => void startRun(scenarioId));
+      act(() => skipToEnd());
+      return deck.landedJobId;
+    };
+    const first = play("burst-pipe");
+    const second = play("only-toilet");
+    expect(second).not.toBe(first);
+    expect(play("burst-pipe")).toBe(first);
+    expect(
+      simulated()
+        .map((job) => job.id)
+        .toSorted(),
+    ).toEqual([first, second].toSorted());
   });
 
   it("drops a run that was still going when another one starts", () => {

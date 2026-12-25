@@ -505,6 +505,20 @@ export function recordRun(record: SimRecord): void {
   });
 }
 
+/**
+ * Takes a simulated call and its job off the log and the board. The simulator does this when the same
+ * call starts again, so its ticket is not already on the board while the conversation plays.
+ */
+export function discardRun(callId: string): void {
+  useDemo.setState((state) => {
+    const gone = state.runs.filter((run) => run.call.id === callId);
+    if (gone.length === 0) return state;
+    const jobPatches = { ...state.jobPatches };
+    for (const { job } of gone) if (job) delete jobPatches[job.id];
+    return { jobPatches, runs: state.runs.filter((run) => !gone.includes(run)) };
+  });
+}
+
 /** Points the wall clock at a moment in the simulated call. Null returns it to 7:42 PM. */
 export function setClock(value: LocalIso | null): void {
   useClock.setState({ now: value });

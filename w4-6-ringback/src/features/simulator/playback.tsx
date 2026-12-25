@@ -8,6 +8,7 @@ import { buildRun, frameAt, nextChangeAt, TICK_MS, type PlaybackFrame } from "@/
 import type { SimRun } from "@/lib/types";
 import {
   demoDay,
+  discardRun,
   getActiveShop,
   getActivity,
   getSettings,
@@ -82,6 +83,8 @@ export function startRun(scenarioId: string): boolean {
     demoDay: day,
     jobs: getActivity(shop.id).jobs,
   });
+  // Only now: the run keeps the job number its earlier result had.
+  discardRun(run.call.id);
   lastTick = null;
   usePlaybackStore.setState({ ...IDLE, scenarioId, run });
   show(0, "playing");

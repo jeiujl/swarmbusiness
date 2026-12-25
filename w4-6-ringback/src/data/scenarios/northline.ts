@@ -301,7 +301,7 @@ export const NORTHLINE_SCENARIOS: readonly Scenario[] = [
     steps: [
       { do: "greet" },
       { do: "caller", text: "how much to clear a drain", afterSec: 26 },
-      { do: "classify", fallback: "routine", because: "Slow drain, still usable" },
+      { do: "classify", fallback: "routine", because: "Asking for a price, nothing urgent" },
       {
         do: "say",
         text: "For a single drain it’s {low} to {high}. The difference is how far down the clog sits and whether we can reach it from a cleanout.",
@@ -521,7 +521,7 @@ export const NORTHLINE_SCENARIOS: readonly Scenario[] = [
       {
         do: "check_area",
         declineText:
-          "Ajax is past where we drive, {name}, and I’d rather say so now than keep you waiting. Unplug the pump so the motor doesn’t burn out, and a shop near you can swap the float.",
+          "Ajax is past where we drive, and I’d rather say so now than keep you waiting. Unplug the pump so the motor doesn’t burn out, and a shop near you can swap the float.",
         callerReply: "didnt think to unplug it. thanks for being straight with me",
       },
       {
@@ -598,7 +598,7 @@ export const NORTHLINE_SCENARIOS: readonly Scenario[] = [
       {
         do: "check_area",
         declineText:
-          "The Beaches is outside the area we cover right now, so I won’t have {owner} call and waste your time. I’m sorry, {name}.",
+          "The Beaches is outside the area we cover right now, so I won’t have {owner} call and waste your time. I’m sorry about that.",
         callerReply: "well at least you told me",
       },
       {
@@ -664,7 +664,7 @@ export const NORTHLINE_SCENARIOS: readonly Scenario[] = [
       },
       {
         do: "say",
-        text: "Still here if you want that drip gone, {name}. Text back any time and we’ll pick a slot.",
+        text: "Still here if you want that drip gone. Text back any time and we’ll pick a slot.",
       },
       {
         do: "escalate",

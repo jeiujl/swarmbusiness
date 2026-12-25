@@ -182,16 +182,19 @@ export function formatSlot(slot: ArrivalSlot | LocalIso, relativeTo: LocalIso): 
   return `${time} ${formatDay(start)}`;
 }
 
-/** "12 h 18 m", "46 m", "24 s" */
+/** "12 h 18 m", "46 m", "24 s". Joined with no-break spaces, so it never splits across two lines. */
 export function formatSpan(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
-  if (total < 60) return `${total} s`;
+  if (total < 60) return span(total, "s");
   const minutes = Math.floor(total / 60);
-  if (minutes < 60) return `${minutes} m`;
-  const hours = Math.floor(minutes / 60);
+  if (minutes < 60) return span(minutes, "m");
   const rest = minutes % 60;
-  return rest ? `${hours} h ${rest} m` : `${hours} h`;
+  const hours = span(Math.floor(minutes / 60), "h");
+  return rest ? `${hours}${NO_BREAK}${span(rest, "m")}` : hours;
 }
+
+const NO_BREAK = "\u00A0";
+const span = (amount: number, unit: string) => `${amount}${NO_BREAK}${unit}`;
 
 export function secondsBetween(from: LocalIso, to: LocalIso): number {
   return Math.round((parseLocal(to).getTime() - parseLocal(from).getTime()) / 1000);

@@ -13,13 +13,15 @@ This file is the contract between the layers. If code and this file disagree, on
 | ------------------- | ---------------------------------------------------------------------------------- | ------------------------ |
 | `src/lib/types.ts`  | The domain model. Start here.                                                      | nothing                  |
 | `src/lib/*.ts`      | Pure rules: time, business hours, resolving, metrics, keywords, CSV.               | `types`, `data/issues`   |
-| `src/lib/engine/`   | Turns a scenario plus Settings into a timed run. Pure.                             | `lib`                    |
+| `src/lib/engine/`   | Turns a scenario plus Settings into a timed run. Pure.                             | `lib`, `data/issues`     |
 | `src/data/`         | Demo shops, issue catalogue, call history, scenarios, prospects.                   | `lib`                    |
 | `src/adapters/`     | Interfaces for phone, SMS, AI and calendar providers, plus the simulated versions. | `lib`                    |
 | `src/store/`        | The one Zustand store, its persistence and its hooks.                              | `lib`, `data`            |
 | `src/components/`   | Reusable UI with no knowledge of a particular screen.                              | `lib`, `store` (shell)   |
-| `src/features/<x>/` | One folder per screen or workflow.                                                 | everything above         |
+| `src/features/<x>/` | One folder per screen or workflow.                                                 | all but `adapters`       |
 | `src/app/`          | Routes. Thin: metadata plus one feature component.                                 | `features`, `components` |
+
+Screens may import types from `adapters` and nothing else: whole phone numbers stay on the server.
 
 Rules live in `lib` and are tested without a browser. Components never compute a status, a value or a
 metric themselves; they read `ResolvedCall`, `ResolvedJob` and `Metrics`.
@@ -124,9 +126,10 @@ instant. Both are pure, so playback, skipping, tests and screenshots all share o
 4. **Urgency.** `classify` scores everything the caller has typed against the emergency keywords. A
    match is a whole word or phrase, in any case, with common endings ("leak" matches "leaking"), unless
    it is negated ("not flooding", "no leak"). Any match means emergency. No match uses the step's
-   `fallback`.
+   `fallback`. RingBack keeps listening until times are offered, so "now there's sewage" three texts
+   later still makes it an emergency.
 5. **Owner alert.** Right after `classify`, the engine applies the `emergency` and `high_value` rules on
-   its own. Rules about the conversation (`angry_caller`, `asks_for_person`, `no_reply`) fire from an
+   its own. When an `escalate` step comes next, both reasons go out as one alert. Rules about the conversation (`angry_caller`, `asks_for_person`, `no_reply`) fire from an
    `escalate` step. A rule that is off in Settings never fires.
 6. **Service area.** `check_area` compares the caller's area with Settings. Outside it, the run declines
    and ends as Lost. Inside it, the remaining steps continue, so adding a town to Settings turns a
@@ -136,11 +139,19 @@ instant. Both are pure, so playback, skipping, tests and screenshots all share o
      techs only.
    - same day: today if the shop is open and at least two hours remain, otherwise the next opening.
    - routine: 10:00 AM on the next open day, then 1:00 PM on the open day after it.
+
+   Day work goes to whoever's role fits it best. On-call techs are kept free for the night when somebody
+   else can go, and estimators are never sent on repairs. A shop with nobody on call offers its next day
+   times instead of nothing.
+
 8. **Outcome.** `book`, `quote` and `callback` create a job. `close` with `lost` creates a Lost job. A
    wrong number, an opt-out or silence creates none.
 
 Simulated call ids are stable per scenario, and `recordRun` replaces by call id. Rehearsing a demo ten
-times leaves one ticket on the board, under the same job number.
+times leaves one ticket on the board, under the same job number. Starting a call again takes its earlier
+ticket off first (`discardRun`), so the board never gives the ending away.
+
+RingBack uses a first name only after the caller has typed it, or when they are a customer already.
 
 **Playback.** The text-back wait plays in real time, because the eight seconds are the pitch. The rest is
 compressed so a run lasts 30 to 45 seconds at 1x. Playback lives outside the page, so it carries on when
@@ -151,7 +162,7 @@ the visitor moves to the board to watch the ticket land.
 `src/store/index.ts` is the whole surface: `useHydrated`, `useShops`, `useActiveShop`, `useSettings`,
 `useCalls`, `useJobs`, `useDemoDay`, `useDemoNow` for reading in React; `getActiveShop`, `getSettings`,
 `getActivity`, `demoDay` elsewhere; `setActiveShop`, `updateSettings`, `resetSettings`, `updateJob`,
-`recordRun`, `setClock`, `resetActivity`, `resetDemo` for changes.
+`recordRun`, `discardRun`, `setClock`, `resetActivity`, `resetDemo` for changes.
 
 Settings survive from day to day. Simulated calls and board edits belong to the demo day they were made
 on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.

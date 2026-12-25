@@ -1,5 +1,6 @@
 import type {
   CallType,
+  EscalationTrigger,
   JobStatus,
   RecoveryOutcome,
   TestCallResult,
@@ -73,6 +74,15 @@ export const TRACK_LABEL: Record<TrackStage, string> = {
   replied: "Replied",
   qualified: "Qualified",
   resolved: "Booked",
+};
+
+/** What makes RingBack tell the owner. */
+export const ESCALATION_LABEL: Record<EscalationTrigger, string> = {
+  emergency: "Emergency",
+  angry_caller: "Unhappy customer",
+  asks_for_person: "Needs a person",
+  high_value: "Big job",
+  no_reply: "Went quiet",
 };
 
 /** Lamp colours. "off" is an unlit lamp: the job is gone, so nothing glows. */

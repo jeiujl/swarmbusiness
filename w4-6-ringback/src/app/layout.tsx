@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { AppShell } from "@/components/shell/app-shell";
+import { PlaybackDriver } from "@/features/simulator/playback";
 import { barlow, inter, robotoMono } from "@/lib/fonts";
 import "./globals.css";
 
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${barlow.variable} ${inter.variable} ${robotoMono.variable}`}>
       <body>
         <AppShell>{children}</AppShell>
+        <PlaybackDriver />
       </body>
     </html>
   );

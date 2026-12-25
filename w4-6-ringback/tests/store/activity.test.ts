@@ -87,6 +87,30 @@ describe("a finished run", () => {
     ]);
   });
 
+  it("can be taken off the board again, along with its edits", () => {
+    const before = tab.getActivity("northline");
+    const run = finishedRun(tab, NORTHLINE, "burst-pipe");
+    tab.recordRun(run);
+    tab.recordRun(finishedRun(tab, NORTHLINE, "wrong-number"));
+    tab.updateJob("NL-4131", { status: "lost" });
+    tab.updateJob("NL-4130", { note: "Side gate sticks" });
+
+    tab.discardRun(run.call.id);
+    const after = tab.getActivity("northline");
+    expect(after.jobs.map(({ id }) => id)).toEqual(before.jobs.map(({ id }) => id));
+    expect(after.calls.filter(({ source }) => source === "simulated")).toHaveLength(1);
+    expect(jobNumbered("NL-4130").note).toBe("Side gate sticks");
+
+    tab.recordRun(run);
+    expect(jobNumbered("NL-4131").status).toBe("booked");
+  });
+
+  it("changes nothing when a call that never ran is taken off", () => {
+    const before = tab.getActivity("northline");
+    tab.discardRun("NL-SIM-burst-pipe");
+    expect(tab.getActivity("northline")).toBe(before);
+  });
+
   it("starts without the edits made to its earlier result", () => {
     const run = finishedRun(tab, NORTHLINE, "burst-pipe");
     tab.recordRun(run);

@@ -178,6 +178,23 @@ describe.each(everyScenario.map((scenario) => [scenario.id, scenario] as const))
       expect(classified >= 0).toBe(scenario.expectedUrgency !== "none");
     });
 
+    it("calls nobody by a name they have not given", () => {
+      // Somebody who has been a customer before is recognised by their number.
+      const onFile = ["reschedule", "angry_customer", "repeat_caller", "warranty"];
+      let introduced = onFile.includes(scenario.kind);
+      for (const step of scenario.steps) {
+        if (step.do === "caller") introduced ||= step.text.includes(scenario.caller.firstName);
+        // The owner reads the summary, not the caller.
+        else if (step.do !== "escalate" && !introduced)
+          expect(tokensIn(step)).not.toContain("name");
+      }
+    });
+
+    it("tells somebody whenever it promises a call", () => {
+      const promised = scenario.steps.some((step) => step.do === "callback");
+      if (promised) expect(scenario.steps.map((step) => step.do)).toContain("escalate");
+    });
+
     it("tells the tech something worth knowing", () => {
       const booksOrCalls = scenario.steps.some((step) =>
         ["book", "quote", "callback"].includes(step.do),
