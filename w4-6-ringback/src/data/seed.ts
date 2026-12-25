@@ -152,7 +152,7 @@ function recoveredCall(
   calledAt: LocalIso,
 ): Draft {
   const createdAt = addSeconds(calledAt, plan.text + plan.took);
-  const { issue, note, jobNote } = storyOn(plan, calledAt);
+  const { issue, note, jobNote } = storyOn(plan, calledAt, shop.region);
   const { rules, highValueThreshold } = settings.escalation;
   const value = jobValue({ issueId: issue, valueOverride: null }, settings);
   // Worked out as if the board were empty. The plan already says who took the visit.

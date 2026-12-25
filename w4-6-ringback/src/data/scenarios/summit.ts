@@ -1,12 +1,12 @@
 import type { Scenario } from "@/lib/types";
 
-/** The emergency from October to April. */
+/** The emergency while furnaces run. */
 const NO_HEAT: Scenario = {
   id: "no-heat",
   shopId: "summit",
   kind: "emergency",
   title: "No heat with a baby at home",
-  setup: "The furnace quit after supper and the house is down to 14 degrees.",
+  setup: "The furnace quit after supper and the house is down to {14C} degrees.",
   hook: {
     headline: "It’s {time}. A house with a new baby just lost its heat and nobody picked up.",
     sub: "That’s a {value} emergency call on its way to the next HVAC company on Google. Watch RingBack keep it.",
@@ -26,7 +26,7 @@ const NO_HEAT: Scenario = {
     { do: "greet" },
     {
       do: "caller",
-      text: "furnace quit an hour ago and its 14 in here. we have a 3 month old",
+      text: "furnace quit an hour ago and its {14C} in here. we have a 3 month old",
       afterSec: 21,
     },
     { do: "classify", fallback: "same_day", because: "Furnace down with an infant in the house" },
@@ -38,8 +38,8 @@ const NO_HEAT: Scenario = {
       do: "intake",
       answers: {
         thermostat: {
-          reply: "says 14, its set to 21",
-          record: "Reads 14, set to 21",
+          reply: "says {14C}, its set to {21C}",
+          record: "Reads {14C}, set to {21C}",
           afterSec: 16,
           ack: "Got it.",
         },
@@ -81,7 +81,7 @@ const NO_COOLING: Scenario = {
   shopId: "summit",
   kind: "emergency",
   title: "AC down in a heat wave",
-  setup: "It’s 32 degrees inside and there’s an 84 year old in the house.",
+  setup: "It’s {32C} degrees inside and there’s an 84 year old in the house.",
   hook: {
     headline: "It’s {time}. An 84 year old is sitting in a 32 degree house and nobody picked up.",
     sub: "That’s a {value} emergency call on its way to the next HVAC company on Google. Watch RingBack keep it.",
@@ -101,7 +101,7 @@ const NO_COOLING: Scenario = {
     { do: "greet" },
     {
       do: "caller",
-      text: "ac quit this afternoon and its 32 in here. my mom is 84 and lives with us",
+      text: "ac quit this afternoon and its {32C} in here. my mom is 84 and lives with us",
       afterSec: 21,
     },
     { do: "classify", fallback: "same_day", because: "AC down with an 84 year old in the house" },
@@ -113,8 +113,8 @@ const NO_COOLING: Scenario = {
       do: "intake",
       answers: {
         thermostat: {
-          reply: "says 32, set to 22",
-          record: "Reads 32, set to 22",
+          reply: "says {32C}, set to {22C}",
+          record: "Reads {32C}, set to {22C}",
           afterSec: 16,
           ack: "Got it.",
         },

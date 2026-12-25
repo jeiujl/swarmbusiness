@@ -1,17 +1,28 @@
 import { getDemoDay } from "@/lib/demo-day";
 import type { DayKey, DemoShopId, Scenario, Shop } from "@/lib/types";
 import { movedScenario } from "./guest";
+import { inCelsius, rewrite } from "./local";
 import { NORTHLINE_SCENARIOS } from "./scenarios/northline";
 import { REDCEDAR_SCENARIOS } from "./scenarios/redcedar";
 import { summitScenarios } from "./scenarios/summit";
 import { isCoolingSeason } from "./season";
 import { demoShopFor } from "./shops";
 
-const SCENARIOS: Readonly<Record<DemoShopId, (demoDay: DayKey) => readonly Scenario[]>> = {
+/** Scripts by the shop that wrote them. The season is the one where the shop asking for them works. */
+const SCENARIOS: Readonly<Record<DemoShopId, (cooling: boolean) => readonly Scenario[]>> = {
   northline: () => NORTHLINE_SCENARIOS,
-  summit: (demoDay) => summitScenarios(isCoolingSeason(demoDay)),
+  summit: summitScenarios,
   redcedar: () => REDCEDAR_SCENARIOS,
 };
+
+const atHome = new WeakMap<Scenario, Scenario>();
+
+/** A demo shop's own script, with the temperatures filled in. */
+function homeScenario(scenario: Scenario): Scenario {
+  const known = atHome.get(scenario) ?? rewrite(scenario, inCelsius);
+  atHome.set(scenario, known);
+  return known;
+}
 
 const isDemoShop = (id: string): id is DemoShopId => Object.hasOwn(SCENARIOS, id);
 
@@ -21,10 +32,11 @@ const isDemoShop = (id: string): id is DemoShopId => Object.hasOwn(SCENARIOS, id
  * shop and season always give the same scenario objects.
  */
 export function scenariosFor(shop: Shop, demoDay: DayKey = getDemoDay()): Scenario[] {
-  const { id, guest } = shop;
+  const { id, guest, region } = shop;
+  const cooling = isCoolingSeason(demoDay, region);
   if (guest) {
-    const scripts = SCENARIOS[demoShopFor(guest.trade)](demoDay);
+    const scripts = SCENARIOS[demoShopFor(guest.trade)](cooling);
     return scripts.map((scenario) => movedScenario(guest, scenario));
   }
-  return isDemoShop(id) ? [...SCENARIOS[id](demoDay)] : [];
+  return isDemoShop(id) ? SCENARIOS[id](cooling).map(homeScenario) : [];
 }

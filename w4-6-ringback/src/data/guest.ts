@@ -7,6 +7,7 @@ import {
   type Shop,
 } from "@/lib/types";
 import type { ShopHistory } from "./history/plan";
+import { rewrite, spokenIn, type Rewrite } from "./local";
 import { factoryAreas } from "./settings";
 import { demoShopFor, SHOPS } from "./shops";
 
@@ -40,14 +41,18 @@ const OUTSIDE: Readonly<Record<DemoShopId, readonly string[]>> = {
   redcedar: ["Squamish", "Abbotsford"],
 };
 
+/** What people call an area when they type it with a thumb. */
+const NICKNAMES: Readonly<Record<string, string>> = {
+  "north van": "North Vancouver",
+  "west van": "West Vancouver",
+};
+
 /** Names things in the code, so a place in it is not a place. */
 const IDS = new Set(["id", "shopId", "issue", "issueId", "tech"]);
 
-type Move = (text: string, field: string) => string;
+const moves = new WeakMap<GuestProfile, Rewrite>();
 
-const moves = new WeakMap<GuestProfile, Move>();
-
-function moveTo(guest: GuestProfile): Move {
+function moveTo(guest: GuestProfile): Rewrite {
   const known = moves.get(guest);
   if (known) return known;
 
@@ -59,15 +64,20 @@ function moveTo(guest: GuestProfile): Move {
   for (const [index, area] of factoryAreas(source).entries()) {
     places.set(area.toLowerCase(), there[index % there.length] ?? guest.city);
   }
+  for (const [nickname, area] of Object.entries(NICKNAMES)) {
+    const place = places.get(area.toLowerCase());
+    if (place) places.set(nickname, place);
+  }
+  const spoken = spokenIn(guest.region);
   // Longest first, or "Vancouver" would be found inside "North Vancouver". People say "on the
   // Danforth", which no other neighbourhood would survive, so those words go with it.
   const names = [...places.keys()].sort((a, b) => b.length - a.length).join("|");
   const mention = new RegExp(`(?<!\\p{L})(on the |the )?(${names})(?!\\p{L})`, "giu");
 
-  const move: Move = (text, field) => {
+  const move: Rewrite = (text, field) => {
     if (IDS.has(field)) return text;
     if (field === "tel" || field === "maskedNumber") return `${guest.areaCode}${text.slice(3)}`;
-    return text.replace(mention, (said, before: string | undefined, name: string) => {
+    return spoken(text).replace(mention, (said, before: string | undefined, name: string) => {
       const place = places.get(name.toLowerCase()) ?? said;
       const moved = before?.toLowerCase() === "on the " ? `in ${place}` : place;
       return said === said.toLowerCase() ? moved.toLowerCase() : moved;
@@ -77,20 +87,11 @@ function moveTo(guest: GuestProfile): Move {
   return move;
 }
 
-function moveAll<Value>(value: Value, move: Move, field = ""): Value {
-  if (typeof value === "string") return move(value, field) as Value;
-  if (typeof value !== "object" || value === null) return value;
-  if (Array.isArray(value)) return value.map((entry) => moveAll(entry, move, field)) as Value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [key, moveAll(child, move, key)]),
-  ) as Value;
-}
-
 const histories = new WeakMap<GuestProfile, ShopHistory>();
 
 /** The same calls to a shop in another town. The same guest always gets the same object back. */
 export function movedHistory(guest: GuestProfile, history: ShopHistory): ShopHistory {
-  const known = histories.get(guest) ?? moveAll(history, moveTo(guest));
+  const known = histories.get(guest) ?? rewrite(history, moveTo(guest));
   histories.set(guest, known);
   return known;
 }
@@ -102,7 +103,7 @@ export function movedScenario(guest: GuestProfile, scenario: Scenario): Scenario
   const known = scripts.get(guest) ?? new Map<Scenario, Scenario>();
   scripts.set(guest, known);
   const moved = known.get(scenario) ?? {
-    ...moveAll(scenario, moveTo(guest)),
+    ...rewrite(scenario, moveTo(guest)),
     shopId: GUEST_SHOP_ID,
   };
   known.set(scenario, moved);

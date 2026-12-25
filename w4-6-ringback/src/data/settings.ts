@@ -10,6 +10,7 @@ import type {
 import { guestAreas } from "@/lib/guest";
 import { calendarFor } from "@/lib/holidays";
 import { issuesForTrade } from "./issues";
+import { spokenIn } from "./local";
 import { demoShopFor } from "./shops";
 
 const open = (from: ClockTime, to: ClockTime): DayHours => ({ open: true, from, to });
@@ -245,6 +246,12 @@ export function defaultSettings(shop: Shop): ShopSettings {
     factory.serviceAreas = guestAreas(guest);
     factory.escalation.ownerName = guest.ownerName || factory.escalation.ownerName;
     factory.escalation.ownerNumber = `${guest.areaCode}${factory.escalation.ownerNumber.slice(3)}`;
+    const spoken = spokenIn(guest.region);
+    factory.intakeQuestions = factory.intakeQuestions.map((question) => ({
+      ...question,
+      label: spoken(question.label),
+      text: spoken(question.text),
+    }));
   }
   return {
     ...factory,

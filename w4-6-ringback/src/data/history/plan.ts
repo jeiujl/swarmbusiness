@@ -87,7 +87,7 @@ export interface RecoveredPlan extends MissedPlan, Story {
   alert?: Extract<EscalationTrigger, "angry_caller" | "asks_for_person">;
   /** For anything but a booking: how it went from there. RingBack, caller, RingBack. */
   then?: readonly string[];
-  /** The same call from May to September. */
+  /** The same call while air conditioners run. */
   summer?: Story;
 }
 
@@ -111,7 +111,7 @@ export interface ShopHistory {
   months: readonly MonthPlan[];
 }
 
-/** What a recovered call was about, given when it came in. */
-export function storyOn(plan: RecoveredPlan, calledAt: LocalIso): Story {
-  return plan.summer && isCoolingSeason(calledAt) ? plan.summer : plan;
+/** What a recovered call was about, given when it came in and where the shop is. */
+export function storyOn(plan: RecoveredPlan, calledAt: LocalIso, region: string): Story {
+  return plan.summer && isCoolingSeason(calledAt, region) ? plan.summer : plan;
 }

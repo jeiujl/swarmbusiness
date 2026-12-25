@@ -227,10 +227,10 @@ const recovered: readonly RecoveredPlan[] = [
 
   { on: "Sat2", at: "10:26:14", ring: 28, text: 10, took: 294, tel: "778 91", name: "Colm", area: "Killarney",
     issue: "gutters", urgency: "routine", status: "lost",
-    note: "Strata already has a gutter contract, didn’t know",
-    jobNote: "Townhouse gutters. Strata has its own contractor.",
+    note: "Strata council already has a gutter contract",
+    jobNote: "Townhouse gutters. The strata council has its own contractor.",
     said: "need my gutters cleaned and one bit reattached. its a townhouse",
-    then: ["Happy to. In a townhouse the strata sometimes covers gutters, so is it worth a quick check with them first?",
+    then: ["Happy to. In a townhouse the strata council sometimes covers gutters, so is it worth a quick check with them first?",
       "huh. they do. they already have a company for it",
       "Then that’s free for you, {name}. Glad you asked."] },
 

@@ -634,7 +634,7 @@ export const REDCEDAR_SCENARIOS: readonly Scenario[] = [
           "Mount Pleasant is outside the area we cover right now, so I don’t want to hold up your council. Ask for a moisture scan along with the report.",
         callerReply: "Helpful, thank you",
       },
-      { do: "say", text: "When does council meet?" },
+      { do: "say", text: "When does the council meet?" },
       { do: "caller", text: "3 weeks from now", afterSec: 22 },
       {
         do: "escalate",

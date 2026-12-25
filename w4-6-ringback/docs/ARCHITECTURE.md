@@ -121,6 +121,11 @@ state, area code, owner, neighbourhoods) makes a fourth shop with the id `guest`
 - It borrows the crew, the calls and the scripts of the demo shop in its trade, so it has that shop's
   totals to the dollar. `data/guest.ts` moves every neighbourhood, area code and mention of a place to
   the prospect's town before anything else reads them. No other code knows the difference.
+- `data/local.ts` puts the borrowed words the way they are said there: a strata council is a condo board
+  outside British Columbia, and a shop in the States gets American spelling and Fahrenheit. In the
+  scripts and the history a temperature is written `{14C}`, never as a bare number. A word that belongs
+  to one province goes on the list in that file.
+- Air conditioners run longer in the south, so `isCoolingSeason` takes the province or state.
 - `GUEST_TRADES` lists the trades that can be shown. A trade joins it with a history and scripts of its
   own (`BY_TRADE` in `data/shops.ts`).
 - `setGuest` adds, replaces or removes it. A new profile starts from a clean board and factory settings.

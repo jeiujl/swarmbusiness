@@ -246,7 +246,7 @@ function recoveredTalk(
   const offered = offers.get(call.jobId ?? "");
   if (!offered) return [];
   const [a, b] = offered;
-  const story = storyOn(plan, call.at);
+  const story = storyOn(plan, call.at, shop.region);
   const second = plan.pick === 2;
   const tech = shop.techs.find(({ id }) => id === jobs[turn]?.techId);
   const price = priceRange(jobValue({ issueId: story.issue, valueOverride: null }, settings));
