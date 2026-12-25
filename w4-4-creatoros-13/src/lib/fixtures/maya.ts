@@ -31,7 +31,7 @@ export const MAYA: CreatorSeed = {
   bio: {
     displayName: "Maya",
     handle: "maya.ai.demo",
-    bio: "✨ AI enthusiast ✨ Helping you unlock your potential 🚀 | Content creator | Dreamer | Coffee lover ☕ DM for collabs 💌",
+    bio: "AI enthusiast ✨ Helping you unlock your potential with AI 🚀\nContent creator | Coffee lover ☕\nDM for collabs 💌",
     link: "",
   },
   brief: {

@@ -65,11 +65,31 @@
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
 }
 
+/*
+ * Three pencil strokes, drawn once and stretched to fit whatever words they
+ * mark. A data URI can't read a CSS variable, so the fill repeats --color-ink.
+ */
+:root {
+  --stroke-under: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 10' preserveAspectRatio='none'%3E%3Cpath fill='%231f3fb5' d='M0 5.8Q0 5.8 7.5 5.3Q15 4.8 22.5 4.5Q30 4.3 37.5 4.3Q45 4.3 52.5 4.2Q60 4.2 67.5 4.1Q75 4 82.5 3.9Q90 3.9 97.5 3.9Q105 3.9 112.5 3.7Q120 3.6 127.5 3.6Q135 3.6 142.5 3.7Q150 3.7 157.5 3.7Q165 3.6 172.5 3.7Q180 3.7 187.5 3.8Q195 3.8 202.5 3.7Q210 3.6 217.5 3.3Q225 3.1 232.5 3.5L240 3.9L240 4.5Q240 4.5 232.5 5Q225 5.4 217.5 5.6Q210 5.8 202.5 6Q195 6.3 187.5 6.3Q180 6.2 172.5 6.2Q165 6.2 157.5 6.1Q150 6 142.5 5.8Q135 5.6 127.5 5.6Q120 5.6 112.5 5.8Q105 6.1 97.5 6.2Q90 6.3 82.5 6.3Q75 6.3 67.5 6.5Q60 6.7 52.5 6.7Q45 6.7 37.5 6.7Q30 6.8 22.5 6.9Q15 7 7.5 6.7Z'/%3E%3C/svg%3E");
+  --stroke-strike: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 10' preserveAspectRatio='none'%3E%3Cpath fill='%231f3fb5' d='M0 4.8Q0 4.8 7.5 4.4Q15 3.9 22.5 4.2Q30 4.5 37.5 4.5Q45 4.4 52.5 4.3Q60 4.2 67.5 4.1Q75 4 82.5 3.9Q90 3.9 97.5 3.7Q105 3.5 112.5 3.6Q120 3.6 127.5 3.6Q135 3.5 142.5 3.4Q150 3.2 157.5 3.2Q165 3.2 172.5 3.1Q180 3 187.5 2.8Q195 2.7 202.5 2.7Q210 2.7 217.5 2.9Q225 3.2 232.5 3.7L240 4.2L240 5Q240 5 232.5 5.6Q225 6.3 217.5 6.1Q210 6 202.5 5.8Q195 5.5 187.5 5.6Q180 5.6 172.5 5.6Q165 5.6 157.5 5.8Q150 6 142.5 6.3Q135 6.6 127.5 6.7Q120 6.7 112.5 6.7Q105 6.6 97.5 6.7Q90 6.8 82.5 7Q75 7.1 67.5 7Q60 6.9 52.5 7Q45 7.1 37.5 7Q30 6.9 22.5 6.9Q15 6.8 7.5 6.3Z'/%3E%3C/svg%3E");
+  --stroke-quiet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 10' preserveAspectRatio='none'%3E%3Cpath fill='%231f3fb5' fill-opacity='.6' d='M0 5.4Q0 5.4 7.5 5Q15 4.7 22.5 4.6Q30 4.5 37.5 4.5Q45 4.4 52.5 4.4Q60 4.3 67.5 4.3Q75 4.4 82.5 4.5Q90 4.6 97.5 4.6Q105 4.6 112.5 4.5Q120 4.5 127.5 4.5Q135 4.5 142.5 4.4Q150 4.3 157.5 4.2Q165 4.1 172.5 4.2Q180 4.2 187.5 4.2Q195 4.2 202.5 4.1Q210 4.1 217.5 4Q225 4 232.5 4.1L240 4.3L240 4.6Q240 4.6 232.5 4.9Q225 5.1 217.5 5.1Q210 5.1 202.5 5.2Q195 5.4 187.5 5.4Q180 5.5 172.5 5.4Q165 5.4 157.5 5.5Q150 5.7 142.5 5.8Q135 5.8 127.5 5.9Q120 5.9 112.5 5.8Q105 5.8 97.5 5.8Q90 5.7 82.5 5.6Q75 5.5 67.5 5.5Q60 5.5 52.5 5.6Q45 5.8 37.5 5.8Q30 5.9 22.5 5.9Q15 6 7.5 5.9Z'/%3E%3C/svg%3E");
+}
+
 @layer base {
   html {
     color-scheme: light;
-    scroll-padding-top: 6rem;
+    scroll-padding-block: 7rem 6rem;
+    /* Always there, so a short page and a long one line up. */
+    overflow-y: scroll;
+    interpolate-size: allow-keywords;
     -webkit-text-size-adjust: 100%;
+  }
+
+  /* The page behind an open dialog stays put. The colour is for the scrollbar's strip, which the backdrop can't reach. */
+  html:has(dialog:modal) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    background: color-mix(in srgb, var(--color-soot) 35%, var(--color-paper));
   }
 
   body {
@@ -121,28 +141,123 @@
     color: inherit;
   }
 
+  code,
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    font-feature-settings: normal;
+  }
+
+  summary {
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+
+  /* Opens by growing where the browser can do it, and just opens where it can't. */
+  details::details-content {
+    block-size: 0;
+    overflow: clip;
+    overflow-clip-margin: 6px;
+    transition:
+      block-size 220ms var(--ease-draw),
+      content-visibility 220ms allow-discrete;
+  }
+
+  details[open]::details-content {
+    block-size: auto;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     ::before,
     ::after {
       animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
       scroll-behavior: auto !important;
     }
   }
 }
 
-/* Pencil marks on words. */
+/*
+ * Pencil marks on words. The stroke sits behind the letters, the way pencil
+ * looks over print, and starts afresh on every line the words wrap onto.
+ */
 @utility pencil {
-  text-decoration: underline 2px var(--color-ink);
-  text-underline-offset: 0.24em;
-  text-decoration-skip-ink: none;
+  background: var(--stroke-under) no-repeat 0 0.86em / 100% 0.58em;
+  @apply pencil-reach;
 }
 
 @utility pencil-strike {
-  text-decoration: line-through 2px var(--color-ink);
-  text-decoration-skip-ink: none;
+  --plain-line: line-through;
+  background: var(--stroke-strike) no-repeat 0 0.36em / 100% 0.58em;
+  @apply pencil-reach;
+}
+
+@utility pencil-quiet {
+  background: var(--stroke-quiet) no-repeat 0 0.86em / 100% 0.58em;
+  @apply pencil-reach;
+}
+
+/* A hand overshoots the word a little at both ends. */
+@utility pencil-reach {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding-inline: 0.12em;
+  margin-inline: -0.12em;
+  transition: background-color 120ms;
+
+  /* The mark, or its note, is being pointed at. */
+  &[data-lit] {
+    background-color: var(--color-wash);
+  }
+
+  /* Backgrounds disappear on paper and in high-contrast mode. Lines don't. */
+  @media print, (forced-colors: active) {
+    background: none;
+    text-decoration: var(--plain-line, underline) 2px;
+  }
+}
+
+/* Draws the mark from left to right. Set --order to make a run of marks take turns. */
+@utility pencil-draw {
+  animation: pencil-draw 420ms var(--ease-draw) both;
+  animation-delay: calc(var(--order, 0) * var(--pace, 70ms));
+}
+
+@keyframes pencil-draw {
+  from {
+    background-size: 0% 0.58em;
+  }
+}
+
+/* A margin note turns up as its mark is finished. */
+@utility pencil-appear {
+  animation: pencil-appear 300ms ease-out both;
+  animation-delay: calc(var(--order, 0) * var(--pace, 70ms) + 260ms);
+}
+
+@keyframes pencil-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A mark on a ruler slides in from zero. */
+@utility ruler-settle {
+  animation: ruler-settle 900ms var(--ease-draw) both;
+}
+
+@keyframes ruler-settle {
+  from {
+    left: 0;
+  }
 }
 
 /* CreatorOS talking: margin notes, reasons, asides. */
@@ -161,13 +276,48 @@
   letter-spacing: -0.02em;
 }
 
-/* A range input drawn as a tick on the ruler above it. */
+/*
+ * A phone's screen. It is 360 of its own pixels wide however big the picture
+ * is, and spacing and type inside it count in those pixels. So `p-4` is 16 of
+ * them, and a line breaks here where it would in someone's hand. The floors
+ * keep the smallest words readable.
+ */
+@utility phone-screen {
+  --spacing: calc(100cqw / 90);
+  --text-xs: max(10px, calc(100cqw * 12 / 360));
+  --text-xs--line-height: 1.35;
+  --text-sm: max(11px, calc(100cqw * 14 / 360));
+  --text-sm--line-height: 1.32;
+  --text-base: max(12px, calc(100cqw * 16 / 360));
+  --text-base--line-height: 1.35;
+  --text-lg: calc(100cqw * 18 / 360);
+  --text-lg--line-height: 1.3;
+  --text-xl: calc(100cqw * 22 / 360);
+  --text-xl--line-height: 1.22;
+  --text-2xl: calc(100cqw * 28 / 360);
+  --text-2xl--line-height: 1.18;
+  --text-3xl: calc(100cqw * 36 / 360);
+  --text-3xl--line-height: 1.1;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+/* Pencil shading over the parts of a reel that the app covers up. */
+@utility pencil-shade {
+  background: repeating-linear-gradient(-56deg, transparent 0 7px, color-mix(in srgb, var(--color-ink) 42%, transparent) 7px 8.5px);
+}
+
+/*
+ * A range input drawn as the blue tick on a ruler. The input is one thumb wider
+ * than the ruler, so the middle of the thumb lands exactly on the scale.
+ */
 @utility tick-range {
+  --thumb: 0.9375rem;
   appearance: none;
   background: transparent;
-  width: 100%;
+  width: calc(100% + var(--thumb));
   height: 2.75rem;
-  margin: 0;
+  margin: 0 calc(var(--thumb) / -2);
   cursor: grab;
 
   &:active {
@@ -178,39 +328,57 @@
     cursor: default;
   }
 
+  &:focus-visible {
+    outline: none;
+  }
+
   &::-webkit-slider-runnable-track {
     background: transparent;
     height: 2.75rem;
-  }
-
-  &::-webkit-slider-thumb {
-    appearance: none;
-    width: 0.875rem;
-    height: 1.625rem;
-    margin-top: 0.5625rem;
-    border-radius: var(--radius-sm);
-    background: var(--color-ink);
-    border: 4px solid var(--color-paper);
-    box-sizing: content-box;
   }
 
   &::-moz-range-track {
     background: transparent;
   }
 
-  &::-moz-range-thumb {
-    width: 0.875rem;
-    height: 1.625rem;
-    border-radius: var(--radius-sm);
+  &::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    width: var(--thumb);
+    height: 2.125rem;
+    margin-top: 0.3125rem;
+    border: 3px solid var(--color-paper);
+    border-radius: 5px;
     background: var(--color-ink);
-    border: 4px solid var(--color-paper);
   }
 
+  &::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb);
+    height: 2.125rem;
+    border: 3px solid var(--color-paper);
+    border-radius: 5px;
+    background: var(--color-ink);
+  }
+
+  &:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--color-ink);
+  }
+
+  &:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--color-ink);
+  }
+
+  /* Locked: no longer a handle, just the blue mark every ruler has. */
   &:disabled::-webkit-slider-thumb {
-    background: var(--color-graphite);
+    border-color: transparent;
+    border-inline-width: 5px;
+    background-clip: padding-box;
   }
 
   &:disabled::-moz-range-thumb {
-    background: var(--color-graphite);
+    border-color: transparent;
+    border-inline-width: 5px;
+    background-clip: padding-box;
   }
 }

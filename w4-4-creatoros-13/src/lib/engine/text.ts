@@ -5,7 +5,8 @@ import { WORDS_PER_MINUTE } from "./rubrics";
  *
  * Results are rendered on the server and again in the browser, so everything
  * here must give the same answer in both. That rules out `Intl`, `toLocale*`,
- * dates and randomness: their output depends on the machine.
+ * dates and randomness: their output depends on the machine. It also rules out
+ * regex lookbehind, which older Safari versions refuse to parse.
  */
 
 /* ---------------------------- Normalising ------------------------------ */
@@ -13,7 +14,7 @@ import { WORDS_PER_MINUTE } from "./rubrics";
 /** Straight quotes, single spaces, no zero-width characters. Keeps line breaks. */
 export function normalize(text: string): string {
   return text
-    .replace(/\r\n?/g, "\n")
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
     .replace(/[\u200B\u200C\u2060\uFEFF]/g, "")
     .replace(/[\u2018\u2019\u201B\u2032]/g, "'")
     .replace(/[\u201C\u201D\u201F\u2033]/g, '"')
@@ -28,18 +29,37 @@ export function normalize(text: string): string {
 export function fold(text: string): string {
   return normalize(text)
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}' ]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 /* ---------------------------- Words ------------------------------------ */
 
-const WORD = /[\p{L}\p{N}]+(?:['\u2019\-][\p{L}\p{N}]+)*/gu;
+// A number keeps its separators, letters keep their accents, and invisible
+// characters pasted from the web don't split a word in two.
+const INSIDE = "[\\p{L}\\p{M}\\p{N}\\u200B-\\u200D\\u2060\\uFEFF]*";
+const PIECE = `(?:\\p{N}+(?:[.,]\\p{N}+)*|\\p{L})${INSIDE}`;
+const WORD = new RegExp(`${PIECE}(?:['\\u2018\\u2019\\-\\u2010\\u2011]${PIECE})*`, "gu");
 
-/** Words as written. "Here's", "well-known" and "41" each count as one. */
+/** Words as written. "Here's", "well-known", "3.5" and "1,000" each count as one. */
 export function words(text: string): string[] {
   return text.match(WORD) ?? [];
+}
+
+export interface WordSpan {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** The same words with their offsets into `text`. */
+export function wordSpans(text: string): WordSpan[] {
+  return Array.from(text.matchAll(WORD), (match) => ({
+    text: match[0],
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
 }
 
 export function countWords(text: string): number {
@@ -59,12 +79,45 @@ export interface Sentence {
   end: number;
 }
 
-const ABBREVIATION = /(?:^|[\s(])(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|approx|no|fig|inc|ltd|co)\.$/i;
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+/** Stops that are followed by a space: Latin, Arabic, Urdu, Hindi. */
+const SPACED_STOP = /[.!?\u2026\u061F\u06D4\u0964]/;
+/** Chinese and Japanese stops, which are not. */
+const WIDE_STOP = /[\u3002\uFF01\uFF1F]/;
+const CLOSING = /["'\u2019\u201D)\]\u300D\u300F]/;
+
+/** Never the end of a sentence. */
+const TITLE = /(?:^|[\s(])(?:mr|mrs|ms|dr|prof|st|mt|vs|e\.g|i\.e)\.$/i;
+/** The end of a sentence only when a capital follows. */
+const SHORTENED = /(?:^|[\s(])(?:etc|approx|jr|sr|fig|inc|ltd|co|dept|est|a\.m|p\.m|u\.s|u\.k)\.$/i;
+const NUMBER_SIGN = /(?:^|[\s(])no\.$/i;
+const LIST_NUMBER = /^\s*\d{1,2}\.$/;
+
+function endsSentence(text: string, start: number, stopAt: number, stopEnd: number, end: number): boolean {
+  if (WIDE_STOP.test(text[stopEnd - 1]!)) return true;
+  if (end < text.length && !/\s/.test(text[end]!)) return false;
+
+  const upTo = text.slice(start, end);
+  const next = /^[ \t]*(\S)/.exec(text.slice(end, end + 12))?.[1] ?? "";
+  const goesOnLower = /\p{Ll}/u.test(next);
+  const stops = text.slice(stopAt, stopEnd);
+
+  if (stops === "." && stopEnd === end) {
+    if (TITLE.test(upTo) && next) return false;
+    if (SHORTENED.test(upTo) && (goesOnLower || /\d/.test(next))) return false;
+    if (NUMBER_SIGN.test(upTo) && /\d/.test(next)) return false;
+    // "1. The one that writes your emails" is one line of a list.
+    if (LIST_NUMBER.test(upTo) && next) return false;
+  }
+  // "Wait... what" and "'Are you okay?' she asked" both carry on.
+  const trailsOff = /^(?:\u2026+|\.{2,})$/.test(stops);
+  return !(goesOnLower && (trailsOff || stopEnd < end));
+}
 
 /**
  * Splits into sentences with their offsets. Handles "3.5", "e.g.", "?!",
- * ellipses, quotes after the stop, and line breaks. Pasted transcripts with no
- * punctuation come back one line at a time.
+ * ellipses, quotes after the stop, numbered lists and line breaks. Pasted
+ * transcripts with no punctuation come back one line at a time.
  */
 export function sentences(text: string): Sentence[] {
   const out: Sentence[] = [];
@@ -80,29 +133,24 @@ export function sentences(text: string): Sentence[] {
     start = end;
   };
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!;
-    if (char === "\n") {
-      push(i);
+  let at = 0;
+  while (at < text.length) {
+    const char = text[at]!;
+    if (LINE_BREAK.test(char)) {
+      push(at);
+      at++;
       continue;
     }
-    if (!/[.!?\u2026]/.test(char)) continue;
-
-    let end = i + 1;
-    while (end < text.length && /[.!?\u2026]/.test(text[end]!)) end++;
-    while (end < text.length && /["'\u2019\u201D)\]]/.test(text[end]!)) end++;
-
-    const next = text[end];
-    const atBreak = next === undefined || /\s/.test(next);
-    const isAbbreviation = char === "." && end === i + 1 && ABBREVIATION.test(text.slice(start, end));
-    // "Wait... what" keeps going when the next word is lower case.
-    const trailsOff =
-      end - i >= 3 && /^\s+\p{Ll}/u.test(text.slice(end, end + 3)) && /^[.\u2026]+$/.test(text.slice(i, i + 3));
-
-    if (atBreak && !isAbbreviation && !trailsOff) {
-      push(end);
+    if (!SPACED_STOP.test(char) && !WIDE_STOP.test(char)) {
+      at++;
+      continue;
     }
-    i = end - 1;
+    let stopEnd = at + 1;
+    while (stopEnd < text.length && (SPACED_STOP.test(text[stopEnd]!) || WIDE_STOP.test(text[stopEnd]!))) stopEnd++;
+    let end = stopEnd;
+    while (end < text.length && CLOSING.test(text[end]!)) end++;
+    if (endsSentence(text, start, at, stopEnd, end)) push(end);
+    at = end;
   }
   push(text.length);
   return out;
@@ -187,28 +235,40 @@ export function pick<T>(items: readonly T[], index: number): T {
 
 /* ---------------------------- Case ------------------------------------- */
 
+const ALWAYS_CAPITAL = new Set(
+  (
+    "monday tuesday wednesday thursday friday saturday sunday january february april june july august september " +
+    "october november december christmas easter halloween ramadan diwali english spanish french german italian " +
+    "chinese japanese korean indian mexican greek british american african asian european london paris " +
+    "instagram google canva apple amazon netflix spotify facebook pinterest shopify etsy notion zoom excel"
+  ).split(" "),
+);
+
+/** Capital first letter, looking past an opening quote. "iPhone" and "[tool name]" stay as they are. */
 export function capitalize(text: string): string {
-  const [first = "", ...rest] = Array.from(text);
-  return first.toUpperCase() + rest.join("");
+  if (/^["'\u201C\u2018(]*\p{Ll}\p{Lu}/u.test(text)) return text;
+  return text.replace(/^(["'\u201C\u2018(]*)(\p{Ll})/u, (_, lead: string, letter: string) => lead + letter.toUpperCase());
 }
 
-/** Lower-cases the first letter unless it starts a name, "I" or an acronym. */
+/** Lower-cases the first letter unless it starts "I", an acronym, or a name we can recognise. */
 export function decapitalize(text: string): string {
-  if (/^(?:I\b|[A-Z][A-Z0-9])/.test(text)) return text;
-  const [first = "", ...rest] = Array.from(text);
-  return first.toLowerCase() + rest.join("");
+  const first = /^\p{L}[\p{L}\p{N}]*/u.exec(text)?.[0] ?? "";
+  const isName = first === "I" || /^.+\p{Lu}/u.test(first) || /^\p{Lu}\d/u.test(first);
+  if (!first || isName || ALWAYS_CAPITAL.has(first.toLowerCase())) return text;
+  const [letter = "", ...rest] = Array.from(text);
+  return letter.toLowerCase() + rest.join("");
 }
 
 /** Drops a trailing full stop so a phrase can sit inside a sentence. */
 export function unstop(text: string): string {
-  return text.trim().replace(/[.\s]+$/, "");
+  return text.trim().replace(/[.\u2026\s]+$/, "");
 }
 
-/** Ends with exactly one stop, keeping "?" and "!" as they are. */
+/** Ends with exactly one stop, keeping "?", "!", ":" and a closing emoji as they are. */
 export function stop(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(/[\s,;\u2013\u2014-]+$/, "");
   if (!trimmed) return "";
-  return /[.!?\u2026]["')\]]*$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  return /(?:[.!?\u2026:]["'\u2019\u201D)\]]*|\p{Extended_Pictographic}\uFE0F?)$/u.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 /* ---------------------------- Fact slots ------------------------------- */
@@ -226,7 +286,8 @@ export interface FactSlot {
   end: number;
 }
 
-const SLOT = /\[([a-z][^\[\]\n]{1,60})\]/gi;
+// A bracket followed by "(" is a Markdown link, not a gap.
+const SLOT = /\[([a-z][^\[\]\n]{1,60})\](?!\()/gi;
 
 export function findSlots(text: string): FactSlot[] {
   return Array.from(text.matchAll(SLOT), (match) => ({

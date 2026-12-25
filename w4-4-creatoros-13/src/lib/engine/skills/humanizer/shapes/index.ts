@@ -1,0 +1,75 @@
+import { announce, announceThis, comesIn, comesTo, endOfDay, inThisPost, letsDive, selfQuiz, thisPostWill, whyBecause } from "./announcing";
+import { allYourNeeds, doesntHaveTo, everyStory, fastForward, somethingMagical, stopStart, whatMatters, willThankYou, worldOf } from "./captions";
+import { isJourney, journey, journeyInto, journeyStarts, wildJourney } from "./journeys";
+import { landscape, navigate } from "./landscapes";
+import { emDashes, emojiMarks } from "./marks";
+import { didYouKnow, imagineWorld, toldYou, whether, worldAlone, worldOpener, worldWhere } from "./openers";
+import { doesntJust, dontNeed, isntIts, isntJust, isntOptional, moreThan, notAbout, notOnly, notOnlyDoes, wasntWasnt } from "./pivots";
+import { empowerTo, leverageInto, missOpportunity, newHeights, nextLevel, potential, sayGoodbye, sayHello, transform, upYourGame } from "./promises";
+import type { Shape } from "./shape";
+import { hypeStack, noNoJust, praiseBlend, praiseList, praiseOrders, praiseStaccato } from "./threes";
+
+/** In order of who wins when two want the same words. */
+export const SHAPES: readonly Shape[] = [
+  wasntWasnt,
+  isntOptional,
+  dontNeed,
+  isntJust,
+  notAbout,
+  isntIts,
+  moreThan,
+  notOnlyDoes,
+  notOnly,
+  doesntJust,
+  toldYou,
+  didYouKnow,
+  worldWhere,
+  worldAlone,
+  worldOpener,
+  imagineWorld,
+  whether,
+  inThisPost,
+  thisPostWill,
+  announceThis,
+  announce,
+  letsDive,
+  worldOf,
+  leverageInto,
+  empowerTo,
+  potential,
+  upYourGame,
+  nextLevel,
+  newHeights,
+  sayGoodbye,
+  sayHello,
+  missOpportunity,
+  comesIn,
+  wildJourney,
+  isJourney,
+  journeyInto,
+  journeyStarts,
+  journey,
+  landscape,
+  navigate,
+  transform,
+  comesTo,
+  endOfDay,
+  selfQuiz,
+  everyStory,
+  somethingMagical,
+  stopStart,
+  whatMatters,
+  allYourNeeds,
+  fastForward,
+  doesntHaveTo,
+  willThankYou,
+  whyBecause,
+  noNoJust,
+  praiseStaccato,
+  praiseOrders,
+  praiseBlend,
+  hypeStack,
+  praiseList,
+  emojiMarks,
+  emDashes,
+];

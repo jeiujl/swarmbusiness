@@ -32,7 +32,7 @@ Tailwind's stock palette is removed, so `bg-gray-100` or `text-red-500` compile 
 |---|---|
 | Fraunces | Headings, and margin notes in italic (`note`) |
 | Inter | Everything in the interface, and the creator's copy |
-| Geist Mono | Scores, points and timecodes only (`figures`) |
+| Geist Mono | Scores, points, timecodes and step numbers (`figures`). Commands and file names (`code`). Nothing else |
 
 Sizes use Tailwind's names with this product's values: `text-xs` 12.5, `text-sm` 13.5, `text-base` 15, `text-lg` 17, `text-xl` 20, `text-2xl` 26, `text-3xl` 34, `text-4xl` 46, `text-5xl` 68. The creator's copy is `text-lg`. A page has one `h1` (`text-3xl` on phones, `text-4xl` from `lg` up) and at most one `text-5xl` score. Copy stays under about 70 characters a line.
 
@@ -71,14 +71,16 @@ narrow
 └──────────────────────────────┘
 ```
 
-Text is left aligned. The numbers 1 to 7 on the main steps are real: it is a sequence. Don't number anything that isn't.
+Text is left aligned, and a page is at most 71rem wide so the header, the words and the phone share both edges. The numbers 1 to 7 on the main steps are real: it is a sequence. Don't number anything that isn't.
 
 ## Phone previews
 
 - They are pictures of what the draft would look like, not a working app. Buttons inside a phone (`Follow`, hearts) are plain text with `aria-hidden`, never real buttons.
 - Never invent numbers. Followers, likes and views show as short grey bars, because we don't know them.
+- A phone's screen is 360 of its own pixels wide, however big the picture is, so lines break where they would in someone's hand. It has a plain camera hole, no logo, and a grey bar for the time.
 - The profile preview uses the exact bio text with its line breaks, and cuts to "more" where Instagram would.
 - The reel preview is 9:16. It plays the script beat by beat with the on-screen text inside the safe area (clear of the top 14%, the bottom 24% and the right-hand 14%).
+- There is no footage yet, so the reel is a storyboard: what to film is a sketch in blue pencil, because that is CreatorOS's suggestion, and the words are the creator's. A carousel's pictures are notes in a dashed box for the same reason.
 
 ## Motion
 
