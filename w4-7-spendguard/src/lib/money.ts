@@ -49,11 +49,9 @@ export function formatChange(cents: Cents): string {
 
 /** "62%", "12.5%" */
 export function formatPercent(value: number, digits = 0): string {
-  return `${trimPercent(value.toFixed(digits))}%`;
-}
-
-function trimPercent(text: string): string {
-  return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
+  const rounded = Number(value.toFixed(digits));
+  // -0.3 rounds to minus zero, which would print as "-0%".
+  return `${rounded === 0 ? 0 : rounded}%`;
 }
 
 export function toUsdCents(amountCents: Cents, currency: Currency, company: Pick<Company, "fxToUsd">): Cents {

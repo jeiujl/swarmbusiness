@@ -153,6 +153,16 @@ function plural(count: number, unit: string): string {
   return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
 }
 
+const DATE_OR_TIME = new RegExp(`\\b(${MONTHS.join("|")}) (\\d{1,2})\\b|(\\d) (AM|PM)\\b`, "g");
+
+/**
+ * A sentence whose dates and times do not break across lines. For display only: stored text keeps its plain spaces, so
+ * that searching for "Dec 14" and opening a CSV both work.
+ */
+export function keepDatesWhole(sentence: string): string {
+  return sentence.replace(DATE_OR_TIME, (whole) => whole.replace(" ", "\u00a0"));
+}
+
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }

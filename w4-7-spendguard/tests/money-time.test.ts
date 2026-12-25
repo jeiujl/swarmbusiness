@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { COMPANY, DEMO_NOW } from "@/lib/data/company";
 import { formatChange, formatCompact, formatDollars, formatMoney, formatPercent, toUsdCents } from "@/lib/money";
 import {
-  daysInMonth, formatAgo, formatDate, formatMonthKey, formatSheetTime, formatStamp, formatTime, formatWeekday, fromLocal, localParts,
+  daysInMonth, formatAgo, formatDate, formatMonthKey, formatSheetTime, formatStamp, formatTime, formatWeekday, fromLocal,
+  keepDatesWhole, localParts,
 } from "@/lib/time";
 
 describe("money", () => {
@@ -25,6 +26,9 @@ describe("money", () => {
     expect(formatPercent(62)).toBe("62%");
     expect(formatPercent(100)).toBe("100%");
     expect(formatPercent(12.5, 1)).toBe("12.5%");
+    expect(formatPercent(12, 1)).toBe("12%");
+    expect(formatPercent(-0.3)).toBe("0%");
+    expect(formatPercent(-3.2)).toBe("-3%");
   });
 
   it("converts to whole USD cents", () => {
@@ -65,5 +69,12 @@ describe("company time", () => {
     expect(formatAgo(fromLocal("2026-12-14 10:12"), DEMO_NOW)).toBe("3 days ago");
     expect(formatAgo(fromLocal("2026-12-17 10:39"), DEMO_NOW)).toBe("1 minute ago");
     expect(formatAgo(DEMO_NOW, DEMO_NOW)).toBe("just now");
+  });
+
+  it("keeps dates and times on one line, and nothing else", () => {
+    expect(keepDatesWhole("Bought on Dec 14, at 9:05 AM, for 14 days.")).toBe(
+      "Bought on Dec\u00a014, at 9:05\u00a0AM, for 14 days.",
+    );
+    expect(keepDatesWhole("May I have 10 seats?")).toBe("May I have 10 seats?");
   });
 });

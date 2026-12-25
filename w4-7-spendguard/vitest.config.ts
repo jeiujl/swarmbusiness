@@ -9,5 +9,7 @@ export default defineConfig({
     include: ["tests/**/*.test.{ts,tsx}"],
     environment: "node",
     css: false,
+    // The property tests take a second or two alone and several on a busy machine.
+    testTimeout: 30_000,
   },
 });
