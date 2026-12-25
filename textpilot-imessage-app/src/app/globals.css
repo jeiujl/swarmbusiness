@@ -1,0 +1,420 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ------------------------------------------------------------------ tokens */
+
+:root {
+  color-scheme: light;
+
+  /* page */
+  --paper: #ffffff;
+  --fog: #f5f5f7;
+  --raised: #ffffff;
+  --ink: #1d1d1f;
+  --ink-2: #6e6e73;
+  --ink-3: #86868b;
+  --line: #d2d2d7;
+  --line-soft: #e8e8ed;
+
+  /* one accent: the blue of a sent message */
+  --action: #0071e3;
+  --action-hover: #0077ed;
+  --link: #0066cc;
+
+  /* iOS 26 system colours, from Apple's HIG colour tables */
+  --ios-blue: #0088ff;
+  --ios-green: #34c759;
+  --ios-orange: #ff8d28;
+  --ios-red: #ff383c;
+  --ios-yellow: #ffcc00;
+  --ios-mint: #00c8b3;
+  --ios-teal: #00c3d0;
+  --ios-indigo: #6155f5;
+  --ios-purple: #cb30e0;
+  --ios-pink: #ff2d55;
+  --ios-gray: #8e8e93;
+
+  /* iOS surfaces used inside the phone */
+  --ios-bg: #ffffff;
+  --ios-bg-2: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-fill: rgb(120 120 128 / 0.12);
+  --ios-label: #000000;
+  --ios-label-2: rgb(60 60 67 / 0.6);
+  --ios-label-3: rgb(60 60 67 / 0.3);
+  --ios-separator: rgb(60 60 67 / 0.16);
+
+  /* bubbles */
+  --bubble-top: #56c0fb;
+  --bubble-bottom: #0a88ff;
+  --bubble-gray: #e9e9eb;
+  --bubble-gray-ink: #000000;
+  --bubble-tint: rgb(0 136 255 / 0.1);
+  --bubble-tint-hover: rgb(0 136 255 / 0.16);
+  --bubble-tint-ink: #0062bd;
+
+  /* liquid glass */
+  --glass-fill: rgb(255 255 255 / 0.62);
+  --glass-rim: rgb(255 255 255 / 0.95);
+  --glass-edge: rgb(0 0 0 / 0.05);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 22px rgb(0 0 0 / 0.09);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #000000;
+  --fog: #161617;
+  --raised: #1d1d1f;
+  --ink: #f5f5f7;
+  --ink-2: #a1a1a6;
+  --ink-3: #86868b;
+  --line: #424245;
+  --line-soft: #2a2a2d;
+
+  --action: #0071e3;
+  --action-hover: #1480ea;
+  --link: #2997ff;
+
+  --ios-blue: #0091ff;
+  --ios-green: #30d158;
+  --ios-orange: #ff9230;
+  --ios-red: #ff4245;
+  --ios-yellow: #ffd600;
+  --ios-mint: #00dac3;
+  --ios-teal: #00d2e0;
+  --ios-indigo: #6d7cff;
+  --ios-purple: #db34f2;
+  --ios-pink: #ff375f;
+  --ios-gray: #8e8e93;
+
+  --ios-bg: #000000;
+  --ios-bg-2: #1c1c1e;
+  --ios-card: #1c1c1e;
+  --ios-fill: rgb(120 120 128 / 0.24);
+  --ios-label: #ffffff;
+  --ios-label-2: rgb(235 235 245 / 0.6);
+  --ios-label-3: rgb(235 235 245 / 0.3);
+  --ios-separator: rgb(84 84 88 / 0.55);
+
+  --bubble-top: #3fb2fa;
+  --bubble-bottom: #0a7ff5;
+  --bubble-gray: #26262a;
+  --bubble-gray-ink: #ffffff;
+  --bubble-tint: rgb(0 145 255 / 0.2);
+  --bubble-tint-hover: rgb(0 145 255 / 0.3);
+  --bubble-tint-ink: #5cb8ff;
+
+  --glass-fill: rgb(44 44 48 / 0.62);
+  --glass-rim: rgb(255 255 255 / 0.2);
+  --glass-edge: rgb(255 255 255 / 0.06);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 26px rgb(0 0 0 / 0.45);
+}
+
+/* iOS swaps in darker blues when Increase Contrast is on. So do we. */
+@media (prefers-contrast: more) {
+  :root {
+    --ink-2: #48484a;
+    --ink-3: #5c5c60;
+    --bubble-top: #1e6ef4;
+    --bubble-bottom: #1e6ef4;
+    --bubble-tint-ink: #0050a0;
+    --ios-label-2: rgb(60 60 67 / 0.85);
+  }
+  [data-theme="dark"] {
+    --ink-2: #c7c7cc;
+    --ink-3: #aeaeb2;
+    --bubble-top: #1e6ef4;
+    --bubble-bottom: #1e6ef4;
+    --ios-label-2: rgb(235 235 245 / 0.85);
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-fog: var(--fog);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-link: var(--link);
+
+  --color-ios-blue: var(--ios-blue);
+  --color-ios-green: var(--ios-green);
+  --color-ios-orange: var(--ios-orange);
+  --color-ios-red: var(--ios-red);
+  --color-ios-yellow: var(--ios-yellow);
+  --color-ios-mint: var(--ios-mint);
+  --color-ios-teal: var(--ios-teal);
+  --color-ios-indigo: var(--ios-indigo);
+  --color-ios-purple: var(--ios-purple);
+  --color-ios-pink: var(--ios-pink);
+  --color-ios-gray: var(--ios-gray);
+  --color-ios-bg: var(--ios-bg);
+  --color-ios-bg-2: var(--ios-bg-2);
+  --color-ios-card: var(--ios-card);
+  --color-ios-fill: var(--ios-fill);
+  --color-ios-label: var(--ios-label);
+  --color-ios-label-2: var(--ios-label-2);
+  --color-ios-label-3: var(--ios-label-3);
+  --color-ios-separator: var(--ios-separator);
+
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-instrument), "Iowan Old Style", "Times New Roman", serif;
+}
+
+@theme {
+  /* Page type scale. Inside the phone, sizes are literal points. */
+  --text-hero: clamp(3.5rem, 1.9rem + 5.2vw, 6.25rem);
+  --text-hero--line-height: 0.93;
+  --text-hero--letter-spacing: -0.028em;
+  --text-title: clamp(2.625rem, 1.7rem + 3.1vw, 4.5rem);
+  --text-title--line-height: 0.98;
+  --text-title--letter-spacing: -0.022em;
+  --text-heading: clamp(1.75rem, 1.4rem + 1.1vw, 2.375rem);
+  --text-heading--line-height: 1.08;
+  --text-heading--letter-spacing: -0.014em;
+  --text-lede: clamp(1.1875rem, 1.1rem + 0.35vw, 1.375rem);
+  --text-lede--line-height: 1.42;
+  --text-lede--letter-spacing: -0.017em;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.5;
+  --text-body--letter-spacing: -0.016em;
+  --text-small: 0.9375rem;
+  --text-small--line-height: 1.45;
+  --text-small--letter-spacing: -0.012em;
+  --text-note: 0.8125rem;
+  --text-note--line-height: 1.4;
+  --text-note--letter-spacing: -0.006em;
+
+  /* iOS curves: --ease-ios is the system sheet curve, --ease-spring a baked bounce. */
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%,
+    1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+    0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+  );
+}
+
+/* -------------------------------------------------------------------- base */
+
+@layer base {
+  html {
+    background: var(--paper);
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    letter-spacing: -0.016em;
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button,
+  [role="button"],
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  ::selection {
+    background: rgb(0 136 255 / 0.24);
+  }
+  :focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--ios-blue) 70%, transparent);
+    outline-offset: 3px;
+  }
+}
+
+/* --------------------------------------------------------------- materials */
+
+@layer components {
+  /* Liquid Glass: floats above content, bright rim, soft drop. */
+  .glass {
+    background: var(--glass-fill);
+    box-shadow:
+      inset 0 0 0 0.5px var(--glass-edge),
+      inset 0 0.75px 0 var(--glass-rim),
+      inset 0 -0.5px 0 color-mix(in srgb, var(--glass-rim) 45%, transparent),
+      var(--glass-shadow);
+    -webkit-backdrop-filter: blur(16px) saturate(190%);
+    backdrop-filter: blur(16px) saturate(190%);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background: var(--raised);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /*
+   * Message bubble. Geometry measured from iOS 26 Messages:
+   * 17/22 text, 37pt single-line height, tail dropping 7.3pt inside the corner.
+   * The tail box is offset by a whole 8px so the browser never snaps it out of
+   * line with the bubble's bottom edge.
+   *
+   * --t0 and --t1 place the bubble on the screen-wide gradient (0 top, 1 bottom);
+   * the thread updates them as bubbles move, which is what makes the blue deepen
+   * toward the composer.
+   */
+  .bubble {
+    --t0: 0.45;
+    --t1: 0.75;
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    border-radius: 18.5px;
+    padding: 7.5px 14px;
+    font-size: 17px;
+    line-height: 22px;
+    letter-spacing: -0.02em;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -8px;
+    width: 24px;
+    height: 20px;
+    background: var(--tail-fill);
+    pointer-events: none;
+  }
+  .bubble[data-side="right"]::after {
+    right: 0;
+    clip-path: path(
+      "M3 12C5.6 12.1 7.3 13.9 9.2 15.6C11.2 17.3 13.6 18.4 16.3 19.2C16.9 19.4 17.3 18.8 16.9 18.3C15.3 16.3 14.2 14.4 14.2 12.2C14.2 10.6 16.3 8.74 18.2 6.95L3 10.6Z"
+    );
+  }
+  .bubble[data-side="left"]::after {
+    left: 0;
+    clip-path: path(
+      "M21 12C18.4 12.1 16.7 13.9 14.8 15.6C12.8 17.3 10.4 18.4 7.7 19.2C7.1 19.4 6.7 18.8 7.1 18.3C8.7 16.3 9.8 14.4 9.8 12.2C9.8 10.6 7.7 8.74 5.8 6.95L21 10.6Z"
+    );
+  }
+  .bubble[data-tail="false"]::after {
+    display: none;
+  }
+  .bubble[data-tone="blue"] {
+    --fill-0: color-mix(in srgb, var(--bubble-bottom) calc(var(--t0) * 100%), var(--bubble-top));
+    --fill-1: color-mix(in srgb, var(--bubble-bottom) calc(var(--t1) * 100%), var(--bubble-top));
+    --tail-fill: var(--fill-1);
+    background: linear-gradient(var(--fill-0), var(--fill-1));
+    color: #ffffff;
+  }
+  .bubble[data-tone="gray"] {
+    --tail-fill: var(--bubble-gray);
+    background: var(--bubble-gray);
+    color: var(--bubble-gray-ink);
+  }
+  /* An unsent text. Tap it and it sends. */
+  .bubble[data-tone="tint"] {
+    --tail-fill: transparent;
+    background: var(--bubble-tint);
+    color: var(--bubble-tint-ink);
+    font-weight: 500;
+  }
+  button.bubble[data-tone="tint"] {
+    transition:
+      background-color 180ms ease,
+      transform 260ms var(--ease-spring);
+  }
+  button.bubble[data-tone="tint"]:hover {
+    background: var(--bubble-tint-hover);
+  }
+  button.bubble[data-tone="tint"]:active {
+    transform: scale(0.96);
+    transition-duration: 180ms, 90ms;
+  }
+}
+
+/* ------------------------------------------------------------- brand mark */
+
+.pilot-horizon {
+  transform-origin: 30px 30px;
+  transition: transform 700ms var(--ease-ios);
+}
+.pilot-mark[data-busy="true"] .pilot-horizon {
+  animation: bank 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes bank {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-17deg) translateY(1.5px);
+  }
+  75% {
+    transform: rotate(17deg) translateY(-1.5px);
+  }
+}
+
+/* ----------------------------------------------------------- theme toggle */
+
+.theme-core,
+.theme-bite,
+.theme-rays {
+  transform-origin: 12px 12px;
+  transition:
+    transform 520ms var(--ease-ios),
+    opacity 260ms ease;
+}
+[data-theme="dark"] .theme-core {
+  transform: scale(1.72);
+}
+[data-theme="dark"] .theme-bite {
+  transform: translateX(-10.4px);
+}
+[data-theme="dark"] .theme-rays {
+  transform: rotate(60deg) scale(0.4);
+  opacity: 0;
+}
+
+/* ------------------------------------------------------- theme transition */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
