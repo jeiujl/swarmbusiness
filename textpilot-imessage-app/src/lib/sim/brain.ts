@@ -68,6 +68,16 @@ const answerAny = (w: World, a: Ask, t: string, raw: string): Step[] | null =>
   answerForgetAll(w, a, t) ??
   answerRest(w, a, t, raw);
 
+/*
+ * "Add it to my list" is about the thing just asked. "Add milk to my list" is a
+ * new errand, and so is anything else that names something of its own.
+ */
+const SURE = "^(?:(?:yes|yeah|yep|ok|okay|sure|please|just|fine)[, ]+)*";
+const KEEP_IT = new RegExp(`${SURE}(?:remember|memori[sz]e)(?: (?:it|that|this))?(?: for .+| please)?$`);
+const LIST_IT = new RegExp(`${SURE}(?:(?:add|put|save|stick|keep|pop) (?:it|that|this)\\b.*|(?:(?:to|on) )?(?:(?:my|the) )?(?:to-?do )?list|save|add)$`);
+const REMIND_IT = new RegExp(`${SURE}(?:remind|nudge) me\\b(.*)$`);
+const ABOUT_IT = /^\s*(?:about|of)\s+(?:it|that|this)\b|\bto (?:look|check|do it|do that|look it up|look into it)$/g;
+
 function answerRest(w: World, a: Ask, t: string, raw: string): Step[] | null {
   switch (a.id) {
     case "receipt-photo":
@@ -76,17 +86,17 @@ function answerRest(w: World, a: Ask, t: string, raw: string): Step[] | null {
       return null;
     case "save-as": {
       if (isNo(t)) return [say("Okay."), ask(null), offer(...nextUp(w, null, 3))];
-      if (/\bremember\b|\bmemory\b/.test(t)) return [remember({ key: `note-${slug(a.text)}`, topic: "you", text: toFact(a.text), quote: a.text }), say("Saved."), ask(null), offer(...nextUp(w, null, 3))];
-      if (/\bremind\b|\bnudge\b/.test(t)) {
-        const when = parseWhen(raw, w.now);
+      if (KEEP_IT.test(t)) return [remember({ key: `note-${slug(a.text)}`, topic: "you", text: toFact(a.text), quote: a.text }), say("Saved."), ask(null), offer(...nextUp(w, null, 3))];
+      const remind = REMIND_IT.exec(t);
+      const when = parseWhen(remind?.[1] ?? "", w.now);
+      if (remind && !when.rest.replace(ABOUT_IT, "").trim()) {
         const moment = when.at ?? (when.day !== undefined ? at(when.day, 9) : undefined);
         if (moment !== undefined && moment > w.now) return setReminder(w, a.text, { at: moment });
         return [say("When?"), ask({ id: "reminder-when", title: a.text }), offer("In an hour", "Tomorrow morning")];
       }
-      if (isYes(t) || /\blist\b|\bsave\b|\badd it\b/.test(t)) {
+      if (isYes(t) || LIST_IT.test(t)) {
         return [setTask({ key: `t-${slug(a.text)}`, title: a.text, done: false }), say("It’s on your list."), ask(null), offer("What’s on my list?", ...nextUp(w, null, 2))];
       }
-      if (/^make it 12\b/.test(t)) return null;
       return null;
     }
     case "waitlist":
@@ -257,7 +267,7 @@ function fresh(w: World, t: string, raw: string): Step[] {
     const steps = skill(w, t, raw);
     if (steps) return steps;
   }
-  return fallback(w, t, raw);
+  return [{ do: "unsure" }, ...fallback(w, t, raw)];
 }
 
 /** A preset typed out by hand. */

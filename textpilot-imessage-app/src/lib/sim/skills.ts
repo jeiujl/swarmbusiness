@@ -3,7 +3,7 @@ import { SITE } from "@/content/site";
 import {
   addDays, at, DAY, dayDiff, DAYS, dayStart, fmtDate, fmtDay, fmtSpoken, fmtTime, HOUR, MINUTE, nextOccurrence, partOfDay, sameDay, sayDay, sayDuration, sayRepeat, weekday,
 } from "./clock";
-import { CUISINE_WORDS, findContact, SCENARIOS } from "./data";
+import { CONTACTS, CUISINE_WORDS, findContact, SCENARIOS } from "./data";
 import { ask, card, isNo, isYes, nextUp, offer, plural, react, remember, say, setEvent, setNudge, setTask, skip, spell } from "./kit";
 import { agendaItems, draft, freeSlot, moveCall, table, weatherFor } from "./scenarios";
 import { capitalize, cleanForTitle, curl, joinNames, lowerFirst, money, pick, sayMoney, slug, toFact, toSecondPerson, toTitle } from "./text";
@@ -21,12 +21,17 @@ import { conflict, event, eventsOn, memory, nudge } from "./world";
 export type Skill = (w: World, t: string, raw: string) => Step[] | null;
 
 const NAME = "[A-Z][\\p{L}’'-]+";
-/** Capitalise people the visitor mentions in lower case: "call mom" reads "Call Mom". */
+const FAMILY = ["mom", "dad"];
+const PEOPLE = new RegExp(`\\b(?:${CONTACTS.map((c) => c.name.split(" ")[0].toLowerCase()).filter((n) => !FAMILY.includes(n)).join("|")})\\b`, "g");
+const CALENDAR = /\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|january|february|april|june|july|august|september|october|november|december|(?:march|may)(?=\s+\d))\b/g;
+
+/** Capitalise people and days typed in lower case: "call mom friday" reads "Call Mom Friday". */
 export const properNames = (s: string) =>
   s
     .replace(/\b(called|named)\s+(\p{Ll}[\p{L}'’-]*)/gu, (_, v: string, n: string) => `${v} ${capitalize(n)}`)
-    .replace(/\b(jake|sam|ana|priya|tom)\b/g, (n) => capitalize(n))
-   .replace(/(?<!\b(?:my|your|his|her|their|our)\s)\b(mom|dad)\b/g, (n) => capitalize(n));
+    .replace(PEOPLE, capitalize)
+    .replace(CALENDAR, capitalize)
+    .replace(/(?<!\b(?:my|your|his|her|their|our)\s)\b(?:mom|dad)\b/g, capitalize);
 
 export const title = (s: string) => properNames(toTitle(s));
 
@@ -561,12 +566,12 @@ const FILLER = new Set(["me", "you", "us", "it", "them", "him", "her", "the", "a
 export const messagePeople: Skill = (w, t, raw) => {
   // Money goes through "I ask for it, I don't send it".
   if (/^(?:send|text)\s+\p{L}+\s+\$?\d+(?:\.\d+)?(?:\s*(?:bucks|dollars))?$/u.test(t)) return null;
-  const all = /^(?:text|tell|message|let|ask)\s+(?:the (?:group|guys|gang|others)|everyone|everybody|my friends)\b\s*[:,]?\s*(?:know\s+)?(.+)$/i.exec(raw.trim());
+  const all = /^(?:text|tell|message|let|ask|remind)\s+(?:the (?:group|guys|gang|others)|everyone|everybody|my friends)\b\s*[:,]?\s*(?:know\s+)?(.+)$/i.exec(raw.trim());
   if (all) {
-    return draft(w, { key: "to-group", to: "Jake, Sam and Ana", via: "text", body: compose(/^ask/i.test(raw) ? "ask" : "tell", all[1]), reply: { from: "Sam", text: "all good, see you soon" } }, "Going to Jake, Sam and Ana. Good to go?");
+    return draft(w, { key: "to-group", to: "Jake, Sam and Ana", via: "text", body: compose(/^(?:ask|remind)/i.exec(raw)?.[0] ?? "tell", all[1]), reply: { from: "Sam", text: "all good, see you soon" } }, "Going to Jake, Sam and Ana. Good to go?");
   }
   const m =
-    /^(tell|text|message|msg|imessage|dm|ask|email|e-mail|write(?: to)?|ping|let|send(?: a (?:text|message|note|email))?(?: to)?|shoot)\s+((?:my\s+)?[\p{L}’'-]+(?:\s+shah|\s+ellis)?)(?:\s*[:,]?\s+(?:a\s+(?:text|message|note|email)\s*)?(.*))?$/iu.exec(raw.trim());
+    /^(tell|text|message|msg|imessage|dm|ask|remind|email|e-mail|write(?: to)?|ping|let|send(?: a (?:text|message|note|email))?(?: to)?|shoot)\s+((?:my\s+)?[\p{L}’'-]+(?:\s+shah|\s+ellis)?)(?:\s*[:,]?\s+(?:a\s+(?:text|message|note|email)\s*)?(.*))?$/iu.exec(raw.trim());
   if (!m) return null;
   const verb = m[1].toLowerCase();
   const who = m[2].replace(/^my\s+/i, "").trim();
@@ -615,6 +620,10 @@ export function compose(verb: string, body: string): string {
     if (/^(?:to|for)\s/i.test(s)) return q(`Could you ${flip(s.replace(/^to\s+/i, "")).replace(/^for\s+/i, "send me ")}`);
     if (/^about\s/i.test(s)) return q(`Any news ${flip(s)}`);
     return q(flip(s.replace(/^(?:if|whether)\s+/i, "")));
+  }
+  if (/^remind/i.test(verb)) {
+    const about = /^(?:about|of)\s+(.+)$/i.exec(s)?.[1] ?? /^(to\s.+)$/i.exec(s)?.[1];
+    return `${curl(properNames(about ? `Don't forget ${flip(about)}` : `Just a reminder that ${lowerFirst(flip(s))}`))}.`;
   }
   let out = s.replace(/^to\s+(.+)$/i, (_, x: string) => `Could you ${flip(x)}?`).replace(/^about\s+(.+)$/i, (_, x: string) => `Quick note about ${x}.`);
   out = flip(out).replace(/\bi\b/g, "I").replace(/\bi'(m|ll|ve|d)\b/gi, "I’$1").replace(/\bim\b/gi, "I’m");

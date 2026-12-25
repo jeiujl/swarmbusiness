@@ -281,6 +281,11 @@ export type Input =
       auto?: boolean;
       /** Set when signing up from the thread didn't reach a real list, so a replay doesn't claim it did. */
       outcome?: "demo" | "failed";
+      /**
+       * What a model answered, when one was asked. Kept so that a reload says the
+       * same thing again. Never put this in a link: anyone could edit it.
+       */
+      answer?: Step[];
     }
   | { t: "forget"; key: string }
   | { t: "task"; key: string }
@@ -340,6 +345,11 @@ export type Step =
   | { do: "park"; asks: Ask[] }
   | { do: "played"; scenario: ScenarioId }
   | { do: "pause"; paused: boolean }
+  /**
+   * The rules have no real answer to this one. The live page may ask a model
+   * instead; everything else carries on with the steps that follow.
+   */
+  | { do: "unsure" }
   | { do: "effect"; effect: Effect };
 
 /** Something real that only the live page does. Skipped when replaying. */

@@ -1,9 +1,10 @@
 import { create } from "zustand";
+import { askModel } from "@/lib/agent/ask";
 import { plan } from "./brain";
 import { baseFor, FALLBACK_BASE, MINUTE } from "./clock";
 import { SCENARIOS } from "./data";
-import { say } from "./kit";
-import { applyAll, correct, CORRECTION, note, simulate, tap } from "./simulate";
+import { nextUp, offer, say } from "./kit";
+import { answered, applyAll, correct, CORRECTION, note, simulate, tap } from "./simulate";
 import { fire } from "./skills";
 import type { Effect, Input, Outcome, ScenarioId, SimTime, Step, Tapback, World } from "./types";
 import { applyStep, createWorld, markRead, MAX_TEXT, receive, record } from "./world";
@@ -199,6 +200,25 @@ export const useSim = create<SimState>()((set, get) => {
 
     while (pending.length) {
       const step = pending[0];
+
+      if (step.do === "unsure") {
+        // The built-in answer stays in `pending` meanwhile, so a new text can still cut in.
+        pending = pending.slice(1);
+        const world = get().world;
+        const asked = world.messages.findLast((m) => m.from === "me");
+        await sleep(220);
+        if (mine !== run) return;
+        set({ typing: true });
+        const answer = asked?.kind === "text" ? await askModel(world, asked.text) : null;
+        if (mine !== run) return;
+        if (answer) {
+          const steps = answer.some((s) => s.do === "offer") ? answer : [...answer, offer(...nextUp(world, null, 3))];
+          pending = steps;
+          set((s) => ({ world: answered(s.world, steps) }));
+        }
+        continue;
+      }
+
       const typed = step.do === "say" || step.do === "card" || step.do === "photo";
       if (typed) {
         await sleep(220);

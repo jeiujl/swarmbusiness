@@ -163,6 +163,7 @@ export function applyStep(world: World, step: Step): World {
       w.paused = step.paused;
       break;
     case "wait":
+    case "unsure":
     case "effect":
       break;
   }

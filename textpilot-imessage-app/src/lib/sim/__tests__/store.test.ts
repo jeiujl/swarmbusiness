@@ -157,7 +157,7 @@ describe("the live store", () => {
   });
 
   it("owns up even when the visitor has already moved on", async () => {
-    let answer = (_: unknown) => {};
+    let answer: (response: unknown) => void = () => {};
     vi.stubGlobal("fetch", vi.fn(() => new Promise((done) => (answer = done))));
     const sim = await fresh();
     sim.getState().boot();
@@ -197,5 +197,90 @@ describe("the live store", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(sim.getState().world.messages.some((m) => m.from === "me")).toBe(false);
     expect(sim.getState()).toMatchObject({ busy: false, typing: false, draft: "" });
+  });
+});
+
+describe("texts the rules can't answer", () => {
+  const QUESTION = "what's the tallest building in chicago?";
+  const answer = (steps: unknown) => Promise.resolve(Response.json({ ok: true, steps }));
+  const said = (s: { world: ReturnType<typeof simulate> }) => s.world.messages.flatMap((m) => (m.kind === "text" && m.from === "pilot" ? [m.text] : []));
+
+  it("asks the model, and says the same thing again after a reload", async () => {
+    const fetch = vi.fn(() => answer([{ do: "say", text: "The Willis Tower, 1,451 feet." }, { do: "remember", memory: { topic: "you", text: "Curious about Chicago" } }]));
+    vi.stubGlobal("fetch", fetch);
+    const sim = await fresh();
+    sim.getState().boot();
+    sim.getState().send(QUESTION);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(said(sim.getState())).toEqual([...said({ world: simulate(sim.getState().world.base, []) }), "The Willis Tower, 1,451 feet."]);
+    expect(sim.getState()).toMatchObject({ busy: false, typing: false });
+    expect(sim.getState().world.offers).toHaveLength(3);
+    const { world } = sim.getState();
+    const again = simulate(world.base, JSON.parse(JSON.stringify(world.log)));
+    expect(again.messages).toEqual(world.messages);
+    expect(again.memories).toEqual(world.memories);
+  });
+
+  it("keeps the open question open", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => answer([{ do: "say", text: "Willis Tower." }])));
+    const sim = await fresh();
+    sim.getState().boot();
+    sim.getState().play("dinner");
+    await vi.advanceTimersByTimeAsync(20_000);
+    sim.getState().send(QUESTION);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(sim.getState().world.ask?.id).toBe("table");
+    sim.getState().send("Book it");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sim.getState().world.messages.findLast((m) => m.kind === "card")).toMatchObject({ card: { kind: "reservation", state: "booked" } });
+  });
+
+  it("asks only once when no model is connected", async () => {
+    const fetch = vi.fn(() => answer(null));
+    vi.stubGlobal("fetch", fetch);
+    const sim = await fresh();
+    sim.getState().boot();
+    for (const text of [QUESTION, "who won the 1987 world series?"]) {
+      sim.getState().send(text);
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+    const { world } = sim.getState();
+    expect(simulate(world.base, world.log).messages.map((m) => ({ ...m, at: 0 }))).toEqual(world.messages.map((m) => ({ ...m, at: 0 })));
+  });
+
+  it("falls back to its own answer when the model fails or takes too long", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))));
+    const sim = await fresh();
+    sim.getState().boot();
+    sim.getState().send(QUESTION);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(said(sim.getState()).join(" ")).toMatch(/rather say so than guess|past what this demo knows/);
+    expect(sim.getState().busy).toBe(false);
+  });
+
+  it("lets a new text cut in while the model is thinking", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const sim = await fresh();
+    sim.getState().boot();
+    sim.getState().send(QUESTION);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sim.getState().typing).toBe(true);
+    sim.getState().send("add milk to my list");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(sim.getState().world.tasks.some((k) => k.title === "Milk")).toBe(true);
+    const { world } = sim.getState();
+    expect(simulate(world.base, world.log).messages.map((m) => ({ ...m, at: 0 }))).toEqual(world.messages.map((m) => ({ ...m, at: 0 })));
+  });
+
+  it("never sends a card number anywhere", async () => {
+    const fetch = vi.fn(() => answer(null));
+    vi.stubGlobal("fetch", fetch);
+    const sim = await fresh();
+    sim.getState().boot();
+    sim.getState().send("my card is 4111 1111 1111 1111 what do you think?");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

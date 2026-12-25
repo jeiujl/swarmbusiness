@@ -27,6 +27,7 @@ export function step(w: World, input: Input): World {
     case "text": {
       const now = input.m === undefined ? w.now : Math.max(w.now, w.base + input.m * MINUTE);
       const heard = markRead(receive({ ...w, now }, input.text, input.scenario, input.auto));
+      if (input.answer) return answered(applyAll(heard, input.answer), input.answer);
       const steps = plan(heard, input.text.slice(0, MAX_TEXT), input.scenario);
       if (!input.outcome) return applyAll(heard, steps);
       return note(applyAll(heard, correct(steps, input.outcome)), input.outcome);
@@ -45,6 +46,12 @@ export function note(w: World, outcome: Outcome): World {
   const i = w.log.findLastIndex((x) => x.t === "text");
   if (outcome === "saved" || i < 0) return w;
   return { ...w, log: w.log.map((x, j) => (j === i && x.t === "text" ? { ...x, outcome } : x)) };
+}
+
+/** Remember what a model answered to the last text, for the same reason. */
+export function answered(w: World, answer: Step[]): World {
+  const i = w.log.findLastIndex((x) => x.t === "text");
+  return { ...w, log: w.log.map((x, j) => (j === i && x.t === "text" ? { ...x, answer } : x)) };
 }
 
 /** Things done by tapping rather than texting. They change the world without a reply. */

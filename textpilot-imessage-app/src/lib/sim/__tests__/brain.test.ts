@@ -218,3 +218,49 @@ describe("text helpers", () => {
     expect(isSensitive("pin: 4821")).toBe(true);
   });
 });
+
+describe("after a question it can't answer", () => {
+  const after = (next: string) => chat(["what's the tallest building in chicago?", next]);
+  const mine = (w: ReturnType<typeof after>) => ({
+    tasks: w.tasks.filter((k) => !k.seeded).map((k) => k.title),
+    nudges: w.nudges.filter((n) => !n.seeded).map((n) => n.title),
+    memories: w.memories.filter((m) => !m.seeded).map((m) => m.text),
+  });
+  const LOOK_UP = "Look up “what’s the tallest building in chicago”";
+
+  it.each(["Add it to my list", "yes", "put that on my list", "save it", "sure, my list"])("“%s” is about the question", (next) => {
+    expect(mine(after(next)).tasks).toEqual([LOOK_UP]);
+  });
+  it.each(["remind me tomorrow", "just remind me at 6", "remind me about it tonight", "nudge me in an hour", "remind me friday to look"])("“%s” is about the question", (next) => {
+    expect(mine(after(next)).nudges).toEqual([LOOK_UP]);
+  });
+  it("“Remember it” is about the question", () => {
+    expect(mine(after("Remember it")).memories).toEqual([LOOK_UP]);
+  });
+
+  it("anything that names something else is a new errand", () => {
+    expect(mine(after("add milk to my list")).tasks).toEqual(["Milk"]);
+    expect(mine(after("remind me to call mom at 6")).nudges).toEqual(["Call Mom"]);
+    expect(mine(after("remember that i hate cilantro")).memories).toEqual([expect.stringMatching(/cilantro/)]);
+    for (const next of ["what's on my list?", "what do you remember about me?", "text sam that lunch is on"]) {
+      expect(JSON.stringify(mine(after(next)))).not.toContain("tallest");
+    }
+  });
+});
+
+describe("reminding someone else", () => {
+  it.each([
+    ["remind sam about lunch", "Sam", "Don’t forget lunch."],
+    ["remind jake to bring the tent on friday", "Jake", "Don’t forget to bring the tent on Friday."],
+    ["remind mom to take her pills", "Mom", "Don’t forget to take your pills."],
+    ["remind ana that the caterer needs a headcount", "Ana", "Just a reminder that the caterer needs a headcount."],
+    ["remind everyone about saturday", "Jake, Sam and Ana", "Don’t forget Saturday."],
+  ])("%s", (text, to, body) => {
+    expect(lastCard(chat([text]), "outbound")).toMatchObject({ to, body, state: "draft" });
+  });
+
+  it("“remind me” is still for you", () => {
+    const w = chat(["remind me to text sam at 6"]);
+    expect(lastCard(w, "reminder")).toMatchObject({ title: "Text Sam" });
+  });
+});
