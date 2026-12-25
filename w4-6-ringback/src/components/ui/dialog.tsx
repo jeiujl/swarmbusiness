@@ -107,8 +107,9 @@ function Modal({
         onClose();
       }}
       onClose={() => {
-        // The browser can close it on its own, for example on a second Escape.
-        if (open) onClose();
+        // The browser can close it on its own, for example on a second Escape. It says so a moment late,
+        // so a window that has been opened again since then stays open.
+        if (open && !dialog.current?.open) onClose();
       }}
       onPointerDown={(event) => {
         pressedOutside.current = event.target === event.currentTarget;

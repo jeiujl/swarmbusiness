@@ -37,6 +37,10 @@ export interface ChipInputProps {
   onChange: (value: string[]) => void;
   placeholder?: string;
   tone?: ChipProps["tone"];
+  /** The longest an entry may be, in characters. */
+  maxLength?: number;
+  /** The most entries the list may hold. */
+  maxEntries?: number;
   className?: string;
 }
 
@@ -49,28 +53,41 @@ export function ChipInput({
   onChange,
   placeholder = "Add another",
   tone,
+  maxLength = Infinity,
+  maxEntries = Infinity,
   className,
   ...rest
 }: ChipInputProps) {
   const wiring = useControlWiring({});
   const [draft, setDraft] = useState("");
   const [news, setNews] = useState("");
-  const [repeat, setRepeat] = useState<string | null>(null);
+  /** Why an entry was not taken. Shown under the box as well as read out. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const removers = useRef(new Map<string, HTMLButtonElement>());
 
   const add = (text: string) => {
-    const { next, added, repeated } = mergeEntries(value, splitEntries(text));
-    if (added.length > 0) onChange(next);
-    setRepeat(repeated.at(-1) ?? null);
-    setNews(added.length > 0 ? `Added ${added.join(", ")}.` : "");
-    setDraft("");
+    const entries = splitEntries(text);
+    const fitting = entries.filter((entry) => entry.length <= maxLength);
+    const { next, added, repeated } = mergeEntries(value, fitting);
+    const taken = added.slice(0, Math.max(0, maxEntries - value.length));
+    const left = added.slice(taken.length);
+    if (taken.length > 0) onChange(next.slice(0, value.length + taken.length));
+
+    const repeat = repeated.at(-1);
+    if (left.length > 0) setRefusal(`The list is full at ${maxEntries}. Take one out first.`);
+    else if (fitting.length < entries.length) {
+      setRefusal(`Too long. Keep each one to ${maxLength} characters.`);
+    } else setRefusal(repeat === undefined ? null : `${repeat} is already on the list.`);
+    setNews(taken.length > 0 ? `Added ${taken.join(", ")}.` : "");
+    // One that only needs room stays in the box, ready for when there is some.
+    setDraft(left.length === 1 ? (left[0] ?? "") : "");
   };
 
   const remove = (entry: string) => {
     onChange(value.filter((item) => item !== entry));
     setNews(`Removed ${entry}.`);
-    setRepeat(null);
+    setRefusal(null);
   };
 
   const removeByButton = (entry: string, index: number) => {
@@ -116,13 +133,14 @@ export function ChipInput({
           autoComplete="off"
           enterKeyHint="done"
           value={draft}
+          maxLength={maxLength === Infinity ? undefined : maxLength}
           placeholder={placeholder}
           onChange={(event) => {
             const text = event.target.value;
             if (/[,\n]/.test(text)) add(text);
             else {
               setDraft(text);
-              setRepeat(null);
+              setRefusal(null);
             }
           }}
           onPaste={(event) => {
@@ -147,8 +165,8 @@ export function ChipInput({
           className="h-7 min-w-32 flex-1 bg-transparent px-1.5 text-base outline-none placeholder:text-muted pointer-coarse:h-10 pointer-coarse:text-[1rem]"
         />
       </div>
-      <p className={cn("mt-1.5 text-sm text-muted", !repeat && "sr-only")} role="status">
-        {repeat ? `${repeat} is already on the list.` : news}
+      <p className={cn("mt-1.5 text-sm text-muted", !refusal && "sr-only")} role="status">
+        {refusal ?? news}
       </p>
     </div>
   );
