@@ -3,11 +3,12 @@
 import { Bubble } from "@/components/ui/Bubble";
 import { showThread } from "@/lib/sim/page";
 import { sim } from "@/lib/sim/store";
+import { hug } from "./hug";
 
 /** The visitor's own words, the way they looked when they were sent. */
 export function Said({ children }: { children: string }) {
   return (
-    <div className="drawer-said">
+    <div ref={hug} className="drawer-said">
       <Bubble>{children}</Bubble>
     </div>
   );

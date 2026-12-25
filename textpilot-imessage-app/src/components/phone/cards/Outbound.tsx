@@ -1,6 +1,6 @@
 import { Bubble } from "@/components/ui/Bubble";
 import { cn } from "@/lib/cn";
-import { fmtTime } from "@/lib/sim/clock";
+import { sendsLine } from "@/lib/sim/clock";
 import type { OutboundCard } from "@/lib/sim/types";
 import { Clock, Off, Pencil, Tick } from "./marks";
 import { Face, Foot, Fresh, useLate, useTurns, type Standing } from "./parts";
@@ -10,7 +10,7 @@ function standing(c: OutboundCard): Standing {
     case "draft":
       return { tone: "wait", mark: <Pencil />, text: "Waiting for your yes" };
     case "scheduled":
-      return { tone: "wait", mark: <Clock />, text: c.sendAt ? `Sends at ${fmtTime(c.sendAt)}` : "Scheduled" };
+      return { tone: "wait", mark: <Clock />, text: sendsLine(c.sendAt, c.sendDay) };
     case "sent":
       return { tone: "good", mark: <Tick />, text: "Sent" };
     case "replied":

@@ -1,3 +1,6 @@
+import type { PhotoId } from "@/lib/sim/types";
+import { photo } from "./photos";
+
 /*
  * What the poster is drawn with. The preview, the still and every frame of a
  * clip use the canvas pen below. The link's preview image uses another one that
@@ -14,8 +17,22 @@ export type Type = {
   track?: number;
 };
 
-/** A flat colour, or a vertical blend between two heights. */
-export type Paint = string | { top: string; bottom: string; y0: number; y1: number };
+type Spot = readonly [x: number, y: number];
+
+/** How far along a blend, which colour it has there, and how solid it is. */
+export type Stop = readonly [at: number, color: string, alpha?: number];
+
+/** A flat colour, a blend from one spot to another, or a glow around one. */
+export type Paint = string | { from: Spot; to: Spot; stops: readonly Stop[] } | { around: Spot; reach: number; stops: readonly Stop[] };
+
+/** Straight down, between two heights. */
+export const down = (top: string, bottom: string, y0: number, y1: number): Paint => ({ from: [0, y0], to: [0, y1], stops: [[0, top], [1, bottom]] });
+
+/** A see-through version of a six-digit colour. */
+export const fade = (color: string, alpha: number) =>
+  `${color}${Math.round(Math.max(0, Math.min(1, alpha)) * 255)
+    .toString(16)
+    .padStart(2, "0")}`;
 
 export type Place = {
   x?: number;
@@ -23,8 +40,8 @@ export type Place = {
   /** Degrees, clockwise. */
   turn?: number;
   scale?: number;
-  /** Upside down, as in a mirror lying under it. */
-  flip?: boolean;
+  /** Height on top of that: under 1 is squashed, -1 is upside down. */
+  stretch?: number;
   alpha?: number;
   clip?: string;
 };
@@ -33,9 +50,11 @@ export interface Pen {
   measure(text: string, type: Type): number;
   /** Draws from the left, with `y` on the baseline. */
   text(text: string, x: number, y: number, type: Type, color: string): void;
-  /** Shapes are SVG path strings, which both pens understand. */
+  /** Shapes are SVG path strings, which both pens understand. Colours are hex, with two more digits for see-through ones. */
   fill(path: string, paint: Paint): void;
   stroke(path: string, color: string, width: number, dash?: number[]): void;
+  /** One of the thread's photos. */
+  photo(id: PhotoId, x: number, y: number, w: number, h: number): void;
   /** Moves the origin, then turns and scales around it, for whatever is drawn inside. */
   at(place: Place, draw: () => void): void;
 }
@@ -49,7 +68,7 @@ function shape(path: string): Path2D {
   let found = shapes.get(path);
   if (!found) {
     // Morphing shapes are new every frame, so start over rather than keep them all.
-    if (shapes.size > 500) shapes.clear();
+    if (shapes.size > 2000) shapes.clear();
     found = new Path2D(path);
     shapes.set(path, found);
   }
@@ -91,9 +110,9 @@ export function canvasPen(ctx: Ctx, families: Families): Pen {
     fill(path, paint) {
       if (typeof paint === "string") ctx.fillStyle = paint;
       else {
-        const blend = ctx.createLinearGradient(0, paint.y0, 0, paint.y1);
-        blend.addColorStop(0, paint.top);
-        blend.addColorStop(1, paint.bottom);
+        const blend =
+          "around" in paint ? ctx.createRadialGradient(...paint.around, 0, ...paint.around, paint.reach) : ctx.createLinearGradient(...paint.from, ...paint.to);
+        for (const [at, color, alpha = 1] of paint.stops) blend.addColorStop(at, fade(color, alpha));
         ctx.fillStyle = blend;
       }
       ctx.fill(shape(path));
@@ -106,12 +125,16 @@ export function canvasPen(ctx: Ctx, families: Families): Pen {
       ctx.setLineDash(dash);
       ctx.stroke(shape(path));
     },
-    at({ x = 0, y = 0, turn = 0, scale = 1, flip = false, alpha = 1, clip }, draw) {
+    photo(id, x, y, w, h) {
+      const print = photo(id);
+      if (print) ctx.drawImage(print, x, y, w, h);
+    },
+    at({ x = 0, y = 0, turn = 0, scale = 1, stretch = 1, alpha = 1, clip }, draw) {
       if (alpha <= 0.002 || scale <= 0) return;
       ctx.save();
       ctx.translate(x, y);
       if (turn) ctx.rotate((turn * Math.PI) / 180);
-      if (scale !== 1 || flip) ctx.scale(scale, flip ? -scale : scale);
+      if (scale !== 1 || stretch !== 1) ctx.scale(scale, scale * stretch);
       if (alpha < 1) ctx.globalAlpha *= alpha;
       if (clip) ctx.clip(shape(clip));
       draw();
@@ -139,42 +162,77 @@ export const line = (points: readonly (readonly [number, number])[]) => points.m
 
 /** Splits a word that is wider than the line, a link for example, so it can't run off the picture. */
 function chop(pen: Pen, word: string, type: Type, width: number): string[] {
+  if (pen.measure(word, type) <= width) return [word];
+  const letters = [...word];
   const pieces: string[] = [];
-  let piece = "";
-  for (const char of word) {
-    if (piece && pen.measure(piece + char, type) > width) {
-      pieces.push(piece);
-      piece = "";
+  for (let from = 0; from < letters.length; ) {
+    // As many letters as fit, and always at least one.
+    let [low, high] = [from + 1, letters.length];
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (pen.measure(letters.slice(from, middle).join(""), type) <= width) low = middle;
+      else high = middle - 1;
     }
-    piece += char;
+    pieces.push(letters.slice(from, low).join(""));
+    from = low;
   }
-  return piece ? [...pieces, piece] : pieces;
+  return pieces;
 }
+
+/** Where a line may end: at a space, or after a hyphen or a slash inside a word. */
+const BREAKS = / +|(?<=[\p{L}\d][-–/])(?=\p{L})/u;
 
 export function wrap(pen: Pen, text: string, type: Type, width: number): string[] {
   return text.split("\n").flatMap((paragraph) => {
     const lines: string[] = [];
     let current = "";
-    for (const word of paragraph.split(/ +/)) {
-      const longer = current ? `${current} ${word}` : word;
+    let at = 0;
+    for (const piece of paragraph.split(BREAKS)) {
+      const next = paragraph.indexOf(piece, at);
+      const joined = next === at ? "" : " ";
+      at = next + piece.length;
+      const longer = current ? current + joined + piece : piece;
       if (pen.measure(longer, type) <= width) {
         current = longer;
         continue;
       }
       if (current) lines.push(current);
-      const pieces = chop(pen, word, type, width);
-      current = pieces.pop() ?? "";
-      lines.push(...pieces);
+      const parts = chop(pen, piece, type, width);
+      current = parts.pop() ?? "";
+      lines.push(...parts);
     }
     return [...lines, current];
   });
 }
 
-/** Wraps to the same number of lines, but as evenly as it can, for text big enough that a lone last word shows. */
+/** Little words and numbers, which belong with the word after them. */
+const LITTLE = "a|an|the|of|to|for|at|on|in|by|with|my|your|\\d+";
+const LEADS = new RegExp(`(?<=^| )(${LITTLE}|and|or) (?=\\S)`, "gi");
+const STRAY = new RegExp(`(?:^| )(?:${LITTLE})$`, "i");
+const HANGING = new RegExp(`^(?:${LITTLE}|and|or)$`, "i");
+/** Whether any line but the last ends on one of them. After "and" is no bad place to breathe. */
+export const strays = (lines: string[]) => lines.slice(0, -1).some((l) => STRAY.test(l));
+/** Holds two words together. */
+const TIE = "\u00a0";
+
+/** Wraps a headline: evenly, because a lone last word shows at that size, and without ending a line on "a" if it can be helped. */
 export function balance(pen: Pen, text: string, type: Type, width: number): string[] {
+  const plain = even(pen, text, type, width);
+  const tied = text.replace(LEADS, `$1${TIE}`);
+  // As long as it takes no extra line.
+  if (plain.length < 2 || tied === text || longest(pen, tied, type) > width) return plain;
+  const nicer = even(pen, tied, type, width);
+  return nicer.length === plain.length ? nicer.map((l) => l.replaceAll(TIE, " ")) : plain;
+}
+
+const longest = (pen: Pen, text: string, type: Type) => Math.max(...text.split(/[ \n]+/).map((word) => pen.measure(word, type)));
+
+/** Wraps to as many lines as it takes, all about as long. */
+function even(pen: Pen, text: string, type: Type, width: number): string[] {
   const lines = wrap(pen, text, type, width);
   if (lines.length < 2) return lines;
-  let low = width / lines.length;
+  // No narrower than the longest word, which would be cut in two.
+  let low = Math.min(width, Math.max(width / lines.length, longest(pen, text, type) + 0.5));
   let high = width;
   while (high - low > type.size / 20) {
     const middle = (low + high) / 2;
@@ -184,10 +242,43 @@ export function balance(pen: Pen, text: string, type: Type, width: number): stri
   return wrap(pen, text, type, high);
 }
 
-/** Shortens to one line and shows that it did. */
-export function ellipsis(pen: Pen, text: string, type: Type, width: number): string {
-  if (pen.measure(text, type) <= width) return text;
+/** Wraps as Messages does, unless that leaves a scrap of a last line, which a poster would only draw attention to. */
+export function tidy(pen: Pen, text: string, type: Type, width: number): string[] {
+  const lines = wrap(pen, text, type, width);
+  if (lines.length < 2 || text.includes("\n")) return lines;
+  return pen.measure(lines[lines.length - 1], type) < width * 0.3 ? even(pen, text, type, width) : lines;
+}
+
+/** The first few lines, and a sign that there were more. */
+export function atMost(pen: Pen, lines: string[], most: number, type: Type, width: number): string[] {
+  if (lines.length <= most) return lines;
+  return [...lines.slice(0, most - 1), shorten(pen, lines[most - 1], type, width)];
+}
+
+/** Keeps text to one line, and shows it when something had to go. */
+export const ellipsis = (pen: Pen, text: string, type: Type, width: number) => (pen.measure(text, type) <= width ? text : shorten(pen, text, type, width));
+
+/** As much as fits with "…" after it, ending on a whole word unless that loses too much. */
+function shorten(pen: Pen, text: string, type: Type, width: number): string {
   let end = text.length;
-  while (end > 1 && pen.measure(`${text.slice(0, end).trimEnd()}…`, type) > width) end--;
-  return `${text.slice(0, end).trimEnd()}…`;
+  while (end > 1 && pen.measure(`${settle(text.slice(0, end))}…`, type) > width) end--;
+  const word = end < text.length ? text.lastIndexOf(" ", end) : -1;
+  return `${settle(text.slice(0, word > end * 0.6 ? word : end))}…`;
+}
+
+/**
+ * Drops the punctuation and little words a shortened line would be left hanging
+ * on. It walks back by hand, because a pattern that does this can take minutes
+ * over a long row of dashes, and anyone can send one in a link.
+ */
+function settle(text: string): string {
+  let kept = text;
+  for (;;) {
+    let end = kept.length;
+    while (end && " \n\t.,;:–-".includes(kept[end - 1])) end--;
+    kept = kept.slice(0, end);
+    const word = kept.slice(kept.lastIndexOf(" ") + 1);
+    if (word === kept || !HANGING.test(word)) return kept;
+    kept = kept.slice(0, -word.length);
+  }
 }

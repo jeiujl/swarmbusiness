@@ -1,5 +1,5 @@
 import { tableMeasure } from "./metrics";
-import type { Face, Paint, Pen, Type } from "./pen";
+import type { Face, Paint, Pen, Stop, Type } from "./pen";
 
 /*
  * The other pen. The server has no canvas, so the link's preview image is
@@ -25,6 +25,7 @@ const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix =
 ];
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
+const split = (color: string) => [color.slice(0, 7), color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1] as const;
 const matrix = (m: Matrix) => `matrix(${m.map(round).join(" ")})`;
 
 export type Markup = Pen & {
@@ -45,13 +46,18 @@ export function markupPen(): Markup {
     defs.push(tag(id));
     return `url(#${id})`;
   };
-  const color = (paint: Paint) =>
-    typeof paint === "string"
-      ? paint
-      : define(
-          (id) =>
-            `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${round(paint.y0)}" x2="0" y2="${round(paint.y1)}"><stop offset="0" stop-color="${paint.top}"/><stop offset="1" stop-color="${paint.bottom}"/></linearGradient>`,
-        );
+  const stops = (list: readonly Stop[]) => list.map(([at, color, a = 1]) => `<stop offset="${round(at)}" stop-color="${color}"${a < 1 ? ` stop-opacity="${round(a)}"` : ""}/>`).join("");
+  const blend = (paint: Exclude<Paint, string>) =>
+    define((id) =>
+      "around" in paint
+        ? `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${round(paint.around[0])}" cy="${round(paint.around[1])}" r="${round(paint.reach)}">${stops(paint.stops)}</radialGradient>`
+        : `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${round(paint.from[0])}" y1="${round(paint.from[1])}" x2="${round(paint.to[0])}" y2="${round(paint.to[1])}">${stops(paint.stops)}</linearGradient>`,
+    );
+  /** Not every SVG reader knows eight-digit colours, so the last two are written out. */
+  const solid = (what: "fill" | "stroke", color: string) => {
+    const [ink, a] = split(color);
+    return `${what}="${ink}"${a < 1 ? ` ${what}-opacity="${round(a)}"` : ""}`;
+  };
   const put = (path: string, attributes: string) => {
     const drawn = `<path d="${path}" transform="${matrix(here)}" ${attributes}${alpha < 1 ? ` opacity="${round(alpha)}"` : ""}/>`;
     shapes.push(clip ? `<g clip-path="${clip}">${drawn}</g>` : drawn);
@@ -64,21 +70,24 @@ export function markupPen(): Markup {
       const scale = Math.hypot(here[0], here[1]);
       const size = type.size * scale;
       const [, , , , left, baseline] = times(here, [1, 0, 0, 1, x, y]);
-      words.push({ text, x: left, y: baseline - BASELINE[type.face] * size, type: { ...type, size, track: (type.track ?? 0) * scale }, color: ink, alpha });
+      const [color, a] = split(ink);
+      words.push({ text, x: left, y: baseline - BASELINE[type.face] * size, type: { ...type, size, track: (type.track ?? 0) * scale }, color, alpha: alpha * a });
     },
     fill(path, paint) {
-      put(path, `fill="${color(paint)}"`);
+      put(path, typeof paint === "string" ? solid("fill", paint) : `fill="${blend(paint)}"`);
     },
     stroke(path, ink, width, dash = []) {
-      put(path, `fill="none" stroke="${ink}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash.length ? ` stroke-dasharray="${dash.join(" ")}"` : ""}`);
+      // The renderer forgets to clip a line that is perfectly flat, so each gets a hair of height.
+      put(clip ? `${path}v.01` : path, `fill="none" ${solid("stroke", ink)} stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash.length ? ` stroke-dasharray="${dash.join(" ")}"` : ""}`);
     },
-    at({ x = 0, y = 0, turn = 0, scale = 1, flip = false, alpha: a = 1, clip: edge }, draw) {
+    // The server has no fonts to print the receipt with, so photos never get this far (see picture.ts).
+    photo() {},
+    at({ x = 0, y = 0, turn = 0, scale = 1, stretch = 1, alpha: a = 1, clip: edge }, draw) {
       if (a <= 0.002 || scale <= 0) return;
       const was = { here, alpha, clip };
       const angle = (turn * Math.PI) / 180;
       const [cos, sin] = [Math.cos(angle) * scale, Math.sin(angle) * scale];
-      const up = flip ? -1 : 1;
-      here = times(here, [cos, sin, -sin * up, cos * up, x, y]);
+      here = times(here, [cos, sin, -sin * stretch, cos * stretch, x, y]);
       alpha *= a;
       if (edge) clip = define((id) => `<clipPath id="${id}"${was.clip ? ` clip-path="${was.clip}"` : ""}><path d="${edge}" transform="${matrix(here)}"/></clipPath>`);
       draw();

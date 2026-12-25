@@ -1,12 +1,15 @@
 import { BUBBLE, bubblePath } from "@/lib/bubble";
 import { isEmojiOnly } from "@/lib/sim/text";
-import { baseline, drawCard } from "./cards";
+import type { PhotoId } from "@/lib/sim/types";
+import { cardHeight, drawCard } from "./cards";
 import { clamp, lerp, ramp, springAt } from "./ease";
 import { closeUp, compose, EMOJI, FORMATS, NOTE, TEXT, type Block, type Format, type Poster, type Row } from "./layout";
+import { pilotMark } from "./mark";
 import { mix, PALETTE, type Palette, type PosterTheme } from "./palette";
-import { box, canvasPen, dot, type Ctx, type Families, type Pen, type Type } from "./pen";
-import { doorstep, receipt } from "./photos";
+import { box, canvasPen, dot, down, type Ctx, type Families, type Pen, type Type } from "./pen";
+import { develop } from "./photos";
 import type { Scene } from "./scene";
+import { baseline, CORNER } from "./sheet";
 import { tapback } from "./tapbacks";
 
 /*
@@ -14,7 +17,7 @@ import { tapback } from "./tapbacks";
  * so the preview, the still and the frames handed to the encoder can't differ.
  */
 
-/** When the camera pulls back from the opening text. */
+/** When the camera pulls back from the opening message. */
 const PULL = 0.62;
 
 /* ----------------------------------------------------------------- thread */
@@ -45,6 +48,14 @@ function reaction(pen: Pen, colors: Palette, row: Row, x: number, t: number) {
     pen.fill(dot(0, 0, 15.5), face);
     pen.at({ x: -8.8, y: -8.8, scale: 17.6 / 28 }, () => tapback(pen, mark.tapback));
   });
+}
+
+/** The picture runs on into the tail, as it does in Messages. */
+function snapshot(pen: Pen, colors: Palette, id: PhotoId, w: number, h: number, side: "left" | "right", tail: boolean) {
+  const frame = bubblePath(0, 0, w, h, { side, tail });
+  const spill = 8;
+  pen.fill(frame, colors.gray);
+  pen.at({ clip: frame }, () => pen.photo(id, -spill, (-spill * h) / w, w + 2 * spill, h + (2 * spill * h) / w));
 }
 
 function drawRow(pen: Pen, colors: Palette, scene: Scene, poster: Poster, row: Row, y: number, t: number, tail: boolean) {
@@ -79,12 +90,12 @@ function drawRow(pen: Pen, colors: Palette, scene: Scene, poster: Poster, row: R
     const p = springAt(age, "bouncy");
     pen.at({ x: x + row.w, y: y + row.h, scale: 0.72 + 0.28 * p, alpha: clamp(age * 14) }, () => {
       pen.at({ x: -row.w, y: -row.h }, () => {
-        if (body.kind === "photo") receipt(pen, colors, row.w, row.h);
+        if (body.kind === "photo") snapshot(pen, colors, body.photo, row.w, row.h, "right", tail);
         else if (body.kind === "text") {
           if (isEmojiOnly(body.text)) pen.text(body.text, 0, 43, EMOJI, colors.ink);
           else {
             const span = Math.max(1, poster.rows.reduce((sum, r) => sum + r.gap + r.h, 0));
-            pen.fill(bubblePath(0, 0, row.w, row.h, { tail }), { top: blueAt(colors, y / span), bottom: blueAt(colors, (y + row.h) / span), y0: 0, y1: row.h });
+            pen.fill(bubblePath(0, 0, row.w, row.h, { tail }), down(blueAt(colors, y / span), blueAt(colors, (y + row.h) / span), 0, row.h));
             row.lines.forEach((l, i) => pen.text(l, BUBBLE.padX, BUBBLE.padY + i * BUBBLE.lineHeight + baseline(17, 22), TEXT, colors.onBlue));
           }
         }
@@ -99,15 +110,16 @@ function drawRow(pen: Pen, colors: Palette, scene: Scene, poster: Poster, row: R
   const appear = item.dots === undefined ? 1 : ramp(age, 0.06, 0.26);
   pen.at({ y }, () => {
     if (body.kind === "card") {
-      const [h, state] = cardAt(pen, colors, scene, row, t);
-      const [w, tallness] = [lerp(PILL.w, row.w, p), lerp(PILL.h, h, p)];
-      const shell = box(0, 0, w, tallness, lerp(20, 22, clamp(p)));
+      const [h, state] = cardAt(pen, colors, scene, poster, row, t);
+      const shell = bubblePath(0, 0, lerp(PILL.w, row.w, p), lerp(PILL.h, h, p), { side: "left", tail, radius: CORNER });
       pen.fill(shell, colors.gray);
-      const draw = () => drawCard({ pen, colors, w: row.w, now: scene.now, ink: true, age, since: t - state.since }, state.card, state.was);
+      const draw = () => drawCard({ pen, colors, shell, w: row.w, view: poster.thread.view, now: scene.now, ink: true, since: t - state.since }, state.card, state.was);
       if (p > 0.999) draw();
       else pen.at({ alpha: appear, clip: shell }, draw);
     } else if (body.kind === "photo") {
-      pen.at({ x: row.w / 2, y: row.h / 2, scale: 0.8 + 0.2 * p, alpha: appear }, () => pen.at({ x: -row.w / 2, y: -row.h / 2 }, () => doorstep(pen, row.w, row.h)));
+      pen.at({ x: row.w / 2, y: row.h / 2, scale: 0.8 + 0.2 * p, alpha: appear }, () =>
+        pen.at({ x: -row.w / 2, y: -row.h / 2 }, () => snapshot(pen, colors, body.photo, row.w, row.h, "left", tail)),
+      );
     } else {
       const [w, h] = [lerp(PILL.w, row.w, p), lerp(PILL.h, row.h, p)];
       const shell = bubblePath(0, 0, w, h, { side: "left", tail });
@@ -123,14 +135,14 @@ function drawRow(pen: Pen, colors: Palette, scene: Scene, poster: Poster, row: R
 type CardMoment = { card: Parameters<typeof drawCard>[1]; was: Parameters<typeof drawCard>[1]; since: number };
 
 /** How tall a card is right now, and the state it's in. */
-function cardAt(pen: Pen, colors: Palette, scene: Scene, row: Row, t: number): [number, CardMoment] {
+function cardAt(pen: Pen, colors: Palette, scene: Scene, poster: Poster, row: Row, t: number): [number, CardMoment] {
   const { body } = row.item;
   if (body.kind !== "card") throw new Error("Not a card");
   const { states } = body;
   let i = states.findLastIndex((s) => s.at <= t);
   if (i < 0) i = 0;
   const [is, was] = [states[i], states[Math.max(0, i - 1)]];
-  const measure = (card: CardMoment["card"]) => drawCard({ pen, colors, w: row.w, now: scene.now, ink: false, age: Infinity, since: Infinity }, card);
+  const measure = (card: CardMoment["card"]) => cardHeight(pen, colors, card, { w: row.w, view: poster.thread.view }, scene.now);
   const since = i > 0 ? is.at : -Infinity;
   const h = i === states.length - 1 && t - is.at > 1.5 ? row.h : lerp(measure(was.card), measure(is.card), springAt(t - since));
   return [h, { card: is.card, was: was.card, since }];
@@ -143,23 +155,24 @@ function thread(pen: Pen, colors: Palette, scene: Scene, poster: Poster, t: numb
     let at = 0;
     rows.forEach((row, i) => {
       at += row.gap;
+      // Messages makes room for a tapback when it lands.
+      if (row.lift) at -= row.lift * (1 - springAt(t - (row.item.tapback?.at ?? 0)));
       const next = rows[i + 1];
       // The tail belongs to the last bubble of a run, so it moves on as each one lands.
       const followed = next && next.item.from === row.item.from && next.item.body.kind !== "note" && t >= next.item.at;
       drawRow(pen, colors, scene, poster, row, at, t, !followed);
-      at += row.item.body.kind === "card" && t >= row.item.at ? cardAt(pen, colors, scene, row, t)[0] : row.h;
+      at += row.item.body.kind === "card" && t >= row.item.at ? cardAt(pen, colors, scene, poster, row, t)[0] : row.h;
     });
   };
 
-  // It opens close on the first text, then steps back to make room for the rest.
-  const near = closeUp(poster);
+  // It opens on the first message, close and in the middle, then steps back to make room for the rest.
   const back = springAt(t - PULL);
   const first = rows[0];
-  if (!first || near <= 1 || back > 0.9995) {
+  if (!first || back > 0.9995) {
     pen.at({ x, y, scale }, place);
     return;
   }
-  const zoom = lerp(near, 1, back);
+  const zoom = lerp(closeUp(poster), 1, back);
   const mine = first.item.from === "me";
   const home = { x: x + (mine ? poster.thread.width - first.w / 2 : first.w / 2) * scale, y: y + (first.h / 2) * scale };
   const centre = { x: poster.w / 2, y: poster.format === "link" ? poster.h * 0.42 : poster.h * 0.46 };
@@ -221,15 +234,6 @@ function sentence(pen: Pen, colors: Palette, scene: Scene, poster: Poster, t: nu
 
 /* ----------------------------------------------------------------- footer */
 
-/** The mark: a horizon seen through a round window. Matches PilotMark. */
-function drawMark(pen: Pen, size: number) {
-  pen.at({ scale: size / 60 }, () => {
-    pen.fill("M0 30A30 30 0 0 1 60 30V30.5H0Z", { top: "#7ED3FF", bottom: "#2AA2FF", y0: 0, y1: 30.5 });
-    pen.fill("M0 30H60A30 30 0 0 1 0 30Z", { top: "#0A74F0", bottom: "#0757C4", y0: 30, y1: 60 });
-    pen.fill(`${box(11, 28, 13.5, 4, 2)}${box(35.5, 28, 13.5, 4, 2)}${dot(30, 30, 2.7)}`, "#ffffff");
-  });
-}
-
 /** The longest invitation that fits in one line, down to just the link. */
 function invitation(pen: Pen, scene: Scene, size: number, width: number): { text: string; type: Type } {
   const type = (px: number): Type => ({ face: "regular", size: px, track: px * -0.012 });
@@ -249,7 +253,7 @@ function footer(pen: Pen, colors: Palette, scene: Scene, poster: Poster) {
   const right = poster.format === "link" ? poster.thread.x - 24 : poster.w - poster.margin;
   const name: Type = { face: "semibold", size: story ? 42 : 32, track: story ? -0.8 : -0.6 };
   const under = invitation(pen, scene, story ? 35 : 26, right - left);
-  pen.at({ x, y }, () => drawMark(pen, size));
+  pen.at({ x, y }, () => pilotMark(pen, size));
   pen.text("TextPilot", left, y + size * 0.4, name, colors.ink);
   pen.text(under.text, left, y + size * 0.9, under.type, colors.dim);
 }
@@ -274,11 +278,12 @@ function pageFonts(): Families {
   return families;
 }
 
-/** Resolves once the picture's fonts can be drawn, or after a few seconds without them. */
-export async function fontsReady(): Promise<void> {
+/** Resolves once the fonts can be drawn, and the photos in this scene, or after a few seconds without them. */
+export async function ready(scene?: Scene): Promise<void> {
   const { sans, serif } = pageFonts();
-  const wanted = [`400 40px ${sans}`, `600 40px ${sans}`, `400 40px ${serif}`].map((font) => document.fonts.load(font));
-  await Promise.race([Promise.allSettled(wanted), new Promise((done) => setTimeout(done, 4000))]);
+  const fonts = [`400 40px ${sans}`, `600 40px ${sans}`, `400 40px ${serif}`].map((font) => document.fonts.load(font));
+  const photos = (scene?.items ?? []).flatMap(({ body }) => (body.kind === "photo" ? [develop(body.photo)] : []));
+  await Promise.race([Promise.allSettled([...fonts, ...photos]), new Promise((done) => setTimeout(done, 4000))]);
 }
 
 const pens = new WeakMap<Ctx, Pen>();

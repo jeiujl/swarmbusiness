@@ -1,4 +1,4 @@
-import { fmtDateShort, fmtDay, fmtRange, fmtTime, sayRepeat } from "./clock";
+import { fmtDateShort, fmtDay, fmtRange, fmtTime, sayRepeat, sendsLine } from "./clock";
 import { joinNames, money } from "./text";
 import type { Card, Message, SimTime } from "./types";
 
@@ -56,7 +56,7 @@ export function summarize(card: Card, now: SimTime): CardSummary {
         lines: [...(card.subject ? [card.subject] : []), card.body, ...(card.reply ? [`${card.reply.from}: ${card.reply.text}`] : [])],
         status: {
           draft: "Draft",
-          scheduled: card.sendAt ? `Sends at ${fmtTime(card.sendAt)}` : "Scheduled",
+          scheduled: sendsLine(card.sendAt, card.sendDay),
           sent: "Sent",
           replied: "Answered",
           discarded: "Not sent",

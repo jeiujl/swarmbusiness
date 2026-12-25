@@ -1,3 +1,4 @@
+import { still } from "../support/audit";
 import { expect, test } from "../support/test";
 
 /*
@@ -40,16 +41,16 @@ test.describe("keeping up with the thread", () => {
 
     test("the button counts what’s new, until someone has looked", async ({ talk, companion }) => {
       await talk.open();
-      const quiet = (await companion.button.innerText()).trim();
-      expect(quiet, "nothing is new to begin with").not.toMatch(/\d/);
+      await expect(companion.button, "nothing is new to begin with").toHaveAccessibleName("What it remembers");
       await talk.say("I’m vegetarian");
-      await expect(companion.button).toContainText("1");
+      await expect(companion.button).toHaveAccessibleName("What it remembers, 1 new");
       await talk.say("Remind me to call Mom at 6");
+      await expect(companion.button).toHaveAccessibleName("What it remembers, 2 new");
       await expect(companion.button).toContainText("2");
 
       await companion.open();
       await companion.close();
-      await expect(companion.button).toHaveText(quiet);
+      await expect(companion.button).toHaveAccessibleName("What it remembers");
     });
   });
 });
@@ -129,10 +130,12 @@ test.describe("getting from one to the other", () => {
     await expect(said, "far up the thread by now").not.toBeInViewport();
 
     await companion.open();
+    const covers = await companion.covers();
     await (await companion.openRow("diet")).getByRole("button", { name: "Show in thread" }).click();
     await expect(said).toBeInViewport({ ratio: 0.9 });
 
-    if (await companion.panel.isVisible()) await companion.close();
+    if (covers) await expect(companion.panel, "it got out of the way by itself").toBeHidden();
+    else await companion.close();
     await talk.log.getByRole("button", { name: /^Remembered: Vegetarian/ }).click();
     await expect(companion.row("diet")).toBeInViewport({ ratio: 0.9 });
   });
@@ -178,6 +181,8 @@ test.describe("opening and closing", () => {
     await talk.open();
     await companion.open();
     expect(await companion.covers()).toBe(false);
+    // The phone makes room for it.
+    await still(page);
     const [panel, phone] = await Promise.all([companion.panel.boundingBox(), page.getByTestId("phone").boundingBox()]);
     expect(panel!.x + panel!.width, "to the right of the phone").toBeGreaterThan(phone!.x + phone!.width);
     expect(panel!.x + panel!.width, "and on the screen").toBeLessThanOrEqual(page.viewportSize()!.width);

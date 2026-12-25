@@ -1,7 +1,7 @@
 import { capitalize, money } from "@/lib/sim/text";
 import type { SplitCard } from "@/lib/sim/types";
 import { Clock, Pencil, Tick } from "./marks";
-import { Face, Foot, Fresh, type Standing } from "./parts";
+import { Face, Foot, Fresh, Words, type Standing } from "./parts";
 
 const STANDING: Record<SplitCard["state"], Standing> = {
   draft: { tone: "wait", mark: <Pencil />, text: "Draft" },
@@ -21,11 +21,11 @@ export function Split({ card: c }: { card: SplitCard }) {
         <p className="phone-card-line">
           <b className="phone-card-title">{c.place}</b>
           <b className="phone-card-title phone-card-sum">
-            <Fresh on={total}>{total}</Fresh>
+            <Words right>{total}</Words>
           </b>
         </p>
         <p className="phone-card-note">
-          <Fresh on={c.note}>{c.note}</Fresh>
+          <Words>{c.note}</Words>
         </p>
       </div>
       <ul className="phone-slips" data-pair={c.shares.length === 2}>
@@ -44,7 +44,7 @@ export function Split({ card: c }: { card: SplitCard }) {
                 ))}
               </Fresh>
               <b className="phone-slip-cents">
-                <Fresh on={s.cents}>{money(s.cents)}</Fresh>
+                <Words>{money(s.cents)}</Words>
               </b>
               <Tick size={20} />
             </div>

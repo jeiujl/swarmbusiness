@@ -46,7 +46,7 @@ export function Sky({ icon }: { icon: BriefingCard["weather"]["icon"] }) {
           <g fill={fill("bank")}>
             <ellipse cx="206" cy="84" rx="60" ry="13" opacity="0.8" />
             <ellipse cx="270" cy="90" rx="86" ry="20" />
-            <ellipse cx="176" cy="104" rx="104" ry="17" opacity="0.8" />
+            <ellipse cx="204" cy="105" rx="84" ry="16" opacity="0.8" />
             <ellipse cx="252" cy="110" rx="110" ry="24" />
           </g>
         </>

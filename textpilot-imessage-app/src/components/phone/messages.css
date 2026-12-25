@@ -13,6 +13,8 @@
   --phone-bar-side: 26px;
   --phone-bar-low: 22px;
   --phone-bar-high: 42px;
+  /* How much of the screen's width a bubble may take. */
+  --phone-widest: 0.74;
 
   /* Small text on the screen or on a grey bubble. A shade darker than iOS uses, so it can be read. */
   --phone-note: rgb(60 60 67 / 0.78);
@@ -20,7 +22,8 @@
 
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* Not hidden: that can still be scrolled, by focus or a script, and the keyboard waits just below. */
+  overflow: clip;
   background: var(--ios-bg);
   color: var(--ios-label);
   font-size: 17px;
@@ -32,6 +35,13 @@
   --phone-head: calc(env(safe-area-inset-top, 0px) + 10px);
   --phone-bar-side: 16px;
   --phone-bar-low: max(10px, env(safe-area-inset-bottom, 0px) - 8px);
+  --phone-bar-high: 44px;
+  /* A little more on a narrower phone, where the greeting would only just not fit. */
+  --phone-widest: 0.755;
+}
+/* The keyboard has taken the place of the home indicator. */
+.phone-full[data-typing] .phone-app {
+  --phone-bar-low: 10px;
 }
 .phone-app[data-surface="dock"] {
   --phone-head: 12px;
@@ -41,13 +51,69 @@
   --phone-bar-low: 14px;
   --phone-bar-high: 40px;
 }
-[data-theme="dark"] .phone-app,
-[data-theme="dark"] .phone-static {
+[data-theme="dark"] .phone-app {
   --phone-note: rgb(235 235 245 / 0.62);
   --phone-hair: rgb(235 235 245 / 0.14);
 }
 .phone-app :focus-visible {
   outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------- just to read */
+
+/* On a page of its own there is no phone to take these from. */
+.phone-static:not(.phone-app *) {
+  --phone-side: 0px;
+  --phone-widest: 0.74;
+  --phone-note: rgb(60 60 67 / 0.78);
+  --phone-hair: rgb(60 60 67 / 0.14);
+  color: var(--ios-label);
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+[data-theme="dark"] .phone-static:not(.phone-app *) {
+  --phone-note: rgb(235 235 245 / 0.62);
+  --phone-hair: rgb(235 235 245 / 0.14);
+}
+.phone-static .bubble[data-tone="blue"] {
+  --t0: calc(var(--place) - 0.05);
+  --t1: calc(var(--place) + 0.05);
+}
+/* The blue belongs to the screen, so a bubble changes as it travels up it. */
+@property --t0 {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.45;
+}
+@property --t1 {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.75;
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .phone-static .bubble[data-tone="blue"] {
+      animation: phone-shade linear both;
+      animation-timeline: view();
+    }
+  }
+}
+@keyframes phone-shade {
+  0% {
+    --t0: 1;
+    --t1: 1;
+  }
+  6% {
+    --t1: 1;
+  }
+  94% {
+    --t0: 0;
+  }
+  100% {
+    --t0: 0;
+    --t1: 0;
+  }
 }
 
 /* -------------------------------------------------------------- status bar */
@@ -75,7 +141,7 @@
 }
 .phone-reel {
   height: 22px;
-  overflow: hidden;
+  overflow: clip;
 }
 .phone-reel-strip {
   display: block;
@@ -290,10 +356,14 @@
 .phone-list {
   position: relative;
   padding: var(--phone-top) var(--phone-side) 0;
+  /* It is measured straight after its padding is set. Even the shortest transition would still show the old height. */
+  transition-property: none;
 }
 
 .phone-row {
   position: relative;
+  /* Rows are handed their own layer as they come near. This keeps that from laying out the whole list. */
+  contain: layout;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -328,10 +398,10 @@
   padding-top: 0;
 }
 
-/* Widest 74% of the screen, which is the row plus its two margins. */
+/* The row plus its two margins is the screen. */
 .phone-hold {
   position: relative;
-  max-width: min(340px, (100% + var(--phone-side) * 2) * 0.74);
+  max-width: min(340px, (100% + var(--phone-side) * 2) * var(--phone-widest));
 }
 .phone-row[data-kind="card"] > .phone-hold {
   width: min(100%, 280px);
@@ -551,7 +621,7 @@ button.phone-remembered:hover span {
   top: 0;
   left: 0;
   margin: 0;
-  animation: phone-out 150ms ease-out forwards;
+  animation: phone-out 120ms ease-out forwards;
 }
 .phone-dots[data-ghost="dots"] {
   background: none;
@@ -575,6 +645,43 @@ button.phone-remembered:hover span {
     opacity: 0;
   }
 }
+/* A little taller than it shows, so there is some picture left for the tail. */
+.phone-photo {
+  --print-h: calc(var(--h) + 8px);
+  --print-w: calc(var(--print-h) * var(--aspect));
+  position: relative;
+  width: var(--w);
+  height: var(--h);
+  border-radius: 18.5px;
+  background: var(--photo) 50% 0 / var(--print-w) var(--print-h) no-repeat;
+}
+.phone-photo::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  left: 0;
+  width: 24px;
+  height: 20px;
+  background: var(--photo) calc((var(--w) - var(--print-w)) / 2) calc(12px - var(--h)) / var(--print-w) var(--print-h) no-repeat;
+  clip-path: path(
+    "M21 12C18.4 12.1 16.7 13.9 14.8 15.6C12.8 17.3 10.4 18.4 7.7 19.2C7.1 19.4 6.7 18.8 7.1 18.3C8.7 16.3 9.8 14.4 9.8 12.2C9.8 10.6 7.7 8.74 5.8 6.95L21 10.6Z"
+  );
+  transform-origin: 16px 9px;
+  transition: transform 220ms var(--ease-ios);
+}
+.phone-photo[data-side="right"]::after {
+  right: 0;
+  left: auto;
+  background-position-x: calc((var(--w) - var(--print-w)) / 2 - var(--w) + 24px);
+  clip-path: path(
+    "M3 12C5.6 12.1 7.3 13.9 9.2 15.6C11.2 17.3 13.6 18.4 16.3 19.2C16.9 19.4 17.3 18.8 16.9 18.3C15.3 16.3 14.2 14.4 14.2 12.2C14.2 10.6 16.3 8.74 18.2 6.95L3 10.6Z"
+  );
+  transform-origin: 8px 9px;
+}
+.phone-photo[data-tail="false"]::after {
+  transform: scale(0);
+}
+
 /* What a card looks like while it is still only the dots. */
 .phone-veil {
   position: absolute;
@@ -595,7 +702,7 @@ button.phone-remembered:hover span {
   margin-top: 16px;
 }
 .phone-offers .bubble {
-  max-width: min(340px, (100% + var(--phone-side) * 2) * 0.74);
+  max-width: min(340px, (100% + var(--phone-side) * 2) * var(--phone-widest));
   animation: phone-offer-in 380ms calc(var(--i) * 45ms) var(--ease-spring) backwards;
 }
 .phone-offers[data-leaving] {
@@ -604,7 +711,7 @@ button.phone-remembered:hover span {
   margin: 0;
   pointer-events: none;
 }
-.phone-offers[data-leaving] .bubble {
+.phone-offers:is([data-leaving], [data-still]) .bubble {
   animation: none;
 }
 .phone-offers [data-sent] {
@@ -714,17 +821,33 @@ button.phone-remembered:hover span {
   transform: scale(var(--tail, 1));
   transform-origin: 8px 9px;
 }
-.phone-flight > .phone-flight-ink {
+.phone-flight > :is(.phone-flight-paper, .phone-flight-words) {
   position: absolute;
   inset: 0;
   max-width: none;
 }
+/* A tint is see-through where it lies, but in the air whatever it passed over would show through its words. */
+.phone-flight > .phone-flight-paper[data-tone="tint"] {
+  background: linear-gradient(var(--bubble-tint), var(--bubble-tint)), var(--paper);
+}
+/* What was tapped can be taller than the bubble it becomes. The words keep to the middle of both. */
+.phone-flight > .phone-flight-words {
+  display: flex;
+  align-items: center;
+  background: none;
+}
 .phone-flight .phone-text {
   display: block;
 }
-.phone-flight-ink[data-tone="draft"] {
-  --tail-fill: transparent;
+.phone-flight-words[data-tone="draft"] {
   color: var(--ios-label);
+}
+.phone-flight-words .phone-text {
+  flex: none;
+  transform-origin: 0 50%;
+}
+.phone-flight-words .phone-text:dir(rtl) {
+  transform-origin: 100% 50%;
 }
 
 /* ---------------------------------------------------------------- composer */
@@ -1161,7 +1284,7 @@ button.phone-remembered:hover span {
   width: 300px;
   padding: 22px 16px 16px;
   border-radius: 34px;
-  background: color-mix(in srgb, var(--ios-card) 96%, transparent);
+  background: var(--ios-card);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 18px 60px rgb(0 0 0 / 0.24);
   animation: phone-alert-in 340ms var(--ease-ios);
 }
@@ -1278,7 +1401,7 @@ button.phone-remembered:hover span {
   margin-top: 16px;
   border-radius: 26px;
   background: var(--ios-card);
-  overflow: hidden;
+  overflow: clip;
 }
 [data-theme="dark"] :is(.phone-cells, .phone-sheet-close) {
   background: #2c2c2e;
@@ -1349,6 +1472,15 @@ button.phone-remembered:hover span {
   position: relative;
   width: 100%;
   filter: drop-shadow(0 6px 20px rgb(0 0 0 / 0.16));
+  animation: phone-spring-up 420ms var(--ease-ios);
+}
+@keyframes phone-spring-up {
+  from {
+    transform: scale(var(--pressed));
+  }
+  45% {
+    transform: scale(1.025);
+  }
 }
 .phone-lifted > .bubble {
   display: block;
@@ -1361,7 +1493,7 @@ button.phone-remembered:hover span {
   height: 58px;
   padding: 0 7px;
   border-radius: 29px;
-  background: color-mix(in srgb, var(--ios-card) 97%, transparent);
+  background: var(--ios-card);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.05), 0 8px 34px rgb(0 0 0 / 0.16);
   animation: phone-tapbacks-in 460ms var(--ease-spring) backwards;
 }
@@ -1414,11 +1546,12 @@ button.phone-remembered:hover span {
 }
 .phone-context {
   position: absolute;
-  top: calc(100% + 14px);
+  /* Under the message, or over the end of one that fills the screen. */
+  top: min(100% + 14px, var(--room));
   min-width: 172px;
   padding: 5px;
   border-radius: 26px;
-  background: color-mix(in srgb, var(--ios-card) 97%, transparent);
+  background: var(--ios-card);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.05), 0 8px 34px rgb(0 0 0 / 0.16);
   animation: phone-tapbacks-in 420ms 40ms var(--ease-ios) backwards;
 }

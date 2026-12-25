@@ -13,7 +13,7 @@ const CONNECTIONS = [
 export function Connections() {
   return (
     <>
-      <ul className="drawer-list">
+      <ul>
         {CONNECTIONS.map(({ name, use, Icon }) => (
           <li key={name} className="drawer-row" data-flow>
             <span className="drawer-lead">

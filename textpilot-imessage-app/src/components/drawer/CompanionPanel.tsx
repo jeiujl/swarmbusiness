@@ -2,7 +2,7 @@
 
 import { XIcon } from "@phosphor-icons/react/X";
 import { useEffect, useRef, useState } from "react";
-import { sim, useSim } from "@/lib/sim/store";
+import { sim, useSim, type DrawerSection } from "@/lib/sim/store";
 import { Count } from "./Count";
 import { Float } from "./Float";
 import { startLive, type EdgeNote, type Holder, type Live } from "./live";
@@ -13,13 +13,14 @@ import { Connections } from "./sections/Connections";
 import { Nudges } from "./sections/Nudges";
 import { Remembers } from "./sections/Remembers";
 import { ToDo } from "./sections/ToDo";
-import { agenda, isTouched, nudgeView, rules } from "./view";
+import { agenda, isTheirs, nudgeView, rules } from "./view";
 import "./drawer.css";
 
 /** Everything it knows, on one page. The tray and the sheet both hold this. */
 export function CompanionPanel({
   titleId,
   active,
+  section = "memory",
   wait = 0,
   holder,
   onClose,
@@ -27,6 +28,8 @@ export function CompanionPanel({
   titleId: string;
   /** This is the one the visitor can see. */
   active: boolean;
+  /** Where to open it. The first section is simply the top of the page. */
+  section?: DrawerSection;
   /** How long it takes to come out. Nothing is pointed at before then. */
   wait?: number;
   /** For a holder that can be partly off screen. */
@@ -38,7 +41,7 @@ export function CompanionPanel({
   const events = useSim((s) => agenda(s.world).live);
   const tasks = useSim((s) => s.world.tasks.filter((t) => !t.done).length);
   const running = useSim((s) => rules(s.world).filter((r) => r.on).length);
-  const theirs = useSim(({ world: w }) => [w.memories, w.nudges, w.events, w.tasks].some((all) => all.some(isTouched)));
+  const theirs = useSim(({ world: w }) => [w.memories, w.nudges, w.events, w.tasks].some((all) => all.some(isTheirs)));
 
   const frame = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -54,6 +57,11 @@ export function CompanionPanel({
 
   useEffect(() => live.current?.setActive(active, wait), [active, wait, holder]);
 
+  useEffect(() => {
+    // Going to one row takes care of the section it's in.
+    if (active && section !== "memory" && sim().focus?.on !== "item") live.current?.goToSection(section);
+  }, [active, section]);
+
   const focus = useSim((s) => (s.focus?.on === "item" ? s.focus : null));
   useEffect(() => {
     if (!active || !focus) return;
@@ -68,10 +76,13 @@ export function CompanionPanel({
           <div ref={page} className="drawer-page">
             <header className="drawer-top">
               <h2 id={titleId} className="drawer-title font-display">
-                What it remembers <Count n={facts} />
+                What it{" "}
+                <span className="drawer-title-end">
+                  remembers <Count n={facts} of="memory" />
+                </span>
               </h2>
               <p className="drawer-lede">
-                {theirs ? "The marked lines are yours. Open one to see where it came from." : "Sample notes to start with. Text it and yours land here."}
+                {theirs ? "The marked lines are yours. Open one to see why." : "Sample notes to start with. Text it and yours land here."}
               </p>
             </header>
             <Section name="memory" title="Remembers" count={facts}>

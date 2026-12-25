@@ -67,7 +67,4 @@ export const Pencil = ({ size = 16 }: MarkProps) =>
 export const Repeats = ({ size = 16 }: MarkProps) =>
   svg(size, <path d="M2.2 7.4V6.6a2.7 2.7 0 0 1 2.7-2.7h7.9M10.6 1.6l2.5 2.3-2.5 2.3M13.8 8.6v.8a2.7 2.7 0 0 1-2.7 2.7H3.2M5.4 14.4l-2.5-2.3 2.5-2.3" />);
 
-export const Bell = ({ size = 16 }: MarkProps) =>
-  svg(size, <path d="M8 1.8a4.2 4.2 0 0 0-4.2 4.2c0 3.4-1.5 4.3-1.5 5.3h11.4c0-1-1.5-1.9-1.5-5.3A4.2 4.2 0 0 0 8 1.8ZM6.4 13.6a1.7 1.7 0 0 0 3.2 0" />);
-
 export const Fall = ({ size = 16 }: MarkProps) => svg(size, <path d="M8 3v9.6M4 8.8l4 4 4-4" strokeWidth="1.9" />);

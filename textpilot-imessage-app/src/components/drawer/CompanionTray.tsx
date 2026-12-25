@@ -79,22 +79,25 @@ export function CompanionTray({ className }: { className?: string }) {
   return (
     <div className={cn("drawer-tray", className)} data-open={open}>
       <div className="drawer-tray-window">
-        <aside
-          ref={body}
-          className="drawer-tray-body"
-          data-testid="companion"
-          aria-labelledby={wide && ready ? title : undefined}
-          tabIndex={-1}
-          inert={!open}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !e.defaultPrevented) push();
-          }}
-        >
-          {wide && ready && <CompanionPanel titleId={title} active={open && inView && !covered} wait={SLIDE} onClose={push} />}
-        </aside>
+        {wide && ready && (
+          <aside
+            ref={body}
+            className="drawer-tray-body"
+            // One companion at a time. While the sheet is out over the page, it's that one.
+            data-testid={covered ? undefined : "companion"}
+            aria-labelledby={title}
+            tabIndex={-1}
+            inert={!open}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !e.defaultPrevented) push();
+            }}
+          >
+            <CompanionPanel titleId={title} active={open && inView && !covered} wait={SLIDE} onClose={push} />
+          </aside>
+        )}
       </div>
       <button ref={handle} type="button" className="drawer-handle" inert={open} aria-label={count ? `What it remembers, ${count} new` : "What it remembers"} onClick={pull}>
-        <span className="drawer-handle-text">What it remembers</span>
+        What it remembers
         <NewCount n={count} />
       </button>
     </div>

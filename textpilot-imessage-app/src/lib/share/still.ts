@@ -1,10 +1,10 @@
 import { FORMATS } from "./layout";
 import type { Look } from "./player";
-import { fontsReady, render } from "./render";
+import { ready, render } from "./render";
 
 /** The finished poster at full size, as a PNG. */
 export async function makeStill({ scene, format, theme }: Look): Promise<Blob> {
-  await fontsReady();
+  await ready(scene);
   const canvas = document.createElement("canvas");
   canvas.width = FORMATS[format].w;
   canvas.height = FORMATS[format].h;

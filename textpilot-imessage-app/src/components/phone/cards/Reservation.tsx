@@ -3,7 +3,7 @@ import type { ReservationCard, SimTime } from "@/lib/sim/types";
 import { Memory } from "../glyphs";
 import { clamp } from "../spring";
 import { Hourglass, Off, Tick } from "./marks";
-import { Foot, Fresh, type Standing } from "./parts";
+import { Foot, Words, type Standing } from "./parts";
 import { TableTop } from "./TableTop";
 
 /** Restaurants hold a table for half an hour. */
@@ -27,7 +27,7 @@ export function Reservation({ card: c, now }: { card: ReservationCard; now: SimT
           <span className="phone-card-note">${c.price} each</span>
         </p>
         <p className="phone-card-text">
-          <Fresh on={when}>{when}</Fresh>
+          <Words>{when}</Words>
         </p>
         <p className="phone-card-note">
           {c.detail}, {c.area}

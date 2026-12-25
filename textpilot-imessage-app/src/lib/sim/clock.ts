@@ -110,6 +110,18 @@ export function sayDay(t: SimTime, now: SimTime): string {
   return `${DAYS[weekday(t)]}, ${fmtDate(t)}`;
 }
 
+/** "at 5 PM", "in 20 minutes", "tomorrow at 9 AM", "Friday at 7 PM" */
+/** Under a message that's waiting for its time: "Sends at 3:35 PM", "Sends Friday at 9:00 AM". */
+export const sendsLine = (t: SimTime | undefined, day?: string): string => (t === undefined ? "Scheduled" : `Sends ${day ? `${day} ` : ""}at ${fmtTime(t)}`);
+
+export function sayAt(t: SimTime, now: SimTime): string {
+  const clock = fmtTime(t, "short");
+  // The midnight that ends today is tonight's, whatever the date says.
+  if (clock === "midnight" && dayDiff(t, now) === 1) return "tonight at midnight";
+  if (sameDay(t, now)) return t - now < HOUR ? `in ${sayDuration(t - now)}` : `at ${clock}`;
+  return `${sayDay(at(t, 9), now)} at ${clock}`;
+}
+
 export function partOfDay(t: SimTime): "morning" | "afternoon" | "evening" {
   const h = new Date(t).getUTCHours();
   return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";

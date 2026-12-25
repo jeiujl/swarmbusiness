@@ -1,6 +1,7 @@
 import {
   addDays, addMonths, at, DAY, dayStart, DAYS, HOUR, isWeekend, MINUTE, MONTHS, nextWeekday,
 } from "./clock";
+import { only, SMALL_TALK, wordList } from "./reply";
 import type { Repeat, SimTime } from "./types";
 
 export type PartOfDay = "morning" | "afternoon" | "evening" | "night";
@@ -254,7 +255,7 @@ export function parseWhen(input: string, now: SimTime, opts: { meal?: Meal } = {
   if (exact === undefined && (hour !== undefined || part !== undefined)) {
     const base = day ?? dayStart(now);
     const isToday = base === dayStart(now);
-    const h = hour === undefined ? PART_HOUR[part!] : to24(hour, meridiem, part, opts.meal, { now, base, minute, free: !explicitDay || isToday });
+    const h = hour === undefined ? PART_HOUR[part!] : to24(hour, meridiem, part, opts.meal, { now, base, minute, free: !repeat && (!explicitDay || isToday) });
     exact = at(base, h, hour === undefined ? 0 : minute);
     if (endHour !== undefined) {
       let e = to24(endHour, undefined, undefined, undefined, { now, base, minute: endMinute, free: false });
@@ -280,6 +281,46 @@ export function parseWhen(input: string, now: SimTime, opts: { meal?: Meal } = {
     explicitTime: explicitTime || (exact !== undefined && hour === undefined && part === undefined),
     rest: tidy(rest),
   };
+}
+
+/** The moment to use when the text names a day but no hour, or a repeat and nothing else. */
+export function resolveMoment(when: When, now: SimTime): SimTime | undefined {
+  if (when.at !== undefined) return when.at;
+  if (when.day !== undefined) {
+    const nine = at(when.day, 9);
+    return nine > now ? nine : Math.ceil((now + HOUR) / (30 * MINUTE)) * 30 * MINUTE;
+  }
+  if (when.repeat) return at(addDays(now, 1), 9);
+  return undefined;
+}
+
+const HOURS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve";
+
+/** "Seven thirty" and "eight-ish" in digits. For a text that's only a time: anywhere else "one" is just a word. */
+export const inDigits = (s: string) =>
+  s
+    .replace(new RegExp(`\\b(${HOURS})[\\s-]+(fifteen|thirty|forty[\\s-]?five)\\b`, "gi"), (_, h: string, m: string) => `${WORDS[h.toLowerCase()]}:${/^fif/i.test(m) ? 15 : /^thi/i.test(m) ? 30 : 45}`)
+    .replace(new RegExp(`\\b(${HOURS})\\b(?=[\\s-]*(?:$|[?.!,]|ish\\b|o[’']?clock\\b|[ap]\\.?m\\b|please\\b|then\\b|instead\\b))`, "gi"), (h) => String(WORDS[h.toLowerCase()]))
+    .replace(/(\d)[\s-]*ish\b/gi, "$1ish");
+
+/**
+ * The time in a text that is an answer and nothing more. "Lunch with Sam
+ * tomorrow at 1" has a time in it too, but it's a lunch. `about` is what else
+ * they might say while still talking about the same thing.
+ */
+export function timeOnly(raw: string, now: SimTime, about: Iterable<string> | string = "", opts: { meal?: Meal } = {}): When | null {
+  // "In 10" is ten minutes. "Morning" on its own is a time of day.
+  const text = inDigits(raw)
+    .replace(/^(\W*(?:\w+[, ]+)?in (?:about )?\d+)(\W*)$/i, "$1 minutes$2")
+    .replace(/^(\W*)(?:the )?(morning|afternoon|evening|night)(\W*)$/i, "$1in the $2$3");
+  let when = parseWhen(text, now, opts);
+  if (when.at === undefined && when.day === undefined && !when.repeat) {
+    // "5", "7:30" and "half an hour" only make sense as an answer to "when?".
+    const bare = /^\D*?(\d{1,2}(?::\d{2})?)(?:ish)?\D*$/.exec(text);
+    when = parseWhen(bare && !/\b(?:minutes?|mins?|hours?|hrs?|days?|weeks?|people|of us)\b/i.test(text) ? text.replace(bare[1], `at ${bare[1]}`) : `in ${text}`, now, opts);
+  }
+  if (when.at === undefined && when.day === undefined && !when.repeat) return null;
+  return only(when.rest, new Set([...SMALL_TALK, ...wordList(about)])) ? when : null;
 }
 
 function to24(

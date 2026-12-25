@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { still } from "../support/audit";
+import { BETWEEN_ROWS, still } from "../support/audit";
 import { check, here, tabTo } from "../support/keyboard";
 import { DINNER_LINK, forge } from "../support/shared";
 import { PRESETS } from "../support/talk";
@@ -16,6 +16,8 @@ const STANDARDS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best
 const SCREENS = { tag: ["@desktop", "@phone"] };
 
 async function clean(page: Page, when: string) {
+  // Halfway down, the bar along the top covers whatever is passing under it, and that would count against it.
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
   await still(page);
   const { violations } = await new AxeBuilder({ page }).withTags(STANDARDS).analyze();
   const found = violations.flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(" ")}: ${n.failureSummary?.split("\n").slice(1).join(" ").trim()}`));
@@ -31,7 +33,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       await talk.open();
       await clean(page, "on arrival");
 
-      for (const question of await page.locator("#faq details:not([open]) summary").all()) await question.click();
+      for (const question of await page.locator("#faq details").all()) {
+        if ((await question.getAttribute("open")) === null) await question.locator("summary").click();
+      }
+      await expect(page.locator("#faq details:not([open])")).toHaveCount(0);
       await clean(page, "with every question open");
 
       const form = page.locator("#waitlist form");
@@ -51,6 +56,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await talk.open();
       for (const preset of PRESETS) await talk.play(preset);
       for (const text of ["remind me to call mom at 6", "lunch with Ana tomorrow at 1", "what do you know about me?", "how much is it?"]) await talk.say(text);
+      await still(page, BETWEEN_ROWS);
       await clean(page, "a long conversation");
       await talk.composer.fill("Half a");
       await clean(page, "in the middle of typing");
@@ -72,8 +78,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await thread.getByRole("button", { name: "Start over" }).click();
       await expect(thread.getByRole("alertdialog")).toBeVisible();
       await clean(page, "start over?");
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
+      await thread.getByRole("button", { name: "Cancel" }).click();
+      await thread.getByRole("dialog").getByRole("button", { name: "Close" }).click();
       await expect(thread.getByRole("dialog")).toHaveCount(0);
 
       await talk.lastReply.focus();
@@ -178,6 +184,39 @@ test.describe("with only a keyboard", () => {
     await expect(talk.lastReply).toBeFocused();
   });
 
+  test("whatever opens closes with Escape and gives the keyboard back", async ({ page, talk }) => {
+    await talk.open();
+    const { thread } = talk;
+    const details = thread.getByRole("button", { name: /contact details/ });
+    for (const [button, role] of [
+      [thread.getByRole("button", { name: "Things to try" }), "menu"],
+      [thread.getByRole("button", { name: "Video call" }), "alertdialog"],
+      [details, "dialog"],
+    ] as const) {
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(thread.getByRole(role)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(thread.getByRole(role)).toHaveCount(0);
+      await expect.soft(button, `after the ${role}`).toBeFocused();
+    }
+  });
+
+  test("closing a question asked on top of the contact details leaves you in them", async ({ page, talk }) => {
+    await talk.open();
+    const details = talk.thread.getByRole("dialog", { name: "About TextPilot" });
+    await talk.thread.getByRole("button", { name: /contact details/ }).focus();
+    await page.keyboard.press("Enter");
+    await details.getByRole("button", { name: "Start over" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(talk.thread.getByRole("alertdialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(talk.thread.getByRole("alertdialog")).toHaveCount(0);
+    await expect(details.getByRole("button", { name: "Start over" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+  });
+
   test("forgetting something doesn’t throw you back to the top", async ({ page, talk, companion }) => {
     await talk.open();
     await companion.open();
@@ -198,15 +237,15 @@ test.describe("with motion turned off", SCREENS, () => {
     await talk.open("/?auto=0");
     await talk.preset("dinner").evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
 
-    /** Where the new bubble was in each frame, from the first one it was drawn in. */
+    /** How far into its thread the new bubble was in each frame, from the first one it was drawn in. The phone may make room for something in the meantime. */
     const path = page.evaluate(
       () =>
         new Promise<number[]>((done) => {
           const seen: number[] = [];
           const look = () => {
-            const open = document.querySelector('[data-testid="immersive"]') ?? document;
-            const bubble = [...open.querySelectorAll('[role="log"] [data-from="me"] [data-shape]')].at(-1);
-            if (bubble?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) seen.push(Math.round(bubble.getBoundingClientRect().left));
+            const thread = (document.querySelector('[data-testid="immersive"]') ?? document).querySelector('[role="log"]')!;
+            const bubble = [...thread.querySelectorAll('[data-from="me"] [data-shape]')].at(-1);
+            if (bubble?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) seen.push(Math.round(bubble.getBoundingClientRect().left - thread.getBoundingClientRect().left));
             if (seen.length < 40) requestAnimationFrame(look);
             else done(seen);
           };

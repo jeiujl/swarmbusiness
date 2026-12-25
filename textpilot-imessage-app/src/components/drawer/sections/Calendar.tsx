@@ -2,10 +2,10 @@
 
 import { joinNames } from "@/lib/sim/text";
 import { useSim } from "@/lib/sim/store";
-import { UnsentText } from "@/components/ui/UnsentText";
 import { Said, ShowInThread } from "../Origin";
 import { Margin, Note, Row, Title } from "../Row";
 import { Try } from "../Try";
+import { Unsent } from "../Unsent";
 import { agenda, askedFor, sayEventTime, sayWas, type AgendaRow } from "../view";
 
 export function Calendar() {
@@ -14,7 +14,7 @@ export function Calendar() {
   return (
     <>
       {rows.length > 0 ? (
-        <ul className="drawer-list">
+        <ul>
           {rows.map((row) => (
             <Row
               key={row.id}
@@ -29,7 +29,7 @@ export function Calendar() {
               <Note part="when" repeats={row.event.repeat !== undefined}>
                 {sayEventTime(row.event, now)}
               </Note>
-              {row.was !== undefined && row.first && <Note>Moved from {sayWas(row.was, row.event.start, now)}</Note>}
+              {row.was !== undefined && row.first && <Note>{`Moved from ${sayWas(row.was, row.event.start, now)}`}</Note>}
               {row.clash && !row.over && <span className="drawer-clash">Overlaps {row.clash}</span>}
             </Row>
           ))}
@@ -54,7 +54,7 @@ function About({ row: { event } }: { row: AgendaRow }) {
       <div className="drawer-acts">
         <ShowInThread messageId={event.messageId} />
       </div>
-      <UnsentText text={`Cancel ${event.title}`} className="drawer-unsent" />
+      <Unsent text={`Cancel ${event.title}`} />
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { lerp, springAt } from "./ease";
 import { FORMATS, type Format } from "./layout";
 import type { PosterTheme } from "./palette";
-import { draw } from "./render";
+import { draw, ready } from "./render";
 import type { Scene } from "./scene";
 
 /*
@@ -48,6 +48,8 @@ export class Player {
     if (resting) this.rest();
     else this.move(Math.min(this.time, look.scene.length));
     this.wake();
+    // A photo may still have to be printed.
+    if (look.scene.items.some((item) => item.body.kind === "photo")) void ready(look.scene).then(() => this.wake());
   }
 
   play() {
@@ -110,7 +112,7 @@ export class Player {
   }
 
   private wake() {
-    if (this.frame || !this.visible) return;
+    if (this.frame || !this.visible || !this.look) return;
     this.clock = performance.now();
     this.frame = requestAnimationFrame(this.tick);
   }

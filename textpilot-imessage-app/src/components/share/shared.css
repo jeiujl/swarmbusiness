@@ -1,0 +1,273 @@
+/*
+ * The page behind a shared link. On a phone the show comes first: the headline
+ * and the thread fill the first screen, and the edge of the screen cuts the
+ * phone off the way a photo would. The thread knows where that edge is and
+ * keeps its last message above it. From tablets up everything sits side by
+ * side, with the phone where the front page has its own.
+ */
+
+.shared {
+  --shared-nav: 52px;
+}
+.shared-show {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - var(--shared-nav));
+  padding-top: 10px;
+}
+.shared-label {
+  margin-top: 10px;
+}
+.shared-stage {
+  container-type: size;
+  position: relative;
+  flex: 1 0 27rem;
+  margin: 12px -20px 0;
+  /* The room above is for the focus ring. */
+  padding: 8px 20px 0;
+  overflow: clip;
+  outline: none;
+}
+.shared-phone {
+  /* As wide as the column, however tall that makes it. */
+  --phone-max-h: 200rem;
+}
+/* The thread reaches the edges of the glass, so its ring goes around the phone. */
+.shared-phone:has(.phone-scroller:focus-visible) {
+  border-radius: 17.82% / 8.53%;
+  outline: 3px solid color-mix(in srgb, var(--ios-blue) 70%, transparent);
+  outline-offset: 3px;
+}
+.shared-next {
+  margin-inline: -20px;
+  padding: 44px 20px 28px;
+  background: var(--fog);
+}
+.shared-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 52px;
+  margin-top: 26px;
+  padding-inline: 30px;
+  border-radius: 26px;
+  background: var(--action);
+  color: #ffffff;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+  transition:
+    background-color 160ms ease,
+    transform 260ms var(--ease-spring);
+}
+.shared-go:hover {
+  background: var(--action-hover);
+}
+.shared-go:active {
+  transform: scale(0.98);
+  transition-duration: 160ms, 90ms;
+}
+
+/* -------------------------------------------------------------- the thread */
+
+.shared-app {
+  /* Points of the screen that are past the edge of the page. */
+  --shared-cut: max(0px, 874px - (100cqh / var(--phone-scale) - 14.5px));
+  /* Small screens keep a composer at the bottom of the window, so stay clear of it. */
+  --shared-foot: calc((92px + env(safe-area-inset-bottom)) / var(--phone-scale));
+}
+.shared-list {
+  padding-bottom: calc(var(--shared-cut) + var(--shared-foot));
+}
+.shared-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+  margin-top: 26px;
+}
+.shared-turn .phone-marker {
+  align-self: stretch;
+}
+.shared-turn .bubble {
+  position: relative;
+  max-width: min(340px, 78%);
+}
+/* A finger needs more than the bubble gives it. */
+.shared-turn .bubble::before {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+.shared-control::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/*
+ * The blur under the header, at its real size. On screens with one pixel per
+ * point, Chrome shrinks what's behind a shrunken blur twice and fills the rest
+ * with its mirror image.
+ */
+.shared-app .phone-dissolve::before {
+  inset: 0 auto auto 0;
+  width: calc(100% * var(--phone-scale));
+  height: calc(100% * var(--phone-scale));
+  transform: scale(calc(1 / var(--phone-scale)));
+  transform-origin: 0 0;
+  -webkit-backdrop-filter: blur(calc(1.8px * var(--phone-scale)));
+  backdrop-filter: blur(calc(1.8px * var(--phone-scale)));
+}
+
+/*
+ * The conversation arrives finished. Keep it out of sight until the scripts are
+ * ready to play it, for anyone who'll get to see it played.
+ */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .shared-app[data-mode="waiting"] .phone-scroller {
+    opacity: 0;
+  }
+}
+/*
+ * Without scripts nothing swaps the empty page for the conversation, which
+ * arrives hidden at the end of the document.
+ */
+@media (scripting: none) {
+  .shared-control,
+  .shared-wait {
+    display: none;
+  }
+  /* The reset hides hidden things for good. Only an earlier layer can overrule that. */
+  @layer theme {
+    [id^="S:"][hidden] {
+      display: block !important;
+    }
+  }
+}
+
+/* ----------------------------------------------------------------- arriving */
+
+@media (prefers-reduced-motion: no-preference) {
+  .shared-app [data-fresh="me"] {
+    animation: shared-sent 420ms var(--ease-spring) both;
+    transform-origin: 100% 100%;
+  }
+  /* Opens up from the size of the dots it replaces. */
+  .shared-app [data-fresh="pilot"] {
+    animation: shared-reply 400ms var(--ease-ios) both;
+  }
+  .shared-app [data-fresh="pilot"] .phone-text {
+    animation: shared-words 260ms 90ms ease-out both;
+  }
+}
+.shared-app [data-fresh="quiet"],
+.shared-app[data-mode="done"] .shared-turn {
+  animation: shared-words 340ms ease-out both;
+}
+.shared-app[data-mode="done"] .shared-turn {
+  animation-delay: 420ms;
+}
+@keyframes shared-sent {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.86);
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@keyframes shared-reply {
+  from {
+    clip-path: inset(0 calc(100% - 59px) calc(100% - 40px) -7px round 20px);
+  }
+  to {
+    clip-path: inset(0 0 -10px -7px round 20px);
+  }
+}
+@keyframes shared-words {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------ side by side */
+
+@media (min-width: 48rem) {
+  .shared {
+    --phone-max-h: clamp(38rem, 100svh - 23.5rem, 44rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--phone-max-h) * 432 / 903);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 36px;
+    align-content: start;
+    padding-block: 36px 96px;
+  }
+  .shared-show,
+  .shared-next {
+    display: contents;
+  }
+  .shared-title {
+    grid-column: 1 / -1;
+  }
+  .shared-stage {
+    container-type: normal;
+    grid-area: 2 / 2 / -1 / 3;
+    align-self: start;
+    margin: 32px 0 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .shared-phone {
+    --phone-max-h: inherit;
+  }
+  .shared-next > .text-lede {
+    grid-area: 2 / 1;
+    margin-top: 32px;
+  }
+  .shared-go {
+    grid-area: 3 / 1;
+    justify-self: start;
+    width: auto;
+  }
+  .shared-label {
+    grid-area: 4 / 1;
+    align-self: end;
+    margin: 32px 0 0;
+  }
+  .shared-app {
+    --shared-cut: 0px;
+    --shared-foot: 46px;
+  }
+}
+
+@media (min-width: 64rem) {
+  .shared {
+    --phone-max-h: min(max(100svh - 6rem, 38.75rem), 903px);
+    grid-template-rows: 1fr auto auto auto 1fr;
+    column-gap: clamp(2.25rem, 4vw, 3.5rem);
+    min-height: min(100svh - var(--shared-nav), 66rem);
+    padding-block: 22px;
+  }
+  .shared-title {
+    grid-area: 2 / 1;
+  }
+  .shared-stage {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: center;
+    margin-top: 0;
+  }
+  .shared-next > .text-lede {
+    grid-area: 3 / 1;
+    margin-top: 22px;
+  }
+  .shared-go {
+    grid-area: 4 / 1;
+    margin-top: 30px;
+  }
+  .shared-label {
+    grid-area: 5 / 1;
+    align-self: end;
+  }
+}

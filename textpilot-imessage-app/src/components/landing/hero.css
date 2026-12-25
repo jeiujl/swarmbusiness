@@ -1,8 +1,7 @@
 /*
  * The phone's box is a slot of known size from the first paint, so nothing
  * moves when the phone hydrates. The companion's slot hangs off the phone's
- * right edge and takes no room, and when it opens the words step left a little
- * and the phone steps left a lot: together they stay centred.
+ * right edge and takes no room.
  */
 .landing-hero-band {
   overflow: clip;
@@ -11,7 +10,7 @@
   --phone-max-h: clamp(40rem, 100svh - 20rem, 44rem);
   --phone-w: calc(var(--phone-max-h) * 432 / 903);
   --tray-tuck: 40px;
-  --tray-w: clamp(300px, 23.6vw, 340px);
+  --tray-w: clamp(300px, 19.7vw, 340px);
   --tray-out: calc(var(--tray-w) - var(--tray-tuck));
   max-width: 75rem;
   margin-inline: auto;
@@ -31,6 +30,7 @@
   justify-items: center;
   margin-top: 24px;
 }
+/* The companion comes after the phone for a keyboard and stands behind it for the eye. */
 .landing-hero-live {
   z-index: 1;
 }
@@ -55,10 +55,13 @@
   margin-top: 16px;
 }
 
-/* Tablets: the phone keeps its place under the headline, with everything else beside it. */
+/*
+ * Tablets: the phone keeps its place under the headline, with everything else
+ * beside it. It ends a little above the strip along the bottom of the window.
+ */
 @media (min-width: 48rem) {
   .landing-hero {
-    --phone-max-h: clamp(38rem, 100svh - 23.5rem, 44rem);
+    --phone-max-h: clamp(38rem, 100svh - 25.75rem, 44rem);
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--phone-w);
     grid-template-rows: auto auto auto auto 1fr;
@@ -138,12 +141,50 @@
   }
 }
 
+/* A small laptop with its toolbars showing. Everything sits a little closer, so all six texts are still in the first window. */
+@media (min-width: 64rem) and (max-height: 43.75rem) {
+  .landing-hero {
+    grid-template-rows: 0 auto auto auto 1fr;
+    padding-block: 12px;
+  }
+  .landing-h1 {
+    font-size: calc(var(--text-hero) * 0.88);
+  }
+  .landing-hero-join {
+    margin-top: 20px;
+  }
+  .landing-hero-hint {
+    margin-top: 23px;
+  }
+  .landing-hero-presets {
+    gap: 5px;
+    margin-top: 18px;
+  }
+}
+
+/*
+ * Room for the companion. It comes out by itself with the first answer, when
+ * someone may be about to press something here, so the words keep their place
+ * in line with the bar and the phone does the moving: it steps over to them.
+ */
 @media (min-width: 80rem) {
   .landing-hero {
-    --spread: calc((min(100vw - 5rem, 85rem) - 70rem) / 2);
+    --words-w: 35.875rem;
+    --between: clamp(36px, 8vw - 80px, 64px);
+    --rest: calc(var(--words-w) + var(--between) + var(--tray-out));
+    --phone-max-h: min(max(100svh - 6rem, 38.75rem), 903px, (100vw - 4rem - var(--rest)) * 903 / 432);
+    /* In a window that is tall for its width the phone is so large that the words have to give way a little after all. */
+    --give: max(0px, (100vw - 75rem) / 2 + 2.5rem + var(--rest) + var(--phone-w) + 1.5rem - 100vw);
+    grid-template-columns: var(--words-w) var(--phone-w);
+    justify-content: space-between;
+    column-gap: 0;
   }
   .landing-hero > * {
     transition: transform 620ms var(--ease-ios);
+  }
+  /* The column is as wide as this row, which ends where the words do and not where the button's padding does. */
+  .landing-hero-join .landing-contact {
+    margin-right: -14px;
   }
   .landing-hero-companion {
     display: none;
@@ -156,10 +197,10 @@
     left: calc(100% - var(--tray-tuck));
     width: var(--tray-w);
   }
-  .landing-hero-band[data-tray="true"] :is(.landing-hero-words, .landing-hero-join, .landing-hero-hint) {
-    transform: translateX(calc(var(--spread) * -1));
+  .landing-hero-band[data-tray="true"] .landing-hero > * {
+    transform: translateX(calc(var(--give) * -1));
   }
-  .landing-hero-band[data-tray="true"] :is(.landing-hero-phone, .landing-hero-presets) {
-    transform: translateX(calc(var(--spread) - var(--tray-out)));
+  .landing-hero-band[data-tray="true"] .landing-hero > .landing-hero-phone {
+    transform: translateX(calc(var(--words-w) + var(--between) + var(--phone-w) - 70rem - var(--give)));
   }
 }

@@ -1,11 +1,10 @@
 import { create } from "zustand";
 import { askModel } from "@/lib/agent/ask";
-import { plan } from "./brain";
+import { plan, ring } from "./brain";
 import { baseFor, FALLBACK_BASE, MINUTE } from "./clock";
 import { SCENARIOS } from "./data";
 import { nextUp, offer, say } from "./kit";
 import { answered, applyAll, correct, CORRECTION, note, simulate, tap } from "./simulate";
-import { fire } from "./skills";
 import type { Effect, Input, Outcome, ScenarioId, SimTime, Step, Tapback, World } from "./types";
 import { applyStep, createWorld, markRead, MAX_TEXT, receive, record } from "./world";
 
@@ -264,7 +263,7 @@ export const useSim = create<SimState>()((set, get) => {
       drift = Math.max(0, world.now + drift - now);
       const heard = record({ ...world, now, turn: world.turn + 1 }, input);
       set({ world: heard });
-      void reply(fire(heard, due.key), 0);
+      void reply(ring(heard, due.key), 0);
       return;
     }
     const minutes = Math.floor(drift / MINUTE);

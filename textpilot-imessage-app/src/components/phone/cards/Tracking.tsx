@@ -1,7 +1,7 @@
 import { fmtRange, fmtTime } from "@/lib/sim/clock";
 import type { TrackingCard } from "@/lib/sim/types";
 import { Pencil } from "./marks";
-import { Fresh } from "./parts";
+import { Fresh, Words } from "./parts";
 import { Route } from "./Route";
 
 export function Tracking({ card: c }: { card: TrackingCard }) {
@@ -11,7 +11,7 @@ export function Tracking({ card: c }: { card: TrackingCard }) {
       <Route />
       <div className="phone-card-body">
         <p className="phone-card-title">
-          <Fresh on={title}>{title}</Fresh>
+          <Words>{title}</Words>
         </p>
         <p className="phone-card-text">{c.item}</p>
         <p className="phone-card-note">
@@ -21,10 +21,12 @@ export function Tracking({ card: c }: { card: TrackingCard }) {
           {c.stops.map((s, i) => (
             <li key={i} data-done={s.done}>
               <i aria-hidden="true" />
-              <Fresh on={s.label}>{s.label}</Fresh>
-              <Fresh on={s.detail} className="phone-stops-when">
-                {s.detail}
-              </Fresh>
+              <span>
+                <Words>{s.label}</Words>
+              </span>
+              <span className="phone-stops-when">
+                <Words right>{s.detail}</Words>
+              </span>
             </li>
           ))}
         </ol>

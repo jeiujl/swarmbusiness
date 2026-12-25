@@ -1,0 +1,315 @@
+/*
+ * The thread away from the phone: filling a small screen, waiting along the
+ * bottom of it, or folded into the corner of a large one.
+ */
+
+/*
+ * Glass over a page rather than over a thread: anything can be under it, so it is
+ * milkier. The blur reaches past the shape it is seen in, because some browsers
+ * let it run clear toward the edges of its own box.
+ */
+.phone-pane {
+  --pane: rgb(251 251 252 / 0.8);
+  --phone-note: rgb(60 60 67 / 0.82);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.05),
+    0 1px 3px rgb(0 0 0 / 0.06),
+    0 6px 26px rgb(0 0 0 / 0.13);
+}
+.phone-pane::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -40px;
+  background: var(--pane);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+}
+.phone-pane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.75);
+  pointer-events: none;
+}
+[data-theme="dark"] .phone-pane {
+  --pane: rgb(38 38 41 / 0.8);
+  --phone-note: rgb(235 235 245 / 0.68);
+  box-shadow: 0 6px 30px rgb(0 0 0 / 0.5);
+}
+[data-theme="dark"] .phone-pane::after {
+  box-shadow:
+    inset 0 0 0 0.6px rgb(255 255 255 / 0.14),
+    inset 0 0.8px 0.4px rgb(255 255 255 / 0.2);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .phone-pane,
+  [data-theme="dark"] .phone-pane {
+    --pane: var(--raised);
+  }
+}
+
+/* ------------------------------------------------------------- full screen */
+
+.phone-full {
+  position: fixed;
+  z-index: 90;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100dvh;
+  outline: none;
+}
+.phone-full[data-open="false"] {
+  pointer-events: none;
+}
+/* Safari's own bars are see-through. Once this is open they should show Messages, not the page. */
+.phone-full[data-rest]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -120px 0;
+  background: var(--ios-bg);
+}
+.phone-full-sheet {
+  position: absolute;
+  inset: 0;
+  background: var(--ios-bg);
+  transform-origin: 0 0;
+}
+/* What stands in for the status bar and the home indicator while it grows out of the phone on the page. */
+.phone-full-sheet::before,
+.phone-full-sheet::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: 100px;
+  background: inherit;
+}
+.phone-full-sheet::after {
+  inset: 100% 0 auto;
+}
+/* On the move the sheet does the cropping, and the field may stand lower than its own screen reaches. */
+.phone-full:not([data-rest]) .phone-app {
+  overflow: visible;
+}
+.phone-full .phone-scroller {
+  overscroll-behavior: contain;
+}
+
+/* --------------------------------------------- along the bottom of a phone */
+
+.phone-strip {
+  position: fixed;
+  z-index: 50;
+  right: 16px;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px) - 8px);
+  left: 16px;
+  max-width: 460px;
+  margin-inline: auto;
+  transition:
+    transform 420ms var(--ease-ios),
+    opacity 220ms ease,
+    visibility 0s;
+}
+.phone-strip[data-gone="true"] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(calc(100% + 24px));
+  transition-delay: 0s, 0s, 300ms;
+}
+/* The composer of the open thread is standing in the same place. */
+.phone-strip[data-under] {
+  transform: none;
+}
+.phone-strip > button {
+  display: flex;
+  gap: 11px;
+  width: 100%;
+  color: var(--ios-label);
+  text-align: start;
+  border-radius: 22px;
+  -webkit-tap-highlight-color: transparent;
+}
+.phone-strip > button:active {
+  transform: scale(0.985);
+}
+.phone-strip > button {
+  transition: transform 380ms var(--ease-spring);
+}
+.phone-strip-face {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  box-shadow: 0 6px 26px rgb(0 0 0 / 0.16);
+}
+.phone-strip-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 44px;
+  padding: 0 15.8px 0 16px;
+  border-radius: 22px;
+}
+.phone-strip-field > svg {
+  margin-left: 12px;
+  color: var(--phone-note);
+}
+.phone-strip-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0 -9.8px 0 8px;
+  border-radius: 50%;
+  background: var(--ios-blue);
+  color: #ffffff;
+}
+
+/* ------------------------------------------------------- what was said last */
+
+.phone-said {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+.phone-said > .phone-fresh-now,
+.phone-said > .phone-fresh-was {
+  display: block;
+  width: auto;
+  max-width: none;
+}
+.phone-said-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-said-line[data-hint] {
+  color: var(--phone-note);
+}
+.phone-said-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+}
+.phone-said-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8e8e93;
+  opacity: 0.4;
+  animation: phone-dot 1300ms infinite;
+}
+.phone-said-dots i:nth-child(2) {
+  animation-delay: 210ms;
+}
+.phone-said-dots i:nth-child(3) {
+  animation-delay: 420ms;
+}
+
+/* -------------------------------------------------- in the corner of a desk */
+
+.phone-corner {
+  position: fixed;
+  z-index: 50;
+  right: 24px;
+  bottom: 24px;
+}
+.phone-pill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  /* The mark, the line, and the space around them. */
+  width: calc(8px + 36px + 10px + min(var(--said, 0px), 280px) + 20px);
+  height: 52px;
+  padding: 0 20px 0 8px;
+  border-radius: 26px;
+  color: var(--ios-label);
+  text-align: start;
+  transition:
+    transform 460ms var(--ease-spring),
+    opacity 200ms ease,
+    width 460ms var(--ease-ios),
+    visibility 0s;
+}
+.phone-pill .phone-said {
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.014em;
+}
+.phone-pill[data-on="false"] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(14px) scale(0.9);
+  transition:
+    transform 260ms var(--ease-ios),
+    opacity 180ms ease,
+    visibility 0s 260ms;
+}
+.phone-pill[aria-expanded="true"] {
+  transform: none;
+}
+.phone-pill:hover {
+  transform: translateY(-2px);
+}
+.phone-pill:active {
+  transform: scale(0.97);
+}
+
+.phone-panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  height: min(560px, 100dvh - 100px);
+}
+/* The shadow is outside the shape that opens, so it comes up on its own. */
+.phone-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.14),
+    0 2px 8px rgb(0 0 0 / 0.08),
+    0 24px 70px rgb(0 0 0 / 0.26);
+  transition: opacity 260ms 120ms ease;
+}
+.phone-panel[data-open="false"]::before {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+@starting-style {
+  .phone-panel::before {
+    opacity: 0;
+  }
+}
+.phone-panel-sheet {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: 28px;
+  background: var(--ios-bg);
+}
+[data-theme="dark"] .phone-panel::before {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.16),
+    0 24px 70px rgb(0 0 0 / 0.7);
+}

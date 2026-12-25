@@ -34,7 +34,7 @@ test.describe("typing anything", () => {
 
   test("a list, a preference, and what it knows about you", async ({ talk, companion }) => {
     await talk.say("add eggs, milk and bread to my list");
-    await companion.has("tasks", "t-eggs", /eggs, milk and bread/i);
+    await companion.has("tasks", "t-eggs-milk-and-bread", /eggs, milk and bread/i);
     await talk.say("i love oat milk");
     await companion.has("memory", "fact-love-oat-milk", "Loves oat milk");
     await talk.say("what do you know about me");
@@ -90,7 +90,7 @@ test.describe("typing anything", () => {
     const typed = '<img src=x onerror="document.title=1"> & <b>hi</b>';
     await talk.say(typed);
     await expect(talk.mine.last()).toContainText("<b>hi</b>");
-    await expect(talk.log.locator("b, img[src=x]")).toHaveCount(0);
+    await expect(talk.log.locator("img[src=x]").or(talk.log.locator("b", { hasText: /^hi$/ }))).toHaveCount(0);
     expect(await page.title()).not.toBe("1");
   });
 

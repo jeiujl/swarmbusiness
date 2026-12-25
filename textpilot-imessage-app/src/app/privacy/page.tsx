@@ -30,8 +30,8 @@ const KEPT = [
 export default function Privacy() {
   return (
     <>
-      <Nav />
-      <main id="thread" tabIndex={-1} className={cn(WRAP, "landing-privacy outline-none")}>
+      <Nav skip={{ href: "#text", label: "Skip to the text" }} />
+      <main id="text" tabIndex={-1} className={cn(WRAP, "landing-privacy outline-none")}>
         <h1 className="font-display text-title">What we keep, and where.</h1>
         <p className="text-lede text-ink-2">Your thread stays in your browser. Your email is only kept if you join the waitlist. Nobody is tracking you.</p>
         <p className="landing-draft">
@@ -59,8 +59,8 @@ export default function Privacy() {
 
         <h2>Sharing</h2>
         <p>
-          Pictures and videos are made on your device. A link carries the conversation inside the link itself, so we don’t keep a copy, and anyone who has the
-          link can read it. Your invite code is random and says nothing about you.
+          Pictures and videos are made on your device. A link carries the conversation inside the link itself, so anyone who has the link can read it. Opening
+          one sends it to our server, which draws the page and doesn’t save it. Your invite code is random and says nothing about you.
         </p>
 
         <h2>In your browser</h2>

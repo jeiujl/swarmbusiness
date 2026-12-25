@@ -20,9 +20,20 @@ type HeaderProps = {
 /** Three pieces of glass and a face, with nothing behind them but the thread. */
 export function Header({ surface, contact, video, onBack, onContact, onVideo }: HeaderProps) {
   const busy = useSim((s) => s.busy);
+  // On the drawn phone it leads nowhere, so only people who can see it give are offered it.
+  const idle = surface === "phone";
   return (
     <header className="phone-header">
-      <button type="button" className="phone-round glass" data-at="start" aria-label={surface === "dock" ? "Close" : "Back"} onClick={onBack}>
+      <button
+        type="button"
+        className="phone-round glass"
+        data-at="start"
+        aria-label={surface === "dock" ? "Close" : "Back"}
+        aria-hidden={idle || undefined}
+        tabIndex={idle ? -1 : undefined}
+        onPointerDown={idle ? (e) => e.preventDefault() : undefined}
+        onClick={onBack}
+      >
         {surface === "dock" ? <Close /> : <Back style={{ marginLeft: -2.5 }} />}
       </button>
       <button ref={contact} type="button" className="phone-contact" aria-label={`${SITE.name}, contact details`} aria-haspopup="dialog" onClick={onContact}>

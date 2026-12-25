@@ -8,6 +8,7 @@ export type Rule =
   | "text-over-text"
   | "text-hidden"
   | "covered"
+  | "slides-over"
   | "overlap"
   | "small-target"
   | "hidden-focus"
@@ -32,9 +33,15 @@ export async function audit(page: Page, allow: readonly Allowed[] = []): Promise
 /** One line per flaw, so a failing test says what to fix. */
 export const readable = (flaws: Flaw[]) => flaws.map((f) => `${f.rule}: ${f.where}: ${f.detail}`);
 
-/** Resolves once nothing has moved, appeared or gone for a few frames. */
-export async function still(page: Page) {
-  await page.evaluate(async () => {
+/**
+ * How long the companion stays with one new row before it moves on to the next.
+ * Right after a conversation, nothing moving for a moment doesn't mean it's done.
+ */
+export const BETWEEN_ROWS = 1_300;
+
+/** Resolves once nothing has moved, appeared or gone for this many milliseconds. */
+export async function still(page: Page, calm = 200) {
+  await page.evaluate(async (calm) => {
     await document.fonts.ready;
     const frame = () => new Promise(requestAnimationFrame);
     const picture = () => {
@@ -45,15 +52,18 @@ export async function still(page: Page) {
       }
       return sum;
     };
+    /** Something fading or growing in, rather than something that never ends or that follows the scrolling. */
+    const changing = () =>
+      document.getAnimations().some((a) => a.playState === "running" && a.timeline === document.timeline && a.effect?.getComputedTiming().endTime !== Infinity);
     const from = performance.now();
     let last = picture();
-    for (let calm = 0; calm < 12 && performance.now() - from < 4000; ) {
+    for (let since = from; performance.now() - since < calm && performance.now() - from < 4000 + calm; ) {
       await frame();
       const next = picture();
-      calm = next === last ? calm + 1 : 0;
+      if (next !== last || changing()) since = performance.now();
       last = next;
     }
-  });
+  }, calm);
 }
 
 /*
@@ -82,7 +92,8 @@ function inspect({ allow }: { allow: { rule: Rule; within: string }[] }): Flaw[]
   };
 
   function name(el: Element): string {
-    const words = (el.getAttribute("aria-label") ?? el.getAttribute("alt") ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
+    const label = el.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
+    const words = (label ?? el.getAttribute("aria-label") ?? el.getAttribute("alt") ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
     const hook = ["data-testid", "data-preset", "data-card", "data-item", "id"].find((a) => el.hasAttribute(a));
     const self = `${el.tagName.toLowerCase()}${hook ? `[${hook}=${el.getAttribute(hook)}]` : ""}${words ? ` “${words.slice(0, 48)}${words.length > 48 ? "…" : ""}”` : ""}`;
     const home = el.parentElement?.closest("[data-testid], [role=dialog], section[id], header, footer");
@@ -210,6 +221,8 @@ function inspect({ allow }: { allow: { rule: Rule; within: string }[] }): Flaw[]
     const suspects = cuts.filter((c) => (c.x && past(run.box, c.box, "x") > 1) || (c.y && past(run.box, c.box, "y") > 1));
     if (suspects.length && !shortened(run.el)) {
       const letters = ink(run);
+      // Out of the box altogether, like the figure a dial has rolled past, is hidden rather than cut.
+      if (suspects.some((c) => apart(letters, c.box))) continue;
       for (const c of suspects) {
         const x = c.x ? past(letters, c.box, "x") : 0;
         const y = c.y ? past(letters, c.box, "y") : 0;
@@ -269,9 +282,9 @@ function inspect({ allow }: { allow: { rule: Rule; within: string }[] }): Flaw[]
 
   const places = [root, ...document.querySelectorAll("*")].filter((el) => el.scrollTop || el.scrollLeft).map((el) => [el, el.scrollLeft, el.scrollTop] as const);
   const touched = new Set<Element>();
-  const reveal = (el: Element) => {
+  const reveal = (el: Element, block: ScrollLogicalPosition = "center") => {
     for (const a of ancestors(el)) if (a.scrollHeight > a.clientHeight || a.scrollWidth > a.clientWidth) touched.add(a);
-    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    el.scrollIntoView({ block, inline: "center", behavior: "instant" });
     return el.getBoundingClientRect();
   };
 
@@ -306,33 +319,73 @@ function inspect({ allow }: { allow: { rule: Rule; within: string }[] }): Flaw[]
     }
   }
 
+  /** What a tap on it hits instead, at five spots spread over it. */
+  const missed = (el: Element, r: DOMRect) => {
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const spots = [[cx, cy], [cx - r.width / 4, cy], [cx + r.width / 4, cy], [cx, cy - r.height / 4], [cx, cy + r.height / 4]];
+    return spots.map(([x, y]) => at(el, x, y)).filter((hit) => hit !== el);
+  };
+
   const skipLink = document.querySelector('body a[href^="#"]');
   for (const el of controls) {
-    const r = reveal(el);
+    let r = reveal(el);
     const seen = !apart(r, screen);
     if (!seen) {
       if (el !== skipLink && el.tabIndex >= 0) report("hidden-focus", el, "can be reached with the Tab key but is off the screen");
       continue;
     }
     if (r.width < 1 || r.height < 1) continue;
+    const others = missed(el, r);
+    if (others.length >= 3) {
+      // Something that floats over a list is only in the way if no amount of scrolling gets the control out from behind it.
+      const free = (["start", "end"] as const).some((block) => missed(el, (r = reveal(el, block))).length < 3);
+      if (!free) {
+        report("covered", el, `a tap lands on ${others[0] ? name(others[0]) : "nothing"}`);
+        continue;
+      }
+    }
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
-    const spots = [[cx, cy], [cx - r.width / 4, cy], [cx + r.width / 4, cy], [cx, cy - r.height / 4], [cx, cy + r.height / 4]];
-    const others = spots.map(([x, y]) => at(el, x, y)).filter((hit) => hit !== el);
-    if (others.length >= 3) {
-      report("covered", el, `a tap lands on ${others[0] ? name(others[0]) : "nothing"}`);
-      continue;
-    }
     if ((r.width < minTarget - 1 || r.height < minTarget - 1) && !inSentence(el)) {
+      // Whole pixels would lose up to one on either side.
+      const step = 0.5;
       const reach = (dx: number, dy: number) => {
         let n = 0;
-        while (n < minTarget && at(el, cx + dx * (n + 1), cy + dy * (n + 1)) === el) n++;
+        while (n < minTarget && at(el, cx + dx * (n + step), cy + dy * (n + step)) === el) n += step;
         return n;
       };
-      const w = Math.max(r.width, reach(-1, 0) + reach(1, 0) + 1);
-      const h = Math.max(r.height, reach(0, -1) + reach(0, 1) + 1);
+      const w = Math.max(r.width, reach(-1, 0) + reach(1, 0) + step);
+      const h = Math.max(r.height, reach(0, -1) + reach(0, 1) + step);
       if (w < minTarget - 1 || h < minTarget - 1) report("small-target", el, `${px(w)} by ${px(h)}, needs ${minTarget}px each way`);
     }
+  }
+
+  /* Something pinned that slides over what comes after it, which no single screenful would show */
+
+  for (const pin of scope.querySelectorAll("*")) {
+    if (css(pin).position !== "sticky" || !shown(pin)) continue;
+    const view = scroller(pin);
+    const size = pin.getBoundingClientRect();
+    // A bar or a heading along the top is there for things to pass under.
+    if (size.width > view.clientWidth * 0.8 && size.height < view.clientHeight * 0.25) continue;
+    if (view !== root) touched.add(view);
+    const within = (el: Element | Range): Box => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return { left, right, top: top + view.scrollTop, bottom: bottom + view.scrollTop };
+    };
+    view.scrollTo({ top: 0, behavior: "instant" });
+    const first = within(pin);
+    view.scrollTo({ top: view.scrollHeight, behavior: "instant" });
+    const last = within(pin);
+    const way: Box = { left: first.left + 1, right: first.right - 1, top: Math.min(first.top, last.top) + 1, bottom: Math.max(first.bottom, last.bottom) - 1 };
+    const under = runs.find(({ el, node }) => {
+      if (pin.contains(el) || scroller(el) !== view || layer(el) !== (pin.parentElement ? layer(pin.parentElement) : root)) return false;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return !apart(within(range), way);
+    });
+    if (under) report("slides-over", pin, `passes over ${name(under.el)} on the way down`);
   }
 
   /* Text on top of other text with nothing solid in between, and text with something solid on top of it */

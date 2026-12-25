@@ -1,6 +1,5 @@
 .landing-foot {
-  /* Small screens keep a composer at the bottom of the window. Nothing should end up behind it. */
-  padding-block: 40px calc(104px + env(safe-area-inset-bottom));
+  padding-block: 40px calc(44px + env(safe-area-inset-bottom));
   color: var(--ink-2);
 }
 .landing-foot-top {
@@ -24,7 +23,7 @@
   display: grid;
   grid-template-columns: auto auto;
   justify-content: start;
-  gap: 0 40px;
+  gap: 0 clamp(20px, 10vw, 40px);
 }
 .landing-foot nav a {
   display: inline-flex;
@@ -49,6 +48,7 @@
   font-size: 0.8125rem;
   line-height: 1.5;
   letter-spacing: -0.006em;
+  text-wrap: pretty;
 }
 @media (min-width: 64rem) {
   .landing-foot {
@@ -67,9 +67,7 @@
     gap: 26px;
   }
   .landing-foot-small {
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-    gap: 40px;
-    margin-top: 20px;
+    gap: 2px;
+    margin-top: 18px;
   }
 }

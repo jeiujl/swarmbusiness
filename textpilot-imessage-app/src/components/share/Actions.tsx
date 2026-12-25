@@ -1,10 +1,10 @@
 "use client";
 
 import { CopySimple, DownloadSimple, Export, FilmStrip, ImageSquare, LinkSimple, type Icon } from "@phosphor-icons/react";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { FORMATS, type Format } from "@/lib/share/layout";
 import { canCopyImage } from "@/lib/share/send";
-import { canShareClip, canShareImage, clip, copyLink, copyStill, sendLink, sendsLinks, still, stop, take, useByHand, useStudio, type Offer } from "./studio";
+import { canShareClip, canShareImage, clip, copyLink, copyStill, onTheLink, sendLink, sendsLinks, still, stop, take, useByHand, useStudio, type Offer } from "./studio";
 
 type Action = "clip" | "still" | "copy" | "link";
 type Look = { label: string; Icon: Icon; run: () => Promise<void> };
@@ -35,19 +35,29 @@ function abilities() {
 }
 
 /** What they'd be getting, for when there's nothing to report. */
-function details(format: Format, length: number): string {
+function Details() {
+  const format = useStudio((s) => s.now!.format);
+  const length = useStudio((s) => s.now!.scene.length);
+  const linkless = useStudio((s) => s.link?.ok === false);
+  const same = useStudio(onTheLink);
   const { w, h } = FORMATS[format];
-  if (format === "link") return "What people see when you paste your link somewhere.";
-  return `${Math.round(length)} seconds, ${w} by ${h}. ${format === "story" ? "Fills the screen in stories and statuses." : "Sits well in a feed or a group chat."}`;
+  const size = `${w} by ${h}`;
+  if (format !== "link") return `${Math.round(length)} seconds, ${size}. ${format === "story" ? "Fills the screen in stories and statuses." : "Sits well in a feed or a group chat."}`;
+  if (linkless) return `${size}, the shape of a link preview.`;
+  return same ? "What people see when you paste your link somewhere." : `${size}. The link itself comes with its own picture, of everything it plays.`;
 }
 
 function Status() {
   const note = useStudio((s) => s.note);
-  const now = useStudio((s) => s.now);
+  const ready = useStudio((s) => !!s.now);
   const url = useByHand((s) => s.url);
   return (
     <div className="share-status">
-      {!note && now && <p className="text-ink-2">{details(now.format, now.scene.length)}</p>}
+      {!note && ready && (
+        <p className="text-ink-2">
+          <Details />
+        </p>
+      )}
       <p role="status" className={note?.problem ? "text-ink" : "text-ink-2"}>
         {note?.text}
       </p>
@@ -61,6 +71,20 @@ function Status() {
   );
 }
 
+/** Asking for a clip swaps that button for one that stops it. The focus goes along, and back when it's over. */
+function useHandover(busy: boolean) {
+  const start = useRef<HTMLButtonElement>(null);
+  const halt = useRef<HTMLButtonElement>(null);
+  const was = useRef(busy);
+  useEffect(() => {
+    if (was.current === busy) return;
+    was.current = busy;
+    if (busy) halt.current?.focus({ preventScroll: true });
+    else if (document.activeElement === document.body) start.current?.focus({ preventScroll: true });
+  }, [busy]);
+  return { start, halt };
+}
+
 export function Actions() {
   const format = useStudio((s) => s.now?.format ?? "story");
   const making = useStudio((s) => s.making);
@@ -71,11 +95,12 @@ export function Actions() {
   const look = (action: Action) => (action === "link" ? can.link(format) : can[action]);
   const main = look(first)!;
   const percent = Math.floor((making ?? 0) * 100);
+  const { start, halt } = useHandover(making !== null);
 
   return (
     <section aria-label="Share it" className="share-actions">
       {making === null ? (
-        <button type="button" className="share-main" onClick={() => void main.run()} disabled={!ready} data-testid={`share-${first}`}>
+        <button ref={first === "clip" ? start : undefined} type="button" className="share-main" onClick={() => void main.run()} disabled={!ready} data-testid={`share-${first}`}>
           <main.Icon size={20} weight="bold" aria-hidden="true" />
           {first === "clip" && finished && can.clips ? "Share it now" : main.label}
         </button>
@@ -85,7 +110,7 @@ export function Actions() {
           <span role="progressbar" aria-label="Making the clip" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="relative">
             Making the clip, <span className="tabular-nums">{percent}%</span>
           </span>
-          <button type="button" onClick={stop}>
+          <button ref={halt} type="button" onClick={stop}>
             Stop
           </button>
         </div>
@@ -95,7 +120,15 @@ export function Actions() {
           const tile = look(action);
           return (
             tile && (
-              <button key={action} type="button" className="share-tile" onClick={() => void tile.run()} disabled={!ready || (action === "clip" && making !== null)} data-testid={`share-${action}`}>
+              <button
+                key={action}
+                ref={action === "clip" ? start : undefined}
+                type="button"
+                className="share-tile"
+                onClick={() => void tile.run()}
+                disabled={!ready || (action === "clip" && making !== null)}
+                data-testid={`share-${action}`}
+              >
                 <tile.Icon size={20} aria-hidden="true" />
                 {tile.label}
               </button>

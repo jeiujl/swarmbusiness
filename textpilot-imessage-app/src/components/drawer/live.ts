@@ -1,17 +1,21 @@
 import { companion, useCompanion, type Landing, type Part } from "./companion";
 import { Flow } from "./flow";
-import { arrival, mark, type Arrival } from "./ink";
+import { arrival, mark, underline } from "./ink";
 import { isCalm } from "./springs";
 
 /*
  * Shows each thing as it lands. If the row is on screen it's marked there and
  * then. If it isn't and nobody is using the panel, the panel goes to it. If
  * somebody is, it says so at the edge and leaves them be.
+ *
+ * What a reply leans on is pointed out the same way, only it's never worth a
+ * note at the edge.
  */
 
 export type EdgeNote = {
   id: string;
   title: string;
+  section: Landing["section"];
   /** How many others are waiting too. */
   more: number;
   /** Which way to go for it. Something that was taken out is nowhere to go to. */
@@ -57,7 +61,8 @@ export function startLive({ frame, scroller, page, tell, holder }: {
   let nextAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let trip: { frame: number } | null = null;
-  const held = new Map<string, Arrival>();
+  /** Rows that are out of sight, and what brings each of them in. */
+  const held = new Map<string, () => void>();
   /** Already mentioned at the edge. The panel doesn't go to these by itself. */
   const mentioned = new Set<string>();
   /** The last thing that was taken out while nobody was looking at it. */
@@ -68,20 +73,23 @@ export function startLive({ frame, scroller, page, tell, holder }: {
   const rowOf = (id: string) => page.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"]`);
   const ruleOf = (key: string) => page.querySelector<HTMLElement>(`[data-rule="${CSS.escape(key)}"]`);
   const headHeight = () => page.querySelector<HTMLElement>(".drawer-head")!.offsetHeight;
-  /** The part of the panel that's on screen, below the heading. */
-  function band() {
+  const float = frame.querySelector<HTMLElement>(".drawer-float")!;
+  const isNoteUp = () => float.dataset.on === "true";
+  /** The part of the panel that's on screen, below the heading. A note covers the last of it. */
+  function band(isNoted: boolean) {
     const { top, bottom } = scroller.getBoundingClientRect();
     const reach = holder?.reach() ?? Math.min(bottom, innerHeight) - top;
-    return { from: headHeight() - 6, to: Math.min(reach, scroller.clientHeight) - 14 };
+    const under = isNoted ? float.parentElement!.offsetHeight - float.offsetTop + 8 : 14;
+    return { from: headHeight() - 6, to: Math.min(reach, scroller.clientHeight) - under };
   }
   function spot(row: HTMLElement) {
     const place = flow.placeOf(row);
     return place && { top: place.top - scroller.scrollTop, bottom: place.top + place.height - scroller.scrollTop };
   }
-  function isSeen(row: HTMLElement | null): row is HTMLElement {
+  function isSeen(row: HTMLElement | null, isNoted = isNoteUp()): row is HTMLElement {
     const at = row && spot(row);
     if (!at) return false;
-    const { from, to } = band();
+    const { from, to } = band(isNoted);
     return at.top >= from - 2 && Math.min(at.bottom, at.top + 48) <= to;
   }
 
@@ -126,7 +134,8 @@ export function startLive({ frame, scroller, page, tell, holder }: {
 
   /** The least scrolling that brings a row into view, along with whatever landed after it if there's room for both. */
   function wayTo(rows: HTMLElement[]): number {
-    const { from, to } = band();
+    // Clear of where a note would go, since there may be one by the time it gets there.
+    const { from, to } = band(true);
     const places = rows.map((r) => flow.placeOf(r)!);
     let { top } = places[0];
     let bottom = top + places[0].height;
@@ -136,15 +145,17 @@ export function startLive({ frame, scroller, page, tell, holder }: {
     }
     const now = scroller.scrollTop;
     const margin = 12;
-    if (top - margin < now + from) return top - from - margin;
-    if (bottom + margin > now + to) return Math.min(bottom + margin - to, top - from - margin);
+    // The title is either all there or gone.
+    const tidy = (y: number) => (y < page.querySelector<HTMLElement>(".drawer-top")!.offsetHeight && places[0].top + places[0].height + margin <= to ? 0 : y);
+    if (top - margin < now + from) return tidy(top - from - margin);
+    if (bottom + margin > now + to) return tidy(Math.min(bottom + margin - to, top - from - margin));
     return now;
   }
 
   /* ------------------------------------------------------------ showing */
 
   function release(id: string) {
-    held.get(id)?.play();
+    held.get(id)?.();
     held.delete(id);
   }
 
@@ -157,6 +168,15 @@ export function startLive({ frame, scroller, page, tell, holder }: {
     nextAt = performance.now() + BEAT;
   }
 
+  const isIdle = (now: number) => now - usedAt > IDLE && companion().open === null;
+
+  /** Takes the panel to the first of these, and to the rest if they fit. */
+  function goAndSee(ids: string[]) {
+    mentioned.add(ids[0]);
+    holder?.makeRoom();
+    travel(ids.map((id) => rowOf(id)!), step);
+  }
+
   function again(ms: number) {
     clearTimeout(timer);
     timer = setTimeout(step, Math.max(0, ms));
@@ -165,42 +185,56 @@ export function startLive({ frame, scroller, page, tell, holder }: {
   function step() {
     clearTimeout(timer);
     if (!active || trip) return;
-    const { landed: all, open } = companion();
+    const now = performance.now();
+    const { landed: all, leaned } = companion();
+
+    const due = leaned.map(rowOf).find((row) => isSeen(row));
+    if (due) {
+      if (now < nextAt) return again(nextAt - now);
+      underline(due);
+      companion().pointed(due.dataset.itemId!);
+      nextAt = now + BEAT;
+      return again(BEAT);
+    }
+
     for (const l of all) {
       if (l.kind !== "gone" || rowOf(l.id)) continue;
-      parting = { id: l.id, title: l.title, more: 0, way: "gone" };
+      parting = { id: l.id, title: l.title, section: l.section, more: 0, way: "gone" };
       companion().seen(l.id);
     }
     // React can be a moment behind the store. What isn't on the page yet has its turn when it is.
     const landed = all.filter((l) => l.kind !== "gone" && rowOf(l.id));
-    if (!landed.length) return tell(parting);
-
-    const now = performance.now();
+    if (!landed.length) {
+      tell(parting);
+      const why = leaned.filter((id) => !mentioned.has(id) && rowOf(id));
+      if (why.length && isIdle(now)) goAndSee(why);
+      return;
+    }
     if (now < nextAt) return again(nextAt - now);
 
+    const idle = isIdle(now);
+    // What's out of sight and won't be gone to gets a note, which will be in front of something itself.
+    const isNoted = isNoteUp() || landed.some((l) => (mentioned.has(l.id) || !idle) && !isSeen(rowOf(l.id), false));
     for (const l of landed) {
-      const rows = [rowOf(l.id), l.section === "nudges" ? ruleOf(l.key) : null].filter(isSeen);
+      const rows = [rowOf(l.id), l.section === "nudges" ? ruleOf(l.key) : null].filter((row) => isSeen(row, isNoted));
       if (!rows.length) continue;
       show(l, rows);
       return again(BEAT);
     }
 
-    const away = landed.filter((l) => !mentioned.has(l.id));
-    if (away.length && now - usedAt > IDLE && open === null) {
+    const away = landed.map((l) => l.id).filter((id) => !mentioned.has(id));
+    if (away.length && idle) {
       const stay = nextAt - BEAT + DWELL - now;
       if (nextAt > 0 && stay > 0) return again(stay);
-      const rows = away.map((l) => rowOf(l.id)!);
-      mentioned.add(away[0].id);
-      holder?.makeRoom();
-      return travel(rows, step);
+      return goAndSee(away);
     }
     for (const l of landed) {
       mentioned.add(l.id);
       release(l.id);
     }
-    const last = landed.at(-1)!;
+    const last = landed.findLast((l) => !isSeen(rowOf(l.id), false)) ?? landed.at(-1)!;
     parting = null;
-    tell({ id: last.id, title: last.title, more: landed.length - 1, way: spot(rowOf(last.id)!)!.top < 0 ? "up" : "down" });
+    tell({ id: last.id, title: last.title, section: last.section, more: landed.length - 1, way: spot(rowOf(last.id)!)!.top < 0 ? "up" : "down" });
   }
 
   /* ----------------------------------------------------------- noticing */
@@ -212,19 +246,23 @@ export function startLive({ frame, scroller, page, tell, holder }: {
       epoch = is;
       return swapped || !active || document.hidden;
     },
-    settled(arrived, left) {
+    settled(arrived, left, delay) {
       if (!active) return;
       for (const id of left) if (companion().landed.some((l) => l.id === id)) companion().seen(id);
+      for (const id of [...held.keys()]) if (!rowOf(id)) release(id);
       for (const el of arrived) {
-        const coming = arrival(el);
+        const { section } = el.closest("section")!.dataset;
+        const comeIn = arrival(el, delay, page.querySelectorAll(`[data-of="${section}"]`));
         const id = el.dataset.itemId;
         // Still out of sight. It comes in when somebody can see it.
-        if (id && !isSeen(el) && companion().landed.some((l) => l.id === id)) held.set(id, coming);
-        else coming.play();
+        if (id && !isSeen(el) && companion().landed.some((l) => l.id === id)) held.set(id, comeIn);
+        else comeIn();
       }
       step();
     },
   });
+
+  const isWaiting = () => companion().landed.length + companion().leaned.length > 0;
 
   const used = () => {
     usedAt = performance.now();
@@ -239,7 +277,7 @@ export function startLive({ frame, scroller, page, tell, holder }: {
   const scrolled = () => {
     flow.scrolled(scroller.scrollTop);
     frame.toggleAttribute("data-scrolled", scroller.scrollTop >= page.querySelector<HTMLElement>("section")!.offsetTop - 1);
-    if (active && !trip && companion().landed.length) again(80);
+    if (active && !trip && isWaiting()) again(80);
   };
 
   const uses = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"] as const;
@@ -250,7 +288,7 @@ export function startLive({ frame, scroller, page, tell, holder }: {
   const unsubscribe = useCompanion.subscribe((s, p) => {
     if (!active) return;
     // Rows that only changed don't move anything, so the page has nothing to report.
-    if (s.landed !== p.landed && s.landed.length) again(0);
+    if ((s.landed !== p.landed || s.leaned !== p.leaned) && isWaiting()) again(0);
     if (s.open !== null && s.open !== p.open) requestAnimationFrame(() => fit(s.open!));
   });
 
@@ -258,7 +296,7 @@ export function startLive({ frame, scroller, page, tell, holder }: {
   function fit(id: string) {
     const row = page.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
     const at = row && spot(row);
-    if (!at || at.bottom <= band().to) return;
+    if (!at || at.bottom <= band(isNoteUp()).to) return;
     holder?.makeRoom();
     travel([row], () => again(0));
   }
@@ -276,12 +314,13 @@ export function startLive({ frame, scroller, page, tell, holder }: {
       if (!on) return;
       usedAt = -Infinity;
       nextAt = performance.now() + wait;
-      const rows = companion().landed.map((l) => rowOf(l.id)).filter((r) => r !== null);
-      if (!rows.length) return;
+      if (!isWaiting()) return;
       // Open at what's new. Whatever doesn't fit is mentioned, not scrolled to: they've only just got here.
-      scroller.scrollTop = wayTo(rows);
+      const { landed, leaned } = companion();
+      const rows = landed.map((l) => rowOf(l.id)).filter((r) => r !== null);
+      if (rows.length) scroller.scrollTop = wayTo(rows);
       flow.scrolled(scroller.scrollTop);
-      for (const l of companion().landed) mentioned.add(l.id);
+      for (const id of [...landed.map((l) => l.id), ...leaned]) mentioned.add(id);
       again(wait);
     },
     goTo(id, { open = false } = {}) {
@@ -303,7 +342,8 @@ export function startLive({ frame, scroller, page, tell, holder }: {
     },
     goToSection(name) {
       const section = page.querySelector<HTMLElement>(`[data-section="${CSS.escape(name)}"]`);
-      if (!section || name === "memory") return;
+      if (!section) return;
+      halt();
       scroller.scrollTop = section.offsetTop;
       flow.scrolled(scroller.scrollTop);
     },

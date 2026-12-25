@@ -14,6 +14,20 @@ const messageAt = (target: EventTarget | null) =>
     ? (target.closest<HTMLElement>("[data-shape]")?.closest<HTMLElement>("[data-message-id]") ?? null)
     : null;
 
+/** Letting go of a message that has lifted off isn't a tap on whatever is under the finger by then. */
+function ignoreLettingGo() {
+  const stop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  const done = () => {
+    window.removeEventListener("click", stop, true);
+    window.removeEventListener("pointerdown", done, true);
+  };
+  window.addEventListener("click", stop, true);
+  window.addEventListener("pointerdown", done, true);
+}
+
 /**
  * Hold a message to react to it, or drag the thread left to see when each one
  * was sent. The browser keeps vertical scrolling to itself.
@@ -46,6 +60,7 @@ export function listenForGestures(scroller: HTMLElement, stage: Stage, onHold: (
     timer = window.setTimeout(() => {
       letGo();
       at = null;
+      ignoreLettingGo();
       navigator.vibrate?.(8);
       onHold(row.dataset.messageId!);
     }, HOLD);

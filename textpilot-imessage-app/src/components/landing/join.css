@@ -54,7 +54,8 @@
 }
 @media (max-width: 22.5rem) {
   .landing-field input[type="email"] {
-    padding-left: 15px;
+    padding-inline: 14px 2px;
+    font-size: 1rem;
   }
   .landing-field-button {
     padding-inline: 14px;

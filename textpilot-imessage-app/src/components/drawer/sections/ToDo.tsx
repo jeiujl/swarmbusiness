@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { sim, useSim } from "@/lib/sim/store";
 import type { Task } from "@/lib/sim/types";
+import { tick } from "../ink";
 import { Said, ShowInThread } from "../Origin";
 import { Note, Row, Title } from "../Row";
 import { Try } from "../Try";
@@ -23,7 +24,7 @@ export function ToDo() {
 
   if (!tasks.length) return <Try text="Add milk to my list">Nothing to do. Add something the way you’d text a friend.</Try>;
   return (
-    <ul className="drawer-list">
+    <ul>
       {orderTasks(tasks, resting).map((task) => (
         <TaskRow
           key={task.id}
@@ -41,6 +42,14 @@ export function ToDo() {
 function TaskRow({ task, onToggle }: { task: Task; onToggle: () => void }) {
   const title = useId();
   const due = useSim((s) => (task.due === undefined ? "" : sayDue(task.due, s.world.now)));
+  const box = useRef<SVGSVGElement>(null);
+  const was = useRef(task.done);
+
+  useLayoutEffect(() => {
+    if (task.done && !was.current) tick(box.current!);
+    was.current = task.done;
+  }, [task.done]);
+
   return (
     <Row
       item={task}
@@ -49,7 +58,7 @@ function TaskRow({ task, onToggle }: { task: Task; onToggle: () => void }) {
         <span className="drawer-lead">
           <span className="drawer-check">
             <input type="checkbox" checked={task.done} onChange={onToggle} aria-labelledby={title} />
-            <svg viewBox="0 0 20 20" aria-hidden="true">
+            <svg ref={box} viewBox="0 0 20 20" aria-hidden="true">
               <circle cx="10" cy="10" r="9.25" />
               <path d="M6 10.4 8.9 13.3 14.2 7.2" />
             </svg>

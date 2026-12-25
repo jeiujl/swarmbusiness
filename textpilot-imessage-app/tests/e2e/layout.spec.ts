@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
-import { audit, readable, type Allowed } from "../support/audit";
+import { audit, BETWEEN_ROWS, readable, still, type Allowed } from "../support/audit";
 import { DINNER_LINK } from "../support/shared";
+import { Studio } from "../support/studio";
 import { expect, test, UNUSED } from "../support/test";
 
 /*
@@ -28,11 +29,17 @@ for (const [screen, sizes] of Object.entries(SCREENS)) {
       await talk.open();
       await clean(page, "on arrival");
 
+      // It only loads once it's near.
+      await new Studio(page).open("a sample");
+      await clean(page, "with something to share");
+
       await talk.play("dinner");
       await talk.tap("Book it");
+      await still(page, BETWEEN_ROWS);
       await clean(page, "with a table booked");
 
       await companion.open();
+      await companion.raise();
       await clean(page, "with the companion open");
     });
   }
@@ -51,6 +58,7 @@ test.describe("every kind of card fits", { tag: ["@desktop", "@phone"] }, () => 
       await talk.play(preset);
       await clean(page, "at the question");
       await talk.tap(then);
+      await still(page, BETWEEN_ROWS);
       await clean(page, `after “${then}”`);
     });
   }
@@ -131,7 +139,8 @@ test("nothing is fetched early and then not used", async ({ context, problems })
 test.describe("before the scripts arrive", { tag: ["@desktop", "@phone"] }, () => {
   test.use({ javaScriptEnabled: false });
 
-  test("the words are already there to read", async ({ page }) => {
+  test("the words are already there to read", async ({ page, problems }) => {
+    problems.allow(/ csp$/, "with scripts switched off the browser refuses to fetch any");
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     for (const heading of await page.getByRole("heading").all()) {

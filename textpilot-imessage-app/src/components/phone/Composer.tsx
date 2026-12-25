@@ -102,6 +102,8 @@ export function Composer({ surface, glance, screen, away, menuOpen, plus, onMenu
     } else seen.current = null;
     const resized = new ResizeObserver(measure);
     resized.observe(el);
+    // The space below it changes with the size of the screen.
+    resized.observe(foot.current!);
     return () => resized.disconnect();
   }, [draft, raised, screen]);
 

@@ -25,7 +25,7 @@ export class Studio {
   }
 
   async shape(shape: Shape) {
-    await this.root.getByRole("group", { name: "Shape" }).getByText(shape, { exact: true }).click();
+    await this.root.getByRole("group", { name: "Shape" }).getByRole("radio", { name: new RegExp(`^${shape}`) }).check();
     await expect(this.preview.locator("..")).toHaveAttribute("data-format", shape.toLowerCase());
   }
 

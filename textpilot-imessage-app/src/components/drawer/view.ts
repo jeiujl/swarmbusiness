@@ -25,8 +25,19 @@ function derive<T>(reads: (w: World) => readonly unknown[], make: (w: World) => 
   };
 }
 
-/** Added or changed since the visitor arrived, rather than part of the sample data. */
-export const isTouched = (x: { seeded?: boolean; rev: number }) => !x.seeded || x.rev > 0;
+/** One of the visitor's texts put this here or changed it. */
+export const isTheirs = (x: { messageId?: string }) => x.messageId !== undefined;
+
+/** What the latest of those texts did. Its lines are still wet, and everything before it has dried. */
+export const wet = derive<ReadonlySet<string>>(
+  (w) => [w.memories, w.nudges, w.events, w.tasks, w.messages],
+  (w) => {
+    const turns = new Map(w.messages.map((m) => [m.id, m.turn]));
+    const theirs = [...w.memories, ...w.nudges, ...w.events, ...w.tasks].filter(isTheirs).map((x) => ({ id: x.id, turn: turns.get(x.messageId!) ?? 0 }));
+    const latest = Math.max(...theirs.map((x) => x.turn));
+    return new Set(theirs.filter((x) => x.turn === latest).map((x) => x.id));
+  },
+);
 
 /**
  * What the margin says beside a row. Only the first row of a group shows it.
@@ -266,7 +277,7 @@ function ruleFor(w: World, n: Nudge): Rule | undefined {
     return { ...base, text: `${each} at ${time}, send my briefing`, status, again: `Send me a briefing every weekday at ${time}` };
   }
   const what = remindOf(n, askedFor(w.messages, n.messageId));
-  return { ...base, text: `${each} at ${time}, remind me ${what}`, status, again: `Remind me ${lowerFirst(each)} at ${time} ${what}` };
+  return { ...base, text: `${each} at ${time}, remind me ${what}`, status, again: `Remind me ${each.replace("Every", "every")} at ${time} ${what}` };
 }
 
 /** Whatever runs without being asked each time. One that's been switched off stays, so it can be switched back on. */

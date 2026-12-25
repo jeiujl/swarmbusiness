@@ -1,7 +1,6 @@
-import { plan } from "@/lib/sim/brain";
+import { plan, ring } from "@/lib/sim/brain";
 import { MINUTE } from "@/lib/sim/clock";
 import { step } from "@/lib/sim/simulate";
-import { fire } from "@/lib/sim/skills";
 import type { Card, Input, Message, SimTime, Step, Tapback, World } from "@/lib/sim/types";
 import { applyStep, createWorld, markRead, MAX_TEXT, receive, record } from "@/lib/sim/world";
 
@@ -50,7 +49,7 @@ export function traceTurn(before: World, input: Input, index = 0): Turn {
   } else if (input.t === "fire") {
     const now = Math.max(before.now, before.base + input.m * MINUTE);
     world = record({ ...before, now, turn: before.turn + 1 }, input);
-    steps = fire({ ...before, now }, input.key);
+    steps = ring({ ...before, now }, input.key);
   } else {
     world = step(before, input);
     steps = [];

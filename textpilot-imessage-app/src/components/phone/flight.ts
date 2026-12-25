@@ -76,31 +76,68 @@ function launch(
   return land;
 }
 
+/**
+ * The text that was tapped is the one in the air, so its place stays empty until
+ * this one has left. Answers with the colour it had under the finger.
+ */
+function vacate(from: Origin) {
+  const a = middle(from);
+  // It is still springing back from being pressed, but only its middle holds still.
+  const source = [...document.querySelectorAll('.bubble[data-tone="tint"]')].find((el) => {
+    const b = middle(el.getBoundingClientRect());
+    return Math.hypot(a.x - b.x, a.y - b.y) < 4;
+  });
+  if (!source) return null;
+  const colour = getComputedStyle(source).backgroundColor;
+  source.animate([{ opacity: 0 }, { opacity: 0, offset: 0.62 }, { opacity: 1 }], { duration: 760, easing: "ease-out" });
+  return colour;
+}
+
+/** The room some words take up, whatever box they are in. */
+function extent(words: Element) {
+  const range = document.createRange();
+  range.selectNodeContents(words);
+  return range.getBoundingClientRect();
+}
+
+function sheet(className: string, tone: Look | "blue") {
+  const el = layer(`bubble ${className}`);
+  el.dataset.tone = tone;
+  el.dataset.tail = "false";
+  return el;
+}
+
 /** Fly a text into its bubble. Returns a way to finish early. */
 export function flyText(stage: Stage, bubble: HTMLElement, from: Origin, look: Look, landed: () => void) {
   const to = bubble.getBoundingClientRect();
-  const width = bubble.offsetWidth;
   const height = bubble.offsetHeight;
-  const scale = to.width / width;
+  const scale = to.height / height;
+  // Not rounded: half a point less and the last word drops to a line of its own.
+  const width = to.width / scale;
   /** An emoji on its own has no bubble. It grows to full size on the way. */
   const bare = !bubble.classList.contains("bubble");
 
   const body = layer("phone-flight");
   const shadow = layer("phone-flight-shadow");
+  const paper = sheet("phone-flight-paper", look);
   const blue = bubble.cloneNode(true) as HTMLElement;
   blue.style.cssText += ";position:absolute;inset:0;max-width:none;clip-path:none;visibility:visible";
-  const ink = layer("bubble phone-flight-ink");
-  ink.dataset.tone = look;
-  ink.dataset.tail = "false";
+  // The words lie on top of both colours, so they stay readable while one turns into the other.
+  const ink = sheet("phone-flight-words", look);
   const words = document.createElement("span");
   words.className = "phone-text";
   words.textContent = bubble.textContent;
   ink.append(words);
-  body.append(shadow, blue, ink);
+  const white = sheet("phone-flight-words", "blue");
+  if (!bare) white.append(...blue.childNodes);
+  body.append(shadow, paper, blue, ink, white);
+  const tint = look === "tint" && vacate(from);
+  if (tint) paper.style.setProperty("--bubble-tint", tint);
 
   const set = bare ? { size: scale / 3, width, height, there: true } : settingOf(ink, from, look === "draft" ? [scale] : [1, scale]);
   // Words don't rewrap in the air. Each copy keeps the lines it has on the ground.
-  if (!bare) (blue.firstElementChild as HTMLElement).style.width = `${width - BUBBLE.padX * 2}px`;
+  const said = white.firstElementChild as HTMLElement | null;
+  if (said) said.style.width = `${width - BUBBLE.padX * 2 + 0.05}px`;
   words.style.width = `${Math.ceil(set.width - BUBBLE.padX * 2) + 1}px`;
   // Tapped on something shorter than the text it stands for: it grows out of the spot instead.
   const start = set.there ? set : { size: scale * 0.5, width, height };
@@ -111,6 +148,9 @@ export function flyText(stage: Stage, bubble: HTMLElement, from: Origin, look: L
   const far = ramp(distance, 60, 420);
   const lean = clamp((b.x - a.x) / 170, -4.5, 4.5) * far;
   const rise = far * clamp(distance * 0.13, 0, 76);
+  // White reads on the dark tint from the start. On a light one it only does once the blue has nearly arrived.
+  const [turn, turned] = document.documentElement.dataset.theme === "dark" ? [0, 0.05] : look === "tint" ? [0.12, 0.16] : [0.08, 0.12];
+  let stretch = 0;
 
   return launch(stage, bubble, body, {
     distance,
@@ -126,9 +166,21 @@ export function flyText(stage: Stage, bubble: HTMLElement, from: Origin, look: L
       body.style.height = `${h.toFixed(2)}px`;
       body.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${(lean * bell(across)).toFixed(2)}deg) scale(${s.toFixed(4)}) translate(-50%,-50%)`;
       body.style.opacity = String(set.there ? 1 : ramp(age, 0, 0.09));
-      const sent = bare || !set.there ? 1 : look === "tint" ? ramp(age, 0.02, 0.2) : ramp(age, 0, 0.11);
-      blue.style.opacity = String(sent);
-      ink.style.opacity = String(1 - sent);
+      const plain = bare || !set.there;
+      blue.style.opacity = String(plain ? 1 : look === "tint" ? ramp(age, 0.02, 0.17) : ramp(age, 0, 0.11));
+      paper.style.opacity = plain ? "0" : "1";
+      const over = plain ? 1 : ramp(age, turn, turned);
+      white.style.opacity = String(over);
+      // Held until the white covers it, or the words would thin out in between.
+      ink.style.opacity = over < 1 ? "1" : "0";
+      if (said && look === "tint" && !plain) {
+        // Unsent texts are set a little heavier, and so wider. Stretched to match, one covers the other letter for letter.
+        if (!stretch) {
+          const [before, after] = [extent(words), extent(said)];
+          stretch = Math.abs(before.height - after.height) < 4 ? before.width / after.width : 1;
+        }
+        said.style.transform = `scaleX(${mix(stretch, 1, ramp(age, turned, turned + 0.25)).toFixed(4)})`;
+      }
       shadow.style.opacity = String(bare ? 0 : bell(across) * (0.25 + 0.75 * far));
       body.style.setProperty("--tail", String(ramp(across, 0.55, 0.96)));
     },

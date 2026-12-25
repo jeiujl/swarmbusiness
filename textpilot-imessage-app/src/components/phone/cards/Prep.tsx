@@ -1,7 +1,7 @@
 import { fmtDay, fmtRange } from "@/lib/sim/clock";
 import type { PrepCard, SimTime } from "@/lib/sim/types";
 import { Clock } from "./marks";
-import { Face, Fresh } from "./parts";
+import { Face, Words } from "./parts";
 
 /** One page for the minute before a call: who, what happened, what's coming, and what to say. */
 export function Prep({ card: c, now }: { card: PrepCard; now: SimTime }) {
@@ -11,10 +11,10 @@ export function Prep({ card: c, now }: { card: PrepCard; now: SimTime }) {
   return (
     <div className="phone-card-body phone-prep">
       <p className="phone-prep-when">
-        <Fresh on={when}>
-          <Clock size={14} />
-          {when}
-        </Fresh>
+        <Clock size={14} />
+        <span>
+          <Words>{when}</Words>
+        </span>
       </p>
       <p className="phone-prep-title">{c.title}</p>
       <ul className="phone-prep-who">

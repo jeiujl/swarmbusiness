@@ -1,10 +1,11 @@
 /** Text helpers for the reply engine: tidying what the visitor typed and flipping it into the assistant's voice. */
 
-/** Lower-case, straight quotes, no trailing punctuation. For matching, never for display. */
+/** Lower-case, straight quotes, no trailing punctuation, thumbs up without a skin tone. For matching, never for display. */
 export function normalize(raw: string): string {
   return expandShorthand(
     raw
       .toLowerCase()
+      .replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F]/gu, "")
       .replace(/[’‘]/g, "'")
       .replace(/[“”]/g, '"')
       .replace(/\s+/g, " ")

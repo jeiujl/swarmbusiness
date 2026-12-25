@@ -1,9 +1,11 @@
 "use client";
 
-import { animate, useMotionValue, useReducedMotion } from "motion/react";
+import { animate, useMotionValue } from "motion/react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { DINNER, DINNER_DAYS } from "@/content/landing";
 import { spell } from "@/lib/sim/kit";
+import { isCalm } from "./calm";
+import { hugged } from "./useHug";
 import "./less.css";
 
 const LAST = DINNER_DAYS.length - 1;
@@ -46,7 +48,6 @@ export function LessTyping({ children }: { children: ReactNode }) {
   /** The stop it is on, or on its way to. */
   const [aim, setAim] = useState(0);
   const place = useMotionValue(0);
-  const calm = useReducedMotion();
 
   useEffect(() => {
     const [root, rail, count, label] = [stage.current!, track.current!, figure.current!, unit.current!];
@@ -71,7 +72,7 @@ export function LessTyping({ children }: { children: ReactNode }) {
       const em = parseFloat(getComputedStyle(root).fontSize);
       const gap = em * 0.36;
       radius = em * 1.09;
-      sizes = lines.map((line) => line.words.map((el) => ({ w: el.offsetWidth, h: el.offsetHeight })));
+      sizes = lines.map((line) => line.words.map((el) => ({ w: hugged(el), h: el.offsetHeight })));
       most = sizes.map((all) => ({ w: Math.max(...all.map((x) => x.w)), h: Math.max(...all.map((x) => x.h)) }));
       boxes = DINNER.map(() => []);
       for (let day = 0; day <= LAST; day++) {
@@ -157,7 +158,7 @@ export function LessTyping({ children }: { children: ReactNode }) {
 
   const go = (to: number, seconds = 0.85) => {
     setAim(to);
-    if (calm) place.set(to);
+    if (isCalm()) place.set(to);
     else animate(place, to, { type: "spring", visualDuration: seconds, bounce: 0 });
   };
 
@@ -169,7 +170,7 @@ export function LessTyping({ children }: { children: ReactNode }) {
   const follow = (e: PointerEvent<HTMLDivElement>) => {
     const to = under(e);
     setAim(Math.round(to));
-    if (calm) place.set(Math.round(to));
+    if (isCalm()) place.set(Math.round(to));
     else animate(place, to, { type: "spring", visualDuration: 0.14, bounce: 0 });
   };
   const letGo = (e: PointerEvent<HTMLDivElement>) => {
@@ -185,8 +186,8 @@ export function LessTyping({ children }: { children: ReactNode }) {
       <ol className="sr-only">
         {SCENES.map(({ day, typed, known, count }) => (
           <li key={day}>
-            Day {day}. You send {texts(typed.length)}, {count} characters: {typed.map((x) => `“${x.text}”`).join(", ")}. It already knows{" "}
-            {known.length ? known.map((x) => x.text).join("; ") : "nothing"}.
+            Day {day}. You send {texts(typed.length)}, {count} characters: {typed.map((x) => `“${x.text}”`).join(", ")}.{" "}
+            {known.length ? `It already knows ${known.map((x) => x.text).join("; ")}.` : "It knows nothing yet."}
           </li>
         ))}
       </ol>

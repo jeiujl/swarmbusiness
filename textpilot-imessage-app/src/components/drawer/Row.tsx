@@ -3,10 +3,11 @@
 import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
 import { RepeatIcon } from "@phosphor-icons/react/Repeat";
 import { useId, type ReactNode } from "react";
+import { useSim } from "@/lib/sim/store";
 import { companion, useCompanion, type Part } from "./companion";
-import { isTouched, type Lead } from "./view";
+import { isTheirs, wet, type Lead } from "./view";
 
-type Item = { id: string; key: string; rev: number; seeded?: boolean };
+type Item = { id: string; key: string; messageId?: string };
 
 /** What the margin holds when it's words: a topic or a day. */
 export function Margin({ lead }: { lead: Lead }) {
@@ -18,21 +19,24 @@ export function Margin({ lead }: { lead: Lead }) {
   );
 }
 
+/** “9 AM” never breaks in two. */
+const whole = (text: string) => text.replace(/(\d) (?=[AP]M\b)/g, "$1\u00a0");
+
 export function Title({ id, children }: { id?: string; children: string }) {
   return (
     <span className="drawer-text">
       <span id={id} className="drawer-ink" data-part="title">
-        {children}
+        {whole(children)}
       </span>
     </span>
   );
 }
 
 /** A quieter line under the title. */
-export function Note({ part, repeats, children }: { part?: Part; repeats?: boolean; children: ReactNode }) {
+export function Note({ part, repeats, children }: { part?: Part; repeats?: boolean; children: string }) {
   return (
     <span className="drawer-note">
-      <span data-part={part}>{children}</span>
+      <span data-part={part}>{whole(children)}</span>
       {repeats && <RepeatIcon className="drawer-repeat" size={12} weight="bold" aria-hidden="true" />}
     </span>
   );
@@ -60,6 +64,7 @@ export function Row({
 }) {
   const row = id ?? item.id;
   const open = useCompanion((s) => s.open === row);
+  const fresh = useSim((s) => wet(s.world).has(item.id));
   const region = useId();
 
   return (
@@ -68,7 +73,7 @@ export function Row({
       data-flow
       data-row={row}
       data-look={look}
-      data-touched={isTouched(item) || undefined}
+      data-pen={isTheirs(item) ? (fresh ? "wet" : "dry") : undefined}
       {...(named ? { "data-item-id": item.id, "data-item": item.key } : null)}
     >
       {margin}
@@ -81,7 +86,7 @@ export function Row({
           onClick={() => companion().setOpen(open ? null : row)}
         >
           {children}
-          <CaretDownIcon className="drawer-caret" size={11} weight="bold" aria-hidden="true" />
+          <CaretDownIcon className="drawer-caret" size={10} weight="bold" aria-hidden="true" />
         </button>
         {open && (
           <div id={region} className="drawer-more" data-reveal>

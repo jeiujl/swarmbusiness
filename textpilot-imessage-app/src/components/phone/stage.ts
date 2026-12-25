@@ -53,8 +53,6 @@ const KEYBOARD: SpringShape = { response: 0.4, damping: 0.96 };
 const RELEASE: SpringShape = { response: 0.34, damping: 0.86 };
 
 export class Stage {
-  /** Points on this surface to pixels on the page. */
-  scale = 1;
   /** Following the conversation, as opposed to reading back through it. */
   stuck = true;
   /** On the way down to the latest message, which counts as being there. */
@@ -96,6 +94,11 @@ export class Stage {
     this.finger = this.view / 2;
   }
 
+  /** Points on this surface to pixels on the page. Read when it's needed: full screen is still small while it opens. */
+  get scale() {
+    return this.scroller.getBoundingClientRect().width / this.scroller.offsetWidth || 1;
+  }
+
   listen() {
     const { scroller } = this;
     const point = (e: PointerEvent | WheelEvent) => {
@@ -113,7 +116,7 @@ export class Stage {
       if (this.measure() !== this.size) this.commit({ animate: this.live && scroller.clientHeight === this.view });
     });
     resized.observe(scroller);
-    resized.observe(this.list);
+    resized.observe(this.list, { box: "border-box" });
     scroller.addEventListener("scroll", wake, { passive: true });
     scroller.addEventListener("wheel", point, { passive: true });
     scroller.addEventListener("pointerdown", point, { passive: true });
@@ -144,7 +147,6 @@ export class Stage {
     if (!this.stuck) this.scroll = scroller.scrollTop;
 
     list.style.paddingBottom = `${this.barTo + this.liftTo}px`;
-    this.scale = scroller.getBoundingClientRect().width / scroller.offsetWidth || 1;
     this.view = scroller.clientHeight;
     this.size = this.measure();
     this.content = list.offsetHeight - this.barTo - this.liftTo;
@@ -369,6 +371,22 @@ export class Stage {
     }
   }
 
+  /**
+   * Rows coming into view join the ones already moving, rather than cutting in at
+   * rest. Several can come in at once, from either end.
+   */
+  private admit(fresh: Set<Row>) {
+    const { rows } = this;
+    const join = (row: Row, beside: Row) => {
+      if (!fresh.has(row) || !beside.near || fresh.has(beside)) return;
+      row.x = beside.x;
+      row.v = beside.v;
+      fresh.delete(row);
+    };
+    for (let i = 1; i < rows.length; i++) join(rows[i], rows[i - 1]);
+    for (let i = rows.length - 2; i >= 0; i--) join(rows[i], rows[i + 1]);
+  }
+
   private draw() {
     const { rows, scroll, view, list } = this;
     const shift = this.pending();
@@ -379,21 +397,20 @@ export class Stage {
 
     const peek = this.peek.x;
     const lo = scroll - shift;
-    for (const [i, row] of rows.entries()) {
+    const fresh = new Set<Row>();
+    for (const row of rows) {
       const near = row.top + row.height + row.x > lo - MARGIN && row.top + row.x < lo + view + MARGIN;
-      if (near !== row.near) {
-        // Joins the ones already moving, rather than cutting in at rest.
-        const beside = rows[i - 1]?.near ? rows[i - 1] : rows[i + 1]?.near ? rows[i + 1] : undefined;
-        if (near && beside && !row.x) {
-          row.x = beside.x;
-          row.v = beside.v;
-        }
-        row.near = near;
-        row.el.style.willChange = near ? "transform" : "";
-      }
-      const drawn = near && (row.x || peek) ? `translate3d(${row.mine ? -peek : 0}px,${row.x.toFixed(2)}px,0)` : "";
+      if (near === row.near) continue;
+      row.near = near;
+      row.el.style.willChange = near ? "transform" : "";
+      if (near && !row.x) fresh.add(row);
+    }
+    if (fresh.size) this.admit(fresh);
+
+    for (const row of rows) {
+      const drawn = row.near && (row.x || peek) ? `translate3d(${row.mine ? -peek : 0}px,${row.x.toFixed(2)}px,0)` : "";
       if (drawn !== row.drawn) row.el.style.transform = row.drawn = drawn;
-      if (!near) continue;
+      if (!row.near) continue;
       if (peek !== this.peeked && row.time) {
         row.time.style.transform = row.mine || !peek ? "" : `translate3d(${-peek}px,0,0)`;
         row.time.style.opacity = String(clamp(peek / 44, 0, 1));

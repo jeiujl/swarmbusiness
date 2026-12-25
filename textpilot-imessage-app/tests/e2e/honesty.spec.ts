@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import { VOICES } from "@/content/landing";
+import { Studio } from "../support/studio";
 import { expect, test } from "../support/test";
 import { BANNED, invented, PHONE, PRETEND_PHONE, unlike } from "../support/voice";
 
@@ -94,9 +95,10 @@ test.describe("claims", () => {
       await (path.startsWith("/?") ? talk.open(path) : page.goto(path));
       const said = await words(page);
       expect.soft(said.flatMap(unlike), path).toEqual([]);
+      // Words, that is. The keys of a keyboard are capitals too.
       const shouting = await page.evaluate(() =>
         [...document.querySelectorAll("body *")]
-          .filter((el) => el.childNodes.length && [...el.childNodes].some((n) => n instanceof Text && n.data.trim()) && getComputedStyle(el).textTransform === "uppercase" && el.checkVisibility())
+          .filter((el) => [...el.childNodes].some((n) => n instanceof Text && n.data.trim().length > 1) && getComputedStyle(el).textTransform === "uppercase" && el.checkVisibility())
           .map((el) => el.textContent?.trim().slice(0, 60)),
       );
       expect.soft(shouting, `all capitals on ${path}`).toEqual([]);
@@ -145,7 +147,7 @@ test.describe("the sign-up form says what really happened", () => {
   const SAVED = "You’re on the list.";
   const answers: { when: string; give: (route: Route) => Promise<void>; says: string; done?: true }[] = [
     { when: "it was saved", give: (r) => r.fulfill({ json: { ok: true, stored: true } }), says: SAVED, done: true },
-    { when: "there’s no list behind it", give: (r) => r.fulfill({ json: { ok: true, stored: false } }), says: "nothing was saved", done: true },
+    { when: "there’s no list behind it", give: (r) => r.fulfill({ json: { ok: true, stored: false } }), says: "isn’t connected to a list", done: true },
     { when: "the server won’t take the address", give: (r) => r.fulfill({ status: 400, json: { ok: false, error: "No." } }), says: "doesn’t look like an email address" },
     { when: "there were too many tries", give: (r) => r.fulfill({ status: 429, json: { ok: false, error: "No." } }), says: "a few minutes" },
     { when: "the server is having a bad day", give: (r) => r.fulfill({ status: 500, body: "<h1>Oops</h1>" }), says: "nothing was saved" },
@@ -181,6 +183,7 @@ test.describe("the sign-up form says what really happened", () => {
   test("when there’s no connection at all", async ({ page, talk, context, problems }) => {
     problems.allow(/ERR_INTERNET_DISCONNECTED/, "going offline on purpose");
     await talk.open();
+    await new Studio(page).open("a sample"); // Everything the page fetches late has arrived.
     const section = page.locator("#waitlist");
     await section.getByRole("textbox", { name: /email/i }).fill("nadia@example.com");
     await context.setOffline(true);

@@ -24,6 +24,21 @@ export const THREAD = [
   `body:not(:has(${FULL})):not(:has([data-testid="dock"] [role="log"]:visible)) ${PHONE}`,
 ].join(", ");
 
+/**
+ * The page can be read before it can be used. This waits until React has taken over
+ * and what measures the page has had a few frames to look. Nothing on the page says
+ * so, which is why this has to look under the hood.
+ */
+export async function takenOver(page: Page) {
+  await page.waitForFunction(() => {
+    const phone = document.querySelector('[data-testid="phone"]') ?? document.querySelector("main");
+    return phone !== null && Object.keys(phone).some((key) => key.startsWith("__react"));
+  });
+  await page.evaluate(async () => {
+    for (let frames = 0; frames < 4; frames++) await new Promise(requestAnimationFrame);
+  });
+}
+
 /** The conversation with TextPilot, in whichever thread is on screen. */
 export class Talk {
   readonly thread: Locator;
@@ -52,6 +67,7 @@ export class Talk {
   async open(path = "/?auto=0&pace=0") {
     await this.page.goto(path);
     await expect(this.messages.first()).toBeAttached();
+    await takenOver(this.page);
   }
 
   /** The whole reply is in: every reply ends by suggesting something to say next. */
@@ -68,8 +84,12 @@ export class Talk {
     await this.settled(timeout);
   }
 
-  /** Type something and send it. */
+  /** Type something and send it. On a small screen that's done in full-screen Messages, which the strip along the bottom opens. */
   async say(text: string) {
+    if (this.page.viewportSize()!.width < 1024 && !(await this.fullScreen.isVisible())) {
+      await this.page.getByTestId("dock").getByRole("button").click();
+      await expect(this.fullScreen).toBeVisible();
+    }
     await this.after(async () => {
       await this.composer.fill(text);
       await this.send.click();

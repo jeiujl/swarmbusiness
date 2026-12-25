@@ -175,7 +175,7 @@
   left: 15px;
   width: 402px;
   height: 874px;
-  overflow: hidden;
+  overflow: clip;
   border-radius: 62px;
   background: var(--ios-bg);
   color: var(--ios-label);

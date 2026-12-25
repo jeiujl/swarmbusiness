@@ -3,12 +3,12 @@ import { publicText } from "@/lib/share/clean";
 import { CantEncode, makeClip } from "@/lib/share/clip";
 import type { Format } from "@/lib/share/layout";
 import { encodeShared } from "@/lib/share/link";
-import { bestOf, lineFor, outcomeOf } from "@/lib/share/outcome";
+import { bestOf, lineFor, outcomeOf, presentable } from "@/lib/share/outcome";
 import type { PosterTheme } from "@/lib/share/palette";
-import { pickAcross, pickFrom, trim, type Fit } from "@/lib/share/pick";
+import { fitOf, pickAcross, pickFrom, trim } from "@/lib/share/pick";
 import type { Look } from "@/lib/share/player";
 import { inviteUrl, myCode, siteHost, siteOrigin } from "@/lib/share/referral";
-import { fontsReady, penFor, posterFor } from "@/lib/share/render";
+import { penFor, posterFor, ready as drawable } from "@/lib/share/render";
 import { sceneOf, type Scene } from "@/lib/share/scene";
 import { copyImage, copyText, hasSheet, openSheet, saveFile, sheetTakes, type Sent } from "@/lib/share/send";
 import { makeStill } from "@/lib/share/still";
@@ -86,6 +86,17 @@ export const useStudio = create<Studio>()(() => ({ now: null, settled: false, th
 
 const { getState: get, setState: set } = useStudio;
 
+/** Whether they ticked messages or wrote words of their own. */
+export const edited = ({ now }: Studio) => !!now && (now.hand !== null || now.lines[now.focus] !== undefined);
+
+/**
+ * Whether a pasted link comes with the picture that's on show. It's made from
+ * the link alone, so it knows nothing of what was picked or written by hand, and
+ * it has no photos.
+ */
+export const onTheLink = (s: Studio) =>
+  !edited(s) && !(s.link?.ok && s.link.extra.length) && !s.now?.scene.items.some((item) => item.body.kind === "photo");
+
 /* ------------------------------------------------------------ the poster */
 
 let ruler: CanvasRenderingContext2D | undefined;
@@ -96,12 +107,9 @@ const address = () => `${siteHost()}/r/${myCode()}`;
 
 function sizer({ story, sample, focus, lines, format }: Choices) {
   const written = lines[focus];
-  const ownLine = (pick: Pick) => lineFor(exchangesIn(story, pick), story.turns, story.base);
+  const ownLine = (pick: Pick) => lineFor(exchangesIn(story, pick), story.turns);
   const make = (pick: Pick) => sceneOf(story, pick, { line: written === undefined ? ownLine(pick) : publicText(written), link: address(), sample });
-  const fits = (pick: Pick): Fit => {
-    const poster = posterFor(pen(), make(pick), format);
-    return !poster ? "over" : poster.bold ? "bold" : "small";
-  };
+  const fits = (pick: Pick) => fitOf(posterFor(pen(), make(pick), format));
   return { written, ownLine, make, fits };
 }
 
@@ -196,7 +204,7 @@ function refresh() {
   if (!ready || making !== null || (busy && now)) return;
   let story = touched ? storyOf(world.base, world.log) : null;
   const errands = story ? story.exchanges.map((_, i) => i).filter(isTheirs(story)) : [];
-  const sample = !story || !errands.length;
+  const sample = !story || !errands.some((i) => presentable(story!.exchanges[i], story!.turns));
   if (!story || sample) {
     if (now?.sample) return;
     story = sampleStory(world.base);
@@ -233,7 +241,7 @@ export function follow(): () => void {
       if (!gone) refresh();
     }, 120);
   };
-  void fontsReady().then(soon);
+  void drawable().then(soon);
   const unsubscribe = useSim.subscribe((s, last) => {
     if (s.world.log !== last.world.log || s.busy !== last.busy || s.ready !== last.ready || s.touched !== last.touched) soon();
   });

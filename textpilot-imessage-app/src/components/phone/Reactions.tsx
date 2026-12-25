@@ -25,23 +25,31 @@ const wordsOf = (m: Message, now: number) => {
 };
 
 /** Where a message stands on the screen, and where it can stand with room for the bar and the menu. */
-export type Lifted = { id: string; left: number; top: number; width: number; to: number };
+export type Lifted = { id: string; left: number; top: number; width: number; to: number; pressed: number; room: number };
 
 /** Measure a message just before it lifts off. */
 export function liftOff(id: string, { app, stage }: Screen): Lifted | null {
   const hold = app?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"] > .phone-hold`);
   if (!app || !stage || !hold) return null;
   const home = app.getBoundingClientRect();
+  // A finger holds it pressed in, around its middle. It lifts off at its own size.
   const at = hold.getBoundingClientRect();
-  const top = (at.top - home.top) / stage.scale;
+  const own = getComputedStyle(hold);
+  const width = parseFloat(own.width);
+  const height = parseFloat(own.height);
+  const top = (at.top + at.height / 2 - home.top) / stage.scale - height / 2;
   const high = (app.querySelector<HTMLElement>(".phone-contact")?.offsetTop ?? 0) + BAR + AIR;
-  const low = app.offsetHeight - 28 - MENU - AIR - at.height / stage.scale;
+  const end = app.offsetHeight - 28 - MENU;
+  const low = end - AIR - height;
+  const to = high > low ? high : clamp(top, high, low);
   return {
     id,
-    left: (at.left - home.left) / stage.scale,
+    left: (at.left + at.width / 2 - home.left) / stage.scale - width / 2,
     top,
-    width: at.width / stage.scale,
-    to: high > low ? high : clamp(top, high, low),
+    width,
+    to,
+    pressed: at.width / stage.scale / width,
+    room: end - to,
   };
 }
 
@@ -85,7 +93,7 @@ export function Reactions({ at, onClose }: { at: Lifted; onClose: () => void }) 
         aria-modal="true"
         aria-label="React to this message"
         data-side={mine ? "right" : "left"}
-        style={{ left: at.left, top: at.to, width: at.width, "--from": `${at.top - at.to}px` } as CSSProperties}
+        style={{ left: at.left, top: at.to, width: at.width, "--from": `${at.top - at.to}px`, "--pressed": at.pressed, "--room": `${at.room}px` } as CSSProperties}
       >
         <div className="phone-tapbacks" role="toolbar" aria-label="Reactions">
           {TAPBACKS.map((t, i) => (

@@ -38,7 +38,7 @@ export function How() {
                   </li>
                 ))}
               </ul>
-              <OpenThread className="landing-messy-field">
+              <OpenThread typing className="landing-messy-field">
                 <span aria-hidden="true">
                   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
                     <path d="M12 5.5v13M5.5 12h13" />

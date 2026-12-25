@@ -15,14 +15,17 @@ const OPENING = step(createWorld(FALLBACK_BASE), { t: "text", text: "Tell Sam Iâ
 /** The greeting belongs to the live thread. This one starts with the text. */
 const FIRST = OPENING.messages.findIndex((m) => m.from === "me");
 
-/** The beat before each step, about as quick as the real thread. */
-const pause = (s: Step) => (s.do === "wait" ? s.ms : s.do === "say" ? 640 : s.do === "patch" ? 340 : 0);
+/** The beat before each step, a little quicker than the real thread. */
+const pause = (s: Step) => (s.do === "wait" ? s.ms : s.do === "say" ? 760 : s.do === "patch" ? 260 : 0);
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 let run = 0;
 
 type Rehearsal = {
   world: World;
   typing: boolean;
+  /** From an answer until everything it set off has been said. */
+  busy: boolean;
   say: (text: string) => Promise<void>;
   again: () => void;
 };
@@ -30,22 +33,28 @@ type Rehearsal = {
 export const useRehearsal = create<Rehearsal>()((set, get) => ({
   world: OPENING,
   typing: false,
+  busy: false,
 
   say: async (text) => {
     const mine = ++run;
-    const heard = markRead(receive(get().world, text));
-    set({ world: heard });
-    for (const s of plan(heard, text)) {
+    const sent = receive(get().world, text);
+    set({ world: sent, busy: true });
+    // It's read once it has landed, not while it's still on its way up.
+    await sleep(520);
+    if (mine !== run) return;
+    set({ world: markRead(sent) });
+    for (const s of plan(sent, text)) {
       if (s.do === "say") set({ typing: true });
-      await new Promise((done) => setTimeout(done, pause(s)));
+      await sleep(pause(s));
       if (mine !== run) return;
       set((r) => ({ world: applyStep(r.world, s), typing: false }));
     }
+    set({ busy: false });
   },
 
   again: () => {
     run += 1;
-    set({ world: OPENING, typing: false });
+    set({ world: OPENING, typing: false, busy: false });
   },
 }));
 

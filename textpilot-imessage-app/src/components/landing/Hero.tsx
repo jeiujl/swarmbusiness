@@ -23,10 +23,10 @@ export function Hero() {
         <p className="text-lede text-balance text-ink-2">An assistant in your contacts that books, reminds, splits the bill and remembers.</p>
       </div>
       <div id="thread" tabIndex={-1} className="landing-hero-phone outline-none">
+        <LivePhone className="landing-hero-live" />
         <div className="landing-hero-tray">
           <CompanionTray />
         </div>
-        <LivePhone className="landing-hero-live" />
       </div>
       <div className="landing-hero-companion">
         <CompanionButton />

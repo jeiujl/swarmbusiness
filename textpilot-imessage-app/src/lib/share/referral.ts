@@ -38,14 +38,16 @@ export function myCode(): string {
   return mine;
 }
 
-/** The code this visitor arrived with, for the rest of the session. Never their own. */
+/** Remembers who sent this visitor, for the rest of the session. Their own code doesn't count. */
+export function cameFrom(code: string | null) {
+  if (!code || code === myCode()) return;
+  from = code;
+  write(() => sessionStorage, FROM, code);
+}
+
+/** The code this visitor arrived with, in this address or earlier in the session. Never their own. */
 export function arrivedFrom(): string | null {
-  const here = readCode(new URLSearchParams(location.search).get("ref"));
-  if (here && here !== myCode()) {
-    from = here;
-    write(() => sessionStorage, FROM, here);
-    return here;
-  }
+  cameFrom(readCode(new URLSearchParams(location.search).get("ref")));
   from = read(() => sessionStorage, FROM) ?? from;
   return from === myCode() ? null : from;
 }

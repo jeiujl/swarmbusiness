@@ -64,6 +64,7 @@
 }
 .landing-plan-price {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .landing-plan-price strong {
   color: var(--ink);
@@ -71,12 +72,28 @@
 }
 .landing-plan-pick {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  column-gap: 16px;
   margin-top: 4px;
+  white-space: nowrap;
 }
 .landing-plan-pick a {
   padding-block: 9px;
+}
+
+@media (max-width: 22.5rem) {
+  .landing-prices {
+    padding: 8px;
+  }
+  .landing-plus,
+  .landing-plan {
+    padding-inline: 18px;
+  }
+  .landing-plus {
+    border-radius: 20px;
+  }
 }
 
 .landing-roll {
@@ -145,8 +162,12 @@
 
 @media (min-width: 48rem) {
   .landing-pricing-top {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: end;
+  }
+  /* The switch stands beside the last line, not the first, so the headline may run past it. */
+  .landing-pricing-top h2 {
+    white-space: nowrap;
   }
   .landing-switch {
     width: 13.5rem;

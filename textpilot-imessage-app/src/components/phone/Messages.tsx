@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { SITE } from "@/content/site";
 import { cn } from "@/lib/cn";
 import { originOf } from "@/lib/sim/page";
@@ -41,16 +41,11 @@ export function Messages({ surface, live, glance = false, onOpen = () => {}, onB
   const close = useCallback(() => setOver(null), []);
   const letGo = useCallback(() => setHeld(null), []);
 
-  const escape = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && surface !== "phone") onBack();
-  };
-
   return (
     <div
       className={cn("phone-app", className)}
       data-surface={surface}
       data-glance={glance || undefined}
-      onKeyDown={escape}
       onClick={glance ? (e) => !(e.target as Element).closest("button, textarea, label") && onOpen() : undefined}
     >
       <div className="phone-main" data-under={over ?? (held ? "held" : undefined)} inert={over !== null || held !== null}>

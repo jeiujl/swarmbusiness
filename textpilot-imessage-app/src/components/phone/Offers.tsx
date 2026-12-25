@@ -12,12 +12,15 @@ import type { Screen } from "./screen";
 export function Offers({
   options,
   opening,
+  still,
   screen,
   onPick,
 }: {
   options: string[];
   /** Nothing has been said yet, and on a big screen the same texts are waiting beside the phone. */
   opening: boolean;
+  /** They were there before this thread was. */
+  still: boolean;
   screen: Screen;
   onPick: (text: string, el: HTMLElement) => void;
 }) {
@@ -32,7 +35,7 @@ export function Offers({
   }, [screen]);
 
   return (
-    <div ref={row} className="phone-row phone-offers" role="group" aria-label="Quick replies" data-row="offers" data-side="right" data-testid="offers" data-opening={opening || undefined}>
+    <div ref={row} className="phone-row phone-offers" role="group" aria-label="Quick replies" data-row="offers" data-side="right" data-testid="offers" data-opening={opening || undefined} data-still={still || undefined}>
       {options.map((text, i) => (
         <Bubble
           as="button"

@@ -23,13 +23,27 @@ Given the same day and the same inputs, the engine always produces the same conv
 | `when.ts` | reads dates, times, repeats and party sizes out of text |
 | `data.ts` | the seeded world: presets, contacts, restaurants, receipt, flight, parcel, call |
 | `world.ts` | `createWorld`, `applyStep`, `receive`, lookups (`memory`, `event`, `nudge`, `task`, `eventsOn`, `conflict`), `handled` |
-| `scenarios.ts` | the six presets and everything they can turn into |
+| `reply.ts` | what an answer means: yes, no, wait, "I'll do it", or not an answer at all. The consent rule lives here |
+| `scenarios/` | one file per preset, each with its card, its open questions and the follow-ups they understand; `outbound.ts` is every message to someone else |
 | `skills.ts` | reminders, calendar, tasks, messages to people, sums, memory, product questions |
-| `brain.ts` | `plan(world, text, scenario?)`: picks who answers, keeps track of open questions |
+| `brain.ts` | `plan(world, text, scenario?)`: picks who answers, keeps track of open questions. `ring(world, key)`: something came due |
 | `simulate.ts` | `step`, `tap`, `simulate(base, inputs)`: the same thing with no waiting |
 | `summary.ts` | `summarize(card, now)` and `describe(message, now)`: any message in plain words |
 | `store.ts` | the live runner and all UI state |
 | `page.ts` | how the page sends texts from outside the phone |
+
+### Nothing happens without a yes
+
+The product's one promise is that it asks before it books, buys, sends or erases. The engine keeps it like this:
+
+1. A reply that needs a decision leaves an `Ask` open (`world.ask`). Only the handler for that ask can act on it, and only when `reply.ts` reads the text as a yes **to that question**.
+2. "Book it" is a yes. "Sure, I guess", "book it if there's parking", "you decide" and "would you?" are not. Those get the question put again, in words that only leave room for a yes or a no.
+3. Changing the subject doesn't answer the question or lose it. It moves to `world.parked`, still listens for changes ("make it 8"), and comes back when it's named ("the table"). A stray "yes" after a detour never spends money: it gets asked again.
+4. When nothing else understands a text, the open question may guess what it meant, but a guess can only change the offer. It never counts as a yes.
+
+Handlers get a `pass` that says how sure they have to be: `"now"` for the question that's open, `"before"` for one they wandered away from (the text has to say what it's about), `"last"` for that final guess. A new ask that does something real needs an entry in `stake()` in `reply.ts`. `tests/unit/consent.test.ts` walks every suggested reply six deep, says no in all the ways people do, and fails if anything goes out.
+
+Asks ending in `-set` or `-done` (`event-set`, `fare-done`) aren't decisions. They remember what was just done, so "make it 2" and "cancel it" land on the right thing.
 
 ## The store
 

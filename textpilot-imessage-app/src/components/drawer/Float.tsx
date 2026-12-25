@@ -7,9 +7,17 @@ import { flushSync } from "react-dom";
 import { sim, useSim } from "@/lib/sim/store";
 import type { EdgeNote } from "./live";
 
-/** How long there is to take something back. */
+/** How long there is to take something back, to go and look at something, and to read what's gone. */
 const UNDO_FOR = 6000;
-const NOTE_FOR = 9000;
+const LOOK_FOR = 9000;
+const READ_FOR = 4000;
+
+const WHERE: Record<EdgeNote["section"], string> = {
+  memory: "remembered",
+  nudges: "in nudges",
+  calendar: "on your calendar",
+  tasks: "on your list",
+};
 
 /**
  * The one thing that floats over the page: a way back from the last tap, or
@@ -30,7 +38,7 @@ export function Float({ note, onGo }: { note: EdgeNote | null; onGo: (id: string
 
   useEffect(() => {
     if (!now || using) return;
-    const timer = setTimeout(() => setPast(now), "label" in now ? UNDO_FOR : NOTE_FOR);
+    const timer = setTimeout(() => setPast(now), "label" in now ? UNDO_FOR : now.way === "gone" ? READ_FOR : LOOK_FOR);
     return () => clearTimeout(timer);
   }, [now, using]);
 
@@ -68,7 +76,7 @@ export function Float({ note, onGo }: { note: EdgeNote | null; onGo: (id: string
           <button type="button" className="drawer-float-go" onClick={() => onGo(said.id)}>
             {said.way === "up" ? <ArrowUpIcon size={14} weight="bold" aria-hidden="true" /> : <ArrowDownIcon size={14} weight="bold" aria-hidden="true" />}
             <span className="drawer-float-said">{said.title}</span>
-            {said.more > 0 && <span className="drawer-float-more">and {said.more} more</span>}
+            <span className="drawer-float-more">{said.more ? `and ${said.more} more` : WHERE[said.section]}</span>
           </button>
         )}
       </div>

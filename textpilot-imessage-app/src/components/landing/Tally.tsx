@@ -22,8 +22,9 @@ export function Tally() {
             ))
           : "Your review goes here."}
       </h2>
-      <p className="mt-5 max-w-[25em] text-lede text-balance text-ink-2">
-        {texts ? "That’s you, since you got here. It’s the only review on this page that’s real." : "Send a text and this line starts keeping count of what got done."}
+      <p className="mt-5 max-w-[24em] text-lede text-pretty text-ink-2">
+        {texts ? "That’s you, since you got here." : "Send a text and this line starts keeping count."}{" "}
+        <strong className="font-medium whitespace-nowrap text-ink">The rest are samples.</strong> We wrote them for the demo, because nobody has TextPilot yet.
       </p>
       <UnsentText text={texts ? "What have you done for me?" : "Remind me to call Mom at 6"} className="landing-try mt-6.5" />
     </>

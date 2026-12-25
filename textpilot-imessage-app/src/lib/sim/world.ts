@@ -27,6 +27,7 @@ export function createWorld(base: SimTime): World {
     events: seedEvents(base),
     tasks: seedTasks(base),
     ask: null,
+    asked: false,
     parked: [],
     offers: SCENARIO_ORDER.map((id) => SCENARIOS[id].text),
     played: [],
@@ -95,6 +96,8 @@ export function applyStep(world: World, step: Step): World {
   switch (step.do) {
     case "say":
       push(w, { kind: "text", from: "pilot", text: step.text });
+      // Whatever was asked before isn't the last thing said any more. An "ask" after this puts it back.
+      w.asked = false;
       break;
     case "photo":
       push(w, { kind: "photo", from: "pilot", photo: step.photo, alt: step.alt });
@@ -152,6 +155,7 @@ export function applyStep(world: World, step: Step): World {
       break;
     case "ask":
       w.ask = step.ask;
+      w.asked = step.ask !== null && !step.again;
       break;
     case "park":
       w.parked = step.asks;

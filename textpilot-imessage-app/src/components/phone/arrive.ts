@@ -49,7 +49,7 @@ export function outOfDots(stage: Stage, row: HTMLElement, dots: readonly number[
     shape.dataset.tail === "true",
   );
   if (plain) {
-    shape.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, delay: 80, easing: "ease-out", fill: "backwards" });
+    shape.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 100, easing: "ease-out", fill: "backwards" });
     return;
   }
   // A card or a photo comes up from under the grey of the typing bubble.
@@ -61,7 +61,7 @@ export function outOfDots(stage: Stage, row: HTMLElement, dots: readonly number[
 }
 
 /** The same spring the page's CSS uses for small pops. */
-const SPRING = "linear(0, 0.035 2.1%, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.077, 1.149 24.3%, 1.163, 1.154 29.9%, 1.051 39.6%, 0.991, 0.974 53.8%, 0.997 69.8%, 1.004 83.8%, 1)";
+export const SPRING = "linear(0, 0.035 2.1%, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.077, 1.149 24.3%, 1.163, 1.154 29.9%, 1.051 39.6%, 0.991, 0.974 53.8%, 0.997 69.8%, 1.004 83.8%, 1)";
 
 /** A message that nobody was seen typing. */
 export function pop(row: HTMLElement) {

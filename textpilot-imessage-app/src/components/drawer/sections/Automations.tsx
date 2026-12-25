@@ -1,10 +1,10 @@
 "use client";
 
 import { useId } from "react";
-import { UnsentText } from "@/components/ui/UnsentText";
 import { textFromPage } from "@/lib/sim/page";
 import { sim, useSim } from "@/lib/sim/store";
 import { Note, Title } from "../Row";
+import { Unsent } from "../Unsent";
 import { rules, suggestions, type Rule } from "../view";
 
 export function Automations() {
@@ -12,16 +12,18 @@ export function Automations() {
   const ideas = useSim((s) => suggestions(s.world));
   return (
     <>
-      <ul className="drawer-list">
-        {all.map((rule) => (
-          <RuleRow key={rule.key} rule={rule} />
-        ))}
-      </ul>
+      {all.length > 0 && (
+        <ul>
+          {all.map((rule) => (
+            <RuleRow key={rule.key} rule={rule} />
+          ))}
+        </ul>
+      )}
       {ideas.length > 0 && (
         <div className="drawer-ideas" data-flow>
           <p className="drawer-note">Text it to set one up.</p>
           {ideas.map((idea) => (
-            <UnsentText key={idea.key} text={idea.text} className="drawer-unsent" />
+            <Unsent key={idea.key} text={idea.text} />
           ))}
         </div>
       )}

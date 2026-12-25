@@ -1,4 +1,4 @@
-import type { Ask, Input, SimTime, World } from "@/lib/sim/types";
+import type { Ask, Input, SimTime, Step, World } from "@/lib/sim/types";
 import { createWorld } from "@/lib/sim/world";
 import { step } from "@/lib/sim/simulate";
 import { trace, traceTurn, type Happening, type Turn } from "./trace";
@@ -17,17 +17,18 @@ export type Exchange = {
 };
 
 /**
- * What a turn says, for comparing two replays. Leaves out ids, and the time stamp
- * that opens a text sent after a long pause: that is about the gap, not the text.
+ * What a turn says, for comparing two replays. Leaves out ids, and the time stamps
+ * between messages: those are about how long the errands before it took.
  */
 const gist = (list: Happening[]) =>
   JSON.stringify(
-    list.slice(Math.max(0, list.findIndex((h) => h.do === "add" && h.message.from === "me"))).map((h) => {
-      if (h.do === "change") return [h.do, h.card];
-      if (h.do === "react") return [h.do, h.tapback];
+    list.flatMap((h): unknown[] => {
+      if (h.do === "change") return [[h.do, h.card]];
+      if (h.do === "react") return [[h.do, h.tapback]];
       const m = h.message;
-      if (m.kind === "card") return [m.from, m.card];
-      return m.kind === "photo" ? [m.from, m.photo] : [m.from, m.text];
+      if (m.kind === "marker" && m.tone === "time") return [];
+      if (m.kind === "card") return [[m.from, m.card]];
+      return [[m.from, m.kind === "photo" ? m.photo : m.text]];
     }),
   );
 
@@ -38,7 +39,44 @@ const inOrder = (...lists: number[][]) => [...new Set(lists.flat())].sort((a, b)
 /** Everything needed to replay these exchanges, in order. */
 export const inputsOf = (list: Exchange[]) => inOrder(...list.flatMap((e) => [e.own, e.needs]));
 
-const openAsks = (w: World): Ask[] => (w.ask ? [w.ask, ...w.parked] : w.parked);
+/** What an errand left behind: something on the calendar, or else a reminder or a to-do, or else a memory. */
+function leftBehind(steps: Step[]): string[] {
+  const events = steps.flatMap((s) => (s.do === "event" ? [s.event.key] : []));
+  const lists = steps.flatMap((s) => (s.do === "nudge" ? [s.nudge.key] : s.do === "task" ? [s.task.key] : []));
+  const memories = steps.flatMap((s) => (s.do === "remember" ? [s.memory.key] : []));
+  return [events, lists, memories].find((keys) => keys.length) ?? [];
+}
+
+/** What a step changes or takes away, if it's there. */
+function touches(s: Step): string | undefined {
+  switch (s.do) {
+    case "event":
+      return s.event.key;
+    case "nudge":
+      return s.nudge.key;
+    case "task":
+      return s.task.key;
+    case "event-cancel":
+    case "nudge-status":
+    case "task-done":
+    case "forget":
+      return s.key;
+    default:
+      return undefined;
+  }
+}
+
+/** Leaves out the errands a later one undid or did again, such as a lunch that was then called off. Asking about it later changes nothing. */
+export function standing(list: Exchange[], turns: Turn[]): Exchange[] {
+  const steps = list.map((e) => e.own.flatMap((i) => turns[i].steps));
+  return list.filter((_, i) => {
+    const mine = new Set(leftBehind(steps[i]));
+    return !steps.slice(i + 1).flat().some((s) => mine.has(touches(s) ?? ""));
+  });
+}
+
+/** What a later text could still answer. Something just booked or put on the calendar only listens for changes, so calling it off is an errand of its own. */
+const openAsks = (w: World): Ask[] => (w.ask ? [w.ask, ...w.parked] : w.parked).filter((a) => a.id !== "event-set" && a.id !== "fare-done");
 
 export function exchangesOf(base: SimTime, inputs: Input[], turns: Turn[] = trace(base, inputs)): Exchange[] {
   const list: Exchange[] = [];

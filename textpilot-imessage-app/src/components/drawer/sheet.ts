@@ -36,7 +36,9 @@ const SHORT = 480;
 /** Less than this is a tap. */
 const SLOP = 4;
 /** Let go at speed, it goes where it would have coasted to in this many seconds. */
-const CARRY = 0.16;
+const CARRY = 0.25;
+/** Faster than this is a flick, in pixels a second. */
+const FLICK = 450;
 
 const PULL = (2 * Math.PI) / (spring.smooth.visualDuration * 1.2);
 
@@ -47,6 +49,7 @@ export class Sheet implements Holder {
   private scrim!: HTMLElement;
   private scroller!: HTMLElement;
   private foot!: HTMLElement;
+  private cross!: HTMLElement;
   private small!: MediaQueryList;
   private onAway!: () => void;
 
@@ -57,7 +60,10 @@ export class Sheet implements Holder {
   private rest: Rest = "away";
   private half = 0;
   private gone = 0;
+  /** The gap above it at full height. */
+  private give = 0;
   private frame = 0;
+  private fades: Animation[] = [];
   private hold: Hold | null = null;
   /** Where the finger has it. Past the top that's further than it will actually go. */
   private pulled = 0;
@@ -72,6 +78,7 @@ export class Sheet implements Holder {
     this.scrim = find(".drawer-scrim");
     this.scroller = find(".drawer-scroll");
     this.foot = find(".drawer-foot");
+    this.cross = find(".drawer-close");
     this.small = matchMedia(SMALL_SCREEN);
     this.onAway = onAway;
     this.measure();
@@ -107,7 +114,7 @@ export class Sheet implements Holder {
   }
 
   enter() {
-    if (this.rest === "away" && isCalm()) for (const el of [this.box, this.scrim]) el.animate([{ opacity: 0 }, { opacity: 1 }], 160);
+    if (isCalm()) this.fade(1);
     this.go(this.small.matches ? "half" : "full");
   }
 
@@ -116,8 +123,18 @@ export class Sheet implements Holder {
     if (!isCalm()) return this.go("away", then);
     this.halt();
     this.rest = "away";
-    this.scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" });
-    this.box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }).onfinish = then;
+    this.fade(0, then);
+  }
+
+  /** For people who would rather nothing moved. It can turn round half way. */
+  private fade(to: 0 | 1, then?: () => void) {
+    const from = this.fades.length ? getComputedStyle(this.box).opacity : `${1 - to}`;
+    for (const f of this.fades) f.cancel();
+    this.fades = [this.box, this.scrim].map((el) => el.animate([{ opacity: from }, { opacity: to }], { duration: 160, fill: to ? "none" : "forwards" }));
+    this.fades[0].onfinish = () => {
+      if (to) this.fades = [];
+      then?.();
+    };
   }
 
   reach() {
@@ -131,9 +148,10 @@ export class Sheet implements Holder {
   /* ----------------------------------------------------------- positions */
 
   private measure() {
-    const { offsetWidth: width, offsetHeight: height } = this.box;
+    const { offsetWidth: width, offsetHeight: height, offsetTop: above } = this.box;
+    this.give = above;
     this.half = this.small.matches && height > SHORT ? height - Math.round(innerHeight * HALF) : 0;
-    this.gone = this.small.matches ? height + 24 : width + 64;
+    this.gone = this.small.matches ? height : width + 64;
   }
 
   private stop(rest: Rest) {
@@ -152,19 +170,21 @@ export class Sheet implements Holder {
 
   private place(at: number) {
     this.at = at;
-    const { box, foot, scrim } = this;
+    const { box, foot, cross, scrim } = this;
     scrim.style.opacity = `${clamp((this.gone - at) / (this.gone - this.half), 0, 1)}`;
     if (!this.small.matches) {
       box.style.transform = `translateX(${at}px)`;
       box.style.clipPath = "";
-      foot.style.translate = "";
+      foot.style.translate = cross.style.translate = "";
       return;
     }
     const lower = 1 - this.risen(at);
     const under = this.hidden(at);
     box.style.transform = `translateY(${at}px)`;
     box.style.clipPath = `inset(0 ${INSET * lower}px ${under}px round ${CORNER}px ${CORNER}px ${CORNER * lower}px ${CORNER * lower}px)`;
+    // What's pinned to an edge stays with the edge you can see.
     foot.style.translate = `0 ${-under}px`;
+    cross.style.translate = `${-INSET * lower}px 0`;
   }
 
   /* -------------------------------------------------------------- moving */
@@ -206,11 +226,13 @@ export class Sheet implements Holder {
     this.frame = requestAnimationFrame(step);
   }
 
-  /** Let go: it comes to rest wherever it was heading. */
+  /** Let go: it comes to rest wherever it was heading. A flick always gets as far as the next stop. */
   private settle() {
-    const aim = this.at + this.speed * CARRY;
+    const { at, speed } = this;
+    const aim = at + speed * CARRY;
     const stops: Rest[] = this.half ? ["full", "half", "away"] : ["full", "away"];
-    const near = stops.reduce((a, b) => (Math.abs(this.stop(b) - aim) < Math.abs(this.stop(a) - aim) ? b : a));
+    const ahead = Math.abs(speed) > FLICK ? stops.filter((r) => (this.stop(r) - at) * speed > 0) : [];
+    const near = (ahead.length ? ahead : stops).reduce((a, b) => (Math.abs(this.stop(b) - aim) < Math.abs(this.stop(a) - aim) ? b : a));
     if (near === "away") this.onAway();
     else this.go(near);
   }
@@ -275,8 +297,9 @@ export class Sheet implements Holder {
       scroller.scrollTop = -this.pulled;
       this.pulled = 0;
     }
+    // Pulled past the top it gives a little, but it never leaves the screen.
     const over = -this.pulled;
-    this.place(over > 0 ? -(1 - 1 / ((over * 0.55) / innerHeight + 1)) * innerHeight : this.pulled);
+    this.place(over > 0 ? this.give * (1 / (over / 90 + 1) - 1) : this.pulled);
   }
 
   private drop(t: number) {

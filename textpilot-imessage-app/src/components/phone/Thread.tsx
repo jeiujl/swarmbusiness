@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { SITE } from "@/content/site";
+import { SCENARIO_ORDER, SCENARIOS } from "@/lib/sim/data";
 import { originOf, textFromPage } from "@/lib/sim/page";
 import { sim, useSim, type Origin } from "@/lib/sim/store";
 import type { Message } from "@/lib/sim/types";
@@ -15,6 +16,9 @@ import type { Screen, Surface } from "./screen";
 import { Stage, type Arrival } from "./stage";
 
 const TYPING = "typing";
+
+/** Some quick replies are one of the six things to try, and one of those brings a photo along. */
+const scenarioOf = (text: string) => SCENARIO_ORDER.find((id) => SCENARIOS[id].text === text);
 
 /** Three dots. They remember how bright each one was when they had to go. */
 function Dots({ gap, glow }: { gap: Gap; glow: RefObject<number[]> }) {
@@ -66,6 +70,7 @@ export function Thread({ surface, live, glance, screen, held, onHold, onAway }: 
   const shown = useRef<{ ids: Set<string>; ready: boolean; typing: boolean } | null>(null);
   const flights = useRef(new Set<() => void>());
 
+  const [offeredFirst] = useState(offers);
   const placed = useMemo(() => place(messages), [messages]);
   const last = messages.at(-1);
   const stops = useMemo(() => messages.filter((m) => m.kind !== "marker").map((m) => m.id), [messages]);
@@ -197,8 +202,13 @@ export function Thread({ surface, live, glance, screen, held, onHold, onAway }: 
             key={offers.join("\n")}
             options={offers}
             opening={opening && surface === "phone"}
+            still={offers === offeredFirst}
             screen={screen}
-            onPick={(text, el) => (glance ? textFromPage(text, { el }) : sim().send(text, { from: originOf(el) }))}
+            onPick={(text, el) => {
+              const scenario = scenarioOf(text);
+              if (glance) textFromPage(text, { el, scenario });
+              else sim().send(text, { from: originOf(el), scenario });
+            }}
           />
         )}
       </div>

@@ -1,5 +1,5 @@
 import type { Tapback } from "@/lib/sim/types";
-import { dot, line, type Paint, type Pen } from "./pen";
+import { dot, down, line, type Paint, type Pen } from "./pen";
 
 /*
  * The six reactions as shapes in a 28 by 28 box, the same drawings the phone
@@ -14,7 +14,7 @@ const HEART = "M14 25.2C7.9 21 2.7 16.7 2.7 10.9c0-3.7 2.7-6.5 6.1-6.5 2.2 0 4.1
 const STROKE_OF_ALARM = "M-3.1 3.2c-.2-1.9 1.2-3.2 3.1-3.2s3.3 1.3 3.1 3.2l-1.3 11.2c-.1 1-.8 1.7-1.8 1.7s-1.7-.7-1.8-1.7L-3.1 3.2Z";
 const HOOK = "M8.2 8.7c.2-3.1 2.6-5 6-5 3.5 0 5.9 1.9 5.9 4.9 0 4.2-5.7 4.3-5.7 8.3";
 
-const blend = (top: string, bottom: string): Paint => ({ top, bottom, y0: 2, y1: 26 });
+const blend = (top: string, bottom: string) => down(top, bottom, 2, 26);
 
 function fist(pen: Pen, paint: Paint, edge: string) {
   pen.fill(CUFF, paint);
@@ -37,7 +37,7 @@ export function tapback(pen: Pen, which: Tapback) {
     case "like":
       return pen.at({ x: 14, y: 14, turn: -6 }, () => pen.at({ x: -14, y: -14 }, () => fist(pen, blend("#ffdc5e", "#fcb52b"), "#d78a10")));
     case "dislike":
-      return pen.at({ x: 14, y: 14, turn: 6, flip: true }, () => pen.at({ x: -14, y: -14 }, () => fist(pen, blend("#f79a2a", "#ffcf57"), "#cf7210")));
+      return pen.at({ x: 14, y: 14, turn: 6, stretch: -1 }, () => pen.at({ x: -14, y: -14 }, () => fist(pen, blend("#f79a2a", "#ffcf57"), "#cf7210")));
     case "laugh":
       pen.at({ x: 4.6, y: 4.6, turn: -7 }, () => ha(pen, 8.4, "#2ba9f5"));
       return pen.at({ x: 8.6, y: 17.2, turn: 5 }, () => ha(pen, 6.8, "#1ea4f4"));

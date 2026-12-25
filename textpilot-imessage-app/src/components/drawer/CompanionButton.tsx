@@ -10,7 +10,7 @@ import "./drawer.css";
 export function CompanionButton({ className }: { className?: string }) {
   const count = useNewCount();
   return (
-    <button type="button" className={cn("drawer-button", className)} aria-label={count ? `What it remembers, ${count} new` : undefined} onClick={() => showCompanion()}>
+    <button type="button" className={cn("drawer-button", className)} aria-label={count ? `What it remembers, ${count} new` : undefined} onClick={() => showCompanion("memory")}>
       What it remembers
       <NewCount n={count} />
     </button>

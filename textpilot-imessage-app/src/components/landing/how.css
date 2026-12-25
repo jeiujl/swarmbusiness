@@ -25,10 +25,13 @@
 
 /* The contact sheet, in iOS points. */
 .landing-sheet {
-  --sheet-cell: #f0f0f3;
+  --sheet-cell: #f2f2f7;
   position: relative;
   display: grid;
   justify-items: center;
+  width: 100%;
+  max-width: 25.125rem;
+  margin-inline: auto;
   padding: 28px 16px 16px;
   border-radius: 38px;
   background: var(--ios-bg-2);
@@ -81,8 +84,12 @@
 button.landing-sheet-action:active {
   transform: scale(0.95);
 }
+/* Blue can be tapped and grey can't, as on the phone, but grey still has to be readable. */
 .landing-sheet-action[data-off] {
-  color: var(--ios-label-3);
+  color: var(--ink-2);
+}
+.landing-sheet-action[data-off] > svg {
+  opacity: 0.62;
 }
 [data-theme="dark"] .landing-sheet {
   --sheet-cell: #2c2c2e;
@@ -317,6 +324,20 @@ button.landing-sheet-action:active {
   from {
     opacity: 0;
     transform: translateX(-50%) scale(0.9);
+  }
+}
+
+/* On a tablet each step gets a line of its own, with its piece of the phone at the size of a phone. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .landing-steps {
+    margin-top: 56px;
+  }
+  .landing-step {
+    grid-template: none / minmax(0, 1fr) 24rem;
+    gap: 40px;
+  }
+  .landing-step > p {
+    padding-top: 10px;
   }
 }
 

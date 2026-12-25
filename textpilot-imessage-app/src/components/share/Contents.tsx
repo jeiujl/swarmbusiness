@@ -3,11 +3,11 @@
 import { Check } from "@phosphor-icons/react";
 import { useEffect, useId, useRef } from "react";
 import { PHOTO_NAME } from "@/lib/share/alt";
-import { outcomeOf } from "@/lib/share/outcome";
+import { achievements } from "@/lib/share/outcome";
 import { messagesOf, offeredAcross, offeredFrom } from "@/lib/share/pick";
 import { summarize } from "@/lib/sim/summary";
 import type { Message, SimTime } from "@/lib/sim/types";
-import { choose, toggle, useStudio, type Focus } from "./studio";
+import { choose, edited, toggle, useStudio, type Focus } from "./studio";
 
 /** What the visitor typed to start an errand. It's how they'll remember it. */
 const opener = (own: Message[]) => {
@@ -28,7 +28,7 @@ function Errands() {
   }, [focus, errands.length]);
 
   if (errands.length < 2) return null;
-  const finished = errands.filter((i) => outcomeOf(story.exchanges[i], story.turns).weight >= 40).length;
+  const several = achievements(errands.map((i) => story.exchanges[i]), story.turns).length > 1;
   const pill = (to: Focus, label: string) => (
     <button key={to} type="button" className="share-pill" aria-pressed={focus === to} onClick={() => choose(to)}>
       <span>{label}</span>
@@ -36,7 +36,7 @@ function Errands() {
   );
   return (
     <div ref={row} className="share-pills" role="group" aria-label="Which part of your conversation">
-      {finished > 1 && pill("highlights", "Highlights")}
+      {several && pill("highlights", "Highlights")}
       {errands.map((i) => pill(i, opener(messagesOf(story, story.exchanges[i]))))}
     </div>
   );
@@ -88,7 +88,7 @@ function Messages() {
 /** What a stranger gets to see, before anything is shared. */
 function Public() {
   const link = useStudio((s) => s.link);
-  const own = useStudio((s) => s.now!.hand !== null || s.now!.lines[s.now!.focus] !== undefined);
+  const own = useStudio(edited);
   return (
     <p className="text-note text-ink-2">
       The picture and the clip show only what’s ticked.{" "}

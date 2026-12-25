@@ -8,11 +8,12 @@ import { NavWatch } from "./NavWatch";
 import { WRAP } from "./wrap";
 import "./nav.css";
 
-export function Nav() {
+/** The slim bar on every page. On a page with no conversation, say where its skip link goes instead. */
+export function Nav({ skip = { href: "#thread", label: "Skip to the conversation" } }: { skip?: { href: string; label: string } }) {
   return (
     <>
-      <a href="#thread" className="landing-skip">
-        Skip to the conversation
+      <a href={skip.href} className="landing-skip">
+        {skip.label}
       </a>
       <NavWatch />
       <header id="nav" className="landing-nav" data-over="false" data-quiet="true">

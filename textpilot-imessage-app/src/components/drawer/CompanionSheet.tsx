@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { isSmallScreen } from "@/lib/sim/page";
 import { sim, useSim } from "@/lib/sim/store";
 import { CompanionPanel } from "./CompanionPanel";
@@ -25,22 +25,29 @@ function Dialog({ onGone }: { onGone: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const gone = useRef(onGone);
-  const open = useSim((s) => s.drawer.open);
+  const { open, section } = useSim((s) => s.drawer);
   const [full, setFull] = useState(false);
   const [sheet] = useState(() => new Sheet(setFull));
 
-  useEffect(() => {
+  // Before the panel inside it starts looking around: it asks how much of itself can be seen.
+  useLayoutEffect(() => {
     const el = dialog.current!;
     const detach = sheet.attach(el, close);
 
     const show = () => {
-      if (!el.open) el.showModal();
+      const page = document.documentElement;
+      el.inert = false;
+      if (!el.open) {
+        page.style.setProperty("--drawer-bar", `${innerWidth - page.clientWidth}px`);
+        el.showModal();
+      }
       box.current!.focus({ preventScroll: true });
       sheet.enter();
     };
     /** The page gets its keyboard and its clicks back at once. What's left is only the sheet going. */
     const hide = () => {
       if (el.open) el.close();
+      el.inert = true;
       sheet.leave(() => gone.current());
     };
 
@@ -48,8 +55,10 @@ function Dialog({ onGone }: { onGone: () => void }) {
     // Straight from the store, so the dialog has let go before whatever closed it moves the focus somewhere new.
     const unsubscribe = useSim.subscribe((s, p) => {
       if (s.drawer.open !== p.drawer.open) return s.drawer.open ? show() : hide();
-      // A text sent from here goes to the thread, and on a small screen that's behind this.
-      if (s.drawer.open && s.world.log.length > p.world.log.length && s.world.log.at(-1)!.t === "text" && isSmallScreen()) close();
+      if (!s.drawer.open || !isSmallScreen()) return;
+      // On a small screen the thread is behind this, so a text sent from here gets it out of the way.
+      const texted = s.world.log.length > p.world.log.length && s.world.log.at(-1)!.t === "text";
+      if (texted || (s.immersive && !p.immersive)) close();
     });
     return () => {
       unsubscribe();
@@ -62,7 +71,6 @@ function Dialog({ onGone }: { onGone: () => void }) {
       ref={dialog}
       className="drawer-dialog"
       aria-labelledby={title}
-      inert={!open}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -71,7 +79,7 @@ function Dialog({ onGone }: { onGone: () => void }) {
     >
       <div className="drawer-scrim" onClick={close} />
       <div ref={box} className="drawer-sheet" data-testid="companion" tabIndex={-1}>
-        <CompanionPanel titleId={title} active={open} wait={COMING} holder={sheet} onClose={close} />
+        <CompanionPanel titleId={title} active={open} section={section} wait={COMING} holder={sheet} onClose={close} />
         <button type="button" className="drawer-grip" aria-label={full ? "Make it shorter" : "Make it taller"} />
       </div>
     </dialog>

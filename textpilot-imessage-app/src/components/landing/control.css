@@ -6,60 +6,107 @@
   display: grid;
   gap: 24px;
 }
+.landing-both figure {
+  position: relative;
+}
 .landing-both figcaption {
   margin-bottom: 10px;
   padding-left: 4px;
 }
 /* A piece of the thread at its true size. The last line stays put and the rest moves up out of the way. */
 .landing-thread {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: 30rem;
+  height: 35rem;
   padding: 18px;
   border-radius: 28px;
   background: var(--ios-bg);
   color: var(--ios-label);
   overflow: clip;
 }
+/* Older lines fade out under the top edge, as they do under the bar in Messages. */
+.landing-thread::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 28px;
+  background: linear-gradient(var(--ios-bg) 15%, transparent);
+}
+/* Never squeezed to fit, or the last line would be the one to go. */
+.landing-thread > div {
+  flex: none;
+}
 .landing-answers {
   margin-top: 18px;
 }
-.landing-again {
-  display: block;
-  min-height: 44px;
-  margin: 10px auto -10px;
-  font-size: 15px;
-  letter-spacing: -0.014em;
+/* It isn't something anybody said, so it stands outside the thread, across from its name. */
+.landing-both .landing-again {
+  position: absolute;
+  top: 0;
+  right: 4px;
 }
+/* The same three dots as the phone's, down to the two bubbles rising into it. */
 .landing-dots {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
-  width: 57px;
-  height: 37px;
-  margin-top: 4px;
-  padding-inline: 14px;
-  border-radius: 18.5px;
+  justify-content: center;
+  gap: 3.6px;
+  width: 59px;
+  height: 40px;
+  margin: 4px 0 9px;
+  border-radius: 20px;
   background: var(--bubble-gray);
+  transform-origin: 4px 44px;
+  animation: landing-pop 420ms var(--ease-spring);
+}
+.landing-dots[data-after="me"] {
+  margin-top: 15px;
+}
+.landing-dots::before,
+.landing-dots::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+}
+.landing-dots::before {
+  left: -0.4px;
+  bottom: -4.4px;
+  width: 12px;
+  height: 12px;
+}
+.landing-dots::after {
+  left: -6.2px;
+  bottom: -9px;
+  width: 6px;
+  height: 6px;
 }
 .landing-dots i {
-  width: 8px;
-  height: 8px;
+  width: 9.6px;
+  height: 9.6px;
   border-radius: 50%;
-  background: var(--ios-label);
-  opacity: 0.25;
-  animation: landing-dot 1.1s infinite;
+  background: #8e8e93;
+  opacity: 0.4;
+  animation: landing-dot 1300ms infinite;
 }
 .landing-dots i:nth-child(2) {
-  animation-delay: 160ms;
+  animation-delay: 210ms;
 }
 .landing-dots i:nth-child(3) {
-  animation-delay: 320ms;
+  animation-delay: 420ms;
 }
 @keyframes landing-dot {
-  30% {
-    opacity: 0.6;
+  0%,
+  62%,
+  100% {
+    opacity: 0.4;
+  }
+  24% {
+    opacity: 1;
   }
 }
 .landing-sam {
@@ -123,6 +170,7 @@
 .landing-facts p {
   max-width: 26em;
   color: var(--ink-2);
+  text-wrap: balance;
 }
 .landing-facts strong {
   color: var(--ink);
@@ -146,6 +194,19 @@
     padding-block: 7.5rem;
   }
 }
+/* Not enough room for a column of their own, too much for a list, so they stand side by side under the two phones. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .landing-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .landing-facts .landing-link {
+    min-height: 0;
+    margin-block: 0;
+    text-align: start;
+    text-wrap: balance;
+  }
+}
 @media (min-width: 64rem) {
   .landing-control {
     grid-template-columns: minmax(0, 1fr) minmax(20rem, 25.5rem);
@@ -161,8 +222,5 @@
   }
   .landing-facts {
     grid-area: 2 / 2;
-  }
-  .landing-thread {
-    height: 34rem;
   }
 }

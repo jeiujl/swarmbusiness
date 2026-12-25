@@ -21,10 +21,13 @@ const words = (w: World) => w.messages.flatMap((m) => (m.kind === "text" && m.fr
 /** Something that reached another person, or cost money, or put a name on a table. */
 const COMMITTED = /^(?:reservation:booked|fare:booked|split:(?:requested|paid)|outbound:(?:scheduled|sent|replied))$/;
 
+/** Going out at the time they said yes to. That keeps an earlier yes, whatever the last text was about. */
+const cameDue = (was: string | undefined, is: string) => was === "outbound:scheduled" && is === "outbound:sent";
+
 /** What the last text committed to, if anything. */
 function committed(before: World, after: World) {
   const was = new Map(cards(before).map((c) => [c.id, c.is]));
-  return cards(after).flatMap((c) => (COMMITTED.test(c.is) && was.get(c.id) !== c.is ? [c.is] : []));
+  return cards(after).flatMap((c) => (COMMITTED.test(c.is) && was.get(c.id) !== c.is && !cameDue(was.get(c.id), c.is) ? [c.is] : []));
 }
 
 const text = (t: string): Input => ({ t: "text", text: t, ...(preset.has(t) ? { scenario: preset.get(t) } : null) });
@@ -51,7 +54,8 @@ describe("tapping suggested replies", () => {
   const trail = (path: string[]) => path.join(" > ");
 
   it("only commits when the visitor asked for that", () => {
-    const asked = /^(?:book it|grab (?:it|the flight)|send it(?: after the call)?)$/i;
+    // "Book Osteria Lena" and "Send it to Jake" are offered when a question comes back after something else.
+    const asked = /^(?:book (?:it|Osteria Lena|Saffron Lane)|grab (?:it|the flight)|send it(?: after the call| to (?:Jake|Priya|Sam|the group))?)$/i;
     const wrong: string[] = [];
     walk(6, (path, before, after) => {
       const did = committed(before, after);

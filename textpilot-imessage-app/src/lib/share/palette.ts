@@ -6,6 +6,7 @@
 export type PosterTheme = "light" | "dark";
 
 export type Palette = {
+  theme: PosterTheme;
   /** Paper. */
   ground: string;
   ink: string;
@@ -20,22 +21,29 @@ export type Palette = {
   onGray: string;
   /** Quieter text on a card. A little stronger than iOS uses, to stay readable once it is thumbnail size. */
   quiet: string;
-  /** Things that sit on a card, and things that sit on those. */
-  raised: string;
-  plate: string;
-  /** Someone else's words, inside a card. */
-  reply: string;
+  /** Lighter paper that lies on a card: a slip, a tile, a page. */
+  paper: string;
+  /** Hairlines on a card. */
   rule: string;
   /** Shapes on a card that are waiting to be filled in. */
   hollow: string;
+  /** A message that hasn't been sent, and the ink on it. */
+  tint: string;
+  onTint: string;
+  blue: string;
   green: string;
+  /** The green for words. The other one is for shapes. */
+  good: string;
   orange: string;
   red: string;
-  yellow: string;
+  /** The grey circle behind someone's initials. */
+  faceTop: string;
+  faceBottom: string;
 };
 
 export const PALETTE: Record<PosterTheme, Palette> = {
   light: {
+    theme: "light",
     ground: "#ffffff",
     ink: "#1d1d1f",
     dim: "#6e6e73",
@@ -45,17 +53,21 @@ export const PALETTE: Record<PosterTheme, Palette> = {
     gray: "#e9e9eb",
     onGray: "#000000",
     quiet: "#5f5f64",
-    raised: "#ffffff",
-    plate: "#f2f2f7",
-    reply: "#d1d1d6",
-    rule: "#d3d3d8",
-    hollow: "#aeaeb5",
+    paper: "#ffffff",
+    rule: "#d0d0d4",
+    hollow: "#a5a5ab",
+    tint: "#e6f3ff",
+    onTint: "#0062bd",
+    blue: "#0088ff",
     green: "#34c759",
+    good: "#17712f",
     orange: "#ff8d28",
-    red: "#ff383c",
-    yellow: "#ffcc00",
+    red: "#d70015",
+    faceTop: "#a3a9b8",
+    faceBottom: "#7d8494",
   },
   dark: {
+    theme: "dark",
     ground: "#000000",
     ink: "#f5f5f7",
     dim: "#a1a1a6",
@@ -65,15 +77,18 @@ export const PALETTE: Record<PosterTheme, Palette> = {
     gray: "#26262a",
     onGray: "#ffffff",
     quiet: "#aeaeb4",
-    raised: "#3a3a3f",
-    plate: "#d1d1d6",
-    reply: "#55555b",
-    rule: "#3d3d42",
-    hollow: "#6c6c73",
+    paper: "#3a3a3e",
+    rule: "#444449",
+    hollow: "#8f8f96",
+    tint: "#001d33",
+    onTint: "#5cb8ff",
+    blue: "#0091ff",
     green: "#30d158",
+    good: "#3ddc68",
     orange: "#ff9230",
-    red: "#ff4245",
-    yellow: "#ffd600",
+    red: "#ff7a75",
+    faceTop: "#8a90a0",
+    faceBottom: "#626877",
   },
 };
 

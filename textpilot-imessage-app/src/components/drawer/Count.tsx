@@ -6,7 +6,7 @@ import { roll } from "./ink";
 import { isCalm, land } from "./springs";
 
 /** A number that rolls over when it changes. */
-export function Count({ n }: { n: number }) {
+export function Count({ n, of }: { n: number; /** The section it counts. */ of?: string }) {
   const digits = useRef<HTMLSpanElement>(null);
   const epoch = useCompanion((s) => s.epoch);
   const last = useRef({ n, epoch });
@@ -18,7 +18,7 @@ export function Count({ n }: { n: number }) {
   }, [n, epoch]);
 
   return (
-    <span className="drawer-count">
+    <span className="drawer-count" data-of={of}>
       <span ref={digits} className="drawer-count-n">
         {n}
       </span>

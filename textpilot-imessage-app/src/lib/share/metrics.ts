@@ -41,8 +41,10 @@ const OTHERS: Record<string, Record<Face, number>> = {
 };
 
 function em(char: string, face: Face): number {
-  // An accent sits on top of its letter and takes no room of its own.
-  const plain = char.normalize("NFD")[0];
+  const letter = WIDTHS[face][char.charCodeAt(0) - 32];
+  if (letter !== undefined) return letter;
+  // An accent sits on top of its letter and takes no room of its own. A space that holds two words together is still a space.
+  const plain = char === "\u00a0" ? " " : char.normalize("NFD")[0];
   const known = WIDTHS[face][plain.charCodeAt(0) - 32] ?? OTHERS[plain]?.[face];
   // Everything else is probably an emoji or a script with square letters.
   return known ?? (char.length > 1 || char > "\u2fff" ? 1150 : 650);

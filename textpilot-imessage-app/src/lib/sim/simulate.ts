@@ -1,7 +1,7 @@
-import { plan } from "./brain";
+import { plan, ring } from "./brain";
 import { MINUTE } from "./clock";
-import { say } from "./kit";
-import { fire } from "./skills";
+import { patch, say } from "./kit";
+import { dueToSend } from "./scenarios";
 import type { Input, Outcome, SimTime, Step, World } from "./types";
 import { applyStep, createWorld, markRead, MAX_TEXT, receive, record } from "./world";
 
@@ -34,7 +34,7 @@ export function step(w: World, input: Input): World {
     }
     case "fire": {
       const now = Math.max(w.now, w.base + input.m * MINUTE);
-      return applyAll(record({ ...w, now, turn: w.turn + 1 }, input), fire({ ...w, now }, input.key));
+      return applyAll(record({ ...w, now, turn: w.turn + 1 }, input), ring({ ...w, now }, input.key));
     }
     default:
       return tap(w, input);
@@ -60,8 +60,12 @@ export function tap(w: World, input: Exclude<Input, { t: "text" } | { t: "fire" 
   switch (input.t) {
     case "forget":
       return applyStep(logged, { do: "forget", key: input.key });
-    case "nudge":
-      return applyStep(logged, { do: "nudge-status", key: input.key, status: "cancelled" });
+    case "nudge": {
+      // Cancelling the nudge that sends a message keeps the message, as a draft.
+      const message = dueToSend(w, input.key);
+      const cancelled = applyStep(logged, { do: "nudge-status", key: input.key, status: "cancelled" });
+      return message ? applyStep(cancelled, patch(message.key, { state: "draft", sendAt: undefined })) : cancelled;
+    }
     case "task": {
       const tasks = logged.tasks.map((k) => (k.key === input.key ? { ...k, done: !k.done, rev: k.rev + 1 } : k));
       return { ...logged, tasks };

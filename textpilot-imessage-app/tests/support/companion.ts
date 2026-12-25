@@ -10,6 +10,15 @@ const NAMED: Record<Section, RegExp> = {
   tasks: /\bto.?dos?\b/i,
 };
 
+/** The button in the hero, and the handle beside the phone on a wide screen. Both say how much is new. */
+const OPENS_IT = /^What it remembers(?:, \d+ new)?$/;
+
+/** A sheet, if there is one. On a wide screen the one beside the phone is still on the page behind it. */
+const PANEL = ['dialog [data-testid="companion"]', 'body:not(:has(dialog [data-testid="companion"])) [data-testid="companion"]'].join(", ");
+
+/** Notes that have faded and handles that are tucked away are still in the page, only out of reach. */
+const WITHIN_REACH = ":not([inert], [inert] *)";
+
 /** Rows by the thing they stand for: “dinner-spot”, “fare”, or “table-” for any table. */
 const rowFor = (key: string) => (key.endsWith("-") ? `[data-item^="${key}"]` : `[data-item="${key}"]`);
 
@@ -21,20 +30,32 @@ export class Companion {
   readonly undo: Locator;
 
   constructor(readonly page: Page) {
-    this.panel = page.getByTestId("companion").filter({ visible: true });
-    this.button = page.getByRole("button", { name: NAMED.memory }).filter({ visible: true }).first();
-    this.undo = page.getByRole("button", { name: "Undo" }).filter({ visible: true });
+    this.panel = page.locator(PANEL).filter({ visible: true });
+    const reachable = page.locator(WITHIN_REACH).filter({ visible: true });
+    this.button = page.getByRole("button", { name: OPENS_IT }).and(reachable).first();
+    this.undo = page.getByRole("button", { name: "Undo" }).and(reachable);
   }
 
   /** From the button on the page or, while full-screen Messages covers it, from TextPilot's contact details. */
   async open() {
-    if (await this.panel.isVisible()) return;
     const full = this.page.getByTestId("immersive");
-    if (await full.isVisible()) {
-      await full.getByRole("button", { name: /contact details/ }).click();
-      await full.getByRole("dialog").getByRole("button", { name: NAMED.memory }).click();
-    } else await this.button.click();
-    await expect(this.panel).toBeVisible();
+    const details = full.getByRole("dialog").getByRole("button", { name: OPENS_IT });
+    // Beside the phone it comes out by itself after the first answer, perhaps just as we reach for it.
+    await expect(async () => {
+      if (await this.panel.isVisible()) return;
+      if (await full.isVisible()) {
+        if (!(await details.isVisible())) await full.getByRole("button", { name: /contact details/ }).click({ timeout: 1_000 });
+        await details.click({ timeout: 1_000 });
+      } else await this.button.click({ timeout: 1_000 });
+      await expect(this.panel).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 8_000 });
+  }
+
+  /** A sheet on a small screen opens halfway. All the way up, its list scrolls like any other. */
+  async raise() {
+    const taller = this.panel.getByRole("button", { name: "Make it taller" });
+    if (await taller.isVisible()) await taller.click();
+    await expect(taller).toHaveCount(0);
   }
 
   async close() {

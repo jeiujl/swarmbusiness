@@ -125,11 +125,17 @@ describe("receipt", () => {
     expect(card.shares.reduce((s, x) => s + x.cents, 0)).toBe(card.totalCents);
   });
 
-  it.each(["don't send it", "no", "do not send that", "not yet", "never mind"])("does not text Jake after “%s”", (no) => {
+  it.each(["don't send it", "no", "do not send that", "never mind"])("does not text Jake after “%s”", (no) => {
     const w = chat([play("receipt"), no]);
     expect(lastCard(w, "outbound").state).toBe("discarded");
     expect(lastCard(w, "split").state).toBe("draft");
     expect(nudge(w, "jake-pays")).toBeUndefined();
+  });
+
+  it("keeps the draft after “not yet”, and still waits for a yes", () => {
+    const w = chat([play("receipt"), "not yet"]);
+    expect(lastCard(w, "outbound").state).toBe("draft");
+    expect(lastCard(chat([play("receipt"), "not yet", "ok send it"]), "outbound").state).toBe("replied");
   });
 
   it("sends, then hears back and marks it paid", () => {

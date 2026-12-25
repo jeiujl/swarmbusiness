@@ -143,7 +143,11 @@ test.describe("the opening demo", () => {
       await page.clock.runFor(20_000);
       await expect(talk.composer).toHaveValue("");
       await expect(talk.mine).toHaveCount(0);
-      await talk.play("dinner");
+
+      await talk.preset("dinner").click();
+      await page.clock.runFor(20_000);
+      await talk.settled();
+      await expect(talk.mine, "the visitor’s own go still works").toHaveCount(1);
     });
   }
 
@@ -164,4 +168,26 @@ test.describe("the opening demo", () => {
       await expect(talk.preset("dinner"), "there’s still something to tap").toBeVisible();
     });
   }
+});
+
+test("a text tapped the moment the page comes to life goes to the phone", { tag: ["@desktop", "@laptop"] }, async ({ page, talk }) => {
+  await page.addInitScript(() => {
+    const seen = window as { cornerOpened?: boolean };
+    seen.cornerOpened = false;
+    let tapped = false;
+    const look = () => {
+      const button = document.querySelector<HTMLElement>('[data-preset="dinner"]');
+      if (!tapped && button && Object.keys(button).some((key) => key.startsWith("__reactProps"))) {
+        tapped = true;
+        button.click();
+      }
+      if (document.querySelector('[data-testid="dock"] [role="log"]')) seen.cornerOpened = true;
+      setTimeout(look);
+    };
+    look();
+  });
+  await page.goto("/?auto=0&pace=0");
+  await expect(talk.mine).toHaveCount(1);
+  await talk.settled();
+  expect(await page.evaluate(() => (window as { cornerOpened?: boolean }).cornerOpened), "the thread in the corner stayed shut").toBe(false);
 });

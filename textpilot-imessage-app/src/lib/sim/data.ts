@@ -1,5 +1,5 @@
 import { addDays, at, HOUR, isWeekend, nextWeekday, weekday } from "./clock";
-import type { CalendarEvent, Memory, Nudge, ScenarioId, SimTime, Task } from "./types";
+import type { CalendarEvent, Eater, Memory, Nudge, ScenarioId, SimTime, Task } from "./types";
 
 /*
  * The demo person's life. Every restaurant, airline, carrier, company and
@@ -92,19 +92,20 @@ export const CUISINE_WORDS: [RegExp, Cuisine][] = [
 
 /* ------------------------------------------------------------- the receipt */
 
-export type ReceiptLine = { name: string; cents: number; who: "you" | "Jake" | "both" };
+/** `short` is how you'd say it, and `called` is how anyone else might. */
+export type ReceiptLine = { name: string; short: string; called: RegExp; cents: number; who: Eater };
 
 export const RECEIPT = {
   place: "Little Comal",
   address: "Lunch, table 6",
   lines: [
-    { name: "Carnitas plate", cents: 1550, who: "you" },
-    { name: "Hibiscus agua fresca", cents: 475, who: "you" },
-    { name: "Double birria tacos", cents: 1950, who: "Jake" },
-    { name: "Tamarind soda", cents: 425, who: "Jake" },
-    { name: "Extra salsa", cents: 200, who: "Jake" },
-    { name: "Guacamole", cents: 950, who: "both" },
-    { name: "Churros", cents: 800, who: "both" },
+    { name: "Carnitas plate", short: "carnitas plate", called: /\bcarnitas(?: plate)?\b|\bpork\b/, cents: 1550, who: "you" },
+    { name: "Hibiscus agua fresca", short: "agua fresca", called: /\b(?:hibiscus )?(?:agua(?: fresca)?|fresca)\b|\bhibiscus\b/, cents: 475, who: "you" },
+    { name: "Double birria tacos", short: "double birria", called: /\b(?:double )?birria(?: tacos?)?\b|\btacos?\b/, cents: 1950, who: "Jake" },
+    { name: "Tamarind soda", short: "tamarind soda", called: /\b(?:tamarind )?soda\b|\btamarind\b/, cents: 425, who: "Jake" },
+    { name: "Extra salsa", short: "extra salsa", called: /\b(?:extra )?salsa\b/, cents: 200, who: "Jake" },
+    { name: "Guacamole", short: "guac", called: /\bguac(?:amole)?\b/, cents: 950, who: "both" },
+    { name: "Churros", short: "churros", called: /\bchurros?\b/, cents: 800, who: "both" },
   ] satisfies ReceiptLine[] as ReceiptLine[],
   taxRate: 0.08625,
   tipRate: 0.2,
@@ -112,12 +113,13 @@ export const RECEIPT = {
 
 export type ReceiptTotals = { subtotal: number; tax: number; tip: number; total: number; you: number; jake: number };
 
-export function receiptTotals(r: typeof RECEIPT = RECEIPT): ReceiptTotals {
+/** `who` moves lines from one person to the other, by their place on the receipt. */
+export function receiptTotals(who: Record<number, Eater> = {}, r: typeof RECEIPT = RECEIPT): ReceiptTotals {
   const subtotal = r.lines.reduce((s, l) => s + l.cents, 0);
   const tax = Math.round(subtotal * r.taxRate);
   const tip = Math.round(subtotal * r.tipRate);
   const total = subtotal + tax + tip;
-  const mine = r.lines.reduce((s, l) => s + (l.who === "you" ? l.cents : l.who === "both" ? l.cents / 2 : 0), 0);
+  const mine = r.lines.reduce((s, l, i) => s + l.cents * { you: 1, both: 0.5, Jake: 0 }[who[i] ?? l.who], 0);
   // Tax and tip follow what each person ordered. Jake gets the remainder, so the cents always add up.
   const you = Math.round((mine / subtotal) * total);
   return { subtotal, tax, tip, total, you, jake: total - you };

@@ -1,6 +1,6 @@
 import { plural } from "@/lib/sim/kit";
-import type { Card, SimTime, Tapback } from "@/lib/sim/types";
-import { clamp } from "./ease";
+import type { Card, Message, SimTime, Tapback } from "@/lib/sim/types";
+import { beatsOf, countWords, lengthOf, schedule } from "./beats";
 import { exchangesIn, type Pick, type Story } from "./story";
 
 /*
@@ -45,14 +45,10 @@ export type Scene = {
 /** Seconds. */
 export const LONGEST = 12;
 const HOLD = 2.4;
-/** The opening text has landed before the clip starts, so its first frame works as a cover. */
+/** Whatever opens the clip has landed before it starts, so its first frame works as a cover. */
 const EARLY = -0.3;
+/** How long someone has to read that, before anything follows it. */
 const OPENING = 1.25;
-
-const words = (text: string) => text.split(/\s+/).length;
-/** Long enough to read at a glance, short enough to keep up. */
-const reading = (text: string) => clamp(0.25 + words(text) * 0.12, 0.5, 1.7);
-const typing = (length: number) => clamp(0.45 + length * 0.005, 0.5, 0.95);
 
 /** Splits "2 texts. Dinner for four, booked." after its first sentence. A lone sentence goes on top. */
 export function splitLine(line: string): [string, string] {
@@ -61,105 +57,57 @@ export function splitLine(line: string): [string, string] {
   return end ? [end, text.slice(end.length).trim()] : [text, ""];
 }
 
-type Beat = { wait: number; dots?: number; land: (at: number, dots?: number) => void };
+function bodyOf(message: Message, at: number): Body {
+  switch (message.kind) {
+    case "text":
+      return { kind: "text", text: message.text };
+    case "photo":
+      return { kind: "photo", photo: message.photo };
+    case "card":
+      return { kind: "card", states: [{ at, card: message.card }] };
+    case "marker":
+      return { kind: "note", tone: message.tone, text: message.text };
+  }
+}
 
 export function sceneOf(story: Story, pick: Pick, options: { line: string; link: string; sample?: boolean }): Scene {
-  const chosen = exchangesIn(story, pick);
-  const own = new Set(chosen.flatMap((e) => e.own));
+  const own = new Set(exchangesIn(story, pick).flatMap((e) => e.own));
   const turns = story.turns.filter((t) => own.has(t.index));
-  const items = new Map<string, Item>();
-  const beats: Beat[] = [];
-  const counts: Scene["head"] = [];
-  let sent = 0;
-  /** How long the thing before needs before the next one may start. */
-  let pause = 0;
-
-  const add = (item: Item, wait: number, dots?: number) => {
-    items.set(item.id, item);
-    beats.push({
-      wait,
-      dots,
-      land(at, from) {
-        item.at = at;
-        item.dots = from;
-        if (item.body.kind === "card") item.body.states[0].at = at;
-      },
-    });
-  };
-
-  for (const turn of turns) {
-    if (turn.input.t === "text") sent++;
-    for (const h of turn.happenings) {
-      if (h.do === "add") {
-        const m = h.message;
-        if (!pick.has(m.id)) continue;
-        const id = m.id;
-        const wait = beats.length ? pause : 0;
-        if (m.kind === "marker") {
-          add({ id, from: "pilot", at: 0, body: { kind: "note", tone: m.tone, text: m.text } }, wait);
-          pause = 0.8;
-        } else if (m.from === "me") {
-          const count = sent;
-          add({ id, from: "me", at: 0, body: m.kind === "text" ? { kind: "text", text: m.text } : { kind: "photo", photo: m.kind === "photo" ? m.photo : "receipt" } }, wait + (beats.length ? 0.2 : 0));
-          const beat = beats[beats.length - 1];
-          const land = beat.land;
-          beat.land = (at, from) => {
-            land(at, from);
-            counts.push({ at, text: `${plural(count, "text")}.` });
-          };
-          pause = 0.45;
-        } else {
-          const body: Body =
-            m.kind === "card" ? { kind: "card", states: [{ at: 0, card: m.card }] } : m.kind === "photo" ? { kind: "photo", photo: m.photo } : { kind: "text", text: m.text };
-          add({ id, from: "pilot", at: 0, body }, wait, m.kind === "text" ? typing(m.text.length) : 0.6);
-          pause = m.kind === "text" ? reading(m.text) : 1.2;
-        }
-        continue;
-      }
-      const item = items.get(h.id);
-      if (!item) continue;
-      if (h.do === "change") {
-        const { body } = item;
-        if (body.kind !== "card") continue;
-        const state = { at: 0, card: h.card };
-        body.states.push(state);
-        beats.push({ wait: pause, land: (at) => void (state.at = at) });
-        pause = 0.95;
-      } else {
-        const { tapback } = h;
-        if (!tapback) {
-          item.tapback = undefined;
-          continue;
-        }
-        const mark = { at: 0, tapback };
-        item.tapback = mark;
-        beats.push({ wait: Math.min(pause, 0.6), land: (at) => void (mark.at = at) });
-        pause = 0.5;
-      }
-    }
-  }
-
-  // Someone has to be able to read the opening text before anything answers it.
-  if (beats.length > 1) beats[1].wait = Math.max(beats[1].wait, OPENING - EARLY);
+  const { beats, pause: last } = beatsOf(turns, (id) => pick.has(id));
+  const reading = OPENING - EARLY;
+  if (beats[0]) beats[0].dots = undefined;
+  if (beats[1]) beats[1].wait = Math.max(beats[1].wait, reading);
+  const pause = beats[1] ? last : Math.max(last, reading);
 
   const [first, rest] = splitLine(options.line);
-  const close = 0.35 + (rest ? 0.07 * words(rest) + 0.5 : 0);
-  const natural = beats.reduce((sum, b) => sum + b.wait + (b.dots ?? 0), EARLY) + (beats.length ? pause : 0);
+  const close = 0.35 + (rest ? 0.07 * countWords(rest) + 0.5 : 0);
   // A long exchange plays faster rather than longer.
-  const room = LONGEST - HOLD - close;
-  const pace = Math.min(1, (room - EARLY) / Math.max(0.01, natural - EARLY));
+  const room = LONGEST - HOLD - close - EARLY;
+  const pace = Math.min(1, room / Math.max(0.01, lengthOf(beats) + pause));
+  const times = schedule(beats, EARLY, pace);
 
-  let clock = EARLY;
-  for (const beat of beats) {
-    const dots = clock + beat.wait * pace;
-    clock = dots + (beat.dots ?? 0) * pace;
-    beat.land(clock, beat.dots === undefined ? undefined : dots);
-  }
-  const tailAt = clock + pause * pace;
+  const items = new Map<string, Item>();
+  const counts: Scene["head"] = [];
+  const sent = turns.filter((t) => t.input.t === "text").map((t) => t.index);
+  beats.forEach(({ turn, happening: h }, i) => {
+    const { at, dots } = times[i];
+    if (h.do === "add") {
+      const { message } = h;
+      const mine = message.from === "me" && message.kind !== "marker";
+      items.set(message.id, { id: message.id, from: mine ? "me" : "pilot", at, dots, body: bodyOf(message, at) });
+      if (mine) counts.push({ at, text: `${plural(sent.filter((index) => index <= turn.index).length, "text")}.` });
+      return;
+    }
+    const item = items.get(h.id);
+    if (!item) return;
+    if (h.do === "react") item.tapback = h.tapback && { at, tapback: h.tapback };
+    else if (item.body.kind === "card") item.body.states.push({ at, card: h.card });
+  });
+
+  const tailAt = (times.at(-1)?.at ?? EARLY) + pause * pace;
   const settled = tailAt + close;
-
   // Count up only when the number on the poster is the number that was sent.
-  const counting = counts.length > 0 && first === `${plural(sent, "text")}.`;
+  const counting = counts.length > 0 && first === `${plural(sent.length, "text")}.`;
   if (counting) counts[counts.length - 1].text = first;
 
   return {

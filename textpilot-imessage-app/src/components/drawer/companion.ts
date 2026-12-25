@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { isWideScreen } from "@/lib/sim/page";
 import { useSim, type DrawerSection, type SimState } from "@/lib/sim/store";
 import type { World } from "@/lib/sim/types";
+import { used } from "./used";
 
 /*
  * What has landed and hasn't been looked at yet. The engine has no idea who is
@@ -26,6 +27,8 @@ export type Landing = {
 type CompanionState = {
   /** Oldest first. */
   landed: Landing[];
+  /** Memories the latest reply leaned on, until they've been pointed out. */
+  leaned: string[];
   /**
    * Goes up when everything is swapped at once: the visitor's real date, a
    * thread brought back after a reload, starting over. None of that is news.
@@ -35,14 +38,18 @@ type CompanionState = {
   open: string | null;
   /** The visitor has looked at this one. */
   seen: (id: string) => void;
+  /** This one has been pointed out. */
+  pointed: (id: string) => void;
   setOpen: (id: string | null) => void;
 };
 
 export const useCompanion = create<CompanionState>()((set) => ({
   landed: [],
+  leaned: [],
   epoch: 0,
   open: null,
   seen: (id) => set((s) => ({ landed: s.landed.filter((l) => l.id !== id) })),
+  pointed: (id) => set((s) => ({ leaned: s.leaned.filter((x) => x !== id) })),
   setOpen: (open) => set({ open }),
 }));
 
@@ -125,7 +132,7 @@ useSim.subscribe((s, p) => {
 
   if (s.ready !== p.ready || (was.log.length > 0 && world.log.length === 0 && world !== beforeTap)) {
     beforeTap = undefined;
-    useCompanion.setState((c) => ({ landed: [], epoch: c.epoch + 1, open: null }));
+    useCompanion.setState((c) => ({ landed: [], leaned: [], epoch: c.epoch + 1, open: null }));
     return;
   }
 
@@ -133,6 +140,11 @@ useSim.subscribe((s, p) => {
   if (!out && isOut(p)) useCompanion.setState({ landed: [] });
   if ((p.tray && !s.tray) || (p.drawer.open && !s.drawer.open)) useCompanion.setState({ open: null });
   if (world === was || !s.ready) return;
+
+  const { leaned } = companion();
+  const still = world.turn === was.turn ? leaned : [];
+  const more = world.messages.slice(was.messages.length).flatMap((m) => used(world, m).map((x) => x.id));
+  if (more.length || still.length < leaned.length) useCompanion.setState({ leaned: [...new Set([...still, ...more])] });
 
   const found = compare(was, world);
   if (world.log.length > was.log.length && BY_HAND.has(world.log.at(-1)!.t)) {

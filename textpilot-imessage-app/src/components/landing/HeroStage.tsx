@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useSim } from "@/lib/sim/store";
 
-/** Knows one thing: whether the companion is out, so the words and the phone can make room for it. */
+/** Knows one thing: whether the companion is out, so the phone can step aside for it. */
 export function HeroStage({ children }: { children: ReactNode }) {
   const tray = useSim((s) => s.tray);
   return (

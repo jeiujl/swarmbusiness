@@ -25,7 +25,9 @@ export function Referral() {
         </p>
         <div className="share-invite-link">
           <span className="share-invite-address">
-            {siteHost()}/r/<strong>{code}</strong>
+            {siteHost()}/r/
+            <wbr />
+            <strong>{code}</strong>
           </span>
           <button type="button" onClick={async () => setDone(await sendInvite())}>
             {sends ? "Share" : "Copy"}

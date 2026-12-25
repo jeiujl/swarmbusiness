@@ -42,6 +42,11 @@ const flawed: { rule: Rule; what: string; html: string }[] = [
     what: "a button under a see-through sheet",
     html: page(`<div style="position: relative; width: 200px"><button>Book it</button><div style="position: absolute; inset: 0"></div></div>`),
   },
+  {
+    rule: "slides-over",
+    what: "something pinned that doesn’t stop where its neighbour does",
+    html: page(`<div style="display: grid; grid-template-columns: 90px 90px"><div style="position: sticky; top: 10px; align-self: start; height: 300px; background: #eee">Poster</div><div style="height: 900px">Choices</div><p>What comes after</p></div><div style="height: 2000px"></div>`),
+  },
   { rule: "overlap", what: "two buttons sharing a corner", html: page(`<button>One button</button><button style="margin-left: -20px">Another button</button>`) },
   { rule: "small-target", what: "a tiny button", html: page(`<button aria-label="Close" style="width: 16px; height: 16px; padding: 0"></button>`) },
   {
@@ -62,11 +67,23 @@ const fine: { what: string; html: string }[] = [
   { what: "text shortened on purpose", html: page(`<p style="width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">A sentence that goes on for a while</p>`) },
   { what: "a tight headline whose letters all fit", html: page(`<div style="overflow: hidden"><p style="font: 64px/1 Arial, sans-serif">Text it</p></div>`) },
   {
+    what: "a figure rolled out of view",
+    html: page(`<p style="font: 64px/0.95 Arial, sans-serif">$<span style="display: inline-grid; overflow: clip"><b style="grid-area: 1/1">12</b><b style="grid-area: 1/1; transform: translateY(108%)" aria-hidden="true">129</b></span></p>`),
+  },
+  {
     what: "a header floating over the page",
     html: page(`<div style="height: 1200px; padding-top: 10px"><p>Under the header</p><button>Under it too</button></div>`, "").replace(
       "<h1>",
       `<div style="position: fixed; inset: 0 0 auto; height: 60px; background: rgb(255 255 255 / 0.7); backdrop-filter: blur(20px)"><button>Menu</button></div><h1>`,
     ),
+  },
+  {
+    what: "something pinned beside a longer column",
+    html: page(`<div style="display: grid; grid-template-columns: 90px 90px"><div style="position: sticky; top: 10px; align-self: start; height: 300px; background: #eee">Poster</div><div style="height: 900px">Choices</div></div><p>What comes after</p><div style="height: 2000px"></div>`),
+  },
+  {
+    what: "a heading that stays while its list passes under it",
+    html: page(`<div tabindex="0" style="height: 200px; overflow-y: auto"><h2 style="position: sticky; top: 0; height: 40px; background: white">This week</h2>${"<p>Another line in the list</p>".repeat(20)}</div>`),
   },
   { what: "a small icon with a generous hit area", html: page(`<button class="icon" aria-label="Close"></button>`, `.icon { position: relative; width: 20px; height: 20px; padding: 0; margin: 20px } .icon::after { content: ""; position: absolute; inset: -14px }`) },
   { what: "a link in a sentence", html: page(`<p>Read <a href="/privacy">how it works</a> before you start texting it things.</p>`) },

@@ -46,9 +46,26 @@
     --share-rest: 61.4rem;
   }
 }
+@media (max-width: 23.4rem) {
+  .share-shell {
+    --share-rest: 62.95rem;
+  }
+}
+@media (max-width: 21rem) {
+  .share-shell {
+    --share-rest: 65.45rem;
+  }
+}
+@media (min-width: 37.5rem) {
+  .share-shell {
+    --share-rest: 56.5rem;
+  }
+}
 @media (min-width: 48rem) {
   .share-shell {
-    --share-stage: clamp(29rem, calc(100svh - 13rem), 45rem);
+    --share-tallest: clamp(29rem, calc(100svh - 13rem), 45rem);
+    /* On an upright tablet a story runs out of width first, and the panel ends where the story does. */
+    --share-stage: min(var(--share-tallest), calc((50vw - 3rem) * 1.697 + 3.75rem));
     --share-rest: 25.8rem;
   }
   .share-studio {
@@ -65,6 +82,7 @@
 }
 @media (min-width: 64rem) {
   .share-shell {
+    --share-stage: var(--share-tallest);
     --share-rest: 26.9rem;
   }
   .share-studio {
@@ -76,6 +94,28 @@
   .share-studio {
     grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
     column-gap: 5rem;
+  }
+}
+
+/* In place of the studio when it couldn't be fetched, with no need for all that room. */
+.share-shell:has(.share-lost) {
+  min-height: 0;
+}
+.share-lost {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+  padding: 2rem;
+  border-radius: 28px;
+  background: var(--share-tone);
+}
+.share-lost p {
+  max-width: 34em;
+  text-wrap: pretty;
+}
+@media (scripting: none) {
+  .share-shell {
+    min-height: 0;
   }
 }
 
@@ -265,6 +305,7 @@
   line-height: 1.4;
   letter-spacing: -0.012em;
   text-align: center;
+  text-wrap: balance;
   color: var(--ink-2);
 }
 
@@ -284,6 +325,7 @@
   padding: 3px;
   border-radius: 14px;
   background: var(--share-tone);
+  font-size: 0.9375rem;
 }
 .share-choice-thumb {
   position: absolute;
@@ -307,7 +349,6 @@
   place-items: center;
   height: 40px;
   border-radius: 11px;
-  font-size: 0.9375rem;
   letter-spacing: -0.012em;
   color: var(--ink-2);
   transition: color 160ms ease;
@@ -318,6 +359,15 @@
 }
 .share-choice label:has(:checked) {
   font-weight: 500;
+}
+/* The names of the shapes are longer than those of the colours. */
+@media (max-width: 22rem) {
+  .share-choice {
+    font-size: 0.875rem;
+  }
+  .share-choice:first-child {
+    flex-grow: 3.6;
+  }
 }
 .share-choice input {
   position: absolute;
@@ -437,7 +487,7 @@
 /* Room for two lines, so an answer never pushes the page around. */
 .share-status {
   min-height: 2.75rem;
-  padding: 2px 2px 0;
+  padding-top: 2px;
   font-size: 0.9375rem;
   line-height: 1.45;
   letter-spacing: -0.012em;
@@ -595,6 +645,7 @@
   line-height: 1.3;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   /* Left out: only an outline remains. */
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink-2);
@@ -611,6 +662,7 @@
   padding: 4px 10px;
   font-size: 0.8125rem;
   text-align: center;
+  text-wrap: balance;
   box-shadow: none;
 }
 .share-row:has(:checked) .share-line {
@@ -640,6 +692,17 @@
 .share-invitation {
   display: grid;
   gap: 6px;
+}
+/* Beside the poster, it ends level with the panel the poster is on. */
+@media (min-width: 48rem) {
+  .share-right:has(> .share-invitation) {
+    grid-template-rows: auto auto minmax(max-content, 1fr);
+    align-content: stretch;
+  }
+  .share-invitation {
+    align-self: end;
+    padding-bottom: 60px;
+  }
 }
 /* Unsent texts wait on the side they'll be sent from. */
 .share-queue {
@@ -681,17 +744,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 52px;
+  min-height: 52px;
   margin-top: 0.5rem;
-  padding: 0 4px 0 20px;
+  padding: 4px 4px 4px 20px;
   border-radius: 26px;
   background: var(--share-tone);
 }
+/* On a narrow screen the code takes a line of its own. It's the part that matters, so it's never cut. */
 .share-invite-address {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   user-select: all;
 }
@@ -699,6 +762,7 @@
   font-weight: 600;
   color: var(--ink);
 }
+.share-lost-button,
 .share-invite-link button {
   flex: none;
   height: 44px;
@@ -712,9 +776,10 @@
   font-weight: 600;
   transition: transform 260ms var(--ease-spring);
 }
-[data-theme="dark"] .share-invite-link button {
+[data-theme="dark"] :is(.share-lost-button, .share-invite-link button) {
   background: #55555b;
 }
+.share-lost-button:active,
 .share-invite-link button:active {
   transform: scale(0.96);
   transition-duration: 90ms;
@@ -744,6 +809,7 @@
     justify-items: center;
     width: 11rem;
     text-align: center;
+    text-wrap: balance;
   }
   .share-qr svg {
     display: block;

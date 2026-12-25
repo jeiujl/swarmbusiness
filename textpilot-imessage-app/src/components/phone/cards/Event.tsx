@@ -2,7 +2,7 @@ import { DAYS, fmtDay, fmtRange, fmtTime, sameDay, sayRepeat, weekday } from "@/
 import { joinNames } from "@/lib/sim/text";
 import type { EventCard, SimTime } from "@/lib/sim/types";
 import { Off, Repeats, Tick } from "./marks";
-import { Foot, Fresh, type Standing } from "./parts";
+import { Foot, Words, type Standing } from "./parts";
 
 const STANDING: Record<EventCard["state"], Standing> = {
   added: { tone: "good", mark: <Tick />, text: "On your calendar" },
@@ -38,7 +38,7 @@ export function Event({ card: c, now }: { card: EventCard; now: SimTime }) {
             </p>
           )}
           <p className="phone-card-text phone-event-when">
-            <Fresh on={when}>{when}</Fresh>
+            <Words>{when}</Words>
           </p>
           {c.repeat && (
             <p className="phone-card-note phone-event-repeat">

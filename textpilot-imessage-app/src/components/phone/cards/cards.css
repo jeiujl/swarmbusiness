@@ -8,10 +8,8 @@
   --card-paper: #ffffff;
   --card-note: rgb(60 60 67 / 0.8);
   --card-hair: rgb(60 60 67 / 0.16);
-  /* iOS greens and oranges are for shapes. These are for words. */
+  /* The iOS green is for shapes. This one is for words. */
   --card-good: #17712f;
-  --card-warm: #934400;
-  --card-alarm: #c30014;
 
   position: relative;
   width: 100%;
@@ -29,8 +27,6 @@
   --card-note: rgb(235 235 245 / 0.66);
   --card-hair: rgb(235 235 245 / 0.15);
   --card-good: #3ddc68;
-  --card-warm: #ffa14f;
-  --card-alarm: #ff7a75;
 }
 /* The bubble's own tail, in the card's corner. */
 .phone-card::after {
@@ -117,7 +113,8 @@
   line-height: 18px;
   letter-spacing: -0.006em;
   font-variant-numeric: tabular-nums;
-  overflow: hidden;
+  /* Lines come and go through the top and bottom. A mark may swell past the sides. */
+  clip-path: inset(0 -8px);
 }
 .phone-standing {
   display: flex;
@@ -131,6 +128,7 @@
 .phone-mark {
   display: block;
   flex: none;
+  overflow: visible;
 }
 .phone-mark-disc {
   fill: var(--ios-green);
@@ -146,14 +144,11 @@
   place-items: center;
   flex: none;
   border-radius: 50%;
-  background: linear-gradient(#a3a9b8, #7d8494);
+  background: linear-gradient(#767d8f, #5a6172);
   color: #fff;
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0;
-}
-[data-theme="dark"] .phone-face {
-  background: linear-gradient(#8a90a0, #626877);
 }
 
 /* What just changed: the old words leave upward, the new ones come up after them. */
@@ -164,34 +159,34 @@
 .phone-fresh-now,
 .phone-fresh-was {
   display: inline-block;
+  white-space: pre-wrap;
 }
+/* Out of the flow, so the card is the right size for what it says now. */
 .phone-fresh-was {
   position: absolute;
   top: 0;
   left: 0;
   width: max-content;
-  max-width: 100%;
-  animation: phone-fresh-out 240ms ease-out forwards;
+  max-width: 248px;
+  animation: phone-fresh-out 200ms ease-out forwards;
 }
-.phone-card-line > :last-child .phone-fresh-was,
-.phone-card-line > .phone-fresh:last-child .phone-fresh-was,
-.phone-stops-when .phone-fresh-was {
+.phone-fresh[data-right] > .phone-fresh-was {
   right: 0;
   left: auto;
 }
 .phone-fresh-now[data-new] {
-  animation: phone-fresh-in 460ms 40ms var(--ease-ios) backwards;
+  animation: phone-fresh-in 420ms 60ms var(--ease-ios) backwards;
 }
 @keyframes phone-fresh-out {
   to {
     opacity: 0;
-    transform: translateY(-9px);
+    transform: translateY(-0.6em);
   }
 }
 @keyframes phone-fresh-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(0.65em);
   }
 }
 [data-new] .phone-mark-disc {
@@ -231,6 +226,7 @@
   width: 100%;
   border-radius: 20px 20px 0 0;
   overflow: hidden;
+  transition: opacity 500ms ease;
 }
 [data-theme="dark"] .phone-table {
   --floor: #57483a;
@@ -316,7 +312,7 @@
 }
 .phone-card[data-card="fare"][data-state="booked"] {
   --card-tail: #0e2f57;
-  --card-note: rgb(255 255 255 / 0.8);
+  --card-note: rgb(255 255 255 / 0.86);
   color: #ffffff;
 }
 .phone-card[data-card="fare"]::after {
@@ -393,6 +389,9 @@
   font-size: 28px;
   line-height: 32px;
   letter-spacing: -0.02em;
+}
+.phone-fare-route p {
+  flex: none;
 }
 .phone-fare-route p:last-child {
   text-align: right;
@@ -616,8 +615,9 @@
   font-weight: 600;
 }
 .phone-slip-items,
-.phone-slip-items > .phone-fresh-now {
+.phone-slip-items > * {
   display: block;
+  width: 100%;
 }
 .phone-slip-items {
   flex: 1;
@@ -645,15 +645,20 @@
   right: 11px;
   bottom: 17px;
   transform: scale(0);
+  transition: transform 520ms 240ms var(--ease-spring);
+}
+.phone-slip .phone-mark-tick {
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 300ms 440ms ease-out;
 }
 .phone-card[data-state="paid"] .phone-slip[data-mine="false"] .phone-mark {
   transform: none;
 }
+.phone-card[data-state="paid"] .phone-slip[data-mine="false"] .phone-mark-tick {
+  stroke-dashoffset: 0;
+}
 .phone-card[data-state="paid"] .phone-slip[data-mine="false"] .phone-slip-cents {
   color: var(--card-good);
-}
-.phone-slips[data-pair="false"] {
-  filter: none;
 }
 .phone-slips[data-pair="false"] .phone-slip-paper {
   flex-direction: row;
@@ -733,18 +738,23 @@
   line-height: 20px;
   letter-spacing: -0.014em;
 }
+/* The ink turns white late, when there is enough blue behind it to read it on. */
 .phone-out-body {
   transition:
-    color 260ms ease,
+    color 90ms 70ms linear,
     opacity 260ms ease;
 }
 .phone-out-body b {
   display: block;
   margin-bottom: 4px;
 }
+.phone-out-words {
+  text-wrap: pretty;
+}
 .phone-out-words,
 .phone-out-words > * {
   display: block;
+  width: 100%;
 }
 .phone-out-words {
   white-space: pre-line;
@@ -757,7 +767,7 @@
 .phone-out-body::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -0.75px;
   border-radius: inherit;
   background: linear-gradient(var(--bubble-tint), var(--bubble-tint)), var(--ios-bg);
   opacity: 0;
@@ -771,6 +781,10 @@
 .phone-out-body[data-new][data-tone="blue"]::before {
   animation: phone-out-lift 320ms ease-out;
 }
+.phone-out-body[data-new][data-tone="blue"]::after {
+  transform-origin: 8px 9px;
+  animation: phone-out-tail 420ms 110ms var(--ease-spring) backwards;
+}
 @keyframes phone-out-go {
   from {
     transform: translateY(5px) scale(0.965);
@@ -779,6 +793,11 @@
 @keyframes phone-out-lift {
   from {
     opacity: 1;
+  }
+}
+@keyframes phone-out-tail {
+  from {
+    transform: scale(0);
   }
 }
 .phone-out-reply {
@@ -1089,24 +1108,22 @@
  * The last few blocks. The truck and the line behind it keep the same time, so
  * the steps are the corners, at the moment an unhurried driver would reach them.
  */
-.phone-card[data-turned][data-state="delivered"] .phone-route-truck {
-  animation: phone-route-drive 1500ms linear;
-}
-.phone-card[data-turned][data-state="delivered"] .phone-route-done {
-  animation: phone-route-line 1500ms linear;
-}
-.phone-card[data-turned][data-state="delivered"] .phone-route-home {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.phone-card[data-turned][data-state="delivered"] .phone-route-pin {
-  transition-delay: 1280ms;
-}
-.phone-card[data-turned][data-state="delivered"] .phone-route-house {
-  animation: phone-route-stay 1300ms;
-}
-.phone-card[data-turned][data-state="delivered"] .phone-route-tick {
-  animation: phone-mark-draw 280ms 1420ms ease-out backwards;
+@media (prefers-reduced-motion: no-preference) {
+  .phone-card[data-turned][data-state="delivered"] .phone-route-truck {
+    animation: phone-route-drive 1500ms linear;
+  }
+  .phone-card[data-turned][data-state="delivered"] .phone-route-done {
+    animation: phone-route-line 1500ms linear;
+  }
+  .phone-card[data-turned][data-state="delivered"] .phone-route-pin {
+    transition-delay: 1280ms;
+  }
+  .phone-card[data-turned][data-state="delivered"] .phone-route-house {
+    animation: phone-route-stay 1300ms;
+  }
+  .phone-card[data-turned][data-state="delivered"] .phone-route-tick {
+    animation: phone-mark-draw 280ms 1420ms ease-out backwards;
+  }
 }
 @keyframes phone-route-drive {
   0% {
@@ -1164,11 +1181,11 @@
   position: relative;
   display: grid;
   grid-template-columns: 9px 1fr auto;
-  gap: 9px;
+  column-gap: 7px;
   padding: 4px 0;
   font-size: 13px;
   line-height: 18px;
-  letter-spacing: -0.006em;
+  letter-spacing: -0.01em;
 }
 .phone-stops i {
   position: relative;
@@ -1199,8 +1216,27 @@
 .phone-card[data-state="delivered"] .phone-stops li:last-child i {
   background: var(--ios-green);
 }
-.phone-stops li > :nth-child(2) {
-  font-weight: 500;
+.phone-stops .phone-fresh-was {
+  font-weight: 400;
+}
+/* Nothing says it has arrived until the truck has. */
+@media (prefers-reduced-motion: no-preference) {
+  .phone-card[data-turned][data-state="delivered"] .phone-fresh-was {
+    animation-delay: 1260ms;
+  }
+  .phone-card[data-turned][data-state="delivered"] .phone-fresh-now[data-new] {
+    animation-delay: 1320ms;
+  }
+  .phone-card[data-turned][data-state="delivered"] .phone-stops i,
+  .phone-card[data-turned][data-state="delivered"] .phone-stops li::after {
+    transition:
+      background-color 300ms 1260ms ease,
+      box-shadow 300ms 1260ms ease;
+  }
+}
+/* Where it is now. */
+.phone-stops li:is(:has(+ [data-done="false"]), [data-done="true"]:last-child) > :nth-child(2) {
+  font-weight: 600;
 }
 .phone-stops-when {
   font-variant-numeric: tabular-nums;
@@ -1214,17 +1250,15 @@
   padding-bottom: 8px;
 }
 .phone-prep-when {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
   letter-spacing: -0.006em;
   font-variant-numeric: tabular-nums;
   color: var(--card-note);
-}
-.phone-prep-when :is(.phone-fresh-now, .phone-fresh-was) {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 .phone-prep-title {
   margin-top: 2px;
@@ -1317,7 +1351,7 @@
   color: #d70015;
 }
 [data-theme="dark"] .phone-leaf b {
-  color: #ff7a75;
+  color: #ff8681;
 }
 .phone-leaf i {
   font-size: 28px;
@@ -1381,6 +1415,7 @@
   --dial: #ffffff;
   --dial-ink: #1d1d1f;
   flex: none;
+  overflow: visible;
   transition: opacity 300ms ease;
 }
 [data-theme="dark"] .phone-dial {
@@ -1410,6 +1445,10 @@
 .phone-card[data-state="done"] .phone-reminder-when {
   font-weight: 600;
   color: var(--card-good);
+}
+.phone-reminder-when .phone-fresh-was {
+  font-weight: 400;
+  color: var(--ios-label);
 }
 
 /* ------------------------------------------------------------------- facts */

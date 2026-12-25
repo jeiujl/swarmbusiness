@@ -2,7 +2,7 @@ import { fmtDateShort, fmtTime } from "@/lib/sim/clock";
 import type { FareCard } from "@/lib/sim/types";
 import { clamp } from "../spring";
 import { Fall } from "./marks";
-import { Fresh } from "./parts";
+import { Fresh, Words } from "./parts";
 
 /** The chart, in points. There is room for one more day than has been seen. */
 const W = 240;
@@ -37,9 +37,9 @@ export function Fare({ card: c }: { card: FareCard }) {
         <div className="phone-fare-watch" aria-hidden={booked}>
           <p className="phone-card-line">
             <b className="phone-fare-price">
-              <Fresh on={c.price}>${c.price}</Fresh>
+              <Words>{`$${c.price}`}</Words>
             </b>
-            <Fresh on={c.state === "watching" ? c.target : "down"}>
+            <Fresh right on={c.state === "watching" ? c.target : "down"}>
               {c.state === "watching" ? (
                 <span className="phone-card-note">Watching for ${c.target}</span>
               ) : (

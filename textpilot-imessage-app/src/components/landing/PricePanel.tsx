@@ -10,18 +10,21 @@ const WAYS: { id: Billing; label: string }[] = [
   { id: "yearly", label: "Yearly" },
 ];
 
-/** Both figures are always there, one above the other. Switching rolls the right one into view. */
+/** Both figures are always there, one above the other. Switching rolls the right one into view. Read out, it's one price. */
 function Dollars({ plan, billing }: { plan: Plan; billing: Billing }) {
   if (plan.monthly === plan.yearly) return `$${plan.monthly}`;
   return (
     <>
-      $
-      <span className="landing-roll">
-        {WAYS.map(({ id }) => (
-          <span key={id} data-way={id} data-on={id === billing} aria-hidden={id !== billing}>
-            {plan[id]}
-          </span>
-        ))}
+      <span className="sr-only">{`$${plan[billing]}`}</span>
+      <span aria-hidden="true">
+        $
+        <span className="landing-roll">
+          {WAYS.map(({ id }) => (
+            <span key={id} data-way={id} data-on={id === billing}>
+              {plan[id]}
+            </span>
+          ))}
+        </span>
       </span>
     </>
   );

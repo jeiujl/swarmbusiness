@@ -1,6 +1,6 @@
 import { fmtDay, fmtTime, sayRepeat } from "@/lib/sim/clock";
 import type { ReminderCard, SimTime } from "@/lib/sim/types";
-import { Fresh } from "./parts";
+import { Words } from "./parts";
 
 /** What it says under the title: when, until there's something better to say. */
 function status(c: ReminderCard, now: SimTime) {
@@ -18,7 +18,7 @@ export function Reminder({ card: c, now }: { card: ReminderCard; now: SimTime })
       <div>
         <p className="phone-card-title phone-reminder-title">{c.title}</p>
         <p className="phone-card-text phone-reminder-when">
-          <Fresh on={line}>{line}</Fresh>
+          <Words>{line}</Words>
         </p>
       </div>
     </div>

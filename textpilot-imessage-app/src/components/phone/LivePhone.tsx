@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { sim, useSim } from "@/lib/sim/store";
+import { SPRING } from "./arrive";
 import { boot } from "./boot";
 import { useSmallScreen } from "./media";
 import { Messages } from "./Messages";
@@ -16,6 +17,14 @@ const DEMO_AFTER = 1200;
 /** Less of the phone than this and the thread is better off in the dock. */
 const ENOUGH = 0.35;
 
+/** This is the only conversation on the phone, so there is nothing to go back to. It gives a little and stays. */
+function giveALittle(phone: HTMLElement | null) {
+  if (prefersCalm()) return;
+  phone
+    ?.querySelector(".phone-main")
+    ?.animate([{ transform: "none", easing: "ease-out" }, { transform: "translateX(18px)", offset: 0.2, easing: SPRING }, { transform: "none" }], 560);
+}
+
 /**
  * The phone in the hero, and it works. Left alone it texts itself once, to show
  * how it's done. The first thing the visitor does puts them in charge.
@@ -24,7 +33,8 @@ export function LivePhone({ className }: { className?: string }) {
   const phone = useRef<HTMLDivElement>(null);
   const small = useSmallScreen();
   const now = useSim((s) => s.world.now);
-  const immersive = useSim((s) => s.immersive);
+  /** Another thread is open and has the floor. */
+  const elsewhere = useSim((s) => s.immersive || s.dock);
   const [seen, setSeen] = useState(false);
 
   useEffect(() => {
@@ -56,7 +66,7 @@ export function LivePhone({ className }: { className?: string }) {
 
   return (
     <PhoneFrame ref={phone} data-testid="phone" className={cn("phone-live", className)}>
-      <Messages surface="phone" live={seen && !immersive} glance={small} onOpen={openToType} onBack={() => {}}>
+      <Messages surface="phone" live={seen && !elsewhere} glance={small} onOpen={openToType} onBack={() => giveALittle(phone.current)}>
         <StatusBar now={now} />
         <span className="phone-home" aria-hidden="true" />
       </Messages>

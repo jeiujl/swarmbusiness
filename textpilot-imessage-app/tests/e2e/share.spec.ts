@@ -75,6 +75,17 @@ test.describe("pictures", () => {
   });
 });
 
+test("losing the connection on the way there doesn’t take the page down", async ({ page, talk, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|ChunkLoadError|Failed to load chunk|error boundary|Failed to load resource/, "going offline on purpose");
+  await talk.open();
+  await context.setOffline(true);
+  await page.locator("#share").evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.waitForLoadState("networkidle"); // Whatever it still had to fetch has failed by now.
+  await expect(page.getByRole("heading", { level: 1 }), "the page is still there").toHaveText(/Consider it done/);
+  await talk.say("remind me to call mom at 6");
+  await expect(talk.card("reminder")).toHaveAttribute("data-state", "set");
+});
+
 test.describe("clips", () => {
   test("are real films, made without sending anything anywhere", async ({ page, talk, context }) => {
     test.setTimeout(120_000);

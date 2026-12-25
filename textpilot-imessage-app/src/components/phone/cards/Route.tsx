@@ -40,7 +40,7 @@ export function Route() {
       </g>
       <circle cx="268" cy="47" r="4.6" fill="#fff" stroke="var(--way)" strokeWidth="2.4" />
 
-      <g transform="translate(83 98)" className="phone-route-home">
+      <g transform="translate(83 98)">
         <circle r="13" cy="1.4" fill="#000" opacity="0.14" />
         <circle r="12.4" fill="#fff" />
         <circle r="10.6" className="phone-route-pin" />

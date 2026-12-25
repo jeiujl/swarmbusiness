@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { audit, readable, still } from "../support/audit";
+import type { Companion } from "../support/companion";
 import { PRESETS } from "../support/talk";
 import { expect, test } from "../support/test";
 import { middleOf, swipe, touch } from "../support/touch";
@@ -90,15 +91,23 @@ test.describe("Messages, full screen", { tag: "@phone" }, () => {
     });
   }
 
-  test("tapping the small phone opens it ready to type", async ({ page, talk }) => {
-    await talk.open();
-    await page.getByTestId("phone").tap();
-    await expect(talk.fullScreen).toBeVisible();
-    await expect(talk.composer, "an iPhone only shows its keyboard for a focus made during the tap").toBeFocused();
-    await page.keyboard.type("remind me to call mom at 6");
-    await page.keyboard.press("Enter");
-    await expect(talk.card("reminder")).toHaveAttribute("data-state", "set");
-  });
+  for (const [what, where] of [
+    ["a message", "[data-message-id]"],
+    ["the field", "textarea"],
+  ] as const) {
+    test(`tapping ${what} in the small phone opens it ready to type`, async ({ page, talk }) => {
+      await talk.open();
+      const it = page.getByTestId("phone").locator(where).first();
+      await it.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const { x, y } = await middleOf(it);
+      await page.touchscreen.tap(x, y);
+      await expect(talk.fullScreen).toBeVisible();
+      await expect(talk.composer, "an iPhone only shows its keyboard for a focus made during the tap").toBeFocused();
+      await page.keyboard.type("remind me to call mom at 6");
+      await page.keyboard.press("Enter");
+      await expect(talk.card("reminder")).toHaveAttribute("data-state", "set");
+    });
+  }
 
   test("there’s a field at the bottom of the page as well, wherever you are on it", async ({ page, talk }) => {
     await talk.open();
@@ -160,6 +169,7 @@ test.describe("the parts of Messages people know", { tag: "@phone" }, () => {
 
   test("holding a message brings up the reactions", async ({ page, talk }) => {
     const reply = talk.lastReply;
+    await still(page);
     const finger = await touch(page, await middleOf(reply.locator("[data-shape]")));
     const reactions = talk.thread.getByRole("dialog", { name: "React to this message" });
     await expect(reactions).toBeVisible();
@@ -188,42 +198,78 @@ test.describe("the parts of Messages people know", { tag: "@phone" }, () => {
 });
 
 test.describe("the companion as a bottom sheet", { tag: "@phone" }, () => {
+  const topOfSheet = async (companion: Companion) => Math.round((await companion.panel.boundingBox())?.y ?? Infinity);
+
   test("a long pull puts it away, a short one lets it spring back", async ({ page, talk, companion }) => {
     await talk.open();
     await companion.open();
     await still(page);
-    const top = async () => Math.round((await companion.panel.boundingBox())?.y ?? Infinity);
     const box = (await companion.panel.boundingBox())!;
     expect(box.y + box.height, "it stands on the bottom of the screen").toBeGreaterThanOrEqual(screen(page).height - 1);
-    expect(box.y, "with some of the page still showing above it").toBeGreaterThan(20);
+    expect(box.y, "with some of the page still showing above it").toBeGreaterThan(100);
 
     const grip = { x: box.x + box.width / 2, y: box.y + 12 };
     const short = await touch(page, grip);
     await short.moveTo({ x: grip.x, y: grip.y + 60 });
-    expect(await top(), "it follows the finger").toBeGreaterThan(box.y + 40);
+    expect(await topOfSheet(companion), "it follows the finger").toBeGreaterThan(box.y + 40);
     await (await short.rest()).lift();
-    await expect.poll(top).toBe(Math.round(box.y));
+    await expect.poll(() => topOfSheet(companion)).toBe(Math.round(box.y));
 
     const long = await touch(page, grip);
-    await long.moveTo({ x: grip.x, y: grip.y + box.height * 0.7 });
+    await long.moveTo({ x: grip.x, y: screen(page).height - 20 });
     await long.lift();
     await expect(companion.panel).toBeHidden();
   });
 
-  test("a finger on the list scrolls the list", async ({ page, talk, companion }) => {
+  test("a finger on the list first brings the sheet up, then scrolls the list", async ({ page, talk, companion }) => {
     await talk.open();
     await companion.open();
     await still(page);
-    const box = (await companion.panel.boundingBox())!;
-    const x = box.x + box.width / 2;
-    const row = companion.row("jake-shellfish");
-    const from = (await row.boundingBox())!.y;
+    const low = await topOfSheet(companion);
+    const { width, height } = screen(page);
+    const [x, upper, lower] = [width / 2, height * 0.55, height * 0.85];
+    const row = companion.row("trash");
+    const fromSheet = async () => (await row.boundingBox())!.y - (await topOfSheet(companion));
 
-    await swipe(page, { x, y: box.y + box.height * 0.7 }, { x, y: box.y + box.height * 0.3 });
-    await expect.poll(async () => (await row.boundingBox())?.y ?? -Infinity).toBeLessThan(from - 60);
-    await swipe(page, { x, y: box.y + box.height * 0.4 }, { x, y: box.y + box.height * 0.5 });
+    await swipe(page, { x, y: lower }, { x, y: upper });
+    await expect.poll(() => topOfSheet(companion), "it’s taller").toBeLessThan(low - 200);
     await still(page);
-    await expect(companion.panel, "pulling the list down a little isn’t closing it").toBeVisible();
-    expect(Math.round((await companion.panel.boundingBox())!.y)).toBe(Math.round(box.y));
+    const high = await topOfSheet(companion);
+    const from = await fromSheet();
+
+    await swipe(page, { x, y: lower }, { x, y: upper });
+    await expect.poll(fromSheet, "now the list moves").toBeLessThan(from - 60);
+    expect(await topOfSheet(companion), "and the sheet doesn’t").toBe(high);
+
+    await swipe(page, { x, y: upper }, { x, y: upper + 50 });
+    await still(page);
+    expect(await topOfSheet(companion), "pulling the list down a little isn’t closing it").toBe(high);
+  });
+
+  test("the grip works with a tap as well", async ({ page, talk, companion }) => {
+    await talk.open();
+    await companion.open();
+    await still(page);
+    const low = await topOfSheet(companion);
+    await companion.panel.getByRole("button", { name: "Make it taller" }).tap();
+    await expect.poll(() => topOfSheet(companion)).toBeLessThan(low - 200);
+    await companion.panel.getByRole("button", { name: "Make it shorter" }).tap();
+    await expect.poll(() => topOfSheet(companion)).toBe(low);
+  });
+
+  test("it opens at what’s new, with nothing in front of it", async ({ page, talk, companion }) => {
+    await talk.open();
+    await talk.play("dinner");
+    await talk.tap("Book it");
+    await companion.open();
+    await still(page);
+    const row = companion.row("table-");
+    await expect(row).toContainText("Dinner at Osteria Lena");
+    const inTheWay = await row.getByRole("button").first().evaluate((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const seen = [0.15, 0.5, 0.85].map((share) => document.elementFromPoint(left + (right - left) * 0.3, top + (bottom - top) * share));
+      return seen.filter((hit) => !hit || !el.contains(hit)).map((hit) => (hit?.closest("div") ?? hit)?.textContent?.trim() ?? "off the screen");
+    });
+    expect(inTheWay).toEqual([]);
   });
 });

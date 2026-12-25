@@ -14,7 +14,8 @@ export const setNudge = (nudge: NudgeInput): Step => ({ do: "nudge", nudge });
 export const setEvent = (event: EventInput): Step => ({ do: "event", event });
 export const setTask = (task: TaskInput): Step => ({ do: "task", task });
 export const offer = (...options: string[]): Step => ({ do: "offer", options });
-export const ask = (a: Ask | null): Step => ({ do: "ask", ask: a });
+/** `again` keeps a question open that this reply didn't ask itself. */
+export const ask = (a: Ask | null, again?: boolean): Step => (again ? { do: "ask", ask: a, again } : { do: "ask", ask: a });
 export const played = (scenario: ScenarioId): Step => ({ do: "played", scenario });
 
 /** For visitors who have tried all six presets and are still here. */
@@ -39,19 +40,6 @@ export function nextUp(w: World, just: ScenarioId | null, n = 2): string[] {
   return [...presets, ...MORE.filter((x) => !said.has(x))].slice(0, n);
 }
 
-const YES =
-  /^(?:y|ya|yes+|yep|yeah+|yup|yea|sure|sure thing|ok|ok then|do it|do that|go ahead|go for it|please|please do|yes please|sounds good|sounds great|perfect|great|good|cool|nice|works|works for me|that works|let's do it|let's go|absolutely|definitely|of course|fine|that's fine|confirm|confirmed|correct|right|exactly|deal|love it|looks good|lgtm|👍|👌|✅|🙌)(?:[ ,!.]+(?:please|thanks|thank you|yes|do it|book it|send it|go ahead|👍))?$/;
-const NO =
-  /^(?:n|no+|nope|nah|na|not now|not yet|never ?mind|nvm|cancel|cancel it|cancel that|don't|do not|stop|forget it|skip|skip it|no thanks?|no thank you|leave it|don't bother|nothing|i'm good|all good|it's fine|that's all|that's it|👎)(?:[ ,!.]+(?:thanks|thank you|thats all|that's all|never ?mind|cancel it))?$/;
-
-export const isYes = (t: string) => YES.test(t);
-export const isNo = (t: string) => NO.test(t);
-
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 export const spell = (n: number) => NUMBER_WORDS[n] ?? String(n);
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/** Starts like a request of its own, so it can't be a short answer to an open question. */
-const FRESH =
-  /^(?:remind|nudge|ping|wake|set|add|schedule|block|text|tell|message|email|ask|let (?!'?s)|what(?:'s)?|when(?:'s)?|where(?:'s)?|who(?:'s)?|why|how|track|split|show|remember|forget|prep|brief|translate|write|order|call|i (?:need|have|love|like|hate|prefer|live|am)|i'm|my|am i|do i|is my|did)\b/;
-export const isFresh = (t: string) => FRESH.test(t) && !/^(?:how|what) (?:about|if)\b|^(?:what|when) else\b/.test(t);

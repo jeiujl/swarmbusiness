@@ -65,6 +65,8 @@ export type FareCard = {
   code?: string;
 };
 
+/** Whose lunch it was. */
+export type Eater = "you" | "Jake" | "both";
 export type SplitShare = { who: string; items: string; cents: number };
 export type SplitCard = {
   kind: "split";
@@ -84,6 +86,8 @@ export type OutboundCard = {
   body: string;
   state: "draft" | "scheduled" | "sent" | "replied" | "discarded";
   sendAt?: SimTime;
+  /** The day it goes, when that isn't the day they said yes: "Friday". */
+  sendDay?: string;
   reply?: { from: string; text: string };
 };
 
@@ -238,8 +242,9 @@ export type Task = ItemBase & { title: string; due?: SimTime; done: boolean };
  * not answer it, the text is handled as something new and the question stays open.
  */
 export type Ask =
-  | { id: "table"; place: string; party: number; start: SimTime; meal: MealKind; tried: string[]; jake: boolean; risky?: boolean }
-  | { id: "table-done"; key: string; place: string; party: number; start: SimTime; meal: MealKind }
+  /** `card` is the key of the card that shows it. Empty when there's nothing on hold yet. */
+  | { id: "table"; card: string; place: string; party: number; start: SimTime; meal: MealKind; tried: string[]; jake: boolean; risky?: boolean }
+  | { id: "table-done"; card: string; key: string; place: string; party: number; start: SimTime; meal: MealKind }
   | {
       id: "outbound";
       key: string;
@@ -251,21 +256,31 @@ export type Ask =
       then?: "move-call";
       start?: SimTime;
     }
-  | { id: "fare" }
-  | { id: "receipt"; even: boolean }
+  /** `side` is set when they asked for a seat other than their usual. */
+  | { id: "fare"; side?: "window" | "aisle" }
+  | { id: "fare-done" }
+  /** `who` has the lines they moved: "Jake had the churros". */
+  | { id: "receipt"; even: boolean; who?: Record<number, Eater> }
   | { id: "receipt-photo" }
-  | { id: "briefing" }
+  /** What a yes means here, when something was offered. */
+  | { id: "briefing"; about?: "call" | "passport" }
   | { id: "package" }
-  | { id: "call" }
+  | { id: "call"; about?: "followup" | "time" }
   | { id: "reminder-when"; title: string }
   | { id: "reminder-what"; at?: SimTime; repeat?: Repeat }
   | { id: "reminder-set"; key: string; title: string; at: SimTime }
   | { id: "reminder-fired"; key: string; title: string }
-  | { id: "event-when"; title: string }
-  | { id: "event-pick"; title: string; start: SimTime; end: SimTime }
+  /** `day` is set when only the hour is missing. */
+  | { id: "event-when"; title: string; day?: SimTime }
+  /** Just put on the calendar or moved, so "make it 2" and "cancel it" are about this. */
+  | { id: "event-set"; key: string }
+  /** `key` is set when it's already on the calendar and only needs a new time. */
+  | { id: "event-pick"; title: string; start: SimTime; end: SimTime; key?: string }
   | { id: "outbound-body"; to: string; via: "text" | "email" }
   | { id: "outbound-who"; body: string }
   | { id: "save-as"; text: string }
+  /** "Want me to tell Sam?" A yes does what sending `text` would. */
+  | { id: "suggest"; text: string }
   | { id: "waitlist" }
   | { id: "forget-all" };
 
@@ -306,6 +321,8 @@ export type World = {
   events: CalendarEvent[];
   tasks: Task[];
   ask: Ask | null;
+  /** The last reply asked that question, rather than answering something else while it stayed open. */
+  asked: boolean;
   /** Questions the visitor wandered away from, oldest first. They can still be answered. */
   parked: Ask[];
   /** Quick replies, shown as unsent texts. */
@@ -341,7 +358,8 @@ export type Step =
   | { do: "task"; task: TaskInput }
   | { do: "task-done"; key: string }
   | { do: "offer"; options: string[] }
-  | { do: "ask"; ask: Ask | null }
+  /** `again` is for a question that is still open, or open again, after a reply about something else. */
+  | { do: "ask"; ask: Ask | null; again?: boolean }
   | { do: "park"; asks: Ask[] }
   | { do: "played"; scenario: ScenarioId }
   | { do: "pause"; paused: boolean }

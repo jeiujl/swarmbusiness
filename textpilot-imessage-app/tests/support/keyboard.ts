@@ -13,30 +13,49 @@ export type Stop = {
 export async function here(page: Page): Promise<Stop | null> {
   const focused = page.locator(":focus");
   if (!(await focused.count())) return null;
-  const name = (await focused.ariaSnapshot()).split("\n")[0].replace(/^- |:$/g, "");
   const el = (await focused.elementHandle()) as ElementHandle<HTMLElement>;
+  const spoken = (await focused.ariaSnapshot()).split("\n")[0].replace(/^- |:$/g, "");
+  // Playwright has no role for these, though every screen reader does.
+  const name = (await el.evaluate((it) => it.matches("summary"))) ? spoken.replace(/^text: (.+)$/, 'question "$1"') : spoken;
 
-  const { seen, clip, caret } = await el.evaluate((it) => {
+  const measure = () => el.evaluate(async (it) => {
+    // The page glides to whatever gets the keyboard, so look once it has arrived.
+    let at = "";
+    for (let still = 0, frames = 0; still < 3 && frames < 150; frames++) {
+      await new Promise(requestAnimationFrame);
+      const { x, y } = it.getBoundingClientRect();
+      still = at === `${x} ${y}` ? still + 1 : 0;
+      at = `${x} ${y}`;
+    }
     const r = it.getBoundingClientRect();
     const left = Math.max(0, r.left - 8);
     const top = Math.max(0, r.top - 8);
     const clip = { x: left, y: top, width: Math.min(innerWidth, r.right + 8) - left, height: Math.min(innerHeight, r.bottom + 8) - top };
     const spots = [0.5, 0.2, 0.8].flatMap((x) => [0.5, 0.2, 0.8].map((y) => [r.left + r.width * x, r.top + r.height * y]));
+    // A slider or a switch is often invisible itself, with what you see drawn around it.
+    const drawn = getComputedStyle(it).opacity === "0" ? it.parentElement! : it;
     const seen = spots.some(([x, y]) => {
       const hit = document.elementFromPoint(x, y);
-      return hit !== null && (it.contains(hit) || (hit.closest("label") as HTMLLabelElement | null)?.control === it);
+      return hit !== null && (drawn.contains(hit) || (hit.closest("label") as HTMLLabelElement | null)?.control === it);
     });
     return { seen, clip, caret: it.matches("textarea, input:not([type=radio], [type=checkbox], [type=range])") };
   });
 
+  const look = async (clip: { x: number; y: number; width: number; height: number }) => {
+    // A picture shows the last frame there was, so make sure there's been one since.
+    await el.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return page.screenshot({ clip, animations: "disabled" });
+  };
+
   // The words change colour, a ring appears: rather than guess how, compare what's on screen with and without.
-  let marked = caret;
-  if (!caret && clip.width > 0 && clip.height > 0) {
-    const look = () => page.screenshot({ clip, animations: "disabled" });
-    const having = await look();
+  let { seen, clip, caret: marked } = await measure();
+  for (let tries = 0; !marked && tries < 3 && clip.width > 0 && clip.height > 0; tries++) {
+    const having = await look(clip);
     await el.evaluate((it) => it.blur());
-    marked = !having.equals(await look());
+    marked = !having.equals(await look(clip));
     await el.evaluate((it) => it.focus({ preventScroll: true }));
+    // No difference may only mean it was on the move: the phone makes room when the companion comes out.
+    if (!marked) ({ seen, clip } = await measure());
   }
   return { name, seen, marked };
 }

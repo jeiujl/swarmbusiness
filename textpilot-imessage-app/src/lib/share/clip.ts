@@ -1,6 +1,6 @@
 import { FORMATS, type Format } from "./layout";
 import type { Look } from "./player";
-import { fontsReady, render } from "./render";
+import { ready, render } from "./render";
 
 /*
  * Turns the poster into a video file, in the browser. Frames are drawn by the
@@ -40,7 +40,7 @@ type Options = { onProgress: (share: number) => void; signal: AbortSignal };
 /** Encodes the whole scene. Rejects with the signal's reason when cancelled. */
 export async function makeClip({ scene, format, theme }: Look, { onProgress, signal }: Options): Promise<Clip> {
   const bunny = await import("mediabunny");
-  await fontsReady();
+  await ready(scene);
   signal.throwIfAborted();
   const { w, h } = FORMATS[format];
   const quality = new bunny.Quality({ bitrate: BITRATE[format], bitrateMode: "variable" });

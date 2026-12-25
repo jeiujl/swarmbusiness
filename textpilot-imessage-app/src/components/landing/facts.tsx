@@ -4,7 +4,7 @@ import { UnsentText } from "@/components/ui/UnsentText";
 import { plural } from "@/lib/sim/kit";
 import { showCompanion } from "@/lib/sim/page";
 import { useSim } from "@/lib/sim/store";
-import { draft, useRehearsal } from "./rehearsal";
+import { draft, useRehearsal } from "./draftThread";
 
 /*
  * Each promise in the control section comes with something that proves it. These

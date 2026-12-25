@@ -1,562 +1,454 @@
-import { DAYS, fmtDateShort, fmtDay, fmtRange, fmtTime, sayDay, weekday } from "@/lib/sim/clock";
+import { bubblePath } from "@/lib/bubble";
+import { fmtDateShort, fmtDay, fmtRange, fmtTime, sameDay, sayRepeat, sendsLine } from "@/lib/sim/clock";
 import { summarize } from "@/lib/sim/summary";
 import { capitalize, joinNames, money } from "@/lib/sim/text";
-import type { AgendaItem, BriefingCard, Card, FareCard, OutboundCard, ReservationCard, SimTime, SplitCard, TrackingCard } from "@/lib/sim/types";
+import type { AgendaCard, AgendaItem, BriefingCard, Card, EventCard, FactsCard, LinkCard, OutboundCard, PrepCard, ReminderCard, ReservationCard, SimTime, SplitCard, TrackingCard } from "@/lib/sim/types";
+import { linkArt } from "./art";
 import { clamp, lerp, ramp, springAt } from "./ease";
+import { fare } from "./fare";
+import { dial, leaf, slip } from "./objects";
 import { mix, type Palette } from "./palette";
-import { box, dot, ellipsis, line, wrap, type Pen, type Type } from "./pen";
+import { atMost, box, dot, down, fade, line, tidy, type Pen, type Type } from "./pen";
+import { route } from "./route";
+import { BODY, done, either, face, FIRM, fit, hairline, mark, NOTE, para, put, standing, STRONG, swap, TITLE, turned, X, type Sheet, type Standing } from "./sheet";
+import { sky } from "./sky";
+import { slim } from "./slim";
+import { table } from "./table";
 
 /*
- * Cards for the poster, in the thread's own points. Each one is a single
- * function that walks down the card and returns its height, drawing as it goes
- * or only measuring, so the two can never disagree.
+ * The thread's cards, drawn for the poster at the thread's own sizes. A poster
+ * gets a second and a half, so each one keeps its picture and what came of it and
+ * leaves the small print behind. Every card is one function that walks down it
+ * and returns its height, drawing as it goes or only measuring, so the two can't
+ * disagree.
  */
-
-export type Sheet = {
-  pen: Pen;
-  colors: Palette;
-  w: number;
-  now: SimTime;
-  /** Off while measuring. */
-  ink: boolean;
-  /** Seconds since the card landed, and since it last changed. */
-  age: number;
-  since: number;
-};
-
-const TITLE: Type = { face: "semibold", size: 17, track: -0.34 };
-const BODY: Type = { face: "regular", size: 15, track: -0.2 };
-const STRONG: Type = { face: "semibold", size: 15, track: -0.2 };
-const NOTE: Type = { face: "regular", size: 13, track: -0.08 };
-
-/** Space inside the card. */
-const X = 16;
-const TOP = 14;
-const FOOT = 41;
-
-/** Where a line of Inter sits in a row of this height. */
-export const baseline = (size: number, row: number) => (row - 1.21 * size) / 2 + 0.96875 * size;
-
-function put(s: Sheet, text: string, x: number, y: number, row: number, type: Type, color: string, align: "left" | "right" = "left") {
-  if (!s.ink || !text) return;
-  const at = align === "right" ? x - s.pen.measure(text, type) : x;
-  s.pen.text(text, at, y + baseline(type.size, row), type, color);
-}
-
-/** Wrapped text. Returns how tall it came out. */
-function para(s: Sheet, text: string, x: number, y: number, width: number, row: number, type: Type, color: string): number {
-  const lines = wrap(s.pen, text, type, width);
-  lines.forEach((l, i) => put(s, l, x, y + i * row, row, type, color));
-  return lines.length * row;
-}
-
-/** Words that may have just changed: the old ones leave upwards as the new ones arrive. */
-function swap(s: Sheet, was: string, is: string, draw: (text: string) => void) {
-  if (!s.ink) return;
-  const p = springAt(s.since);
-  if (was === is || p > 0.998) {
-    draw(is);
-    return;
-  }
-  s.pen.at({ y: -9 * p, alpha: clamp(1 - p * 2.2) }, () => draw(was));
-  s.pen.at({ y: 9 * (1 - p), alpha: clamp(p * 1.8 - 0.8) }, () => draw(is));
-}
-
-/* ----------------------------------------------------------------- status */
-
-type Status = { mark: "done" | "waiting" | "off"; text: string };
-
-function statusOf(card: Card, now: SimTime): Status | null {
-  const text = summarize(card, now).status ?? "";
-  switch (card.kind) {
-    case "reservation":
-      if (card.state === "held") return { mark: "waiting", text: card.heldUntil ? `Holding until ${fmtTime(card.heldUntil)}` : text };
-      return { mark: card.state === "booked" ? "done" : "off", text };
-    case "event":
-      return card.state === "cancelled" ? { mark: "off", text } : { mark: "done", text: card.state === "added" ? "On your calendar" : text };
-    case "fare":
-      if (card.state === "watching") return { mark: "waiting", text };
-      return { mark: "done", text: card.state === "booked" && card.seat ? `Booked, seat ${card.seat}` : text };
-    case "split":
-      return { mark: card.state === "paid" ? "done" : "waiting", text };
-    case "outbound":
-      if (card.state === "draft") return { mark: "waiting", text: "Not sent yet" };
-      return { mark: card.state === "discarded" ? "off" : card.state === "scheduled" ? "waiting" : "done", text };
-    case "tracking":
-      return { mark: card.state === "delivered" ? "done" : "waiting", text };
-    default:
-      return null;
-  }
-}
-
-const TICK = [
-  [-3.7, 0.3],
-  [-1.2, 2.8],
-  [3.9, -2.7],
-] as const;
-
-/** The part of the tick drawn so far, for writing it on. */
-function tick(p: number): string {
-  const [a, b, c] = TICK;
-  if (p >= 1) return line(TICK);
-  const short = 0.33;
-  return p < short
-    ? line([a, [lerp(a[0], b[0], p / short), lerp(a[1], b[1], p / short)]])
-    : line([a, b, [lerp(b[0], c[0], (p - short) / (1 - short)), lerp(b[1], c[1], (p - short) / (1 - short))]]);
-}
-
-function mark(s: Sheet, x: number, y: number, was: Status["mark"], is: Status["mark"]) {
-  const { pen, colors } = s;
-  const p = was === is ? 1 : springAt(s.since - 0.08, "bouncy");
-  if (is !== "done") pen.stroke(dot(x, y, 7), colors.hollow, 1.8);
-  if (is === "off") pen.stroke(line([[x - 3, y], [x + 3, y]]), colors.quiet, 1.8);
-  if (is !== "done") return;
-  if (p < 0.6) pen.stroke(dot(x, y, 7), colors.hollow, 1.8);
-  pen.at({ x, y, scale: p }, () => {
-    pen.fill(dot(0, 0, 8), colors.green);
-    pen.stroke(tick(was === is ? 1 : ramp(s.since, 0.2, 0.5)), "#ffffff", 2);
-  });
-}
-
-/** The bottom row: where the thing stands. Returns the card's full height. */
-function foot(s: Sheet, y: number, card: Card, was: Card): number {
-  const is = statusOf(card, s.now);
-  if (!is) return y + 1;
-  if (s.ink) {
-    const before = statusOf(was, s.now) ?? is;
-    s.pen.fill(box(X, y, s.w - 2 * X, 1 / 1.5), s.colors.rule);
-    mark(s, X + 8, y + FOOT / 2 + 0.5, before.mark, is.mark);
-    swap(s, before.text, is.text, (text) =>
-      put(s, ellipsis(s.pen, text, STRONG, s.w - 2 * X - 26), X + 25, y + 0.5, FOOT, STRONG, is.mark === "done" ? s.colors.onGray : s.colors.quiet),
-    );
-  }
-  return y + FOOT;
-}
 
 /* ------------------------------------------------------------ reservation */
 
-/**
- * The table from above, laid for everyone, half of them down each side. The chairs
- * stand empty until it's booked. Then they fill one by one and the candle is lit.
- */
-function table(s: Sheet, right: number, cy: number, card: ReservationCard, was: ReservationCard) {
-  const { pen, colors } = s;
-  const seats = clamp(card.party, 1, 12);
-  const far = Math.ceil(seats / 2);
-  const crowd = clamp((far - 2) / 4);
-  const pitch = lerp(31, 14.5, crowd);
-  const [w, h] = [far * pitch + lerp(6, 10, crowd), 40];
-  const [x, y] = [right - w, cy - h / 2];
-  const chair = { w: pitch - lerp(7, 3.5, crowd), h: 15 };
-  const plate = lerp(6.6, 4.2, crowd);
-  const places = Array.from({ length: seats }, (_, i) => {
-    const above = i < far;
-    const row = above ? far : seats - far;
-    return { x: x + w / 2 + ((above ? i : i - far) - (row - 1) / 2) * pitch, side: above ? -1 : 1 };
-  });
-  places.forEach((at, i) => {
-    const taken = card.state === "booked" ? (was.state === "booked" ? 1 : springAt(s.since - 0.1 - i * 0.07, "bouncy")) : 0;
-    const shape = box(-chair.w / 2, -chair.h / 2, chair.w, chair.h, 6);
-    pen.at({ x: at.x, y: cy + at.side * (h / 2 + 2.5) }, () => {
-      if (taken < 0.8) pen.stroke(shape, colors.hollow, 1.8);
-      pen.at({ scale: taken }, () => pen.fill(shape, colors.quiet));
-    });
-  });
-  pen.fill(box(x - 2, y - 2, w + 4, h + 4, 13), colors.gray);
-  pen.fill(box(x, y, w, h, 11), colors.raised);
-  for (const at of places) {
-    const middle = cy + at.side * (h / 2 - plate - 3.4);
-    pen.fill(dot(at.x, middle, plate), colors.plate);
-    for (const rim of [plate, plate * 0.58]) pen.stroke(dot(at.x, middle, rim), colors.hollow, 0.8);
-  }
-  const lit = card.state === "booked" ? (was.state === "booked" ? 1 : springAt(s.since - 0.2 - seats * 0.07, "bouncy")) : 0;
-  pen.at({ x: x + w / 2, y: cy, scale: lit }, () => pen.fill(dot(0, 0, 2.7), colors.orange));
-}
+const HELD: Record<ReservationCard["state"], Standing> = {
+  held: { mark: "left", text: "Holding" },
+  booked: { mark: "tick", text: "Booked" },
+  released: { mark: "off", text: "Let go" },
+};
 
 function reservation(s: Sheet, card: ReservationCard, was: ReservationCard): number {
-  // Leaves room for the table, which grows with the party.
-  const words = s.w - 2 * X - (card.party > 6 ? 108 : 88);
-  const day = (c: ReservationCard) => `${capitalize(sayDay(c.start, s.now))} at ${fmtTime(c.start)}`;
-  let y = TOP;
-  const name = para(s, card.place, X, y, words, 22, TITLE, s.colors.onGray);
-  y += name + 2;
-  swap(s, day(was), day(card), (text) => put(s, text, X, y, 21, BODY, s.colors.onGray));
-  y += 21;
-  swap(s, `Table for ${was.party}`, `Table for ${card.party}`, (text) => put(s, text, X, y, 21, BODY, s.colors.onGray));
-  y += 21 + 15;
-  if (s.ink) table(s, s.w - X, y / 2 + 1, card, was);
-  return foot(s, y, card, was);
-}
-
-/* ------------------------------------------------------------------- fare */
-
-function fare(s: Sheet, card: FareCard, was: FareCard): number {
-  const { pen, colors } = s;
-  const p = springAt(s.since);
-  const fell = card.price < card.history[0] || card.price < was.price;
-  const before = was.price > card.price ? was.price : (card.history.at(-2) ?? card.price);
-  let y = TOP;
-  if (s.ink) {
-    put(s, card.from, X, y, 22, TITLE, colors.onGray);
-    const from = X + pen.measure(card.from, TITLE) + 8;
-    pen.stroke(line([[from, y + 11.5], [from + 20, y + 11.5]]) + line([[from + 15, y + 6.8], [from + 20, y + 11.5], [from + 15, y + 16.2]]), colors.quiet, 1.7);
-    put(s, card.to, from + 28, y, 22, TITLE, colors.onGray);
-    const price = `$${Math.round(lerp(was.price, card.price, p))}`;
-    put(s, price, s.w - X, y, 22, TITLE, colors.onGray, "right");
-    if (card.state !== "watching" && fell && before > card.price) {
-      const old = `$${before}`;
-      const right = s.w - X - pen.measure(`$${card.price}`, TITLE) - 7;
-      const width = pen.measure(old, BODY);
-      pen.at({ alpha: was.state === "watching" ? clamp(p * 2 - 1) : 1 }, () => {
-        put(s, old, right, y, 23, BODY, colors.quiet, "right");
-        pen.stroke(line([[right - width - 1, y + 12], [right + 1, y + 12]]), colors.quiet, 1.4);
-      });
-    }
-    put(s, `${fmtDateShort(card.depart)}, ${fmtTime(card.depart)}`, X, y + 23, 19, BODY, colors.quiet);
-  }
-  y += 23 + 19 + 12;
-
-  const tall = 58;
-  if (s.ink) {
-    const grown = card.history.length - was.history.length;
-    const steps = lerp(was.history.length, card.history.length, p) - 1;
-    const values = grown > 0 ? was.history : card.history;
-    const span = (list: number[]) => [Math.min(card.target, ...list), Math.max(card.target, ...list)] as const;
-    const [low, high] = [lerp(span(was.history)[0], span(card.history)[0], p), lerp(span(was.history)[1], span(card.history)[1], p)];
-    const wide = s.w - 2 * X - 10;
-    const at = (i: number, v: number) => [X + (i / Math.max(1, steps)) * wide, y + 5 + ((high - v) / Math.max(1, high - low)) * (tall - 10)] as const;
-    const points = values.map((v, i) => at(i, v));
-    if (grown > 0) points.push(at(steps, lerp(was.price, card.price, p)));
-    // The line draws itself in as the card arrives.
-    const seen = ramp(s.age, 0.1, 0.8) * (points.length - 1);
-    const whole = Math.floor(seen);
-    const drawn = points.slice(0, whole + 1);
-    if (whole < points.length - 1) {
-      const [a, b] = [points[whole], points[whole + 1]];
-      drawn.push([lerp(a[0], b[0], seen - whole), lerp(a[1], b[1], seen - whole)]);
-    }
-    const goal = at(0, card.target)[1];
-    pen.stroke(line([[X, goal], [s.w - X, goal]]), colors.quiet, 1.4, [0.1, 4.6]);
-    put(s, `$${card.target}`, X, goal - 18, 16, NOTE, colors.quiet);
-    const [ex, ey] = drawn[drawn.length - 1];
-    const color = card.price <= card.target ? colors.green : colors.onGray;
-    pen.stroke(line(drawn), colors.onGray, 2.4);
-    pen.fill(dot(ex, ey, 6.4), colors.gray);
-    pen.fill(dot(ex, ey, 4.4), was.price > card.target ? mix(colors.onGray, color, p) : color);
-  }
-  y += tall + 11;
-  return foot(s, y, card, was);
+  const { colors, w } = s;
+  const off = card.state === "released";
+  let y = table(s, card, was) + 11;
+  const beside = standing(s, HELD[was.state], HELD[card.state], w - X, y, 22);
+  y += para(s, card.place, X, y, w - 2 * X - beside - 12, 22, TITLE, off ? colors.quiet : colors.onGray, 2);
+  const say = (c: ReservationCard) => `${fmtDay(c.start, s.now)} at ${fmtTime(c.start)}, table for ${c.party}`;
+  swap(s, say(was), say(card), (text) => fit(s, text, X, y, 20, BODY, off ? colors.quiet : colors.onGray, w - 2 * X));
+  return y + 20 + 13;
 }
 
 /* ------------------------------------------------------------------ split */
 
-function split(s: Sheet, card: SplitCard, was: SplitCard): number {
-  const { pen, colors } = s;
-  const paid = card.state === "paid" ? (was.state === "paid" ? 1 : springAt(s.since)) : 0;
-  let y = TOP;
-  const total = money(card.totalCents);
-  if (s.ink) {
-    put(s, ellipsis(pen, card.place, TITLE, s.w - 2 * X - pen.measure(total, TITLE) - 12), X, y, 22, TITLE, colors.onGray);
-    put(s, total, s.w - X, y, 22, TITLE, colors.onGray, "right");
-  }
-  y += 22 + 9;
+const ASKED: Record<SplitCard["state"], Standing> = {
+  draft: { mark: "pencil", text: "Draft" },
+  requested: { mark: "clock", text: "Requested" },
+  paid: { mark: "tick", text: "Paid" },
+};
 
-  // Who had what, to scale. Yours is settled from the start. Everyone else's fills in once they pay.
-  const gap = 3;
-  const wide = s.w - 2 * X - gap * (card.shares.length - 1);
-  const grow = ramp(s.age, 0.05, 0.6);
-  let x = X;
-  for (const share of card.shares) {
-    const part = (share.cents / card.totalCents) * wide * grow;
-    if (s.ink && part > 0) {
-      const mine = share.who === "You";
-      pen.fill(box(x, y, part, 12, 4), mine ? colors.onGray : colors.hollow);
-      if (!mine && paid > 0) pen.fill(box(x, y, part * clamp(paid), 12, 4), colors.green);
-    }
-    x += part + gap;
-  }
-  y += 12 + 9;
-  for (const share of card.shares) {
-    put(s, share.who, X, y, 22, BODY, colors.onGray);
-    put(s, money(share.cents), s.w - X, y, 22, BODY, colors.onGray, "right");
-    y += 22;
-  }
-  y += 10;
-  return foot(s, y, card, was);
+const CENTS: Type = { face: "semibold", size: 20, track: -0.44 };
+
+/** The receipt, torn into one slip each. Theirs comes back marked once they've paid. */
+function split(s: Sheet, card: SplitCard, was: SplitCard): number {
+  const { pen, colors, w, since } = s;
+  const total = money(card.totalCents);
+  put(s, total, w - X, 12, 22, TITLE, colors.onGray, "right");
+  fit(s, card.place, X, 12, 22, TITLE, colors.onGray, w - 2 * X - pen.measure(total, TITLE) - 12);
+  standing(s, ASKED[was.state], ASKED[card.state], X, 35, 18, "left");
+  const y = 61;
+
+  const paid = turned(s, was.state === "paid", card.state === "paid", ramp(since, 0.1, 0.4));
+  if (card.shares.length !== 2) return y + rows(s, card, paid, y) + 12;
+
+  const half = (w - 24) / 2;
+  // What each of them had, when there's room to say.
+  const items = card.shares.map((share) =>
+    s.view > 100 ? atMost(pen, share.items.split(", ").flatMap((item) => tidy(pen, capitalize(item), NOTE, half - 21)), 5, NOTE, half - 21) : [],
+  );
+  const longest = Math.max(...items.map((list) => list.length));
+  const tall = 10 + 22 + (longest ? 6 + longest * 18 : 0) + 6 + 24 + 15;
+  if (!s.ink) return y + tall + 12;
+
+  const torn = turned(s, was.state !== "draft", card.state !== "draft", springAt(since, "bouncy"));
+  const tilt = (c: SplitCard) => (c.state === "requested" ? 2.2 : 0);
+  card.shares.forEach((share, i) => {
+    const mine = share.who === "You";
+    const x = 12 + i * half + (i ? 4 : -4) * torn;
+    const turn = i ? lerp(tilt(was), tilt(card), springAt(since, "bouncy")) : 0;
+    pen.at({ x: x + half / 2, y: y + tall / 2, turn }, () =>
+      pen.at({ x: -half / 2, y: -tall / 2 }, () => {
+        pen.fill(slip(half, tall, i ? "right" : "left"), colors.paper);
+        face(s, share.who, 11, 10, 22);
+        fit(s, share.who, 39, 10, 22, STRONG, colors.onGray, half - 50);
+        items[i].forEach((item, n) => put(s, item, 11, 38 + n * 18, 18, NOTE, colors.quiet));
+        const settled = mine ? 0 : paid;
+        put(s, money(share.cents), 11, tall - 39, 24, CENTS, mix(colors.onGray, colors.good, settled));
+        if (settled > 0) done(s, half - 21, tall - 27, 20, was.state === "paid" ? Infinity : since - 0.24);
+      }),
+    );
+  });
+  // Where it will tear.
+  if (torn < 0.9) pen.stroke(line([[w / 2, y + 2], [w / 2, y + tall - 6]]), fade(colors.rule, 1 - torn), 1.6, [2.6, 5]);
+  return y + tall + 12;
+}
+
+/** Three or more: one slip with a line for each. */
+function rows(s: Sheet, card: SplitCard, paid: number, top: number): number {
+  const { pen, colors, w } = s;
+  const tall = card.shares.length * 40 + 6;
+  if (!s.ink) return tall;
+  pen.at({ x: 12, y: top }, () => pen.fill(slip(w - 24, tall, "both"), colors.paper));
+  card.shares.forEach((share, i) => {
+    const y = top + i * 40;
+    if (i) pen.fill(box(24, y, w - 48, 0.75), colors.rule);
+    face(s, share.who, 24, y + 9, 22);
+    const cents = money(share.cents);
+    put(s, cents, w - 24, y + 9, 22, TITLE, share.who === "You" ? colors.onGray : mix(colors.onGray, colors.good, paid), "right");
+    fit(s, share.who, 54, y + 9, 22, STRONG, colors.onGray, w - 24 - pen.measure(cents, TITLE) - 12 - 54);
+  });
+  return tall;
 }
 
 /* --------------------------------------------------------------- outbound */
 
-function outbound(s: Sheet, card: OutboundCard, was: OutboundCard): number {
-  const { pen, colors } = s;
-  let y = TOP - 2;
-  put(s, ellipsis(pen, `To ${card.to}`, STRONG, s.w - 2 * X - 60), X, y, 20, STRONG, colors.onGray);
-  put(s, card.via === "email" ? "Email" : "Text", s.w - X, y, 20, BODY, colors.quiet, "right");
-  y += 20 + 8;
-  // A conversation inside the conversation: what went out on the right, what came back on the left.
-  const most = s.w - 2 * X - 24 - (card.via === "email" ? 0 : 26);
-  const said = [...(card.subject ? wrap(pen, card.subject, STRONG, most).map((text) => ({ text, type: STRONG })) : []), ...wrap(pen, card.body, BODY, most).map((text) => ({ text, type: BODY }))];
-  const wide = Math.max(...said.map((l) => pen.measure(l.text, l.type))) + 24;
-  const tall = said.length * 20 + 14;
-  if (s.ink) {
-    const left = s.w - X - wide;
-    pen.fill(box(left, y, wide, tall, 16), colors.raised);
-    said.forEach((l, i) => put(s, l.text, left + 12, y + 7 + i * 20, 20, l.type, colors.onGray));
+function outgoing(card: OutboundCard): Standing {
+  switch (card.state) {
+    case "draft":
+      return { mark: "pencil", text: "Not sent yet" };
+    case "scheduled":
+      return { mark: "clock", text: sendsLine(card.sendAt, card.sendDay) };
+    case "sent":
+      return { mark: "tick", text: "Sent" };
+    case "replied":
+      return { mark: "tick", text: "Answered" };
+    case "discarded":
+      return { mark: "off", text: "Not sent" };
   }
-  y += tall;
+}
+
+/** Longest a message inside a card gets before it trails off, in lines. */
+const SAID = 7;
+
+/** A message to someone else, in a small thread of its own. Only a tint until it's sent. */
+function outbound(s: Sheet, card: OutboundCard, was: OutboundCard): number {
+  const { pen, colors, w, since } = s;
+  const names = card.to.split(/, | and /);
+  const beside = standing(s, outgoing(was), outgoing(card), w - X, 11, 24);
+  names.slice(0, 3).forEach((name, i) => {
+    if (s.ink && i) pen.fill(dot(24 + i * 20, 23, 14), colors.gray);
+    face(s, name, 12 + i * 20, 11, 24);
+  });
+  const left = 44 + (Math.min(3, names.length) - 1) * 20;
+  put(s, "To", left, 11, 24, BODY, colors.quiet);
+  const to = left + pen.measure("To ", BODY);
+  fit(s, card.to, to, 11, 24, STRONG, colors.onGray, w - X - beside - 10 - to);
+
+  const top = 45;
+  const email = card.via === "email";
+  const inner = w - 16 - 20;
+  const most = email ? inner - 24 : inner * 0.88 - 24;
+  const said = (text: string, width: number) => atMost(pen, tidy(pen, text, BODY, width), SAID, BODY, width);
+  const subject = card.subject ? atMost(pen, tidy(pen, card.subject, STRONG, most), 2, STRONG, most) : [];
+  const body = said(card.body, most);
+  const wide = email ? inner : Math.max(...subject.map((l) => pen.measure(l, STRONG)), ...body.map((l) => pen.measure(l, BODY))) + 24;
+  const tall = (subject.length ? subject.length * 20 + 4 : 0) + body.length * 20 + 14;
+  const back = card.reply ? said(card.reply.text, inner * 0.88 - 24) : [];
+  // Only a group needs telling who wrote back.
+  const by = card.reply && names.length > 1 ? 15 : 0;
+  const more = back.length ? 13 + by + back.length * 20 + 14 : 0;
+  const panel = 10 + tall + more + 13;
+  const h = top + panel + 8;
+  if (!s.ink) return h;
+
+  pen.fill(box(8, top, w - 16, panel, 14), colors.ground);
+  const out = (c: OutboundCard) => c.state === "sent" || c.state === "replied";
+  const sent = turned(s, out(was), out(card), ramp(since, 0, 0.3));
+  const landed = turned(s, out(was), out(card), springAt(since, "bouncy"));
+  const ink = mix(colors.onTint, colors.onBlue, sent);
+  const x = w - 18 - wide;
+  pen.at({ x: x + wide, y: top + 10 + tall, scale: out(card) ? 0.965 + 0.035 * landed : 1, alpha: card.state === "discarded" ? 0.5 : 1 }, () =>
+    pen.at({ x: -wide, y: -tall }, () => {
+      pen.fill(box(0, 0, wide, tall, email ? 12 : 17), colors.tint);
+      const shape = email ? box(0, 0, wide, tall, 12) : bubblePath(0, 0, wide, tall, { radius: 17 });
+      pen.at({ alpha: sent }, () => pen.fill(shape, down(mix(colors.blueTop, colors.blueBottom, 0.7), colors.blueBottom, 0, tall)));
+      subject.forEach((l, i) => put(s, l, 12, 7 + i * 20, 20, STRONG, ink));
+      const from = 7 + (subject.length ? subject.length * 20 + 4 : 0);
+      body.forEach((l, i) => put(s, l, 12, from + i * 20, 20, BODY, ink));
+    }),
+  );
   if (card.reply) {
-    const { from, text } = card.reply;
-    // Only a group needs telling who wrote back.
-    const name = from === card.to ? "" : from.split(" ")[0];
-    const back = wrap(pen, text, BODY, most);
     const width = Math.max(...back.map((l) => pen.measure(l, BODY))) + 24;
     const height = back.length * 20 + 14;
-    const landed = was.reply ? 1 : springAt(s.since, "bouncy");
-    y += 7;
-    if (name) {
-      put(s, name, X + 12, y, 16, NOTE, colors.quiet);
-      y += 17;
-    }
-    if (s.ink) {
-      pen.at({ x: X, y: y + height, scale: landed, alpha: clamp(landed * 2) }, () => {
-        pen.fill(box(0, -height, width, height, 16), colors.reply);
-        back.forEach((l, i) => put(s, l, 12, -height + 7 + i * 20, 20, BODY, colors.onGray));
-      });
-    }
-    y += height;
+    const bottom = top + 10 + tall + more;
+    const p = was.reply ? 1 : springAt(since - 0.1, "bouncy");
+    if (by) pen.at({ alpha: clamp(p) }, () => put(s, card.reply!.from, 30, bottom - height - 15, 13, { face: "regular", size: 11 }, colors.quiet));
+    pen.at({ x: 18, y: bottom, scale: 0.6 + 0.4 * p, alpha: clamp(p * 1.6) }, () =>
+      pen.at({ y: -height }, () => {
+        pen.fill(bubblePath(0, 0, width, height, { side: "left", radius: 17 }), colors.gray);
+        back.forEach((l, i) => put(s, l, 12, 7 + i * 20, 20, BODY, colors.onGray));
+      }),
+    );
   }
-  y += 12;
-  return foot(s, y, card, was);
+  return h;
 }
 
 /* --------------------------------------------------------------- tracking */
 
-/** A road that bends, from the depot to the door. `u` runs from 0 to 1. */
-const road = (u: number, x: number, y: number, w: number): [number, number] => [x + u * w, y + Math.sin(u * Math.PI * 2) * 9 * (1 - u * 0.35)];
-
 function tracking(s: Sheet, card: TrackingCard, was: TrackingCard): number {
-  const { pen, colors } = s;
-  const when = (c: TrackingCard) =>
-    c.state === "delivered" && c.deliveredAt ? `Delivered at ${fmtTime(c.deliveredAt)}` : `Arriving ${fmtTime(c.window[0], "bare")} to ${fmtTime(c.window[1])}`;
-  let y = TOP;
-  put(s, ellipsis(pen, card.item, TITLE, s.w - 2 * X), X, y, 22, TITLE, colors.onGray);
-  y += 24;
-  swap(s, when(was), when(card), (text) => put(s, text, X, y, 20, BODY, colors.onGray));
-  y += 20 + 10;
-  if (s.ink) {
-    const last = card.stops.length - 1;
-    const reached = (c: TrackingCard) => (c.state === "delivered" ? last : Math.max(0, c.stops.filter((stop) => stop.done).length - 0.5));
-    const moved = lerp(reached(was), reached(card), ramp(s.since, 0, 0.8));
-    const u = clamp((moved * ramp(s.age, 0.1, 0.9)) / last);
-    const [left, wide, middle] = [X + 6, s.w - 2 * X - 24, y + 22];
-    const sample = (to: number) => {
-      const steps = Math.max(1, Math.ceil(to * 48));
-      return Array.from({ length: steps + 1 }, (_, i) => road((i / steps) * to, left, middle, wide));
-    };
-    pen.stroke(line(sample(1)), colors.hollow, 4);
-    if (u > 0) pen.stroke(line(sample(u)), colors.onGray, 4);
-    card.stops.slice(0, -1).forEach((_, i) => {
-      const [x, h] = road(i / last, left, middle, wide);
-      const passed = u >= i / last - 0.001;
-      pen.fill(dot(x, h, 5), passed ? colors.onGray : colors.hollow);
-      pen.fill(dot(x, h, 2), colors.gray);
-    });
-    // The door it's going to.
-    const [hx, hy] = road(1, left, middle, wide);
-    const home = u >= 0.995;
-    const house = `M${hx - 11} ${hy - 1}L${hx} ${hy - 11.5}L${hx + 11} ${hy - 1}V${hy + 8.5}Q${hx + 11} ${hy + 10.5} ${hx + 9} ${hy + 10.5}H${hx - 9}Q${hx - 11} ${hy + 10.5} ${hx - 11} ${hy + 8.5}Z`;
-    pen.stroke(house, colors.gray, 6);
-    pen.fill(house, home ? colors.green : colors.hollow);
-    pen.stroke(house, home ? colors.green : colors.hollow, 1.6);
-    pen.fill(box(hx - 2.8, hy + 2.6, 5.6, 8, 1.2), colors.gray);
-    if (!home) {
-      const [tx, ty] = road(u, left, middle, wide);
-      pen.fill(dot(tx, ty, 9), colors.gray);
-      pen.fill(dot(tx, ty, 6.5), colors.orange);
-    }
-  }
-  y += 44 + 6;
-  return foot(s, y, card, was);
+  const { colors, w } = s;
+  const y = route(s, card, was) + 11;
+  const say = (c: TrackingCard) => (c.state === "delivered" ? `Delivered${c.deliveredAt ? ` at ${fmtTime(c.deliveredAt)}` : ""}` : `Arriving ${fmtRange(c.window[0], c.window[1])}`);
+  swap(s, say(was), say(card), (text) => fit(s, text, X, y, 22, TITLE, colors.onGray, w - 2 * X));
+  fit(s, card.item, X, y + 23, 20, BODY, colors.onGray, w - 2 * X);
+  return y + 43 + 13;
 }
 
-/* ------------------------------------------------- calendar and the day */
+/* --------------------------------------------------- calendar, reminders */
 
-function event(s: Sheet, card: Extract<Card, { kind: "event" }>, was: Extract<Card, { kind: "event" }>): number {
-  const { pen, colors } = s;
-  const tile = 58;
-  const left = X + tile + 13;
-  const width = s.w - left - X;
+const KEPT: Record<EventCard["state"], Standing> = {
+  added: { mark: "tick", text: "On your calendar" },
+  moved: { mark: "tick", text: "Moved" },
+  cancelled: { mark: "off", text: "Off your calendar" },
+};
+
+function event(s: Sheet, card: EventCard, was: EventCard): number {
+  const { pen, colors, w, since } = s;
+  const left = 14 + 54 + 13;
+  const wide = w - left - X;
   const off = card.state === "cancelled";
-  let y = TOP + 1;
-  const title = wrap(pen, card.title, TITLE, width).slice(0, 2);
-  const lines = [fmtRange(card.start, card.end).replace(" – ", " to "), ...(card.place ? [card.place] : [])];
-  const tall = Math.max(tile, title.length * 22 + lines.length * 20);
-  if (s.ink) {
-    const day = (c: typeof card) => String(new Date(c.start).getUTCDate());
-    const middle = y + (tall - tile) / 2;
-    pen.fill(box(X, middle, tile, tile, 14), colors.raised);
-    const name = DAYS[weekday(card.start)].slice(0, 3);
-    put(s, name, X + (tile - pen.measure(name, NOTE)) / 2, middle + 7, 16, NOTE, colors.red);
-    const big: Type = { face: "semibold", size: 28, track: -0.8 };
-    pen.at({ clip: box(X, middle, tile, tile, 14) }, () =>
-      swap(s, day(was), day(card), (text) => put(s, text, X + (tile - pen.measure(text, big)) / 2, middle + 21, 32, big, off ? colors.quiet : colors.onGray)),
-    );
-    let at = y + (tall - title.length * 22 - lines.length * 20) / 2;
-    for (const l of title) {
-      put(s, l, left, at, 22, TITLE, off ? colors.quiet : colors.onGray);
-      if (off) pen.stroke(line([[left, at + 11.5], [left + pen.measure(l, TITLE), at + 11.5]]), colors.quiet, 1.5);
-      at += 22;
-    }
-    swap(s, fmtRange(was.start, was.end).replace(" – ", " to "), lines[0], (text) => put(s, text, left, at, 20, BODY, colors.quiet));
-    if (card.place) put(s, ellipsis(pen, card.place, BODY, width), left, at + 20, 20, BODY, colors.quiet);
-  }
-  y += tall + 14;
-  return foot(s, y, card, was);
-}
+  const ink = off ? colors.quiet : colors.onGray;
+  const title = atMost(pen, tidy(pen, card.title, TITLE, wide), 2, TITLE, wide);
+  const say = (c: EventCard) => {
+    const day = fmtDay(c.start, s.now);
+    return either(pen, [`${day}, ${fmtRange(c.start, c.end)}`, `${day} at ${fmtTime(c.start)}`, `${day}, ${fmtTime(c.start, "short")}`], BODY, wide);
+  };
+  const extra = [card.repeat ? sayRepeat(card.repeat, card.start) : "", card.place ?? ""].filter(Boolean).join(", ");
+  const words = title.length * 22 + 20 + (extra ? 18 : 0) + 19;
+  const tall = Math.max(58, words);
+  if (!s.ink) return 14 + tall + 13;
 
-function sky(s: Sheet, x: number, y: number, icon: BriefingCard["weather"]["icon"]) {
-  const { pen, colors } = s;
-  const cloud = (cx: number, cy: number) =>
-    `M${cx - 9} ${cy + 7}a6.5 6.5 0 0 1 -.6 -12.9a8.5 8.5 0 0 1 16.2 -1.8a7.4 7.4 0 0 1 1.9 14.7Z`;
-  if (icon === "sun" || icon === "fog") {
-    const [cx, cy] = icon === "sun" ? [x, y] : [x + 2, y - 5];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 2 * Math.PI;
-      if (icon === "fog" && Math.sin(a) > 0.1) continue;
-      pen.stroke(line([[cx + Math.cos(a) * 12, cy + Math.sin(a) * 12], [cx + Math.cos(a) * 15.5, cy + Math.sin(a) * 15.5]]), colors.orange, 2.4);
+  pen.at({ x: 14, y: 14 + (tall - 58) / 2, alpha: off ? 1 - 0.55 * turned(s, was.state === "cancelled", true, ramp(since, 0, 0.3)) : 1 }, () => {
+    const p = was.start === card.start ? 1 : springAt(since, "bouncy");
+    // Where it was, going out from under where it is.
+    const before = card.was !== undefined && !sameDay(card.was, card.start) ? card.was : undefined;
+    if (before !== undefined) {
+      pen.at({ x: 27, y: 29, turn: -13 * p }, () => pen.at({ x: -27 - 6 * p, y: -29 + p }, () => leaf(s, before, mix(colors.gray, colors.paper, 0.62))));
     }
-    pen.fill(dot(cx, cy, 8), colors.orange);
-  }
-  if (icon === "fog") {
-    pen.fill(box(x - 17, y - 4.5, 36, 22, 0), colors.gray);
-    pen.stroke(line([[x - 13, y - 1], [x + 14, y - 1]]), colors.hollow, 3);
-    pen.stroke(line([[x - 9, y + 6], [x + 16, y + 6]]), colors.hollow, 3);
-    pen.stroke(line([[x - 13, y + 13], [x + 8, y + 13]]), colors.hollow, 3);
-  }
-  if (icon === "cloud" || icon === "rain") pen.fill(cloud(x, y - (icon === "rain" ? 4 : 0)), colors.hollow);
-  if (icon === "rain") for (const dx of [-6, 1, 8]) pen.stroke(line([[x + dx, y + 8], [x + dx - 2.5, y + 14]]), colors.quiet, 2.2);
-}
-
-/** Times down the left, what's on down the right. */
-function rows(s: Sheet, y: number, items: AgendaItem[]): number {
-  const { pen, colors } = s;
-  const times = items.map((i) => fmtTime(i.at, "short"));
-  const left = X + Math.max(0, ...times.map((t) => pen.measure(t, BODY))) + 13;
-  items.forEach((item, i) => {
-    put(s, times[i], X, y, 22, BODY, colors.quiet);
-    put(s, ellipsis(pen, item.title, item.key ? STRONG : BODY, s.w - left - X), left, y, 22, item.key ? STRONG : BODY, colors.onGray);
-    y += 22;
+    pen.at({ x: 27, y: 29 - 14 * (1 - p), turn: 5 * (1 - p), alpha: clamp(p * 1.4) }, () => pen.at({ x: -27, y: -29 }, () => leaf(s, card.start, colors.paper)));
   });
-  return y;
+
+  let y = 14 + (tall - words) / 2;
+  for (const l of title) {
+    put(s, l, left, y, 22, TITLE, ink);
+    const struck = off ? turned(s, was.state === "cancelled", true, ramp(since, 0.05, 0.35)) : 0;
+    if (struck > 0) pen.stroke(line([[left, y + 11.6], [left + pen.measure(l, TITLE) * struck, y + 11.6]]), ink, 1.3);
+    y += 22;
+  }
+  swap(s, say(was), say(card), (text) => fit(s, text, left, y, 20, BODY, ink, wide));
+  y += 20;
+  if (extra) {
+    fit(s, extra, left, y, 18, NOTE, colors.quiet, wide);
+    y += 18;
+  }
+  standing(s, KEPT[was.state], KEPT[card.state], left, y + 1, 18, "left");
+  return 14 + tall + 13;
 }
+
+function reminder(s: Sheet, card: ReminderCard, was: ReminderCard): number {
+  const { pen, colors, w, since } = s;
+  const left = 14 + 56 + 13;
+  const wide = w - left - X;
+  const off = card.state === "cancelled";
+  const say = (c: ReminderCard) => (c.state === "set" ? (summarize(c, s.now).lines[0] ?? "") : c.state === "done" ? "Done" : "Cancelled");
+  const title = atMost(pen, tidy(pen, card.title, TITLE, wide), 5, TITLE, wide);
+  const when = say(card) ? tidy(pen, say(card), BODY, wide) : [];
+  const words = title.length * 22 + when.length * 20;
+  const tall = Math.max(56, words);
+  if (!s.ink) return 14 + tall + 13;
+
+  const over = card.state === "done" ? (was.state === "done" ? Infinity : since) : -1;
+  pen.at({ x: 14, y: 14 + (tall - 56) / 2, alpha: off ? 0.45 : 1 }, () => dial(s, card.at, over));
+  let y = 14 + (tall - words) / 2;
+  for (const l of title) {
+    put(s, l, left, y, 22, TITLE, off ? colors.quiet : colors.onGray);
+    if (off) pen.stroke(line([[left, y + 11.6], [left + pen.measure(l, TITLE), y + 11.6]]), colors.quiet, 1.3);
+    y += 22;
+  }
+  swap(s, say(was), say(card), (text) =>
+    tidy(pen, text, BODY, wide).forEach((l, i) => put(s, l, left, y + i * 20, 20, card.state === "done" && text === "Done" ? STRONG : BODY, text === "Done" ? colors.good : off ? colors.quiet : colors.onGray)),
+  );
+  return 14 + tall + 13;
+}
+
+/* ---------------------------------------------------------------- the day */
+
+/** The ones worth showing when there isn't room for them all: whatever matters most, then whatever comes first. */
+const pickItems = (items: AgendaItem[], most: number) =>
+  [...items]
+    .sort((a, b) => Number(b.key ?? false) - Number(a.key ?? false) || a.at - b.at)
+    .slice(0, most)
+    .sort((a, b) => a.at - b.at);
+
+const NOW: Type = { face: "regular", size: 42, track: -1.7 };
 
 function briefing(s: Sheet, card: BriefingCard): number {
-  const { pen, colors } = s;
+  const { pen, colors, w } = s;
   const { weather } = card;
-  let y = TOP;
-  if (s.ink) {
-    const big: Type = { face: "regular", size: 38, track: -1.4 };
-    const now = `${weather.now}°`;
-    put(s, now, X - 1, y - 2, 40, big, colors.onGray);
-    const left = X + pen.measure(now, big) + 8;
-    put(s, ellipsis(pen, weather.text, STRONG, s.w - left - X - 44), left, y, 19, STRONG, colors.onGray);
-    put(s, `${weather.low}° to ${weather.high}°`, left, y + 19, 18, BODY, colors.quiet);
-    sky(s, s.w - X - 17, y + 18, weather.icon);
+  const h = sky(s, weather.icon);
+  // The lower it can sit in the sky, the better it reads.
+  const roomy = h >= 110;
+  let y = h - (roomy ? 96 : 77);
+  put(s, `${weather.now}°`, X - 2, y, 46, NOW, "#ffffff");
+  put(s, weather.text, X, y + 46, 20, STRONG, "#ffffff");
+  if (roomy) put(s, `High ${weather.high}°, low ${weather.low}°`, X, y + 66, 18, NOTE, "#ffffff");
+
+  y = h + 9;
+  const items = pickItems(card.items, roomy ? 3 : 2);
+  const at = (item: AgendaItem) => fmtTime(item.at, roomy ? "full" : "short");
+  const left = X + Math.max(0, ...items.map((i) => pen.measure(at(i), i.key ? FIRM : NOTE))) + 22;
+  const wide = w - left - X;
+  for (const item of items) {
+    if (!item.key) {
+      put(s, at(item), X, y + 4, 20, NOTE, colors.quiet);
+      fit(s, item.title, left, y + 4, 20, STRONG, colors.onGray, wide);
+      y += 28;
+      continue;
+    }
+    // The one that matters lies on paper of its own.
+    const tall = item.note ? 52 : 34;
+    if (s.ink) {
+      pen.fill(box(8, y, w - 16, tall, 12), colors.paper);
+      pen.fill(box(15, y + 8, 3, tall - 16, 1.5), colors.blue);
+    }
+    put(s, at(item), 24, y + 7, 20, FIRM, colors.onGray);
+    fit(s, item.title, left, y + 7, 20, STRONG, colors.onGray, wide);
+    if (item.note) fit(s, item.note, left, y + 27, 18, NOTE, colors.quiet, wide);
+    y += tall + 4;
   }
-  y += 38 + 11;
-  if (s.ink) pen.fill(box(X, y, s.w - 2 * X, 1 / 1.5), colors.rule);
-  y = rows(s, y + 9, card.items.slice(0, 4)) + 7;
-  for (const todo of card.todo.slice(0, 2)) {
-    if (s.ink) pen.stroke(dot(X + 7, y + 11, 6), colors.hollow, 1.7);
-    put(s, ellipsis(pen, todo, BODY, s.w - 2 * X - 24), X + 23, y, 22, BODY, colors.onGray);
-    y += 22;
+  const [todo] = card.todo;
+  if (todo && roomy) {
+    if (items.length) hairline(s, y + 4);
+    y += items.length ? 9 : 0;
+    if (s.ink) pen.stroke(dot(X + 7, y + 13, 7), colors.hollow, 1.5);
+    fit(s, todo, X + 24, y + 3, 20, BODY, colors.onGray, w - 2 * X - 24);
+    y += 27;
   }
-  return y + 11;
+  return y + 7;
 }
 
-/* --------------------------------------------------------- everything else */
+/** A day's plans, each a strip of paper with its colour down the side. */
+function agenda(s: Sheet, card: AgendaCard): number {
+  const { pen, colors, w } = s;
+  const day = fmtDay(card.day, s.now);
+  const date = fmtDateShort(card.day);
+  put(s, day, X, 12, 22, TITLE, colors.onGray);
+  if (day !== date) put(s, date, w - X, 12, 22, NOTE, colors.quiet, "right");
+  let y = 42;
+  if (!card.items.length) {
+    put(s, "Nothing on.", X, y - 6, 20, BODY, colors.quiet);
+    return y + 14 + 13;
+  }
+  const items = pickItems(card.items, s.view > 100 ? 4 : 3);
+  const times = Math.max(...items.map((i) => pen.measure(fmtTime(i.at), NOTE))) + 10;
+  for (const i of items) {
+    put(s, fmtTime(i.at), X, y, 34, NOTE, colors.quiet);
+    if (s.ink) {
+      pen.fill(box(X + times, y, w - 2 * X - times + 6, 34, 8), colors.paper);
+      pen.fill(box(X + times + 5, y + 6, 3, 22, 1.5), i.key ? colors.blue : colors.hollow);
+    }
+    fit(s, i.title, X + times + 15, y, 34, STRONG, colors.onGray, w - 2 * X - times - 18);
+    y += 38;
+  }
+  const rest = card.items.length - items.length;
+  if (rest) {
+    put(s, `And ${rest} more`, X + times + 15, y, 20, NOTE, colors.quiet);
+    y += 20;
+  }
+  return y + 9;
+}
 
-/** Longest any one card gets, so that a list can't push the conversation off the poster. */
+/** One page for the minute before a call: who it's with, and what to say. */
+function prep(s: Sheet, card: PrepCard): number {
+  const { pen, colors, w } = s;
+  if (s.ink) pen.at({ x: X, y: 14, scale: 14 / 16 }, () => mark(s, "clock", 0, 0));
+  put(s, `${fmtDay(card.start, s.now)}, ${fmtRange(card.start, card.end)}`, X + 19, 12, 18, FIRM, colors.quiet);
+  let y = 32;
+  y += para(s, card.title, X, y, w - 2 * X, 28, { face: "semibold", size: 22, track: -0.53 }, colors.onGray) + 9;
+  if (s.view > 100) {
+    for (const person of card.people.slice(0, 2)) {
+      face(s, person.name, X, y, 34);
+      fit(s, person.name, X + 44, y - 1, 20, STRONG, colors.onGray, w - 2 * X - 44);
+      fit(s, person.role, X + 44, y + 18, 17, NOTE, colors.quiet, w - 2 * X - 44);
+      y += 42;
+    }
+  } else {
+    card.people.slice(0, 3).forEach((person, i) => face(s, person.name, X + i * 22, y, 26));
+    const from = X + (Math.min(3, card.people.length) - 1) * 22 + 35;
+    fit(s, joinNames(card.people.map((p) => p.name.split(" ")[0])), from, y, 26, STRONG, colors.onGray, w - X - from);
+    y += 34;
+  }
+  const move = card.sections.at(-1);
+  if (!move) return y + 5;
+  y += 4;
+  const lines = atMost(pen, tidy(pen, move.text, TITLE, w - 40), 5, TITLE, w - 40);
+  const tall = 10 + 18 + 1 + lines.length * 22 + 12;
+  if (s.ink) pen.fill(box(8, y, w - 16, tall, 12), colors.paper);
+  put(s, move.label, 20, y + 10, 18, FIRM, colors.quiet);
+  lines.forEach((l, i) => put(s, l, 20, y + 29 + i * 22, 22, TITLE, colors.onGray));
+  return y + tall + 8;
+}
+
+/* --------------------------------------------------------- answers, links */
+
+/** Longest a list gets, so that it can't push the conversation off the poster. */
 const MOST = 5;
 
-function plain(s: Sheet, card: Card, was: Card): number {
-  const { colors } = s;
-  const { title, lines } = summarize(card, s.now);
-  let y = TOP;
-  y += para(s, title, X, y, s.w - 2 * X, 22, TITLE, colors.onGray) + 2;
-  const wrapped = lines.flatMap((l) => wrap(s.pen, l, BODY, s.w - 2 * X));
-  const shown = wrapped.length > MOST ? wrapped.slice(0, MOST - 1) : wrapped;
-  for (const l of shown) {
-    put(s, l, X, y, 20, BODY, colors.onGray);
-    y += 20;
-  }
-  if (shown.length < wrapped.length) {
-    put(s, "And more", X, y, 20, BODY, colors.quiet);
-    y += 20;
-  }
-  y += 13;
-  return foot(s, y, card, was);
+function facts(s: Sheet, card: FactsCard): number {
+  const { colors, w } = s;
+  let y = 12;
+  y += para(s, card.title, X, y, w - 2 * X, 22, TITLE, colors.onGray) + 5;
+  const shown = card.items.length > MOST ? card.items.slice(0, MOST - 1) : card.items;
+  const rest = card.items.length - shown.length;
+  [...shown, ...(rest ? [`And ${rest} more`] : [])].forEach((item, i) => {
+    if (i) hairline(s, y);
+    y += i ? 8 : 3;
+    y += para(s, item, X, y, w - 2 * X, 20, BODY, rest && i === shown.length ? colors.quiet : colors.onGray) + 8;
+  });
+  return y + 3;
 }
 
-function prep(s: Sheet, card: Extract<Card, { kind: "prep" }>): number {
-  const { colors } = s;
-  let y = TOP;
-  y += para(s, card.title, X, y, s.w - 2 * X, 22, TITLE, colors.onGray);
-  y += para(s, `${fmtRange(card.start, card.end).replace(" – ", " to ")}, with ${joinNames(card.people.map((p) => p.name.split(" ")[0]))}`, X, y, s.w - 2 * X, 20, BODY, colors.quiet) + 10;
-  if (s.ink) s.pen.fill(box(X, y, s.w - 2 * X, 1 / 1.5), colors.rule);
-  y += 10;
-  // The first thing to know is enough for a poster. The rest is in the thread.
-  const [first] = card.sections;
-  if (!first) return y;
-  y += para(s, first.label, X, y, s.w - 2 * X, 20, STRONG, colors.onGray);
-  y += para(s, first.text, X, y, s.w - 2 * X, 20, BODY, colors.onGray);
+function link(s: Sheet, card: LinkCard): number {
+  const { colors, w } = s;
+  let y = linkArt(s, card.art) + 11;
+  y += para(s, card.title, X, y, w - 2 * X, 20, STRONG, colors.onGray) + 1;
+  y += para(s, card.description, X, y, w - 2 * X, 18, NOTE, colors.quiet);
   return y + 13;
 }
 
-function agenda(s: Sheet, card: Extract<Card, { kind: "agenda" }>): number {
-  put(s, fmtDay(card.day, s.now), X, TOP, 22, TITLE, s.colors.onGray);
-  if (card.items.length) return rows(s, TOP + 26, card.items.slice(0, 5)) + 11;
-  put(s, "Nothing on", X, TOP + 24, 20, BODY, s.colors.quiet);
-  return TOP + 24 + 20 + 13;
-}
-
-function reminder(s: Sheet, card: Extract<Card, { kind: "reminder" }>, was: Extract<Card, { kind: "reminder" }>): number {
-  const { pen, colors } = s;
-  const left = X + 36;
-  const [when] = summarize(card, s.now).lines;
-  let y = TOP;
-  y += para(s, card.title, left, y, s.w - left - X, 22, TITLE, card.state === "cancelled" ? colors.quiet : colors.onGray);
-  if (when) y += para(s, when, left, y, s.w - left - X, 20, BODY, colors.quiet);
-  y += 13;
-  if (s.ink) {
-    const done = card.state === "done" ? (was.state === "done" ? 1 : springAt(s.since, "bouncy")) : 0;
-    const middle = y / 2 + 0.5;
-    if (done < 0.9) pen.stroke(dot(X + 11, middle, 10.5), colors.hollow, 2);
-    pen.at({ x: X + 11, y: middle, scale: done * 1.45 }, () => {
-      pen.fill(dot(0, 0, 8), colors.green);
-      pen.stroke(tick(was.state === "done" ? 1 : ramp(s.since, 0.12, 0.42)), "#ffffff", 2);
-    });
-  }
-  return y;
-}
+/* ------------------------------------------------------------------ whole */
 
 /** Draws a card that may have just turned into this from `was`. Returns its height. */
 export function drawCard(s: Sheet, card: Card, was: Card = card): number {
+  if (!s.view) return slim(s, card, was);
   switch (card.kind) {
     case "reservation":
-      return reservation(s, card, was.kind === "reservation" ? was : card);
+      return reservation(s, card, was.kind === card.kind ? was : card);
     case "fare":
-      return fare(s, card, was.kind === "fare" ? was : card);
+      return fare(s, card, was.kind === card.kind ? was : card);
     case "split":
-      return split(s, card, was.kind === "split" ? was : card);
+      return split(s, card, was.kind === card.kind ? was : card);
     case "outbound":
-      return outbound(s, card, was.kind === "outbound" ? was : card);
+      return outbound(s, card, was.kind === card.kind ? was : card);
     case "tracking":
-      return tracking(s, card, was.kind === "tracking" ? was : card);
+      return tracking(s, card, was.kind === card.kind ? was : card);
     case "event":
-      return event(s, card, was.kind === "event" ? was : card);
+      return event(s, card, was.kind === card.kind ? was : card);
     case "reminder":
-      return reminder(s, card, was.kind === "reminder" ? was : card);
+      return reminder(s, card, was.kind === card.kind ? was : card);
     case "briefing":
       return briefing(s, card);
     case "agenda":
@@ -564,10 +456,11 @@ export function drawCard(s: Sheet, card: Card, was: Card = card): number {
     case "prep":
       return prep(s, card);
     case "facts":
+      return facts(s, card);
     case "link":
-      return plain(s, card, was);
+      return link(s, card);
   }
 }
 
-export const cardHeight = (pen: Pen, colors: Palette, card: Card, w: number, now: SimTime) =>
-  drawCard({ pen, colors, w, now, ink: false, age: Infinity, since: Infinity }, card);
+export const cardHeight = (pen: Pen, colors: Palette, card: Card, size: { w: number; view: number }, now: SimTime) =>
+  drawCard({ pen, colors, ...size, now, shell: "", ink: false, since: Infinity }, card);

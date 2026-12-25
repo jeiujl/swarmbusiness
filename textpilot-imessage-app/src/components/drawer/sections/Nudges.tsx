@@ -11,7 +11,7 @@ export function Nudges() {
   const { rows } = useSim((s) => nudgeView(s.world));
   if (!rows.length) return <Try text="Remind me to call Mom at 6">Nothing set. Ask for a nudge and it’ll text you when it’s time.</Try>;
   return (
-    <ul className="drawer-list">
+    <ul>
       {rows.map(({ nudge, lead, next }) => (
         <Row
           key={nudge.id}
