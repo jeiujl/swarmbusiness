@@ -1,0 +1,31 @@
+# dependencies
+/node_modules
+
+# next.js (agents and CI may build into their own .next-* folder)
+/.next*/
+/out/
+/build/
+next-env.d.ts
+tsconfig.local.json
+*.tsbuildinfo
+
+# tests
+/coverage/
+/test-results/
+/playwright-report/
+/blob-report/
+/.playwright/
+
+# local data and secrets
+/.data/
+.env*
+!.env.example
+
+# drafts written by the skills when you run them in this folder
+/creatoros/
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel
