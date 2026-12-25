@@ -1,0 +1,186 @@
+@import "tailwindcss";
+
+/*
+ * Tokens. Tailwind's default palette, type scale, radii and shadows are removed
+ * so an off-system value cannot slip in: `bg-violet-500` compiles to nothing.
+ *
+ * Colour rule: the interface is monochrome. Hue is reserved for one question,
+ * "did somebody answer this lead?", and always travels with a word or an icon.
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-canvas: #09090b;
+  --color-card: #111113;
+  --color-raised: #18181b;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.16);
+  --color-hover: rgb(255 255 255 / 0.04);
+  --color-selected: rgb(255 255 255 / 0.08);
+
+  /* Text. ink-3 is the quietest step that still clears 4.5:1 on a card. */
+  --color-ink: #ededef;
+  --color-ink-2: #a1a1aa;
+  --color-ink-3: #83838e;
+  /* Ticks, tracks and disabled marks only. Never text. */
+  --color-ink-4: #5c5c66;
+
+  /* Marks (dots, ticks, bars) and their text-safe partners. */
+  --color-answered: #19b5a0;
+  --color-answered-ink: #5fd3c2;
+  --color-waiting: #d08f1e;
+  --color-waiting-ink: #e6b75f;
+  --color-missed: #de4a4a;
+  --color-missed-ink: #f28b86;
+
+  --font-*: initial;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  --font-weight-*: initial;
+  --font-weight-normal: 420;
+  --font-weight-medium: 510;
+  --font-weight-semibold: 590;
+
+  --text-*: initial;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-lg--letter-spacing: -0.011em;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-xl--letter-spacing: -0.015em;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-2xl--letter-spacing: -0.019em;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.375rem;
+  --text-3xl--letter-spacing: -0.022em;
+  --text-display: 3.5rem;
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.045em;
+
+  --radius-*: initial;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  --shadow-*: initial;
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 24px -4px rgb(0 0 0 / 0.6),
+    0 24px 64px -12px rgb(0 0 0 / 0.7);
+
+  --ease-snap: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-pop-in: pop-in 140ms var(--ease-snap);
+  --animate-fade-in: fade-in 120ms ease-out;
+  --animate-rise-in: rise-in 220ms var(--ease-snap) both;
+  --animate-sheet-right: sheet-right 200ms var(--ease-snap);
+  --animate-sheet-bottom: sheet-bottom 220ms var(--ease-snap);
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
+
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.98) translateY(-4px); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+  @keyframes sheet-right {
+    from { transform: translateX(100%); }
+  }
+  @keyframes sheet-bottom {
+    from { transform: translateY(100%); }
+  }
+  @keyframes shimmer {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-canvas);
+    /* Room for the presenter overlay; set by presentation mode. */
+    --presenter-h: 0px;
+  }
+
+  /* A shared screen is read from further away, so presentation mode scales everything in rem. */
+  html[data-presenting="true"] {
+    font-size: 112.5%;
+  }
+
+  /* Anything a prospect does not need to see: <div data-present="hide">. */
+  html[data-presenting="true"] [data-present="hide"] {
+    display: none !important;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: var(--font-weight-normal);
+    font-feature-settings: "cv01", "ss03";
+    letter-spacing: -0.006em;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(255 255 255 / 0.75);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgb(255 255 255 / 0.2);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Geist Mono marks measured things: time, money in tables, phone numbers. Nothing else. */
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
