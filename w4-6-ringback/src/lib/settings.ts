@@ -29,6 +29,14 @@ export const SETTINGS_LIMITS = {
   maxNoReplyMinutes: 1440,
 } as const;
 
+/** The same for what an agency writes on the prospecting screen. */
+export const PROSPECTING_LIMITS = {
+  sender: 60,
+  agency: 60,
+  draft: 2000,
+  note: 1000,
+} as const;
+
 /** The one question that is always asked. Without it nobody can be sent anywhere. */
 const ADDRESS_QUESTION = "address";
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;

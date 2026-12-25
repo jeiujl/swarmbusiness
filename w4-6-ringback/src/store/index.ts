@@ -7,13 +7,15 @@ import { defaultSettings } from "@/data/settings";
 import { buildSeed, type Seed } from "@/data/seed";
 import { DEFAULT_SHOP_ID, SHOPS } from "@/data/shops";
 import { resolveActivity, type Activity } from "@/lib/resolve";
-import { sanitizeSettings } from "@/lib/settings";
+import { PROSPECTING_LIMITS, sanitizeSettings } from "@/lib/settings";
 import { at, DEMO_CLOCK, getDemoDay, parseLocal, toLocalIso } from "@/lib/time";
 import {
   CALL_DISPOSITIONS,
   CALL_RESULTS,
   JOB_STATUSES,
+  PROSPECT_STAGES,
   URGENCIES,
+  type AgencyProfile,
   type ArrivalSlot,
   type CallEvent,
   type Caller,
@@ -21,6 +23,7 @@ import {
   type Job,
   type JobPatch,
   type LocalIso,
+  type ProspectPatch,
   type ResolvedCall,
   type ResolvedJob,
   type Shop,
@@ -47,6 +50,10 @@ interface DemoState {
   jobPatches: Record<string, JobPatch>;
   /** Finished simulator runs, oldest first. */
   runs: SimRecord[];
+  /** Whose name goes under a draft on the prospecting screen. Blank until somebody types it. */
+  agency: AgencyProfile;
+  /** Progress with each prospect, by prospect id. It belongs to the agency, so no shop changes it. */
+  prospects: Record<string, ProspectPatch>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -228,13 +235,37 @@ function savedRuns(value: unknown): SimRecord[] {
   return runs.filter((run, index) => !runs.slice(index + 1).some((later) => isSameRun(run, later)));
 }
 
-/** The good fields of an edit, or null when none are. */
-function savedPatch(value: unknown): JobPatch | null {
-  if (!isRecord(value)) return null;
-  const good = Object.entries(PATCH_FIELDS).filter(
-    ([field, check]) => field in value && check(value[field]),
+const textUpTo =
+  (most: number): Check =>
+  (value) =>
+    typeof value === "string" && value.length <= most;
+
+const PROSPECT_FIELDS: Record<keyof ProspectPatch, Check> = {
+  stage: oneOf(PROSPECT_STAGES),
+  draft: textUpTo(PROSPECTING_LIMITS.draft),
+  note: textUpTo(PROSPECTING_LIMITS.note),
+};
+
+const isAgency = shape<AgencyProfile>({
+  sender: textUpTo(PROSPECTING_LIMITS.sender),
+  agency: textUpTo(PROSPECTING_LIMITS.agency),
+});
+
+/** Edits by id, keeping the good fields of each and dropping those with none. */
+function savedPatches<Patch extends object>(
+  value: unknown,
+  fields: Readonly<Record<keyof Patch, Check>>,
+): Record<string, Patch> {
+  if (!isRecord(value)) return {};
+  const checks = Object.entries<Check>(fields);
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([id, patch]) => {
+      if (!isRecord(patch)) return [];
+      const good = checks.filter(([field, check]) => field in patch && check(patch[field]));
+      if (good.length === 0) return [];
+      return [[id, Object.fromEntries(good.map(([field]) => [field, patch[field]])) as Patch]];
+    }),
   );
-  return good.length > 0 ? Object.fromEntries(good.map(([field]) => [field, value[field]])) : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -277,6 +308,8 @@ function initialState(): DemoState {
     settings: {},
     jobPatches: {},
     runs: [],
+    agency: { sender: "", agency: "" },
+    prospects: {},
   };
 }
 
@@ -299,17 +332,13 @@ function restore(persisted: unknown): Partial<DemoState> {
     restored.settings = settings;
   }
 
-  // Settings carry over from day to day. Yesterday's simulated calls and board edits do not:
-  // every demo day opens on a clean board.
+  if (isAgency(persisted.agency)) restored.agency = persisted.agency;
+  restored.prospects = savedPatches<ProspectPatch>(persisted.prospects, PROSPECT_FIELDS);
+
+  // Settings and prospecting carry over from day to day. Yesterday's simulated calls and board edits
+  // do not: every demo day opens on a clean board.
   if (persisted.activityDay === demoDay()) {
-    if (isRecord(persisted.jobPatches)) {
-      restored.jobPatches = Object.fromEntries(
-        Object.entries(persisted.jobPatches).flatMap(([jobId, value]) => {
-          const patch = savedPatch(value);
-          return patch ? [[jobId, patch]] : [];
-        }),
-      );
-    }
+    restored.jobPatches = savedPatches<JobPatch>(persisted.jobPatches, PATCH_FIELDS);
     restored.runs = savedRuns(persisted.runs);
   }
   return restored;
@@ -320,13 +349,6 @@ const useDemo = create<DemoState>()(
     name: STORAGE_KEY,
     version: 1,
     storage: createJSONStorage(() => safeStorage),
-    partialize: ({ activityDay, activeShopId, settings, jobPatches, runs }) => ({
-      activityDay,
-      activeShopId,
-      settings,
-      jobPatches,
-      runs,
-    }),
     merge: (persisted, current) => ({ ...current, ...restore(persisted) }),
   }),
 );
@@ -426,6 +448,15 @@ export function useDemoDay(): DayKey {
   return demoDay();
 }
 
+export function useAgency(): AgencyProfile {
+  return useDemo((state) => state.agency);
+}
+
+/** What has been written down about each prospect so far, by prospect id. */
+export function useProspectPatches(): Readonly<Record<string, ProspectPatch>> {
+  return useDemo((state) => state.prospects);
+}
+
 /** The clock on the wall: 7:42 PM at rest, or the caller's time while the simulator plays. */
 export function useDemoNow(): LocalIso {
   return useClock((state) => state.now) ?? at(demoDay(), DEMO_CLOCK);
@@ -519,12 +550,31 @@ export function discardRun(callId: string): void {
   });
 }
 
+export function updateAgency(change: Partial<AgencyProfile>): void {
+  useDemo.setState((state) => ({ agency: { ...state.agency, ...given(change) } }));
+}
+
+/** Writes something down about a prospect. A field passed as null goes back to how it started. */
+export function updateProspect(
+  prospectId: string,
+  change: { [Field in keyof ProspectPatch]?: ProspectPatch[Field] | null },
+): void {
+  useDemo.setState(({ prospects }) => {
+    const { [prospectId]: known, ...others } = prospects;
+    const merged = Object.entries({ ...known, ...given(change) });
+    const kept = merged.filter(([, value]) => value !== null);
+    return {
+      prospects: kept.length > 0 ? { ...others, [prospectId]: Object.fromEntries(kept) } : others,
+    };
+  });
+}
+
 /** Points the wall clock at a moment in the simulated call. Null returns it to 7:42 PM. */
 export function setClock(value: LocalIso | null): void {
   useClock.setState({ now: value });
 }
 
-/** Clears simulated calls and board edits. Settings stay. */
+/** Clears simulated calls and board edits. Settings and prospecting stay. */
 export function resetActivity(): void {
   useDemo.setState({ jobPatches: {}, runs: [] });
   setClock(null);

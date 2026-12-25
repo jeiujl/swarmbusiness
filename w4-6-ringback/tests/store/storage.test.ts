@@ -78,6 +78,8 @@ describe("coming back the same day", () => {
         settings: {},
         jobPatches: {},
         runs: [],
+        agency: { sender: "", agency: "" },
+        prospects: {},
       },
     });
     expect(window.localStorage).toHaveLength(1);
@@ -132,6 +134,57 @@ describe("another day", () => {
     tab.updateJob("NL-4130", { note: "Side gate sticks" });
     expect(simulated(tab)).toEqual(["burst-pipe"]);
     expect(stored().state.activityDay).toBe(WEDNESDAY);
+  });
+});
+
+describe("prospecting", () => {
+  it("is kept from day to day, whatever shop is on screen", async () => {
+    const tab = await openTab(WEDNESDAY);
+    tab.updateAgency({ sender: "Robin" });
+    tab.updateAgency({ agency: "Steel City Answering" });
+    tab.updateProspect("tibbet-plumbing", { stage: "contacted" });
+    tab.updateProspect("tibbet-plumbing", { note: "Call back Tuesday" });
+    tab.setActiveShop("redcedar");
+
+    const next = await openTab(THURSDAY);
+    const { agency, prospects } = stored().state;
+    expect(agency).toEqual({ sender: "Robin", agency: "Steel City Answering" });
+    expect(prospects).toEqual({
+      "tibbet-plumbing": { stage: "contacted", note: "Call back Tuesday" },
+    });
+
+    // Taking an edit back leaves nothing behind, and a reset takes back everything.
+    next.updateProspect("tibbet-plumbing", { stage: null });
+    expect(stored().state.prospects).toEqual({ "tibbet-plumbing": { note: "Call back Tuesday" } });
+    next.updateProspect("tibbet-plumbing", { note: null });
+    expect(stored().state.prospects).toEqual({});
+    next.updateProspect("tibbet-plumbing", { draft: "Hi there" });
+    next.resetActivity();
+    expect(stored().state.prospects).toEqual({ "tibbet-plumbing": { draft: "Hi there" } });
+    next.resetDemo();
+    expect(stored().state).toMatchObject({ agency: { sender: "", agency: "" }, prospects: {} });
+  });
+
+  it("keeps the good parts of what was damaged", async () => {
+    const good = { stage: "demo_booked", draft: "Hi there", note: "Ask for Sal" };
+    store({
+      agency: { sender: 7, agency: "Steel City Answering" },
+      prospects: {
+        whole: good,
+        "odd-stage": { ...good, stage: "won" },
+        "endless-draft": { ...good, draft: "x".repeat(2001) },
+        "nothing-left": { stage: "won", extra: true },
+        broken: null,
+      },
+    });
+    const tab = await openTab();
+    tab.setActiveShop("summit");
+    expect(stored().state).toMatchObject({ agency: { sender: "", agency: "" } });
+    expect(stored().state.prospects).toEqual({
+      whole: good,
+      "odd-stage": { draft: "Hi there", note: "Ask for Sal" },
+      "endless-draft": { stage: "demo_booked", note: "Ask for Sal" },
+    });
   });
 });
 

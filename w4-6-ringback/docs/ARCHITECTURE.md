@@ -129,8 +129,9 @@ instant. Both are pure, so playback, skipping, tests and screenshots all share o
    `fallback`. RingBack keeps listening until times are offered, so "now there's sewage" three texts
    later still makes it an emergency.
 5. **Owner alert.** Right after `classify`, the engine applies the `emergency` and `high_value` rules on
-   its own. When an `escalate` step comes next, both reasons go out as one alert. Rules about the conversation (`angry_caller`, `asks_for_person`, `no_reply`) fire from an
-   `escalate` step. A rule that is off in Settings never fires.
+   its own. Rules about the conversation (`angry_caller`, `asks_for_person`, `no_reply`) fire from an
+   `escalate` step. When one comes straight after `classify`, all the reasons go out as one alert. A rule
+   that is off in Settings never fires.
 6. **Service area.** `check_area` compares the caller's area with Settings. Outside it, the run declines
    and ends as Lost. Inside it, the remaining steps continue, so adding a town to Settings turns a
    declined call into a booked one.
@@ -160,12 +161,13 @@ the visitor moves to the board to watch the ticket land.
 ## Store
 
 `src/store/index.ts` is the whole surface: `useHydrated`, `useShops`, `useActiveShop`, `useSettings`,
-`useCalls`, `useJobs`, `useDemoDay`, `useDemoNow` for reading in React; `getActiveShop`, `getSettings`,
-`getActivity`, `demoDay` elsewhere; `setActiveShop`, `updateSettings`, `resetSettings`, `updateJob`,
-`recordRun`, `discardRun`, `setClock`, `resetActivity`, `resetDemo` for changes.
+`useCalls`, `useJobs`, `useAgency`, `useProspectPatches`, `useDemoDay`, `useDemoNow` for reading in
+React; `getActiveShop`, `getSettings`, `getActivity`, `demoDay` elsewhere; `setActiveShop`,
+`updateSettings`, `resetSettings`, `updateJob`, `recordRun`, `discardRun`, `updateAgency`,
+`updateProspect`, `setClock`, `resetActivity`, `resetDemo` for changes.
 
-Settings survive from day to day. Simulated calls and board edits belong to the demo day they were made
-on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
+Settings and prospecting survive from day to day. Simulated calls and board edits belong to the demo day
+they were made on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
 
 ## Adapter seams
 
@@ -244,6 +246,19 @@ visit on the calendar, and shows how little has to sit between them.
 | `/settings`    | Conversation settings.                                                  |
 
 `?shop=<id>` on any route switches shop, so a rep can send a link that opens on the right trade.
+
+Screens link into each other the same way:
+
+| Link                         | Opens                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `/?scenario=<id>`            | The simulator with that call picked. It does not start by itself.                        |
+| `/board?job=<job id>`        | The board with that job's details open.                                                  |
+| `/calls?call=<call id>`      | The log with that call's details open. Works beside any filter.                          |
+| `callsHref({ … })`           | The log, filtered. `lib/call-filters.ts` writes and reads these links.                   |
+| `/prospecting?prospect=<id>` | The prospecting list with that shop open.                                                |
+| `/settings#<section>`        | One section: `hours`, `greetings`, `questions`, `emergency`, `alerts`, `area`, `values`. |
+
+Whatever a link asks for that does not exist is ignored, and the screen opens as usual.
 
 ## Labels the product must carry
 

@@ -500,6 +500,24 @@ export interface RankedProspect extends Prospect {
   reasons: ScoreReason[];
 }
 
+export const PROSPECT_STAGES = ["to_contact", "contacted", "demo_booked", "not_a_fit"] as const;
+/** How far an agency has got with a shop. Set by hand: RingBack contacts nobody. */
+export type ProspectStage = (typeof PROSPECT_STAGES)[number];
+
+/** What an agency has written down about one shop. A missing field was never touched. */
+export interface ProspectPatch {
+  stage?: ProspectStage;
+  /** The outreach message, once somebody has changed the wording. */
+  draft?: string;
+  note?: string;
+}
+
+/** Whoever is doing the prospecting. Drafts are signed with it. */
+export interface AgencyProfile {
+  sender: string;
+  agency: string;
+}
+
 /* ------------------------------------------------------------------ */
 /* Reporting                                                           */
 /* ------------------------------------------------------------------ */

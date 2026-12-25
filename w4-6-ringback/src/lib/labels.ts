@@ -2,6 +2,7 @@ import type {
   CallType,
   EscalationTrigger,
   JobStatus,
+  ProspectStage,
   RecoveryOutcome,
   TestCallResult,
   TrackStage,
@@ -68,6 +69,13 @@ export const TEST_RESULT_LABEL: Record<TestCallResult, string> = {
   no_answer: "No answer",
 };
 
+export const PROSPECT_STAGE_LABEL: Record<ProspectStage, string> = {
+  to_contact: "To contact",
+  contacted: "Contacted",
+  demo_booked: "Demo booked",
+  not_a_fit: "Not a fit",
+};
+
 export const TRACK_LABEL: Record<TrackStage, string> = {
   missed: "Missed",
   texted: "Texted back",
@@ -93,6 +101,13 @@ export const JOB_STATUS_LAMP: Record<JobStatus, LampTone> = {
   needs_callback: "amber",
   quote_sent: "blue",
   lost: "off",
+};
+
+export const PROSPECT_STAGE_LAMP: Record<ProspectStage, LampTone> = {
+  to_contact: "amber",
+  contacted: "blue",
+  demo_booked: "green",
+  not_a_fit: "off",
 };
 
 export const OUTCOME_LAMP: Record<RecoveryOutcome, LampTone> = {
