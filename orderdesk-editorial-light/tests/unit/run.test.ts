@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  acceptableGroups,
   choicesFor,
+  leaveItOff,
   needsALook,
   nextOpen,
   questionList,
+  sameAgain,
   sortOut,
   typedChoice,
   unanswered,
   wordingOf,
   type RunQuestion,
 } from "@/components/inbox/run/questions";
+import { pastOrders } from "@/lib/repeat";
 import type { OpenOrder } from "@/lib/store";
-import { DALE, makeOrder, RENEE, type OrderSpec } from "./make-orders";
+import { DALE, makeOrder, RENEE, type LineSpec, type OrderSpec } from "./make-orders";
 
 const WAITING = {
   price: 11,
@@ -136,6 +140,19 @@ describe("the answers on offer", () => {
     expect(needsALook(find("match"))).toBe("Two items fit about as well");
     expect(needsALook(find("price"))).toBeNull();
     expect(needsALook(find("allow", DALE))).toBe("Someone asked for this price");
+  });
+});
+
+describe("saying yes to a whole group", () => {
+  it("is offered where two or more take no more than a yes", () => {
+    const unsaid: LineSpec = {
+      mpn: null,
+      text: "need 2 of these",
+      issues: [{ code: "no-match", severity: "stop", message: "They do not say what they want here." }],
+    };
+    const twice = orders({ lines: [{ asked: 11 }, { asked: 11, mpn: "PLAIN2" }, unsaid] }, { lines: [unsaid] });
+    expect(acceptableGroups(questionList(twice, [], RENEE), RENEE)).toEqual(["price"]);
+    expect(acceptableGroups(questionList(busy, [], RENEE), RENEE)).toEqual([]);
   });
 });
 
@@ -272,6 +289,62 @@ describe("answering", async () => {
     const { step, spent, quoteIds, answers } = session.useSession.getState();
     expect([step, spent, quoteIds.length, answers.length]).toEqual([session.DONE, 40, 2, 0]);
     expect(desk().quotes.map((quote) => quote.approval.seconds)).toEqual([20, 20]);
+  });
+
+  it("puts an earlier order on this one, and takes it off again", () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 11, 9) });
+    const before = put("5 PLAIN1\n2 PLAIN2");
+    const quote = desk().approveOrder(before)!;
+    vi.setSystemTime(new Date(2027, 0, 12, 9));
+    const id = put("same as last time\nand 3 SHORT1");
+    session.begin([id]);
+
+    const quotes = desk().quotes;
+    const [earlier, short] = list();
+    expect([earlier.kind, short.kind]).toEqual(["earlier", "stock"]);
+    expect(wordingOf(earlier, quotes).title).toBe("Which order do they mean?");
+    const [last, ...rest] = choicesFor(earlier, RENEE, quotes);
+    expect(last).toMatchObject({ label: "What we quoted on Mon, Jan 11", why: `5 PLAIN1, 2 PLAIN2. ${quote.id}.`, total: quote.totals.total });
+    expect(rest.map(({ label }) => label)).toEqual(["Ask on the quote", "Ask them now"]);
+    // Looking at it answers nothing yet.
+    expect(session.answer(earlier, last)).toBe(false);
+
+    const [past] = pastOrders(quotes, openOf(id));
+    session.answer(earlier, sameAgain(past, [{ skuId: "TST-PLAIN1", qty: 5 }, { skuId: "TST-SHORT1", qty: 40 }]));
+    const lines = () => openOf(id).order.lines.filter((line) => !line.removed).map((line) => [line.sku?.mpn, line.qty]);
+    expect(lines()).toEqual([["PLAIN1", 5], ["SHORT1", 40], ["SHORT1", 3]]);
+    expect(list().map((q) => q.answer?.said ?? q.kind)).toEqual(["2 lines as on Jan 11", "stock", "stock"]);
+
+    // What was answered about one of its lines goes with it.
+    take(unanswered(list())[0], "late");
+    session.answer(list()[0], leaveItOff);
+    expect(openOf(id).work.added).toEqual([]);
+    expect(lines()).toEqual([["SHORT1", 3]]);
+    expect(session.undoLast()).toBe("Left off");
+    expect(lines()).toEqual([[undefined, 1], ["SHORT1", 3]]);
+  });
+
+  it("puts the repeated items on the quote, and does not list their words as left off", () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 11, 9) });
+    desk().approveOrder(put("5 PLAIN1"));
+    vi.setSystemTime(new Date(2027, 0, 12, 9));
+    const id = put("same as last time");
+    session.begin([id]);
+    const [past] = pastOrders(desk().quotes, openOf(id));
+    session.answer(list()[0], sameAgain(past, [{ skuId: "TST-PLAIN1", qty: 10 }]));
+    const quote = desk().approveOrder(id)!;
+    expect(quote.lines.map(({ mpn, qty, asWritten }) => [mpn, qty, asWritten])).toEqual([["PLAIN1", 10, "same as last time"]]);
+    expect(quote.notQuoted).toEqual([]);
+  });
+
+  it("asks whoever wrote when there is nothing else to quote", () => {
+    const id = put("need 2 of these");
+    session.begin([id]);
+    const [question] = list();
+    expect(question.kind).toBe("unsaid");
+    expect(choicesFor(question, RENEE).map(({ id: choice }) => choice)).toEqual(["reply", "keep"]);
+    take(question, "keep");
+    expect(sortOut([openOf(id)]).nothing).toHaveLength(1);
   });
 
   it("sets a message aside, and puts it back", () => {

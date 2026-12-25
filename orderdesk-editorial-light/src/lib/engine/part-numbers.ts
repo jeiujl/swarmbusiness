@@ -39,6 +39,9 @@ const isDigit = (ch: string | undefined) => ch !== undefined && ch >= "0" && ch 
 /** Numbers of up to four figures are also quantities, years and house numbers. */
 export const isWeakKey = (key: string) => (hasDigit(key) ? !hasLetter(key) && key.length < 5 : key.length < 5);
 
+/** Slang that is a number of its own: "lc1d09", "6205 2rs". */
+const ALIAS_NUMBER = /^(?:[a-z]+[\d/.-]*\d[\w/.-]*|\d{4,}[ -]?\d[a-z]{1,3})$/i;
+
 const SLIP_MIN = 5;
 const SLIP_MAX = 26;
 /** Beyond this many items, a piece of a number says too little. */
@@ -51,6 +54,18 @@ function addTo<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 
 const without = (key: string, i: number) => key.slice(0, i) + key.slice(i + 1);
+
+/** Index of the first of some sorted strings at or after another. */
+function seek(sorted: string[], key: string): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle] < key) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
 
 /**
  * How sure we are that `written` is `key` with one slip, or 0. A different digit
@@ -78,6 +93,8 @@ export class PartNumbers {
   private readonly exact = new Map<string, PartEntry[]>();
   private readonly byPadding = new Map<string, string[]>();
   private readonly byLook = new Map<string, string[]>();
+  /** What the numbers look like, in order. */
+  private readonly looks: string[];
   /** Numbers by what is left when one character is taken out. */
   private readonly near = new Map<string, string[]>();
   private readonly sorted: string[];
@@ -88,13 +105,14 @@ export class PartNumbers {
       this.add(sku.id, { item, kind: "house", brand: sku.brand, printed: sku.id });
       for (const { brand, mpn } of sku.replaces) this.add(mpn, { item, kind: "cross", brand, printed: mpn });
       for (const alias of sku.aliases) {
-        if (/^[a-z]+[\d/.-]*\d[\w/.-]*$/i.test(alias) && alias.length > 3) {
+        if (alias.length > 3 && ALIAS_NUMBER.test(alias)) {
           this.add(alias, { item, kind: "alias", brand: sku.brand, printed: alias });
         }
       }
     });
     this.sorted = [...this.exact.keys()].sort();
     for (const key of this.sorted) this.learnSlips(key);
+    this.looks = [...this.byLook.keys()].sort();
   }
 
   private add(number: string, entry: PartEntry) {
@@ -126,21 +144,10 @@ export class PartNumbers {
     return this.exact.has(key);
   }
 
-  /** Index of the first number at or after a string. */
-  private seek(key: string): number {
-    let low = 0;
-    let high = this.sorted.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (this.sorted[middle] < key) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  }
 
   /** Whether any number begins like this. */
   begins(start: string): boolean {
-    return this.sorted[this.seek(start)]?.startsWith(start) ?? false;
+    return this.sorted[seek(this.sorted, start)]?.startsWith(start) ?? false;
   }
 
   /**
@@ -169,6 +176,7 @@ export class PartNumbers {
       add(starts, "piece", 86);
       add(middles, "piece", key.length >= 8 ? 78 : 66);
     }
+    if (hits.size === 0) add(this.startsLike(skeleton(key)), "repaired", 76);
     return [...hits.values()].sort((a, b) => b.sure - a.sure);
   }
 
@@ -195,12 +203,20 @@ export class PartNumbers {
     return [];
   }
 
+  /** The start of a number, read through a bad scan: 62O5-2R5 for 6205-2RSH. */
+  private startsLike(look: string): string[] {
+    const found: string[] = [];
+    if (look.length < 6) return found;
+    for (let i = seek(this.looks, look); this.looks[i]?.startsWith(look) && found.length <= MANY; i++) found.push(...this.byLook.get(this.looks[i])!);
+    return found.length > MANY ? [] : found;
+  }
+
   /** Numbers that begin with, or contain, what was written: LC1D18, 4110U. */
   private around(key: string): { starts: string[]; middles: string[] } {
     const none = { starts: [], middles: [] };
     if (!hasLetter(key) && key.length < 5) return none;
     const starts: string[] = [];
-    for (let i = this.seek(key); this.sorted[i]?.startsWith(key); i++) {
+    for (let i = seek(this.sorted, key); this.sorted[i]?.startsWith(key); i++) {
       if (starts.length > MANY) return none;
       starts.push(this.sorted[i]);
     }

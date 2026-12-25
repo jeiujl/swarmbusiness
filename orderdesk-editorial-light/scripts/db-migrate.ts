@@ -11,5 +11,5 @@ import { databaseUrl, runScript, say } from "@/server/script";
 runScript(async () => {
   const { applied, total } = await migrateDatabase(databaseUrl());
   const all = `${total} ${total === 1 ? "migration" : "migrations"}`;
-  say(applied === 0 ? `Nothing to do. All ${all} are in place.` : `Applied ${applied} of ${all}. The database is up to date.`);
+  say(applied === 0 ? "Nothing to do. The database is up to date." : `Applied ${applied} of ${all}. The database is up to date.`);
 });

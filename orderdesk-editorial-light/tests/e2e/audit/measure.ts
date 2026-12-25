@@ -6,6 +6,8 @@ const MAX_HEIGHT = 7000;
 
 /** Grows the window until nothing scrolls, so that one look takes in the whole screen. */
 export async function unfold(page: Page) {
+  // The pointer still rests where the last click was. Something else will be under it now, and show its tooltip.
+  await page.mouse.move(0, 0);
   const { width, height } = page.viewportSize()!;
   let tall = height;
   for (let pass = 0; pass < 3; pass++) {

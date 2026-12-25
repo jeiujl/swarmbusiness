@@ -18,6 +18,7 @@ Line	Qty	UM	Description	Budget
 5	12	EA	AC whip 3/4 x 6 ft	
 6	12	EA	Condenser pad 36x36x3	
 7	3	CYL	R-454B	
+8	6	EA	Fire damper 12 x 12, Greenheck FD-150	
 
 I need these on site in 10 days.
 
@@ -46,6 +47,13 @@ Kettleridge Mechanical
         line("5	12	EA	AC whip 3/4 x 6 ft", "DIV-WHIP-075-6-8", 12),
         line("6	12	EA	Condenser pad 36x36x3", "DIV-UC3636-3", 12),
         line("7	3	CYL	R-454B", "CHE-R454B-20", 3),
+        line("8	6	EA	Fire damper 12 x 12, Greenheck FD-150", null, 6, {
+          sourced: {
+            mpn: "FD-150 12 x 12", brand: "Greenheck", description: "FIRE DAMPER 12 X 12 IN STATIC CURTAIN 1-1/2 HR UL 555",
+            category: "hvac-parts", uom: "EA", vendor: "Tamblin Air Products", cost: 52.4, leadDays: 6,
+          },
+          traits: ["not-carried"],
+        }),
       ],
     },
   },
@@ -56,6 +64,7 @@ Kettleridge Mechanical
 
 4   40 amp 2 pole contractors 24 volt
 6   50/5 round capacitors
+2   40/5 oval capacitors
 1   condenser fan motor 1/3 hp 1075, the rescue kind is fine
 2   rolls 18/5 wire
 1   case 20x25x1 merv 8
@@ -86,6 +95,7 @@ Renee`,
       lines: [
         line("4   40 amp 2 pole contractors 24 volt", "PKD-C240A", 4, { traits: ["typo"] }),
         line("6   50/5 round capacitors", "PKD-TRCFD505", 6),
+        line("2   40/5 oval capacitors", "PKD-TOCFD405", 2, { traits: ["short-stock"] }),
         line("1   condenser fan motor 1/3 hp 1075, the rescue kind is fine", "USM-5462", 1, { alsoAcceptable: ["USM-1861", "FAS-D7908"] }),
         line("2   rolls 18/5 wire", "SWR-TSTAT-18-5-250", 2, { traits: ["slang"] }),
         line("1   case 20x25x1 merv 8", "FLA-PL8-20251", 1, { traits: ["uom"] }),
@@ -98,15 +108,17 @@ Renee`,
     body: `Janelle cancel all the 2in pvc and the fittings from yesterday, inspector is making us go rigid on that run
 still need the 4 disconnects 60a 3r non fused
 and the 100a outdoor panel homeline
+plus 3 homeline gfi breakers 20a to go in it
 add 5 sticks 2in rigid
 Kyle`,
     quoted: { afterMinutes: 52, handlingSeconds: 260, by: "janelle" },
     expected: {
       rush: false,
       lines: [
-        line("4 disconnects 60a 3r non fused", "SQD-DU222RB", 4, { alsoAcceptable: ["ETN-DPU222R", "SQD-QO200TR"], traits: ["ambiguous"] }),
+        line("4 disconnects 60a 3r non fused", "SQD-DU222RB", 4, { alsoAcceptable: ["ETN-DPU222R", "SQD-QO200TR"], traits: ["ambiguous", "short-stock"] }),
         line("the 100a outdoor panel homeline", "SQD-HOM612L100RB", 1, { traits: ["partial"] }),
-        line("5 sticks 2in rigid", "WHT-RMC-200", 5, { traits: ["slang"] }),
+        line("3 homeline gfi breakers 20a", "SQD-HOM120GFI", 3, { traits: ["short-stock"] }),
+        line("5 sticks 2in rigid", "WHT-RMC-200", 5, { traits: ["slang", "short-stock"] }),
       ],
     },
   },

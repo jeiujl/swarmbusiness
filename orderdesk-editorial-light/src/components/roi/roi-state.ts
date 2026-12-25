@@ -35,12 +35,14 @@ const EMPTY: Saved = { start: "regional", edits: {}, company: "", hoursToday: HO
 
 const saved = ({ start, edits, company, hoursToday }: Saved): Saved => ({ start, edits, company, hoursToday });
 
+const KEY = "orderdesk-pro-roi";
+
 /** Pages are prerendered where there is no window. */
 const nowhere: StateStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
 export const useCalculator = create<Calculator>()(
   persist((): Calculator => ({ ...EMPTY, before: null }), {
-    name: "orderdesk-pro-roi",
+    name: KEY,
     version: 1,
     // Undefined where the browser blocks storage: the calculator then works from memory.
     storage: createJSONStorage(() => (typeof window === "undefined" ? nowhere : window.localStorage)),
@@ -49,6 +51,9 @@ export const useCalculator = create<Calculator>()(
 );
 
 const { setState: set, getState: get } = useCalculator;
+
+/** This browser still has what was last in the calculator, be it nothing. False where storage is blocked or was cleared. */
+export const remembers = () => Boolean(useCalculator.persist.getOptions().storage?.getItem(KEY));
 
 export const editInputs = (edits: Partial<RoiInputs>) => set({ edits: { ...get().edits, ...edits } });
 
@@ -110,6 +115,17 @@ export function isFilledIn(): boolean {
 
 /** Puts the calculator back to its starting point, so one prospect's numbers are never shown to the next. */
 export const resetCalculator = () => set({ ...EMPTY, before: null });
+
+/** Makes a change. Gives the way back if something the reader entered went with it. */
+export function dropping(change: () => void): (() => void) | null {
+  const was = get();
+  change();
+  const now = get();
+  const lost =
+    (was.company !== "" && was.company !== now.company) ||
+    Object.entries(was.edits).some(([id, value]) => now.edits[id as keyof RoiInputs] !== value);
+  return lost ? () => set(was) : null;
+}
 
 export interface Roi extends Calculator {
   inputs: RoiInputs;

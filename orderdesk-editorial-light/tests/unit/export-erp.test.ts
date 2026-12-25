@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "@/lib/csv";
-import { acceptedNote, orderPo } from "@/lib/export/acceptance";
+import { acceptedNote, orderPo, poWords } from "@/lib/export/acceptance";
 import { ERP_LAYOUTS, erpDate, erpFile, type ErpLayout } from "@/lib/export/erp";
 import { layoutProblems, moved } from "@/lib/export/erp-edit";
 import { ERP_FIELDS, ERP_FIELD_IDS } from "@/lib/export/erp-fields";
@@ -121,6 +121,15 @@ describe("ERP files", () => {
     const plain = { ...won, events: [{ ...accepted, note: undefined }] };
     expect(orderPo(plain)).toBe("4471");
     expect(acceptedNote("  ")).toBeUndefined();
+  });
+
+  it("keep a PO number that starts with the letters PO as the customer wrote it", () => {
+    const wonOn = (po: string) =>
+      orderPo(quoteOf([line(1)], { events: [{ kind: "won", at: "2027-01-13T09:00:00.000Z", by: "Renee Kowalczyk", note: acceptedNote(po) }] }));
+    expect(["PO-44817", "PO44817", "P.O. 17", "POOL-3", "7731"].map(wonOn)).toEqual(["PO-44817", "PO44817", "P.O. 17", "POOL-3", "7731"]);
+    // Typed with the word in front, it is still only a word.
+    expect(wonOn("PO 7731")).toBe("7731");
+    expect(["PO-44817", "POOL-3", "7731"].map(poWords)).toEqual(["PO-44817", "PO POOL-3", "PO 7731"]);
   });
 
   it("survive inch marks, commas, line breaks and accents", () => {

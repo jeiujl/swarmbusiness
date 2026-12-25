@@ -185,6 +185,40 @@ export const longQuote = (count: number, more: Partial<Quote> = {}): Quote =>
   );
 
 /* ------------------------------------------------------------------ */
+/* Longer than anyone planned for                                      */
+/* ------------------------------------------------------------------ */
+
+export const LONG_BRAND: Brand = {
+  ...BRAND,
+  name: "Consolidated Upper Mississippi Valley Electrical, Heating & Refrigeration Supply Company, Inc.",
+  tagline: "Electrical, HVAC, refrigeration, controls and industrial parts for contractors since 1931",
+  address: ["Building 14, Suite 200B, Industrial Park Drive North", "West Kettleridge Heights, WI 53703-4419"],
+  phone: "815-555-0140 ext. 22019",
+  email: "the.whole.inside.sales.quotations.desk@consolidated-upper-mississippi-valley-supply.example",
+};
+
+/** The same quote for a buyer with a long name, a long PO and a long job, and a last line worth millions. */
+export function longNames(quote: Quote): Quote {
+  const name = "Marrow Creek Community Unit School District No. 14, Department of Buildings, Grounds and Transportation";
+  const dear = line(quote.lines.length + 1, { qty: 125_000, unitPrice: 1234.57, uom: "FT" });
+  return quoteOf([...quote.lines, dear], {
+    customer: {
+      ...quote.customer,
+      name,
+      address: [
+        name,
+        "Attention: Accounts Payable, Maintenance Annex Building C, Receiving Dock 3 (ring the bell)",
+        "22145 South Kettleridge Township Line Road",
+        "Marrow Creek, IL 61101-4419",
+      ],
+    },
+    contact: "Bartholomew Featherstonehaugh-Montgomery III",
+    po: "MCCUSD14-2027-FACILITIES-HVAC-000471-REV-B",
+    job: "Replacement of rooftop units three and four at the Harlem Road elementary school, second phase, including controls",
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Quotes on days, for the ledger and the reports                      */
 /* ------------------------------------------------------------------ */
 

@@ -60,3 +60,35 @@ export async function startStub(): Promise<Stub> {
       }),
   };
 }
+
+/** What the transcription service makes of a picture, the way it is streamed. */
+export const saying = (text: string, stopReason = "end_turn"): Said => {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "stub-model",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 900, output_tokens: 1 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    ...(text.match(/[^]{1,7}/g) ?? []).map((piece) => ({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: piece },
+    })),
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 40 } },
+    { type: "message_stop" },
+  ];
+  return {
+    headers: { "Content-Type": "text/event-stream" },
+    body: events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+  };
+};

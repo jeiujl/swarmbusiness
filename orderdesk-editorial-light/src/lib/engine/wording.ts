@@ -39,6 +39,7 @@ const NAMES: Record<string, (value: string) => string> = {
   spaces: (v) => `${v} space`,
   conductors: (v) => `${v} conductor`,
   percent: (v) => `${v}%`,
+  blades: (v) => `${v} blade`,
 };
 
 /** "@amps=20" as "20 A". Null for what is no attribute. */
@@ -55,7 +56,8 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What the number they wrote says about the item. */
 function numberEvidence({ item, comparison }: Found, piece: Piece): string | null {
-  const { hit } = comparison;
+  const { hit, versionOf } = comparison;
+  if (versionOf) return `The version of ${versionOf.sku.mpn} that they describe`;
   if (!hit) return null;
   const { sku } = item;
   const written = piece.ask.parts.find(({ token }) => token.hits.some((h) => h.item === hit.item))?.token.value ?? hit.printed;

@@ -18,6 +18,7 @@ const CUES = [
   "you had it at", "you had them at", "you had these at", "had them at", "had it at", "has them at", "has it at", "have them at", "have it at",
   "got them for", "got it for", "getting them for", "getting it for", "quoted me", "quoted us", "quoted at", "quoted",
   "we paid", "i paid", "last paid", "paid", "last price", "last time was", "was paying", "been paying", "paying",
+  "if you can do", "if you could do", "if you can hit", "if you can meet", "if you can get to", "you were at",
   "target price", "target", "price of", "unit price", "price", "our cost", "beat", "match", "at or under", "under", "not to exceed", "max", "around", "about", "at", "for",
   "me los dejo en", "me lo dejo en", "nos los dejo en", "me los dejaron en", "me lo dejaron en", "los dejaste en", "precio de", "pagamos", "pague", "a como", "en",
 ].map((cue) => cue.split(" "));

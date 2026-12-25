@@ -1,6 +1,8 @@
 import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS, SALES_TAX_RATE } from "@/data/company";
+import { isAnswered } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
-import { daysBetween, money, percent, plural } from "@/lib/format";
+import { count, daysBetween, money, percent, plural } from "@/lib/format";
+import { isUnclear } from "@/lib/no-match";
 import { checkPrice, marginPct, marginStatus, roundCents } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
 import type {
@@ -107,11 +109,11 @@ function stockIssue(stock: StockCheck, decision: LineDecision): Issue | null {
   if (decision.sourced || !needsStandIn(stock)) return null;
   const severity = decision.acceptShort ? "info" : "stop";
   if (stock.short > 0) {
-    const have = stock.network > 0 ? `${stock.network} on hand` : "None on hand";
+    const have = stock.network > 0 ? `${count(stock.network)} on hand` : "None on hand";
     return {
       code: "short-stock",
       severity,
-      message: `${have} across all branches, ${stock.short} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
+      message: `${have} across all branches, ${count(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
     };
   }
   return {
@@ -493,10 +495,14 @@ export function buildQuote(
     ),
     notQuoted: order.lines
       // A line added by hand and taken off again was never in their words.
-      .filter((l) => (!l.sku || l.removed) && l.source.text !== "")
+      .filter((l) => (!l.sku || l.removed) && l.source.text !== "" && !isAnswered(l, sold))
       .map((l) => ({
         text: l.source.text.trim(),
-        reason: l.removed ? "Left off at approval" : "Not in our catalog, sourcing",
+        reason: l.removed
+          ? "Left off at approval"
+          : isUnclear(l)
+            ? "Not clear which item"
+            : "Not in our catalog, sourcing",
       })),
     notices: order.notices,
     totals: order.totals,

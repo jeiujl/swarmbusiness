@@ -75,6 +75,12 @@ export function correctionsFor(
   const named: Corrections["named"] = new Map();
   for (const line of lines) {
     const wanted = pairs.get(line);
+    // Not in our catalog, and bought in for them.
+    if (wanted?.sourced) {
+      const { sourced, qty } = wanted;
+      decisions[line.id] = line.qty === qty ? { sourced } : { sourced, qty };
+      continue;
+    }
     // Nobody ordered this, or it is something we do not carry.
     if (!wanted || (wanted.skuId === null && line.match)) {
       decisions[line.id] = { removed: true };

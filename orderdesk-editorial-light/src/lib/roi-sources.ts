@@ -104,13 +104,19 @@ const ASSUMED: Record<FieldId, string> = {
   minutesPerRequest: "Measured once this desk has quotes.",
   hourlyCost: "",
   averageOrder: "For a house this size, before tax and freight.",
-  grossMargin: "For a house this size.",
+  grossMargin: "The average is 27.5% in electrical goods and 32.3% in hardware, plumbing and heating.",
   winRate: "For a house this size.",
   lostToFaster: "We found no study we would trust. Of the last ten you lost, how many had already bought?",
   linesUnderFloor: "Last month's invoices will tell you.",
   pointsLost: "The same invoices will tell you.",
   workingDays: "52 weeks of five days, less ten holidays.",
 };
+
+/** An out-of-date price goes up to today's, which is more than the floor and more than we count. */
+function pointsNote({ value, toFloor, sales }: DeskMeasure["held"]["onWon"]): string {
+  const [counted, all] = [toFloor, value].map((part) => fitted("pointsLost", (part / sales) * 100));
+  return `Counted up to the floor only.${all > counted ? ` Out-of-date prices went up further, to today's: ${all} points in all.` : ""}`;
+}
 
 /** What the desk can answer by itself, and how it knows. Where there is a choice, the careful one. */
 function measured(desk: DeskMeasure): Partial<Record<FieldId, { value: number; note: string }>> {
@@ -137,12 +143,9 @@ function measured(desk: DeskMeasure): Partial<Record<FieldId, { value: number; n
       ? {
           linesUnderFloor: {
             value: (onWon.sales / desk.wonSales) * 100,
-            note: `By value, on quotes you won: ${moneyWhole(onWon.sales)} of ${moneyWhole(desk.wonSales)}.`,
+            note: `By value, on won quotes: ${moneyWhole(onWon.sales)} of ${moneyWhole(desk.wonSales)}.`,
           },
-          pointsLost: {
-            value: (onWon.value / onWon.sales) * 100,
-            note: "Between the price they would have gone out at and the one they did.",
-          },
+          pointsLost: { value: (onWon.toFloor / onWon.sales) * 100, note: pointsNote(onWon) },
         }
       : {}),
   };
@@ -174,7 +177,7 @@ export function defaultsFor(start: StartId, desk: DeskMeasure | null): Defaults 
       sources[id] = { kind: "measured", note: own.note };
     } else {
       inputs[id] = size ?? BASE[id];
-      sources[id] = { kind: "assumed", note: ASSUMED[id] };
+      sources[id] = { kind: "assumed", note: ASSUMED[id], ...(id === "grossMargin" ? { cite: CITED.margins } : {}) };
     }
   }
   return { inputs, sources };

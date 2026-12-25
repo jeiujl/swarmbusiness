@@ -1,4 +1,4 @@
-import { marginPct } from "@/lib/pricing";
+import { marginPct, priceForMargin } from "@/lib/pricing";
 import { quoteStatus, turnaroundMinutes } from "@/lib/quotes";
 import type { Quote, QuoteLine } from "@/lib/types";
 
@@ -38,8 +38,11 @@ export interface DeskMeasure {
     requested: Held;
     /** Against what the account paid last time. */
     lastPaid: Held;
-    /** The part on quotes that have been won, and what those lines sold for. The rest is not money yet. */
-    onWon: Held & { sales: number };
+    /**
+     * The part on quotes that have been won, and what those lines sold for. The rest is
+     * not money yet. toFloor leaves out what an out-of-date price gained beyond the floor.
+     */
+    onWon: Held & { sales: number; toFloor: number };
   };
   /** Lines let out under the floor by a manager, and what that gave up. */
   exceptions: Held;
@@ -62,9 +65,15 @@ const tally = (lines: QuoteLine[], value: (line: QuoteLine) => number): Held => 
   value: sum(lines.map(value)),
 });
 
-/** What a line sold under the floor gave up, against the floor in force when it was filed. */
-const givenUp = ({ cost, floorPct = 0, unitPrice, qty }: QuoteLine) =>
-  Math.max(0, cost / (1 - floorPct) - unitPrice) * qty;
+/** What a line would have come to at the floor in force when it was filed. */
+const atFloor = ({ cost, floorPct = 0, qty }: QuoteLine) => priceForMargin(cost, floorPct) * qty;
+
+/** What a line sold under the floor gave up. */
+const givenUp = (line: QuoteLine) => Math.max(0, atFloor(line) - line.unitPrice * line.qty);
+
+/** The part of a held price that brought it up to the floor, and no further. */
+const toFloor = (line: QuoteLine) =>
+  Math.min(line.recovered, Math.max(0, atFloor(line) - (line.extended - line.recovered)));
 
 /** Won and lost do not depend on the date, only expiry does, so any date will do. */
 const outcome = (quote: Quote) => quoteStatus(quote, new Date(0));
@@ -104,6 +113,7 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
       onWon: {
         ...tally(heldOnWon, (line) => line.recovered),
         sales: sum(heldOnWon.map((line) => line.extended)),
+        toFloor: sum(heldOnWon.map(toFloor)),
       },
     },
     exceptions: tally(lines.filter((line) => line.exception), givenUp),

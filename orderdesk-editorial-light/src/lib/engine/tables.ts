@@ -1,5 +1,6 @@
 import type { TextRow } from "@/lib/engine/rows";
 import { APART, type Atom } from "@/lib/engine/text";
+import { unitOf, type Unit } from "@/lib/engine/units";
 import type { Span } from "@/lib/types";
 
 /** Finds tables, however they are drawn: tabs, pipes, commas or columns lined up with spaces. */
@@ -21,17 +22,19 @@ export interface TableRow {
 export interface Table {
   header: TextRow | null;
   rows: TableRow[];
+  /** What the counts are in when their heading says so: "Cases" over 3. */
+  unit?: Unit | null;
 }
 
 export type Block = { table: Table } | { rows: TextRow[] };
 
 const HEADINGS: Record<Role, string> = {
-  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs,order,to order,buy,reorder",
+  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs,order,to order,buy,reorder,cases,boxes,rolls,pieces,cartons,bags,sticks",
   unit: "uom,u/m,um,unit,units,unit of measure,unit of meas,u of m,unidad",
   part: "part,part #,part no,part no.,part num,part number,part numbers,p/n,pn,item #,item no,item no.,item number,catalog,catalog #,catalog no,catalog no.,catalog number,cat,cat #,cat no,cat no.,cat. no.,model,model #,model no,model number,mfr #,mfg #,mfr part,mfg part,mfr part #,mfg part #,mfr part no,mfg part no,mfr p/n,mfg p/n,sku,sku #,stock #,stock no,item code,vendor part,vendor part #,numero de parte,no. de parte,parte",
-  item: "description,desc,item,items,item description,product,product description,material,materials,material description,details,descripcion,articulo,size,color,type,mfr,mfg,manufacturer,brand,make,marca,spec,name",
+  item: "description,desc,item,items,item description,product,product description,material,materials,material description,details,descripcion,articulo,size,color,type,mfr,mfg,manufacturer,brand,make,marca,spec,name,merv",
   price: "price,unit price,unit cost,cost,target,target price,your price,price ea,price each,price/ea,net price,net,each,ea price,precio,$ ea,$/ea,bid price,budget",
-  note: "note,notes,remarks,comment,comments,location,where used,area,tag,tags,equipment,unit tag,use,for",
+  note: "note,notes,remarks,comment,comments,location,where used,area,tag,tags,equipment,unit tag,use,for,ahu,rtu,room,floor,zone",
   skip: "ext,ext.,ext price,extended,extended price,extension,total,total price,amount,line total,importe,line,ln,line #,line no,line no.,#,no,no.,pos,seq,lead time,avail,availability,stock,on hand,date,need by,required,req'd by,date req,date needed,status,weight,upc,lead,page,cost code,section,spec section,csi,division,bin,min,max,par,oh,qoh,used,last order,last price",
 };
 /** Longer headings, by the word that gives them away: "Qty to order", "Budget (each)", "Mfr. catalog no". */
@@ -119,6 +122,8 @@ export class TableFinder {
   private words = (cell: Span) => this.text.slice(cell.start, cell.end).trim();
 
   private tableAt(rows: TextRow[], i: number): { table: Table; rows: number } | null {
+    const stacked = this.stacked(rows, i);
+    if (stacked) return stacked;
     for (const mark of ["\t", "|", ",", ";", null] as const) {
       if (mark && !rows[i].text.includes(mark)) continue;
       const cells = this.split(rows[i], mark);
@@ -129,6 +134,23 @@ export class TableFinder {
       if (bare) return bare;
     }
     return null;
+  }
+
+  /** A table that lost its columns on the way: "Qty", "Part", "Description" and then every cell on a row of its own. */
+  private stacked(rows: TextRow[], i: number): { table: Table; rows: number } | null {
+    const roles: Role[] = [];
+    for (let role = roleNamed(rows[i].text); role; role = rows[i + roles.length] ? roleNamed(rows[i + roles.length].text) : null) roles.push(role);
+    const width = roles.length;
+    const count = roles.indexOf("qty");
+    if (width < 2 || count < 0 || !roles.some((role) => role === "part" || role === "item")) return null;
+    const taken: TableRow[] = [];
+    for (let j = i + width; j + width <= rows.length && /^\(?\d{1,5}\)?(?: ?[a-z]{2,6}\.?)?$/.test(rows[j + count].text); j += width) {
+      const cells = roles.map((role, c) => this.cell(rows[j + c], role));
+      taken.push({ row: { ...rows[j], end: rows[j + width - 1].end, to: rows[j + width - 1].to }, cells });
+    }
+    if (taken.length === 0) return null;
+    for (const { cells } of taken) this.priced(cells);
+    return { table: { header: rows[i], rows: taken }, rows: width * (taken.length + 1) };
   }
 
   /** The roles of a header row, or null when it is none. */
@@ -181,7 +203,9 @@ export class TableFinder {
     }
     if (taken.length === 0) return null;
     this.demote(taken);
-    return { table: { header: rows[i], rows: taken }, rows: j - i };
+    for (const { cells } of taken) this.priced(cells);
+    const counted = header.find((_, c) => named[c] === "qty");
+    return { table: { header: rows[i], rows: taken, unit: counted ? unitOf(this.words(counted).toLowerCase()) : null }, rows: j - i };
   }
 
   private cell(span: Span, role: Role): Cell {
@@ -219,9 +243,18 @@ export class TableFinder {
     });
   }
 
-  /** A column headed ITEM that counts 1, 2, 3 is a line number. */
+  /** UNIT stands over EA or over 412.00, and only the second is a price. */
+  private priced(cells: Cell[]) {
+    if (cells.some((cell) => cell.role === "price")) return;
+    const money = cells.find((cell) => cell.role === "unit" && /^\$? ?[\d,]{1,9}\.\d{2,4}$/.test(this.words(cell)));
+    if (money) money.role = "price";
+  }
+
+  /** A column headed ITEM that only counts the rows is a line number. */
   private demote(rows: TableRow[]) {
-    const counting = rows.length > 1 && rows.every(({ cells }, i) => cells[0] && Number(this.words(cells[0]).replace(/[.)]$/, "")) === i + 1);
+    const numbers = rows.map(({ cells }) => (cells[0] ? Number(this.words(cells[0]).replace(/[.)]$/, "")) : NaN));
+    // 1, 2, 3 or 010, 020, 030.
+    const counting = rows.length > 1 && [1, 10, 100].includes(numbers[0]) && numbers.every((number, i) => number === numbers[0] * (i + 1));
     if (!counting || rows.every(({ cells }) => cells.filter((cell) => cell.role === "qty").length === 0)) return;
     if (rows.every(({ cells }) => cells.some((cell, c) => c > 0 && cell.role === "qty"))) for (const { cells } of rows) cells[0].role = "skip";
   }

@@ -11,6 +11,9 @@ import { Section, SPLIT } from "./section";
 
 const hundred = (value: number) => moneyWhole(Math.round(value / 100) * 100);
 
+/** A label in the middle of a sentence. Names in it keep their capitals. */
+const inside = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
+
 function goToPrice() {
   const field = document.querySelector<HTMLElement>("[data-roi-price]");
   field?.scrollIntoView({ block: "center" });
@@ -76,7 +79,7 @@ function HowWrong({ inputs }: { inputs: RoiInputs }) {
       ) : null}
       {spare.never.length > 0 ? (
         <p className="pt-3 text-small text-pretty text-ink-2">
-          It would still pay if any one of these came to nothing: {spare.never.map((id) => FIELDS[id].label.toLowerCase()).join(", ")}.
+          The year still pays however wrong any one of these is: {spare.never.map((id) => inside(FIELDS[id].label)).join(", ")}.
         </p>
       ) : null}
     </div>

@@ -81,8 +81,8 @@ export function brokenLines(source: string, lines: string[]): Markup {
 export const unbroken = (markup: Markup, words: string): Markup =>
   words ? new Markup(markup.text.replaceAll(escapeHtml(words), `<span class="whole">${escapeHtml(words)}</span>`)) : markup;
 
-/** An address people can click, when it is one. */
-export const mailLink = (email: string, subject: string): Markup =>
+/** An address people can click, when it is one. It can be shown with its line breaks. */
+export const mailLink = (email: string, subject: string, shown = html`${email}`): Markup =>
   /^[\w.+-]+@[\w.-]+$/.test(email)
-    ? html`<a href="mailto:${email}?subject=${encodeURIComponent(subject)}">${email}</a>`
-    : html`${email}`;
+    ? html`<a href="mailto:${email}?subject=${encodeURIComponent(subject)}">${shown}</a>`
+    : shown;

@@ -4,6 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { memo } from "react";
 import { Checkbox, Th } from "@/components/ui";
+import { poWords } from "@/lib/export/acceptance";
 import type { LedgerTotals } from "@/lib/export/ledger";
 import { money, percent, plural, receivedLabel } from "@/lib/format";
 import type { ListKeys } from "@/lib/list";
@@ -39,6 +40,21 @@ const AT = {
 };
 const SECOND = "block text-small text-ink-3 @max-[60rem]:hidden";
 
+/** Room around a row that gets the focus, so the page never leaves it under the headings or the bar for ticked quotes. */
+const CLEAR_ABOVE = "[&_tbody_:is(a,input)]:scroll-mt-30 @max-[60rem]:[&_tbody_:is(a,input)]:scroll-mt-14";
+const CLEAR_BELOW = "[&_tbody_:is(a,input)]:scroll-mb-12 @max-[60rem]:[&_tbody_:is(a,input)]:scroll-mb-18";
+const CLEAR_OF_BAR = "[&_tbody_:is(a,input)]:scroll-mb-32 max-sm:[&_tbody_:is(a,input)]:scroll-mb-48";
+
+/** The account gets what is left, so on a laptop the others take no more than their contents need. */
+const WIDTH = {
+  number: "w-37 @min-[72rem]:w-50",
+  stands: "w-38 @min-[72rem]:w-46",
+  approved: "w-27 @min-[72rem]:w-29",
+  total: "w-30 @min-[72rem]:w-33",
+  margin: "w-28 @min-[72rem]:w-29",
+  kept: "w-28 @min-[72rem]:w-30",
+};
+
 export function QuotesTable({
   quotes,
   totals,
@@ -55,6 +71,7 @@ export function QuotesTable({
   onSort: (sort: string) => void;
 }) {
   const all = list.selected.length === quotes.length;
+  const ticked = list.selected.length > 0;
 
   /** The way the column reads best first, then the other way, then back to newest first. */
   const by = (column: string, first: "" | "-") => {
@@ -69,7 +86,11 @@ export function QuotesTable({
     <table
       role="table"
       aria-label="Quotes"
-      className="w-full table-fixed border-separate border-spacing-0 @max-[60rem]:block"
+      className={clsx(
+        "w-full table-fixed border-separate border-spacing-0 @max-[60rem]:block",
+        CLEAR_ABOVE,
+        ticked ? CLEAR_OF_BAR : CLEAR_BELOW,
+      )}
     >
       <thead role="rowgroup" className="@max-[60rem]:sr-only">
         <tr role="row" className="[&>th]:sticky [&>th]:top-0 [&>th]:z-2 [&>th]:bg-paper">
@@ -78,30 +99,30 @@ export function QuotesTable({
               hideLabel
               label="Select all shown"
               checked={all}
-              indeterminate={list.selected.length > 0 && !all}
+              indeterminate={ticked && !all}
               onChange={all ? list.clear : list.selectAll}
               className="align-middle"
             />
           </th>
-          <Th role="columnheader" sort={by("number", "-")} className="w-50">
+          <Th role="columnheader" sort={by("number", "-")} className={WIDTH.number}>
             Quote
           </Th>
           <Th role="columnheader" sort={by("account", "")}>
             Account
           </Th>
-          <Th role="columnheader" sort={by("status", "")} className="w-46">
+          <Th role="columnheader" sort={by("status", "")} className={WIDTH.stands}>
             Status
           </Th>
-          <Th role="columnheader" sort={by("approved", "-")} className="w-29">
+          <Th role="columnheader" sort={by("approved", "-")} className={WIDTH.approved}>
             Approved
           </Th>
-          <Th role="columnheader" align="right" sort={by("total", "-")} className="w-33">
+          <Th role="columnheader" align="right" sort={by("total", "-")} className={WIDTH.total}>
             Total
           </Th>
-          <Th role="columnheader" align="right" sort={by("margin", "")} className="w-29">
+          <Th role="columnheader" align="right" sort={by("margin", "")} className={WIDTH.margin}>
             Margin
           </Th>
-          <Th role="columnheader" align="right" sort={by("kept", "-")} className="w-30">
+          <Th role="columnheader" align="right" sort={by("kept", "-")} className={WIDTH.kept}>
             Margin kept
           </Th>
         </tr>
@@ -173,7 +194,13 @@ const QuoteRow = memo(function QuoteRow({
 }) {
   const { id, customer, totals } = quote;
   const exceptions = quote.lines.filter((line) => line.exception).length;
-  const about = [quote.rush && "Rush", quote.job ?? (quote.po && `PO ${quote.po}`)].filter(Boolean).join(", ");
+  const about = [
+    quote.revision > 1 && `revision ${quote.revision}`,
+    quote.rush && "rush",
+    quote.job ?? (quote.po && poWords(quote.po)),
+  ]
+    .filter(Boolean)
+    .join(", ");
   const [rep] = quote.approval.by.split(" ");
 
   return (
@@ -195,16 +222,19 @@ const QuoteRow = memo(function QuoteRow({
         >
           {id}
         </Link>
-        {quote.revision > 1 ? <span className="text-ink-2">, revision {quote.revision}</span> : null}
         {about ? (
-          <span className="block truncate text-small text-ink-3 @max-[60rem]:inline">
+          <>
             <span className="hidden @max-[60rem]:inline">, </span>
-            {about}
-          </span>
+            <span title={about} className="block truncate text-small text-ink-3 first-letter:uppercase @max-[60rem]:inline">
+              {about}
+            </span>
+          </>
         ) : null}
       </td>
       <td role="cell" className={clsx(CELL, AT.account)}>
-        <span className="block truncate font-medium">{customer.name}</span>
+        <span title={customer.name} className="block truncate font-medium">
+          {customer.name}
+        </span>
         <span className={clsx(SECOND, "truncate")}>{quote.contact}</span>
       </td>
       <td role="cell" className={clsx(CELL, AT.stands)}>

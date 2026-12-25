@@ -73,12 +73,14 @@ function Preview({ page }: { page: string }) {
   const [box, width] = useWidth();
   const frame = useRef<HTMLIFrameElement>(null);
   const [first] = useState(page);
+  const [loaded, setLoaded] = useState(false);
 
   // Swapping the text inside keeps the page from blinking while a slider moves.
+  // Before the frame has loaded, what is written into it is lost.
   useEffect(() => {
     const body = frame.current?.contentDocument?.body;
-    if (body) body.innerHTML = new DOMParser().parseFromString(page, "text/html").body.innerHTML;
-  }, [page]);
+    if (loaded && body) body.innerHTML = new DOMParser().parseFromString(page, "text/html").body.innerHTML;
+  }, [page, loaded]);
 
   return (
     <div
@@ -91,6 +93,7 @@ function Preview({ page }: { page: string }) {
         ref={frame}
         title="Preview of the business case"
         srcDoc={first}
+        onLoad={() => setLoaded(true)}
         sandbox="allow-same-origin"
         tabIndex={-1}
         className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"

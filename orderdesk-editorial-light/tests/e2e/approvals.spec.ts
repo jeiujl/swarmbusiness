@@ -2,7 +2,7 @@ import { RFQS } from "@/data/rfqs";
 import { money } from "@/lib/format";
 import { ASK_REASONS } from "@/lib/labels";
 import { roundCents } from "@/lib/pricing";
-import { expect, startsWith, test, type Desk } from "./support/app";
+import { expect, startsWith, test, type Desk, type Locator } from "./support/app";
 import { ACCOUNT, emailFrom, item, PLENTY, priceFor, priceUnderFloor } from "./support/world";
 
 /** Prices under the floor: what a manager sees, and what each answer does. */
@@ -36,6 +36,10 @@ async function ask(desk: Desk) {
   await expect(ours(desk)).toContainText(REASON);
 }
 
+/** A pasted request has no address of its own, so the way there can be a link or a button. */
+const clickable = (within: Locator, name: string | RegExp) =>
+  within.getByRole("link", { name, exact: true }).or(within.getByRole("button", { name, exact: true }));
+
 const backToTheOrder = (desk: Desk) => desk.press("g w");
 
 test("a rep sees what waits but cannot answer it, and may take the manager's chair in this demo", async ({ desk, page }) => {
@@ -66,6 +70,20 @@ test("an approval lets the order go out at that price, and can be undone", async
   await backToTheOrder(desk);
   await desk.approve();
   await expect(desk.sheet).toContainText((ASKED * 10).toFixed(2));
+});
+
+test("the way from an ask to its order works for a request somebody pasted, waiting or answered", async ({ desk, page }) => {
+  await ask(desk);
+  await desk.switchTo("Dale Brandt");
+  await clickable(ours(desk), "Open the order").click();
+  await expect(desk.row(1)).toContainText(ITEM.mpn);
+
+  await desk.press("g a");
+  await ours(desk).getByRole("button", { name: startsWith("Approve $") }).click();
+  await desk.tab("State", "Answered").click();
+  const mine = page.getByRole("table", { name: "Answered asks" }).getByRole("row").filter({ hasText: ITEM.mpn }).first();
+  await clickable(mine, ACCOUNT.name).click();
+  await expect(desk.row(1)).toContainText(ITEM.mpn);
 });
 
 test("a manager can meet them halfway, and sees what each price gives up", async ({ desk }) => {
@@ -104,7 +122,7 @@ test("a no comes with a note and a price to sell at, and the rep reads both on t
 test("the queue is worked from the keyboard", async ({ desk }) => {
   await ask(desk);
   await desk.switchTo("Dale Brandt");
-  await ours(desk).getByRole("link", { name: startsWith("Renee Kowalczyk asks") }).focus();
+  await clickable(ours(desk), startsWith("Renee Kowalczyk asks")).focus();
   await desk.press("d");
   await expect(desk.dialog(startsWith("Decline"))).toBeVisible();
   await desk.press("esc");

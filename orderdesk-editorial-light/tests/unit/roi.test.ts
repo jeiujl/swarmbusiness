@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  chooseStart,
+  dropping,
+  editInputs,
+  resetCalculator,
+  setCompany,
+  useCalculator,
+} from "@/components/roi/roi-state";
 import {
   breakEven,
   calculate,
@@ -8,7 +16,7 @@ import {
   type FieldId,
   type RoiInputs,
 } from "@/lib/roi";
-import { FIELDS, FIELD_IDS, fieldValue, fitted, fromParams, toParams } from "@/lib/roi-fields";
+import { FIELDS, FIELD_IDS, fieldValue, fitted, fromParams, toParams, withNumbers } from "@/lib/roi-fields";
 import { defaultsFor, STARTS, withEdits } from "@/lib/roi-sources";
 import { plainText, workings } from "@/lib/roi-workings";
 
@@ -244,6 +252,59 @@ describe("links", () => {
 
   it("are not ours without a number in them", () => {
     expect(fromParams(new URLSearchParams("pitch=cold&for=Someone"))).toBeNull();
+  });
+
+  it("replace our numbers in an address and leave the rest of it alone", () => {
+    const ours = { inputs: change({ requestsPerDay: 90 }), company: "Dorsey Electric" };
+    const says = withNumbers("?requests=12&price=500&cautious=yes&for=Someone&pitch=cold", ours);
+    const params = new URLSearchParams(says);
+    expect(fromParams(params)).toEqual({
+      inputs: { ...ours.inputs, monthlyPrice: undefined },
+      company: "Dorsey Electric",
+    });
+    expect(params.getAll("requests")).toEqual(["90"]);
+    expect(params.get("pitch")).toBe("cold");
+    expect(withNumbers(says, null)).toBe("?pitch=cold");
+    expect(withNumbers("?requests=12&for=Someone", null)).toBe("");
+  });
+});
+
+describe("numbers somebody typed", () => {
+  beforeEach(resetCalculator);
+  const typed = () => useCalculator.getState();
+
+  it("come back when starting over took them away", () => {
+    editInputs({ requestsPerDay: 90, monthlyPrice: 800 });
+    setCompany("Dorsey Electric");
+    const undo = dropping(resetCalculator)!;
+    expect(typed()).toMatchObject({ edits: {}, company: "" });
+    undo();
+    expect(typed()).toMatchObject({ edits: { requestsPerDay: 90, monthlyPrice: 800 }, company: "Dorsey Electric" });
+  });
+
+  it("come back when another size of house replaced them", () => {
+    editInputs({ requestsPerDay: 90, monthlyPrice: 800 });
+    const undo = dropping(() => chooseStart("house"))!;
+    expect(typed()).toMatchObject({ start: "house", edits: { monthlyPrice: 800 } });
+    undo();
+    expect(typed()).toMatchObject({ start: "regional", edits: { requestsPerDay: 90, monthlyPrice: 800 } });
+  });
+
+  it("come back even when an older undo wrote over them", () => {
+    editInputs({ requestsPerDay: 41 });
+    const older = dropping(resetCalculator)!;
+    editInputs({ requestsPerDay: 90 });
+    const newer = dropping(older)!;
+    expect(typed().edits).toEqual({ requestsPerDay: 41 });
+    newer();
+    expect(typed().edits).toEqual({ requestsPerDay: 90 });
+  });
+
+  it("are not spoken of when there were none", () => {
+    editInputs({ monthlyPrice: 800, cautious: true });
+    expect(dropping(() => chooseStart("counter"))).toBeNull();
+    resetCalculator();
+    expect(dropping(resetCalculator)).toBeNull();
   });
 });
 

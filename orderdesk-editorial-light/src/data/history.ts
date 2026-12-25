@@ -28,9 +28,9 @@ export const FIRST_WEEK = 5;
 export const HISTORY: HistoryWeek[] = [
   { week: 1, requests: 188, turnaround: 5.2, quotingHours: 51, shortLineMargin: 16.8 },
   { week: 2, requests: 203, turnaround: 4.6, quotingHours: 54, shortLineMargin: 17.9 },
-  { week: 3, requests: 241, turnaround: 7.4, quotingHours: 69, shortLineMargin: 15.6, note: "Storm damage work, phones all day" },
+  { week: 3, requests: 241, turnaround: 7.4, quotingHours: 69, shortLineMargin: 15.6, note: "Storm damage, phones all day" },
   { week: 4, requests: 196, turnaround: 5.5, quotingHours: 53, shortLineMargin: 17.2 },
-  { week: 5, requests: 194, turnaround: 5.1, quotingHours: 56, shortLineMargin: 18.4, note: "First week on the desk, everything checked twice" },
+  { week: 5, requests: 194, turnaround: 5.1, quotingHours: 56, shortLineMargin: 18.4, note: "Everything checked twice" },
   { week: 6, requests: 207, turnaround: 3.3, quotingHours: 39, shortLineMargin: 20.7 },
   { week: 7, requests: 171, turnaround: 2.1, quotingHours: 25, shortLineMargin: 21.9, note: "Short week, holiday on Monday" },
   { week: 8, requests: 212, turnaround: 2.9, quotingHours: 34, shortLineMargin: 20.2, note: "One rep out all week" },

@@ -1,6 +1,8 @@
 import type { Ask, Role } from "@/lib/engine/ask";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { compare, type Comparison } from "@/lib/engine/compare";
+import { versionOf } from "@/lib/engine/versions";
+import { ASKED_FOR } from "@/lib/engine/words";
 import type { MatchMethod } from "@/lib/types";
 
 /**
@@ -39,7 +41,11 @@ const RIVALS_COUNTED = 8;
 /** Below this share of the ask answered, it is something else. */
 const TOO_LITTLE = 0.43;
 /** A guess this thin is not worth a name. It is listed for the person who asks them. */
-const TOO_THIN = 25;
+const TOO_THIN = 30;
+/** "QO120 gfci" is the GFCI one, unless they got the number wrong. */
+const VERSION = { ahead: 3, fit: 0.88, unsure: 0.6 };
+/** "HOM120, 2 pole" is a riddle, and HOM220 is worth a look. */
+const SISTER = { behind: 1.5, fit: 0.6 };
 
 export class Matcher {
   private readonly points: Float32Array;
@@ -70,13 +76,40 @@ export class Matcher {
     return answer;
   }
 
-  /** Which of a few items an ask points at: "the EMT", "the 30 amps". */
-  pick(ask: Ask, items: (Item | null)[]): number | null {
+  /** Another version of an item: "the fusible one of the same", "4 two pole 30s" after "12 QO120". */
+  version(ask: Ask, of: Item): Answer | null {
+    const said = ask.words.filter(({ role }) => role === "fact" || role === "feature" || role === "number").map(({ token }) => token);
+    const version = versionOf(this.index, of, said);
+    if (!version) return null;
+    const comparison: Comparison = {
+      item: version.at, score: 0, fit: version.sure ? VERSION.fit : VERSION.unsure, verdicts: ask.words.map(() => "matches"),
+      hit: null, alias: null, called: false, versionOf: of,
+    };
+    const match: Found = { item: version.item, confidence: confidenceOf(comparison, 1), method: "description", comparison };
+    return { match, others: [], rivals: [], quality: 100 * comparison.fit };
+  }
+
+  /** What an item turns into: "make the 100 amp fuses 60 amp". */
+  turned(ask: Ask, of: Item): { ask: Ask; answer: Answer } | null {
+    const { verdicts } = compare(of, this.index.items.indexOf(of), ask);
+    const words = ask.words.filter(({ role, token }, k) => verdicts[k] === "contradicts" ? role === "fact" : role === "feature" && token.means.some((m) => ASKED_FOR.has(m)) && verdicts[k] !== "matches");
+    const other = { ...ask, words };
+    const answer = words.length > 0 ? this.version(other, of) : null;
+    return answer && { ask: other, answer };
+  }
+
+  /**
+   * Which of a few items an ask points at: "the EMT", "the 30 amps". `loosely`
+   * lets one pass that two of the words fit, whatever the others say.
+   */
+  pick(ask: Ask, items: (Item | null)[], loosely = false): number | null {
     let best: { i: number; score: number } | null = null;
     items.forEach((item, i) => {
       if (!item) return;
-      const { score, fit } = compare(item, this.index.items.indexOf(item), ask);
-      if (fit > 0.5 && (!best || score > best.score)) best = { i, score };
+      const { score, fit, verdicts } = compare(item, this.index.items.indexOf(item), ask);
+      const agreeing = ask.words.filter(({ role }, k) => role !== "support" && verdicts[k] === "matches").length;
+      const fits = agreeing > 0 && (fit > 0.5 || (loosely && agreeing > 1));
+      if (fits && (!best || score > best.score)) best = { i, score };
     });
     return (best as { i: number } | null)?.i ?? null;
   }
@@ -106,15 +139,34 @@ export class Matcher {
     return near.slice(0, COMPARED);
   }
 
+  /** The sister of an item found by its number, when the words beside the number say that they want another one. */
+  private sister(named: Comparison, ask: Ask): Comparison | null {
+    const { index } = this;
+    const item = index.items[named.item];
+    const amiss = ask.words.filter(({ role }, k) => role !== "part" && role !== "support" && named.verdicts[k] !== "matches");
+    const wanted = amiss.filter(({ token }) => token.means.some((m) => ASKED_FOR.has(m)));
+    const version = versionOf(index, item, wanted.map(({ token }) => token));
+    if (version) {
+      const fit = version.sure ? VERSION.fit : VERSION.unsure;
+      return { ...named, item: version.at, score: named.score + VERSION.ahead, fit, hit: null, alias: null, versionOf: item };
+    }
+    const against = ask.words.filter(({ role }, k) => role === "fact" && named.verdicts[k] === "contradicts");
+    const other = versionOf(index, item, against.map(({ token }) => token));
+    return other && { ...named, item: other.at, score: named.score - SISTER.behind, fit: SISTER.fit, hit: null, alias: null, versionOf: item };
+  }
+
   private fresh(ask: Ask): Answer {
     const { items } = this.index;
-    const compared = this.candidates(ask).map((position) => {
+    let compared = this.candidates(ask).map((position) => {
       const comparison = compare(items[position], position, ask);
       if (this.bought.has(items[position].sku.id)) comparison.score += 1.5;
       return comparison;
     });
     if (compared.length === 0) return NOTHING;
-    compared.sort((a, b) => b.score - a.score || a.item - b.item);
+    const ranked = (a: Comparison, b: Comparison) => b.score - a.score || a.item - b.item;
+    compared.sort(ranked);
+    const sister = compared[0].hit && this.sister(compared[0], ask);
+    if (sister) compared = [...compared.filter((c) => c.item !== sister.item), sister].sort(ranked);
     const [best, ...rest] = compared;
 
     const found = (comparison: Comparison, share: number): Found => ({

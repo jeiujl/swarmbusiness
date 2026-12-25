@@ -9,6 +9,7 @@ import { useCommands, type Command } from "@/lib/commands";
 import { count, money, percent, plural } from "@/lib/format";
 import { useGoTo } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
+import { isUnclear } from "@/lib/no-match";
 import { useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
 import type { Sorted } from "./questions";
@@ -27,6 +28,19 @@ function noteOn(line: WorkingLine): string | null {
   return null;
 }
 
+const withoutItem = ({ order }: OpenOrder) => order.lines.filter((line) => !line.sku && !line.removed);
+
+/** Lines the quote goes out without a price for: "2 to source, 1 to ask about". */
+function unpriced(open: OpenOrder): string | null {
+  const lines = withoutItem(open);
+  const unclear = lines.filter(isUnclear).length;
+  const words = [
+    lines.length > unclear && `${lines.length - unclear} to source`,
+    unclear > 0 && `${unclear} to ask about`,
+  ].filter(Boolean);
+  return words.length > 0 ? words.join(", ") : null;
+}
+
 function Lines({ open }: { open: OpenOrder }) {
   return (
     <ul className="divide-y divide-line">
@@ -36,13 +50,16 @@ function Lines({ open }: { open: OpenOrder }) {
           <li key={line.id} className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small">
             <span className="text-right text-ink-2">{line.sku ? count(line.qty) : null}</span>
             {line.sku ? (
-              <span title={`${line.sku.mpn} ${line.sku.description}`} className="truncate">
+              <span title={`${line.sku.mpn} ${line.sku.description}`} className="truncate @max-[40rem]:whitespace-normal">
                 <span className="font-medium">{line.sku.mpn}</span>{" "}
                 <span className="text-ink-2">{line.sku.description}</span>
               </span>
             ) : (
-              <span title={line.source.text} className="truncate">
-                <Quoted>{line.source.text}</Quoted> <span className="text-ink-2">The quote says we are sourcing it.</span>
+              <span title={line.source.text} className="truncate @max-[40rem]:whitespace-normal">
+                <Quoted>{line.source.text}</Quoted>{" "}
+                <span className="text-ink-2">
+                  {isUnclear(line) ? "The quote asks them what this is." : "The quote says we are sourcing it."}
+                </span>
               </span>
             )}
             <span className="flex items-baseline gap-4 text-right">
@@ -55,11 +72,21 @@ function Lines({ open }: { open: OpenOrder }) {
   );
 }
 
+/**
+ * A cell that spans columns which are hidden makes room for them all the same.
+ * So the lines get a row for each number of columns there can be, and one shows.
+ */
+const LINES_AT = [
+  { span: 5, className: "@max-[52rem]:hidden" },
+  { span: 3, className: "hidden @max-[52rem]:table-row @max-[40rem]:hidden" },
+  { span: 2, className: "hidden @max-[40rem]:table-row" },
+];
+
 function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
   const [shown, setShown] = useState(false);
   const { totals } = open.order;
   const id = idOf(open);
-  const missing = open.order.lines.filter((line) => !line.sku && !line.removed).length;
+  const missing = unpriced(open);
   return (
     <Fragment>
       <tr className={clsx(out && "text-ink-3")}>
@@ -77,25 +104,25 @@ function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
             type="button"
             aria-expanded={shown}
             onClick={() => setShown(!shown)}
-            className="flex w-full min-w-0 items-center gap-1.5 rounded-tag py-2 text-left"
+            className="flex w-full min-w-0 items-center gap-1.5 rounded-tag py-2 text-left touch:min-h-10"
           >
             <ChevronRight aria-hidden="true" className={clsx("size-4 shrink-0 text-ink-3 transition-transform", shown && "rotate-90")} />
-            <span className="min-w-0 truncate" title={open.doc.title}>
+            <span className="min-w-0 truncate @max-[40rem]:whitespace-normal" title={open.doc.title}>
               <span className={clsx("font-medium", out && "text-ink-3")}>{nameOf(open)}</span>{" "}
               <Quoted
-                className={clsx("ml-1.5 @max-[40rem]:ml-0 @max-[40rem]:line-clamp-2 @max-[40rem]:whitespace-normal", out && "text-ink-3!")}
+                className={clsx("ml-1.5 @max-[40rem]:ml-0 @max-[40rem]:line-clamp-2", out && "text-ink-3!")}
               >
                 {open.doc.title}
               </Quoted>
-              <span className="hidden text-small text-ink-2 @max-[40rem]:block">
-                {plural(totals.lines, "line")}, {percent(totals.marginPct)} margin
+              <span className="hidden text-small text-ink-2 @max-[52rem]:block">
+                {plural(totals.lines, "line")}, {percent(totals.marginPct)} margin{missing ? `, ${missing}` : null}
               </span>
             </span>
           </button>
         </Td>
         <Td align="right" className="@max-[52rem]:hidden">
           {plural(totals.lines, "line")}
-          {missing > 0 ? <span className="text-ink-3">, {missing} to source</span> : null}
+          {missing ? <span className="block text-small text-ink-3">{missing}</span> : null}
         </Td>
         <Td align="right" className="@max-[52rem]:hidden">
           {percent(totals.marginPct)}
@@ -107,14 +134,16 @@ function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
           {money(totals.total)}
         </Td>
       </tr>
-      {shown ? (
-        <tr>
-          <td />
-          <td colSpan={5} className="border-b border-line bg-desk py-2 pr-4 pl-2">
-            <Lines open={open} />
-          </td>
-        </tr>
-      ) : null}
+      {shown
+        ? LINES_AT.map(({ span, className }) => (
+            <tr key={span} className={className}>
+              <td />
+              <td colSpan={span} className="border-b border-line bg-desk py-2 pr-4 pl-2">
+                <Lines open={open} />
+              </td>
+            </tr>
+          ))
+        : null}
     </Fragment>
   );
 }
@@ -133,7 +162,7 @@ function Rest({ title, orders, detail, action }: { title: string; orders: OpenOr
             <p title={open.doc.title} className="min-w-0 flex-1 truncate">
               <span className="font-medium">{nameOf(open)}</span> <Quoted className="ml-1">{open.doc.title}</Quoted>
             </p>
-            <p className="text-ink-2 @max-[40rem]:hidden">{detail(open)}</p>
+            <p className="text-ink-2 @max-[52rem]:hidden">{detail(open)}</p>
             {action(open)}
           </li>
         ))}
@@ -198,7 +227,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
         <Landing>
           {ready.length === 0 ? "No order is ready yet" : `${plural(ready.length, "order")} ready to go out`}
         </Landing>
-        <p className="mt-1.5 max-w-[68ch] text-ink-2">
+        <p className="mt-1.5 max-w-[68ch] text-pretty text-ink-2">
           {ready.length === 0
             ? "Answer what is open below, and they come here."
             : kept > 0
@@ -269,7 +298,14 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
             )
           }
         />
-        <Rest title="Nothing to quote" orders={nothing} detail={() => "Nothing in it that we carry"} action={openIt} />
+        <Rest
+          title="Nothing to quote"
+          orders={nothing}
+          detail={(order) =>
+            withoutItem(order).some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry"
+          }
+          action={openIt}
+        />
       </div>
     </Step>
   );

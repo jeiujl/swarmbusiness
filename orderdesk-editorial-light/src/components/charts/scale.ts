@@ -68,5 +68,12 @@ export function columnPath(x: number, top: number, width: number, baseline: numb
 export const labelEvery = (longest: number, slot: number): number =>
   Math.max(1, Math.ceil((longest + 10) / Math.max(1, slot)));
 
-/** Rough width of tabular text at 12px. Enough to reserve room for a label. */
-export const textWidth = (text: string): number => Math.ceil(text.length * 6.6);
+const charWidth = (char: string): number => {
+  if (/[\d$]/.test(char)) return 8.4;
+  if (/[.,\s]/.test(char)) return 3.6;
+  return /[%mMwW]/.test(char) ? 11 : 6.9;
+};
+
+/** Width of a label at 12px in the app's font, close enough to reserve room for it. Figures are all one width. */
+export const textWidth = (text: string): number =>
+  Math.ceil([...text].reduce((total, char) => total + charWidth(char), 0));

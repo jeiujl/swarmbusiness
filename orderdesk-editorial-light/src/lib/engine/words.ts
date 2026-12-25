@@ -6,6 +6,7 @@ import {
   NOT_FOR_SALE,
   NUMBERED,
   SPECIAL_WORDS,
+  WANTED_WORDS,
   TRADE_WORDS,
 } from "@/lib/engine/lexicon";
 import { atomize, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
@@ -81,10 +82,14 @@ export const isEveryday = (word: string) => everyday.has(word);
 const describing = listOf(DESCRIBING_WORDS);
 /** Says what an item is like, not what it is. */
 export const isDescribing = (word: string) => describing.has(word);
+/** A word of the trade, whatever else people use it for: "hard" drawn copper. */
+export const isTrade = (word: string) => tradeNames.has(word);
 /** The trade has a word for such a thing, whether we stock it or not: "hole saw". */
 export const isTradeNoun = (word: string) => tradeNames.has(word) && !describing.has(word);
 /** The features a buyer who wants them would mention. */
 export const SPECIAL = listOf(SPECIAL_WORDS);
+/** What makes an item the wrong one when it is asked for and missing. */
+export const ASKED_FOR = new Set([...SPECIAL, ...listOf(WANTED_WORDS)]);
 
 const notForSale = listOf(NOT_FOR_SALE);
 export const isNotForSale = (word: string) => notForSale.has(word);

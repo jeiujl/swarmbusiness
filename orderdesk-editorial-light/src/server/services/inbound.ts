@@ -1,12 +1,19 @@
 import { and, eq, inArray } from "drizzle-orm";
-import type { SourceDoc } from "@/lib/types";
+import { mailText } from "@/lib/intake";
+import { hasDataTable } from "@/lib/intake/html";
 import { storable } from "@/server/api/schemas";
 import { inTransaction, type Db } from "@/server/db/client";
 import { documents, inboundAddresses, inboundMessages, orders, organizations } from "@/server/db/schema";
 import { MB } from "@/server/http/body";
 import { newId } from "@/server/ids";
 import { log } from "@/server/log";
-import { download, receivedAttachments, receivedEmail, type ReceivedAttachment } from "@/server/outbound/resend";
+import {
+  download,
+  receivedAttachments,
+  receivedEmail,
+  type ReceivedAttachment,
+  type ReceivedEmail,
+} from "@/server/outbound/resend";
 import { deskOn } from "@/server/services/desk";
 import { filed, readFile } from "@/server/services/intake";
 import { fileDocument } from "@/server/services/orders";
@@ -36,9 +43,13 @@ export function parseAddress(text: string): { name: string; email?: string } {
 
 const addressOf = (text: string): string => (parseAddress(text).email ?? "").toLowerCase();
 
-interface Unread {
+/** One file that came along. */
+interface Attached {
   filename: string;
-  reason: string;
+  text: string;
+  scan: boolean;
+  /** Why there is no text: in a few words for the request itself, and in full. */
+  unread: { brief: string; reason: string } | null;
 }
 
 const isOrnament = ({ content_type, content_disposition, size }: ReceivedAttachment) =>
@@ -46,38 +57,36 @@ const isOrnament = ({ content_type, content_disposition, size }: ReceivedAttachm
   /^inline/i.test(content_disposition ?? "") &&
   (size ?? 0) < LARGEST_ORNAMENT;
 
-async function readAttachments(
-  emailId: string,
-  receivedAt: Date,
-): Promise<{ read: { filename: string; doc: SourceDoc; scan: boolean }[]; unread: Unread[] }> {
+async function readAttachments(emailId: string, receivedAt: Date): Promise<Attached[]> {
   const all = (await receivedAttachments(emailId)).filter((a) => !isOrnament(a));
-  const read: { filename: string; doc: SourceDoc; scan: boolean }[] = [];
-  const unread: Unread[] = [];
+  const files: Attached[] = [];
   for (const [i, attachment] of all.entries()) {
     const filename = storable(attachment.filename?.trim() || `Attachment ${i + 1}`).slice(0, 200);
+    const passOver = (brief: string, reason: string) =>
+      files.push({ filename, text: "", scan: false, unread: { brief, reason } });
     if (i >= MOST_ATTACHMENTS) {
-      unread.push({ filename, reason: `Only the first ${MOST_ATTACHMENTS} attachments are read.` });
+      passOver("too many files", `Only the first ${MOST_ATTACHMENTS} attachments are read.`);
       continue;
     }
     if ((attachment.size ?? 0) > MOST_BYTES) {
-      unread.push({ filename, reason: `It is larger than ${MOST_BYTES / MB} MB.` });
+      passOver("too large", `It is larger than ${MOST_BYTES / MB} MB.`);
       continue;
     }
     const bytes = await download(attachment, MOST_BYTES);
     const type = attachment.content_type ?? "";
     const result = await readFile(new File([bytes], filename, { type }), receivedAt);
-    if (result.ok) read.push({ filename, doc: result.doc, scan: result.scan });
-    else unread.push({ filename, reason: result.reason });
+    if (result.ok) files.push({ filename, text: result.doc.text, scan: result.scan, unread: null });
+    else passOver(result.scan ? "a picture" : "we cannot open it", result.reason);
   }
-  return { read, unread };
+  return files;
 }
 
-/** Plain text if they sent any, or else the text of the HTML version. */
-async function bodyText(text: string | null | undefined, html: string | null | undefined, at: Date) {
-  if (text?.trim()) return text;
-  if (!html?.trim()) return "";
-  const page = await readFile(new File([html], "message.html", { type: "text/html" }), at);
-  return page.ok ? page.doc.text : "";
+/** What they wrote: the plain version, unless a table in the HTML version got lost in it. */
+async function bodyText({ text, html }: ReceivedEmail, at: Date): Promise<string> {
+  const page = html?.trim() ? await readFile(new File([html], "message.html", { type: "text/html" }), at) : null;
+  const rich = page?.ok ? page.doc.text : "";
+  if (!text?.trim()) return rich;
+  return hasDataTable(rich) && !hasDataTable(text) ? rich : text;
 }
 
 export interface Received {
@@ -138,16 +147,23 @@ export async function receiveEmail(
   const email = await receivedEmail(emailId);
   const sentAt = new Date(email.created_at ?? NaN);
   const receivedAt = Number.isNaN(sentAt.getTime()) || sentAt > now ? now : sentAt;
-  const { read, unread } = await readAttachments(emailId, receivedAt);
-  const body = await bodyText(email.text, email.html, receivedAt);
+  const files = await readAttachments(emailId, receivedAt);
+  const read = files.filter((file) => !file.unread);
+  const unread = files.flatMap((file) =>
+    file.unread ? [{ filename: file.filename, reason: file.unread.reason }] : [],
+  );
   const from = parseAddress(storable(email.from));
   const subject = storable(email.subject?.trim() || "No subject").slice(0, 400);
   const dmarc = email.authentication?.dmarc;
   const senderVerified = dmarc === "pass" ? true : dmarc === "fail" ? false : null;
 
-  const parts = [body.trimEnd(), ...read.map(({ filename, doc }) => `${filename}\n${doc.text}`)];
-  const text = parts.filter((part) => part.trim()).join("\n\n");
-  const [first] = read;
+  const text = mailText(
+    await bodyText(email, receivedAt),
+    files.map(({ filename, text, unread }) => ({
+      filename: unread ? `${filename} (not read: ${unread.brief})` : filename,
+      text,
+    })),
+  );
 
   const made: Received["documents"] = [];
   for (const organization of missing) {
@@ -172,13 +188,13 @@ export async function receiveEmail(
       const doc = filed({
         id: "",
         origin: "rfq",
-        channel: first ? "pdf" : "email",
+        channel: read.length > 0 ? "pdf" : "email",
         title: subject,
         from,
         receivedAt: receivedAt.toISOString(),
-        // Someone has to look at the message when none of it could be read.
+        // Someone has to look at a message that says nothing.
         text: text.trim() ? text : subject,
-        ...(first
+        ...(read.length > 0
           ? {
               attachment: {
                 filename: read.map((r) => r.filename).join(", "),

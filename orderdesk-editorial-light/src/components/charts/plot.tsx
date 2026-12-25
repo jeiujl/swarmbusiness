@@ -28,7 +28,7 @@ export interface TipRow {
   tone: Tone;
 }
 
-/** What is under the pointer or the keyboard. Never the only place a number is shown. */
+/** What is under the pointer or the keyboard. Never the only place a number is shown, and never wider than the room beside it. */
 function Tip({ x, width, title, rows }: { x: number; width: number; title: string; rows: TipRow[] }) {
   const flip = x > width / 2;
   return (
@@ -37,11 +37,11 @@ function Tip({ x, width, title, rows }: { x: number; width: number; title: strin
       className="pointer-events-none absolute top-0 z-10 rounded-control border border-line bg-paper px-3 py-2 shadow-pop"
       style={flip ? { right: width - x + 12 } : { left: x + 12 }}
     >
-      <p className="text-micro whitespace-nowrap text-ink-3">{title}</p>
+      <p className="text-micro text-pretty text-ink-3">{title}</p>
       {rows.map(({ name, value, tone }) => (
-        <p key={name} className="flex items-center gap-2 text-small whitespace-nowrap">
+        <p key={name} className="flex items-center gap-2 text-small">
           <span className={clsx("h-0.5 w-3 shrink-0 rounded-full", BG[tone])} />
-          <span className="font-medium">{value}</span>
+          <span className="font-medium whitespace-nowrap">{value}</span>
           <span className="text-ink-2">{name}</span>
         </p>
       ))}

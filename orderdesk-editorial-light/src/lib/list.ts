@@ -58,6 +58,12 @@ const elementFor = (id: string | undefined) =>
     ? null
     : document.querySelector<HTMLElement>(`[data-list-item="${CSS.escape(id)}"]`);
 
+/** Puts the keyboard on a row, and brings all of the row into view: the browser does so only for the link in it. */
+function land(element: HTMLElement | null) {
+  element?.focus();
+  element?.closest("tr, li")?.scrollIntoView({ block: "nearest" });
+}
+
 export function useListKeys({
   ids,
   noun,
@@ -78,9 +84,9 @@ export function useListKeys({
       if (id === undefined) return;
       setAt(id);
       const element = elementFor(id);
-      if (element) return element.focus();
+      if (element) return land(element);
       reveal?.(index);
-      requestAnimationFrame(() => requestAnimationFrame(() => elementFor(id)?.focus()));
+      requestAnimationFrame(() => requestAnimationFrame(() => land(elementFor(id))));
     },
     [ids, reveal],
   );
@@ -168,7 +174,7 @@ export function useListKeys({
   useEffect(() => {
     if (here >= 0) lastIndex.current = here;
     else if (at !== null && ids.length > 0 && document.activeElement === document.body) {
-      elementFor(ids[Math.min(lastIndex.current, ids.length - 1)])?.focus();
+      land(elementFor(ids[Math.min(lastIndex.current, ids.length - 1)]));
     }
   }, [ids, here, at]);
 

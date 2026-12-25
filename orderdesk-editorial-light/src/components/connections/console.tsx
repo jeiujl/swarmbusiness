@@ -131,7 +131,7 @@ function Caution({ mode }: { mode: ServerStatus["mode"] | undefined }) {
     ? "There is no key yet. The first call gets a sandbox key by itself."
     : problem
       ? "Your sandbox key no longer works. The first call gets a new one by itself."
-      : "They change your own copy of the demo and nothing else.";
+      : "Whatever you send changes your own copy of the demo and nothing else.";
   return <p className="mb-4 text-body text-ink-2">{words}</p>;
 }
 
@@ -145,6 +145,7 @@ export function Console({
   mode: ServerStatus["mode"] | undefined;
 }) {
   const callId = useConsole((s) => s.callId);
+  const steady = useConsole((s) => s.steady);
   const call = calls.find(({ id }) => id === callId)!;
   return (
     <>
@@ -155,8 +156,10 @@ export function Console({
           <RequestPane
             call={call}
             picker={<OtherCall calls={calls.filter(canTry)} current={callId} />}
-            // As tall as the tallest of the six, or the page would move with each of them.
-            className="@container min-h-[34rem] @2xl:min-h-[30rem] @4xl:min-h-0 @4xl:border-r @4xl:border-line"
+            className={clsx(
+              "@container @4xl:min-h-0 @4xl:border-r @4xl:border-line",
+              steady && "min-h-[44rem] @md:min-h-[40rem] @2xl:min-h-[39rem]",
+            )}
           />
           <AnswerPane call={call} problems={problems} className="border-t border-line @4xl:border-t-0" />
         </div>

@@ -100,7 +100,7 @@ export function Notes({
 
       <div
         key={prep ? "prep" : steps[at].id}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-6"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-6"
       >
         {prep ? (
           <PrepCard board={board} act={act} canOpenSecond={beside && canOpenSecond} />

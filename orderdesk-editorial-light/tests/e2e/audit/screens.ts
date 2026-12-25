@@ -21,6 +21,9 @@ const PUSHY = emailFrom(ACCOUNT, `10 ${ITEM.mpn} @ ${priceUnderFloor(ITEM, 10).t
 /** Everything there is of the three items we have the most of. */
 const THOUSANDS = emailFrom(ACCOUNT, DEEPEST.map(({ mpn, stock }) => `${stock.RFD} ${mpn}`).join("\n"));
 
+/** Nobody makes this. */
+const UNKNOWN = "2 Zorbex ZX-9917 flow sensor";
+
 /** Accounting stopped shipments to this one. */
 const HELD = CUSTOMERS.find(({ flags }) => flags?.some(({ kind }) => kind === "credit-hold")) ?? ACCOUNT;
 
@@ -39,6 +42,7 @@ const asManager = (then?: (desk: Desk) => Promise<unknown>) => async (desk: Desk
 /** Seeded requests picked by what they are, so new data does not leave a state out. */
 const seeded = (is: (rfq: (typeof RFQS)[number]) => boolean) => `/rfq/${(RFQS.find(is) ?? RFQS[0]).id}`;
 const mostLines = Math.max(...RFQS.map((rfq) => rfq.expected.lines.length));
+const LONGEST = seeded((rfq) => rfq.expected.lines.length === mostLines);
 
 const WORKBENCH: Screen[] = [
   { name: "intake", path: "/" },
@@ -48,7 +52,12 @@ const WORKBENCH: Screen[] = [
     path: `/rfq/${id}`,
     act: (desk: Desk) => desk.reviewed(),
   })),
-  { name: "order-longest", path: seeded((rfq) => rfq.expected.lines.length === mostLines), act: (desk) => desk.reviewed() },
+  { name: "order-longest", path: LONGEST, act: async (desk) => {
+    // Quoted already, so what it asks for is open again only after this.
+    await press("Revise")(desk);
+    await desk.reviewed();
+  } },
+  { name: "order-quoted", path: LONGEST, act: (desk) => desk.page.getByRole("region", { name: /^Quote Q-/ }).waitFor() },
   { name: "order-one-line", path: "/", act: paste(`2 ${ITEM.mpn}`) },
   { name: "order-thousands", path: "/", act: paste(THOUSANDS) },
   { name: "order-nothing", path: seeded((rfq) => rfq.expected.lines.length === 0), act: (desk) => desk.reviewed() },
@@ -59,7 +68,19 @@ const WORKBENCH: Screen[] = [
   }) },
   { name: "order-why", path: "/", act: paste(PUSHY, press(/match, (high|medium|low) confidence/)) },
   { name: "order-ask", path: "/", act: paste(PUSHY, press(/^Ask for approval/)) },
-  { name: "order-source", path: "/", act: paste(emailFrom(ACCOUNT, "2 Zorbex ZX-9917 flow sensor"), press("Find a source")) },
+  { name: "order-source", path: "/", act: paste(emailFrom(ACCOUNT, UNKNOWN), press("Find a source")) },
+  { name: "order-adding", path: "/", act: paste(PUSHY, async (desk) => {
+    await press("Add a line")(desk);
+    await desk.page.getByRole("combobox", { name: "Item" }).fill("breaker 20");
+    await desk.page.getByRole("option").first().waitFor();
+  }) },
+  { name: "order-added", path: "/", act: paste(PUSHY, async (desk) => {
+    await press("Add a line")(desk);
+    await desk.page.getByRole("combobox", { name: "Item" }).fill(OTHER.mpn);
+    await desk.page.getByRole("option", { name: startsWith(OTHER.mpn) }).first().click();
+    await desk.page.locator('[data-line-row="A1"]').waitFor();
+  }) },
+  { name: "order-reply", path: "/", act: paste(emailFrom(ACCOUNT, `${UNKNOWN}\n5 ${OTHER.mpn}`), (desk) => desk.command("Write back with questions")) },
   { name: "order-account", path: "/", act: paste(`2 ${ITEM.mpn}\nthanks`, press(/^(Choose the|Change) account/)) },
   { name: "order-on-hold", path: "/", act: paste(emailFrom(HELD, `2 ${ITEM.mpn}`)) },
   { name: "order-approved", path: "/", act: paste(`2 ${ITEM.mpn}`, async (desk) => {
@@ -198,7 +219,7 @@ const IMPORT: Screen[] = [
   { name: "import-done", path: "/catalog/import", act: imported(async (desk) => {
     await toCheck(desk);
     await press(/^Update \d+/)(desk);
-    await desk.main.getByRole("heading", { name: /updated/ }).waitFor();
+    await desk.main.getByText("Quotes on file keep the costs").waitFor();
   }) },
 ];
 
@@ -253,6 +274,7 @@ const CONNECTIONS: Screen[] = [
   { name: "connections", path: "/connections", act: (desk) => button(desk, "Get a sandbox key").waitFor() },
   { name: "connections-setup", path: "/connections", act: (desk) => desk.main.getByRole("button", { name: /^Database/ }).click() },
   { name: "connections-answered", path: "/connections", act: async (desk) => {
+    await desk.goWithKey("/connections");
     await press("Run all six")(desk);
     await desk.main.getByText("All six went well").waitFor({ timeout: 30_000 });
   } },

@@ -60,7 +60,7 @@ export function ChoiceRow({
   showStock: boolean;
   onTake: () => void;
 }) {
-  const { label, item, apart, why, confidence, after, keeps } = choice;
+  const { label, item, apart, why, confidence, after, keeps, total } = choice;
   return (
     <button
       type="button"
@@ -87,6 +87,7 @@ export function ChoiceRow({
         {given ? <span className="sr-only">, your answer</span> : null}
       </span>
       {after ? <Figures after={after} showStock={showStock} /> : null}
+      {total === undefined ? null : <span className="font-medium whitespace-nowrap">{money(total)}</span>}
     </button>
   );
 }

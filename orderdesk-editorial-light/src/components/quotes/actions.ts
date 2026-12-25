@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { toast } from "@/components/ui";
 import { acceptedNote } from "@/lib/export/acceptance";
 import { plural } from "@/lib/format";
@@ -41,6 +41,13 @@ export function markSent(quotes: Quote[]) {
   toast({ title: `${named(quotes)} marked as sent`, action: { label: "Undo", run: undo } });
 }
 
+/** For an email the server has sent. Nobody can take that back, so there is no undo. */
+export function recordEmail(quote: Quote, to: string[]) {
+  const note = `To ${to.join(", ")}`;
+  useDesk.getState().logQuote(quote.id, "sent", note);
+  toast({ title: `Quote ${quote.id} sent`, body: note });
+}
+
 export function markWon(quote: Quote, po: string) {
   const undo = record([quote], "won", acceptedNote(po));
   toast({ title: `Quote ${quote.id} marked as won`, action: { label: "Undo", run: undo } });
@@ -67,11 +74,17 @@ export function useRequest(quote: Quote): SourceDoc | null {
   }, [now, docs, work, quote.rfqId, quote.id]);
 }
 
-/** Shows a request on the workbench, whether it has an address of its own or not. */
+/** Where a request opens on the workbench. One that was pasted has no address of its own: open it on the desk first. */
+export const requestHref = ({ origin, id }: SourceDoc): string => (origin === "rfq" ? `/rfq/${id}` : "/");
+
+/** Shows a request on the workbench. */
 export function useOpenRequest(): (doc: SourceDoc) => void {
   const router = useRouter();
-  return (doc) => {
-    useDesk.getState().open(doc);
-    router.push(doc.origin === "rfq" ? `/rfq/${doc.id}` : "/");
-  };
+  return useCallback(
+    (doc) => {
+      useDesk.getState().open(doc);
+      router.push(requestHref(doc));
+    },
+    [router],
+  );
 }

@@ -50,7 +50,7 @@ function rowNumber(atoms: Atom[], { from, to }: TextRow): { value: number; next:
   const wrapped = atoms[at]?.text === "(";
   if (wrapped) at++;
   const number = atoms[at];
-  if (at >= to || number.kind !== "number" || !/^\d{1,3}$/.test(number.text)) return null;
+  if (at >= to || number.kind !== "number" || !/^(?:\d{1,3}|0\d{3,4})$/.test(number.text)) return null;
   const mark = at + 1 < to ? atoms[at + 1] : null;
   const closed = mark !== null && mark.gap === TOUCHING && /^[.):]$/.test(mark.text);
   if (wrapped && !closed) return null;
@@ -58,7 +58,9 @@ function rowNumber(atoms: Atom[], { from, to }: TextRow): { value: number; next:
   const dashed = !closed && mark !== null && mark.text === "-";
   if (dashed) next++;
   if (next >= to || atoms[next].gap < SPACED) return null;
-  return { value: Number(number.text), next, form: (closed && !wrapped) || hash || labelled ? "firm" : "loose" };
+  // Nobody orders 010 or 0001 of anything.
+  const padded = /^0\d/.test(number.text);
+  return { value: Number(number.text), next, form: (closed && !wrapped) || hash || labelled || padded ? "firm" : "loose" };
 }
 
 function bulletEnd(atoms: Atom[], { from, to }: TextRow): number {
@@ -98,7 +100,9 @@ export class StretchFinder {
   private starts(rows: TextRow[]): number[] {
     const { atoms } = this.reader;
     const numbers = rows.map((row) => rowNumber(atoms, row));
-    const follows = (i: number, j: number) => numbers[i]?.form === numbers[j]?.form && numbers[j]?.value === (numbers[i]?.value ?? NaN) + 1;
+    // 010, 020, 030 as a purchasing system numbers its rows.
+    const step = numbers.find((number) => number?.form === "firm")?.value === 10 ? 10 : 1;
+    const follows = (i: number, j: number) => numbers[i]?.form === numbers[j]?.form && numbers[j]?.value === (numbers[i]?.value ?? NaN) + step;
     const starts = rows.map((row, i) => {
       const number = numbers[i];
       if (number?.form !== "firm") return bulletEnd(atoms, row);
@@ -119,15 +123,16 @@ export class StretchFinder {
   private shape(row: TextRow, from: number): Shape {
     const tokens = this.tokens(from, row.to);
     const spoken = spokenWords(row.text);
-    const first = tokens.find((token) => token.kind !== "sign" && token.kind !== "chat");
+    const [first, second] = tokens.filter((token) => token.kind !== "sign" && token.kind !== "chat");
+    const starts = (token: Token | undefined) => token !== undefined && (isCount(token) || token.unit === "FT" || token.loose || (token.kind === "number" && token.spoken));
     const counted = tokens.some((token) => isCount(token) || token.unit === "FT");
     return {
       row, from, to: row.to, opens: row.opens, indent: row.indent,
       prose: spoken > 2 || (spoken > 1 && row.text.length > 30),
       marked: from > row.from,
-      counts: first !== undefined && (isCount(first) || first.unit === "FT" || (first.kind === "number" && first.spoken)),
+      counts: starts(first) || (first?.kind === "unit" && starts(second)),
       counted,
-      lone: counted && tokens.length < 4 && !tokens.some((token) => tells(token) || token.kind === "unknown"),
+      lone: tokens.length < 4 && tokens.filter(({ kind }) => kind === "number").length === 1 && counted && !tokens.some((token) => tells(token) || token.kind === "unknown"),
       names: tokens.some((token) => namesGoods(token, this.index)),
     };
   }

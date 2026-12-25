@@ -1,7 +1,6 @@
 import type { FormInks } from "@/lib/export/color";
 import {
   CLOSING,
-  COLUMN,
   CONTENT,
   FOOTER,
   GUTTER,
@@ -11,11 +10,13 @@ import {
   ROW,
   RUNNING_HEAD,
   SIGN,
-  SKIPPED,
+  SKIPPED_HEADING,
   STRIP,
   TABLE_HEAD,
   TEXT,
-} from "@/lib/export/quote-layout";
+  UOM_GAP,
+  type Columns,
+} from "@/lib/export/quote-measures";
 
 /** Styles for the HTML quote. They use the measures the PDF uses, in points. */
 
@@ -23,35 +24,46 @@ const INK2 = "#475569";
 const INK3 = "#64748b";
 const FALLBACK = `system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif`;
 
-const columns = Object.entries({
-  at: COLUMN.position,
-  item: COLUMN.item,
-  when: COLUMN.availability,
-  qty: COLUMN.qty,
-  uom: COLUMN.uom,
-  price: COLUMN.price,
-  ext: COLUMN.extended,
-})
-  .map(([name, width]) => `.c-${name}{width:${width}pt}`)
-  .join("");
+const COLUMN_NAMES: Record<keyof Columns, string> = {
+  position: "at",
+  item: "item",
+  availability: "when",
+  qty: "qty",
+  uom: "uom",
+  price: "price",
+  extended: "ext",
+};
+const names = Object.entries(COLUMN_NAMES) as [keyof Columns, string][];
 
+/** Goes on the outermost element: how wide the columns of this quote are. */
+export const columnVars = (columns: Columns): string =>
+  names.map(([column, name]) => `--${name}:${Number(columns[column].toFixed(2))}pt`).join(";");
+
+const columns = names.map(([, name]) => `.c-${name}{width:var(--${name})}`).join("");
+
+/**
+ * The layout has broken every line already. Without the fonts, as in some mail
+ * programs, a line may come out wider, and then it must not break once more.
+ */
 const onPaper = (inks: FormInks) => `
 .quote{font:400 ${TEXT.size}pt/${TEXT.line}pt var(--quote-font,"Public Sans",${FALLBACK});color:#0f172a;text-align:left;-webkit-text-size-adjust:100%;font-variant-numeric:normal}
 .quote *{box-sizing:border-box;margin:0;padding:0;font-size:inherit;line-height:inherit}
 .quote a{color:inherit;text-decoration:none}
 .quote a:hover{text-decoration:underline}
 .quote .hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.page{display:flex;flex-direction:column;width:${PAGE.width}pt;height:${PAGE.height}pt;padding:${PAGE.top}pt ${PAGE.side}pt ${PAGE.bottom}pt;background:#fff;overflow:hidden;position:relative}
-.title{font-size:16pt;line-height:20pt;font-weight:600;letter-spacing:-.2pt}
+.page{display:flex;flex-direction:column;width:${PAGE.width}pt;height:${PAGE.height}pt;padding:${PAGE.top}pt ${PAGE.side}pt ${PAGE.bottom}pt;background:#fff;overflow:hidden;position:relative;white-space:nowrap}
+.title{font-size:${TEXT.title}pt;line-height:20pt;font-weight:600;letter-spacing:-.2pt}
 .strong{font-weight:600}
 .label,.strip dt,.quote th{color:${inks.label};font-weight:400}
 .head{display:flex;justify-content:space-between;padding-bottom:${LETTERHEAD.gap - LETTERHEAD.rule}pt;margin-bottom:${LETTERHEAD.gap}pt;border-bottom:${LETTERHEAD.rule}pt solid ${inks.accent};color:${INK2}}
 .head .title,.head .strong{color:#0f172a}
 .logo{display:block;height:${LETTERHEAD.logo - 4}pt;max-width:210pt;margin-bottom:4pt;object-fit:contain;object-position:0 0}
-.reach{display:flex;flex-wrap:wrap;column-gap:7pt}
-.about{text-align:right}
+.seller{width:${LETTERHEAD.seller}pt}
+.reach{display:flex;flex-wrap:wrap;column-gap:7pt;white-space:normal}
+.reach span{overflow-wrap:anywhere}
+.about{width:${LETTERHEAD.about}pt;text-align:right}
 .parties{display:flex;margin-bottom:${PARTY.gap}pt}
-.parties>div{width:${CONTENT / 3}pt;padding-right:12pt}
+.parties>div{width:${PARTY.width}pt;padding-right:12pt}
 .parties .label{line-height:${PARTY.label}pt}
 .strip{display:flex;border:${ROW.rule}pt solid ${inks.hairline}}
 .strip>div{padding:${STRIP.padY - ROW.rule}pt ${STRIP.padX}pt ${STRIP.padY}pt}
@@ -68,14 +80,14 @@ ${columns}
 .quote td.item{padding-top:${ROW.pad}pt}
 .mpn{font-size:${TEXT.strong}pt;font-weight:600}
 .brand{color:${INK2};margin-left:4pt}
-.note{width:${COLUMN.item + COLUMN.availability - GUTTER}pt;position:relative;color:${INK2}}
+.note{width:calc(var(--item) + var(--when) - ${GUTTER}pt);position:relative;color:${INK2}}
 .at{color:${inks.label}}
-.at,.qty,.price,.ext,.totals dd{font-variant-numeric:tabular-nums;letter-spacing:-.25pt}
+.at,.qty,.price,.ext,.amount{font-variant-numeric:tabular-nums;letter-spacing:-.25pt}
 .qty,.price,.ext{text-align:right;white-space:nowrap}
-.quote .uom{padding-left:${COLUMN.uomGap}pt}
-.skipped h2{height:${SKIPPED.heading}pt;padding-top:8pt;font-weight:600}
-.ask{display:flex;padding:${ROW.pad}pt 0 0 ${COLUMN.position}pt;border-bottom:${ROW.rule}pt solid ${inks.hairline}}
-.ask>p:first-child{width:${COLUMN.item}pt;padding-right:${GUTTER}pt}
+.quote .uom{padding-left:${UOM_GAP}pt}
+.skipped h2{height:${SKIPPED_HEADING}pt;padding-top:8pt;font-weight:600}
+.ask{display:flex;padding:${ROW.pad}pt 0 0 var(--at);border-bottom:${ROW.rule}pt solid ${inks.hairline}}
+.ask>p:first-child{flex:none;width:var(--item);padding-right:${GUTTER}pt}
 .ask>p+p{color:${INK2}}
 .closing{display:flex;justify-content:space-between;padding-top:${CLOSING.gap}pt}
 .notes{width:${CLOSING.notes}pt;color:${INK2}}
@@ -89,6 +101,7 @@ ${columns}
 .whole{white-space:nowrap}
 .spring{flex:1 1 auto;min-height:${SIGN.gap}pt}
 .foot{display:flex;justify-content:space-between;height:${FOOTER}pt;padding-top:${FOOTER - TEXT.line}pt;color:${INK3}}
+.foot span+span{white-space:nowrap}
 `;
 
 /** On a phone the pages run together, and each line of the order becomes a small block. */
@@ -96,13 +109,13 @@ const onPhone = (inks: FormInks) => `
 @media screen and (max-width:700px){
 .quote{font-size:14px;line-height:20px}
 .quote br.b{display:none}
-.page{width:auto;height:auto;padding:0 16px;overflow:visible}
+.page{width:auto;height:auto;padding:0 16px;overflow:visible;white-space:normal}
 .page:first-child{padding-top:20px}
 .page.last{padding-bottom:20px}
 .running,.page:not(.last) .foot,.spring,.again,.quote thead,.quote colgroup{display:none}
 .title{font-size:20px;line-height:26px}
 .head{display:block;padding-bottom:14px;margin-bottom:14px}
-.reach span{overflow-wrap:anywhere}
+.seller,.about{width:auto}
 .about{text-align:left;margin-top:14px}
 .parties{flex-wrap:wrap;margin-bottom:16px;row-gap:14px}
 .parties>div{width:50%}
@@ -135,7 +148,7 @@ const onPhone = (inks: FormInks) => `
 .notes p+p{margin-top:6px}
 .totals>div{height:auto;padding:2px 0}
 .totals .total{height:auto;margin-top:6px;padding-top:10px;font-size:18px;line-height:24px}
-.foot{height:auto;padding-top:16px}
+.foot{height:auto;padding-top:16px;gap:16px}
 }
 `;
 

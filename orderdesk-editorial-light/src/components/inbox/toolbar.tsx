@@ -140,6 +140,7 @@ export function Toolbar({
         </div>
         <SearchInput
           label="Search words, accounts, parts"
+          placeholder="Words, accounts, parts"
           value={filters.q}
           onChange={(event) => change({ q: event.target.value })}
           className="min-w-0 flex-1 sm:max-w-80"

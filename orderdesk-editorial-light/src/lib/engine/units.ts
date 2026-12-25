@@ -14,7 +14,7 @@ const WRITTEN: Record<Unit, string> = {
   BG: "bag bags bg bgs bolsa bolsas",
   PR: "pair pairs pr prs par pares",
   LB: "lb lbs pound pounds libra libras",
-  STICK: "stick sticks stk stks length lengths lgth lgths joint joints jt jts bar bars tramo tramos stix",
+  STICK: "stick sticks stk stks length lengths lgth lgths len joint joints jt jts bar bars tramo tramos stix",
   CAN: "can cans tube tubes jar jars gallon gallons gal gals lata latas",
   SET: "set sets kit kits juego juegos",
   DOZEN: "dozen dozens doz dz docena docenas",

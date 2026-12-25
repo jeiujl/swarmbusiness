@@ -27,7 +27,7 @@ export function SourceTable({ rows, sweepAt }: { rows: TextRow[]; sweepAt: Sweep
   const headed = !top.cells.some(isNumber) && columns.some((column) => column.numeric);
 
   return (
-    <span className="-mx-1 my-1 block overflow-x-auto text-[0.93em]">
+    <span className="-mx-1 my-1 block overflow-x-auto text-[0.93em] leading-5.5">
       <span className="table w-full border-collapse">
         {rows.map((row) => {
           if (isBlank(row)) return <Gap key={row.start} text={row.cells[0].gap} />;
@@ -52,6 +52,7 @@ export function SourceTable({ rows, sweepAt }: { rows: TextRow[]; sweepAt: Sweep
               key={row.start}
               row
               lineId={row.lineId}
+              others={row.others}
               first={row.cells.some((cell) => cell.runs.some((run) => run.first))}
               className="table-row data-active:bg-canary/45"
             >

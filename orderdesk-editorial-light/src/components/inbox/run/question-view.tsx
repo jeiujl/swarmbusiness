@@ -6,19 +6,22 @@ import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { asWritten, type LineView } from "@/components/order/line-view";
 import { Landing } from "@/components/shell/task";
+import { writeBack } from "@/components/workbench/bench";
 import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextInput } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
-import { count, money, percent, plural } from "@/lib/format";
+import { count, money, percent, plural, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
 import { ASK_REASONS } from "@/lib/labels";
-import { useMe } from "@/lib/store";
+import type { PastOrder } from "@/lib/repeat";
+import { useMe, useQuotes } from "@/lib/store";
 import { needLabel } from "../words";
 import { ChoiceForm, ChoiceRow, choiceFrame } from "./choice-row";
 import { ItemPicker } from "./item-picker";
-import { choicesFor, leaveItOff, typedChoice, wordingOf, type Choice, type RunQuestion } from "./questions";
+import { choicesFor, leaveItOff, sameAgain, typedChoice, wordingOf, type Choice, type RunQuestion } from "./questions";
+import { RepeatForm } from "./repeat-form";
 import { answer, orderIn } from "./session";
 import { Words } from "./words";
 
@@ -205,10 +208,12 @@ const Side = ({ children }: { children: ReactNode }) => <div className="mt-4 fle
 /** One question, everything needed to answer it, and the ways to. Keyed by question, so it starts fresh. */
 export function QuestionView({ question }: { question: RunQuestion }) {
   const me = useMe();
+  const quotes = useQuotes();
   const { kind, view, open, answer: given } = question;
-  const { title, detail } = wordingOf(question);
-  const choices = useMemo(() => choicesFor(question, me), [question, me]);
+  const { title, detail } = wordingOf(question, quotes);
+  const choices = useMemo(() => choicesFor(question, me, quotes), [question, me, quotes]);
   const [asking, setAsking] = useState<Choice | null>(null);
+  const [past, setPast] = useState<PastOrder | null>(null);
   const [searching, setSearching] = useState(false);
   const fieldId = useId();
 
@@ -227,6 +232,10 @@ export function QuestionView({ question }: { question: RunQuestion }) {
           return orderIn(question, choice);
         case "ask":
           return setAsking(choice);
+        case "look-back":
+          return setPast(choice.act.past);
+        case "reply":
+          return writeBack();
         default:
           commit(choice);
       }
@@ -255,6 +264,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
           key("reason.back", "escape", "Back to the question", () => setAsking(null)),
         ];
       }
+      if (past) return [key("repeat.back", "escape", "Back to the question", () => setPast(null))];
       return [
         ...choices.map((choice, i) => key(`choice.${i + 1}`, String(i + 1), choice.label, () => take(choice))),
         ...(suggested ? [key("accept", "enter", "Take our suggestion", () => take(choices[0]))] : []),
@@ -265,7 +275,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
             ]
           : []),
       ];
-    }, [asking, choices, commit, suggested, take, view]),
+    }, [asking, choices, commit, past, suggested, take, view]),
   );
 
   return (
@@ -276,12 +286,20 @@ export function QuestionView({ question }: { question: RunQuestion }) {
           <Words className="text-ink!">{asWritten(view.read)}</Words>
         </p>
       ) : null}
-      <Landing key={asking ? "why" : "question"} className={clsx(view ? "mt-3" : "mt-6")}>
-        {asking ? `Why sell at ${money(asking.act.do === "ask" ? asking.act.price : 0)}?` : title}
+      <Landing key={asking ? "why" : past ? "again" : "question"} className={clsx(view ? "mt-3" : "mt-6")}>
+        {asking
+          ? `Why sell at ${money(asking.act.do === "ask" ? asking.act.price : 0)}?`
+          : past
+            ? "How many of each this time?"
+            : title}
       </Landing>
       {asking ? (
         <p className="mt-1.5 text-pretty text-ink-2">
           {me.role === "manager" ? "It goes on the record with your name." : "This goes to the manager with the price."}
+        </p>
+      ) : past ? (
+        <p className="mt-1.5 text-pretty text-ink-2">
+          Quote {past.quoteId}, {weekdayDate(past.at)}. Empty a field to leave that item out.
         </p>
       ) : detail ? (
         <p className="mt-1.5 text-pretty text-ink-2">{detail}</p>
@@ -290,6 +308,13 @@ export function QuestionView({ question }: { question: RunQuestion }) {
       <div className="mt-5">
         {asking ? (
           <Reasons choice={asking} onPick={(reason) => commit(asking, reason)} onBack={() => setAsking(null)} />
+        ) : past ? (
+          <RepeatForm
+            view={view!}
+            past={past}
+            onAdd={(items) => commit(sameAgain(past, items))}
+            onBack={() => setPast(null)}
+          />
         ) : (
           <>
             <Evidence question={question} />

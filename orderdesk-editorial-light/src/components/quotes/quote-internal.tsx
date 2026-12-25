@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { Fact, Facts, Notice, Quoted } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
 import { amount } from "@/lib/export/quote-sheet";
 import { duration, money, percent, percentWhole, plural } from "@/lib/format";
+import { useDesk } from "@/lib/store";
 import type { Quote, QuoteLine } from "@/lib/types";
-import { useOpenRequest, useRequest } from "./actions";
+import { requestHref, useRequest } from "./actions";
 
 const AGAINST = {
   requested: "the price they asked for",
@@ -69,18 +71,17 @@ const NOTICE_TITLE = {
 
 function RequestFact({ quote }: { quote: Quote }) {
   const request = useRequest(quote);
-  const open = useOpenRequest();
   return (
     <Fact label="Request">
       {request ? (
-        <button
-          type="button"
-          onClick={() => open(request)}
-          className="text-right font-medium text-carbon hover:underline touch:min-h-10"
+        <Link
+          href={requestHref(request)}
+          onClick={() => useDesk.getState().open(request)}
+          className="inline-block text-right font-medium text-carbon hover:underline touch:min-h-10"
         >
           {quote.rfqId ? `${quote.rfqId}, ` : ""}
           <Quoted className="text-carbon">{quote.sourceTitle}</Quoted>
-        </button>
+        </Link>
       ) : (
         "No longer in this browser"
       )}

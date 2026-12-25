@@ -25,6 +25,7 @@ import {
 } from "@/lib/desk";
 import { useNow } from "@/lib/hooks";
 import { approveAll, buildQuote, recommendedDecision } from "@/lib/order";
+import type { Repeated } from "@/lib/repeat";
 import type {
   Brand,
   CategoryId,
@@ -149,6 +150,12 @@ interface Actions {
    * from then on it is a line like any other.
    */
   addLine: (docId: string, line: Pick<AddedLine, "skuId" | "qty" | "span">) => string | null;
+  /**
+   * Puts items from an earlier quote on the order, for words like "same as last
+   * time". lineId is the line read from those words: the new ones take its place.
+   * Returns their ids.
+   */
+  repeatOrder: (docId: string, lineId: string, quoteId: string, items: Repeated[]) => string[];
   /** Takes such a line off again, and everything decided on it. */
   dropLine: (docId: string, lineId: string) => void;
   /** Drops every decision on one line, or puts it back to exactly what it was before. */
@@ -416,6 +423,25 @@ export const useDesk = create<DeskState>()(
             return { added: [...added, { ...line, id, by: name }] };
           });
           return id;
+        },
+
+        repeatOrder: (docId, lineId, quoteId, items) => {
+          const ids: string[] = [];
+          const { name } = personOf(get());
+          change(docId, ({ result, work: { added = [], decisions } }) => {
+            const words = result.lines.find(({ id }) => id === lineId)?.source;
+            if (!words || items.length === 0) return null;
+            const span = { start: words.start, end: words.end };
+            const all = [...added];
+            for (const { skuId, qty } of items) {
+              const id = nextAddedId(all);
+              ids.push(id);
+              all.push({ id, skuId, qty, span, by: name, from: quoteId });
+            }
+            const answered = applyChange(decisions[lineId], { removed: true, approved: undefined });
+            return { added: all, decisions: { ...decisions, [lineId]: answered } };
+          });
+          return ids;
         },
 
         dropLine: (docId, lineId) =>

@@ -39,7 +39,7 @@ export function CopyButton({
   const Icon = copied ? Check : Copy;
   return (
     <Button icon={<Icon aria-hidden="true" className="size-3.5" />} onClick={() => void copy(text())} {...props}>
-      <span className="grid justify-items-center *:col-start-1 *:row-start-1">
+      <span className="grid justify-items-start *:col-start-1 *:row-start-1">
         <span className={copied ? "invisible" : undefined}>{children}</span>
         <span className={copied ? undefined : "invisible"}>Copied</span>
       </span>

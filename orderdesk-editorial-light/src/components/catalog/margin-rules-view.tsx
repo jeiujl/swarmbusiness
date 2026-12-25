@@ -104,6 +104,13 @@ export function MarginRulesView() {
     if (beside.current?.offsetParent == null) setLooking(true);
   };
 
+  /** Enter goes on to the next category, which is not the one the changes are about. */
+  const lookAtEffect = () => {
+    const last = changes.at(-1);
+    if (last && !changes.some((change) => change.category === shown)) lookAt(last.category, last.tier);
+    setLooking(true);
+  };
+
   const stopping = onDesk?.stopped.length ?? 0;
   const save = useMemo(
     () => () => {
@@ -192,7 +199,10 @@ export function MarginRulesView() {
         <div className="grid gap-x-10 @min-[60rem]/page:grid-cols-[minmax(0,1fr)_21rem] @min-[68rem]/page:grid-cols-[minmax(0,1fr)_27rem] @min-[68rem]/page:gap-x-12">
           <div className="@container min-w-0">
             <div className="flex h-8 items-center justify-between gap-4 touch:h-10">
-              <p className="text-small text-ink-2">The floor, with its target beside it</p>
+              <p className="text-small text-ink-2">
+                The floor, with its target <span className="@max-[36rem]:hidden">beside</span>
+                <span className="hidden @max-[36rem]:inline">under</span> it
+              </p>
               {original ? null : (
                 <Button variant="quiet" size="sm" onClick={reset} className="-mr-2">
                   Reset to defaults
@@ -202,7 +212,7 @@ export function MarginRulesView() {
             <FloorTable rules={rules} shown={shown} onShow={show} />
             <QuantityBreaks category={category} rule={next[shown]} />
             {changes.length + problems.length > 0 ? (
-              <SaveBar changed={changes.length} problems={problems} onSave={save} onLook={() => setLooking(true)} />
+              <SaveBar changed={changes.length} problems={problems} onSave={save} onLook={lookAtEffect} />
             ) : null}
           </div>
           <aside

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { CalendarX, CircleCheck, CircleX, Hourglass, MailWarning, type LucideIcon } from "lucide-react";
-import { orderPo } from "@/lib/export/acceptance";
+import { orderPo, poWords } from "@/lib/export/acceptance";
 import { daysBetween, plural, shortDate } from "@/lib/format";
 import { isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
 import type { Quote, QuoteStatus } from "@/lib/types";
@@ -30,10 +30,11 @@ function detail(quote: Quote, status: QuoteStatus, now: Date): { words: string; 
     case "expired":
       return { words: `Since ${shortDate(quote.validUntil)}` };
     case "won": {
+      if (!isReleased(quote)) return { words: "No ERP file yet", urgent: true };
       const po = orderPo(quote);
-      return isReleased(quote)
-        ? { words: po ? `PO ${po}` : "In the ERP file" }
-        : { words: "No ERP file yet", urgent: true };
+      // Without a job, the number they sent the request with is already beside the quote's own.
+      const isShown = !po || (po === quote.po && !quote.job);
+      return { words: isShown ? "In the ERP file" : poWords(po) };
     }
     case "lost":
       return { words: quote.events.findLast((event) => event.kind === "lost")?.note ?? "No reason given" };

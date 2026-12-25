@@ -254,7 +254,8 @@ describe("asked for, not carried", () => {
       customer: KETTLE,
       notQuoted: [
         { text: "2 trane cnt05165", reason: "Not in our catalog, sourcing" },
-        { text: "3 QO120", reason: "Left off by the desk" },
+        { text: "3 QO120", reason: "Left off at approval" },
+        { text: "2 of these", reason: "Not clear which item" },
       ],
     }),
     filed("Q-10502", at(1, 14, 10), { customer: COUNTER, notQuoted: [{ text: "2 bx unicorn clamps", reason: "Not in our catalog, sourcing" }] }),

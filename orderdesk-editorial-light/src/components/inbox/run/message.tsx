@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { OrderLink } from "@/components/shell/order-link";
 import { Sheet } from "@/components/workbench/sheet";
-import { LinkButton } from "@/components/ui";
+import { buttonClass } from "@/components/ui";
 import { clockTime, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useDesk, type OpenOrder } from "@/lib/store";
@@ -39,6 +40,7 @@ export function Message({
   return (
     <div
       ref={box}
+      className="@container/source"
       onPointerLeave={() => setActiveLine(lineId)}
       onClick={(event) => {
         const mark = (event.target as Element).closest("[data-line-mark], [data-line-mark-more]");
@@ -48,11 +50,9 @@ export function Message({
     >
       <div className="flex h-12 items-center justify-between gap-4 text-small text-ink-2">
         <p className="truncate">{doc.origin === "rfq" ? doc.id : "Pasted here"}</p>
-        {doc.origin === "rfq" ? (
-          <LinkButton href={`/rfq/${doc.id}`} variant="quiet" size="sm" className="-mr-2.5">
-            Open the order
-          </LinkButton>
-        ) : null}
+        <OrderLink doc={doc} className={buttonClass("quiet", "sm", "-mr-2.5")}>
+          Open the order
+        </OrderLink>
       </div>
       <Sheet doc={doc} received={now ? arrived(doc.receivedAt, now) : null} result={result} heading="h2" />
     </div>

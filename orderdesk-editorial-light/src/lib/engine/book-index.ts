@@ -10,6 +10,7 @@ import {
   isDescribing,
   isEveryday,
   isFiller,
+  isTrade,
   numberKey,
   singular,
   SPECIAL,
@@ -121,7 +122,7 @@ export const literalOf = (atoms: Atom[]): string =>
     .replace(/\b(\d+) (\d+\/\d+)\b/g, "$1-$2");
 
 /** A word that says something about an item, as against an attribute, a brand, a number or padding. */
-const isTelling = (key: Meaning) => key.length > 1 && !/^(?:@|#|n:|c:|p:)/.test(key) && !isFiller(key) && !isEveryday(key);
+const isTelling = (key: Meaning) => key.length > 1 && !/^(?:@|#|n:|c:|p:)/.test(key) && (isTrade(key) || (!isFiller(key) && !isEveryday(key)));
 
 class ItemReader {
   private readonly keys = new Map<Meaning, number>();

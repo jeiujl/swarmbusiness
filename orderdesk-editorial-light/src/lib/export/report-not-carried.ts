@@ -38,7 +38,7 @@ export interface Want {
 
 const nameOf = ({ brand, mpn }: QuoteLine) => `${brand} ${mpn}`;
 
-/** quotes.notQuoted has two kinds of lines. One the rep left off may well be on our shelf. */
+/** Of the lines not quoted, only these. One the rep left off, or nobody could make out, may well be on our shelf. */
 const notInCatalog = (reason: string) => /not in our catalog/i.test(reason);
 
 const party = ({ customer }: Quote): Party => ({ id: customer.id, name: customer.name });

@@ -30,24 +30,27 @@ function Row({ shift, stops }: { shift: Shift; stops: boolean }) {
   const goTo = useGoTo();
   const { href, docId, customer, item, qty, price, marginPct, floorPct } = shift;
   const Icon = stops ? Ban : CircleCheck;
-  const look = "block max-w-full truncate rounded-tag text-left font-medium hover:text-carbon hover:underline";
+  const look = "group/open min-w-0 flex-1 rounded-tag text-left";
+  const words = (
+    <>
+      <span className="block truncate font-medium group-hover/open:text-carbon group-hover/open:underline">{customer}</span>
+      <span className="block truncate text-small text-ink-2">
+        {count(qty)} {item} at {money(price)}
+      </span>
+    </>
+  );
   return (
     <li className="flex items-start gap-2 border-b border-line py-2 last:border-0">
       <Icon aria-hidden="true" className={clsx("mt-0.5 size-4 shrink-0", stops ? "text-stop" : "text-good")} />
-      <span className="min-w-0 flex-1">
-        {href ? (
-          <Link href={href} className={look}>
-            {customer}
-          </Link>
-        ) : (
-          <button type="button" onClick={() => goTo(docId!)} className={look}>
-            {customer}
-          </button>
-        )}
-        <span className="block truncate text-small text-ink-2">
-          {count(qty)} {item} at {money(price)}
-        </span>
-      </span>
+      {href ? (
+        <Link href={href} className={look}>
+          {words}
+        </Link>
+      ) : (
+        <button type="button" onClick={() => goTo(docId!)} className={look}>
+          {words}
+        </button>
+      )}
       <span className="shrink-0 text-right">
         {shift.money > 0 ? money(shift.money) : "$0"}
         <span className="block text-small text-ink-2">

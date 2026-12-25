@@ -78,6 +78,15 @@ const TAILS = new Set(["w", "g", "x", "s"]);
 const COUNTING = new Set(["need", "want", "get", "just", "only", "send", "take", "give", "have", "plus", "and", "or", "add", "order", "quote", "grab", "make", "qty", "x"]);
 const AFTER_ONE = new Set(["with", "that", "for", "in", "on", "is", "and", "or", "from", "to", "at", "you", "we", "i"]);
 
+/** Letters a count may run straight on from: "x12", "qty4". */
+const COUNT_MARKS = new Set(["x", "qty", "cant", "ea", "pcs", "of", "need"]);
+
+/** Families people spell out in front of the number: "homeline 220". */
+const SPELLED_OUT: Record<string, string> = { homeline: "HOM", homelite: "HOM" };
+
+/** What follows the type of a copper pipe: "3/4 L copper", "10 sticks 1/2 M". */
+const COPPER_BEHIND = /^(?:copper|cu|pipe|pipes|tube|tubes|tubing|hard|soft|sticks?|[,;.)])$/;
+
 const PRONOUNS = new Set(["i", "we", "you", "he", "she", "they", "it", "someone", "somebody", "anyone", "anybody", "that", "this", "who"]);
 
 const near = (atom: Atom | undefined, gap: number): atom is Atom => atom !== undefined && atom.gap <= gap;
@@ -184,6 +193,8 @@ export class Reader {
     if (next === at + 1 && atoms[at].text === "one" && this.standsForIt(at)) return this.make("chat", at, next);
     if (figure.labelled) return this.make("fact", at, next, { means: figure.means, value, n, spoken, loose });
     const means = [...figure.means];
+    // The 30 of "br30" counts nothing. The 4 of "x4" does.
+    if (near(atoms[at], TOUCHING) && atoms[at - 1]?.kind === "word" && !COUNT_MARKS.has(atoms[at - 1].text)) return this.make("number", at, next, { means, value });
     const gas = this.gasByNumber(at, next, value);
     if (gas) return this.make("fact", at, next, { means: [gas], value });
     if (/^\d{2,4}$/.test(value) && this.book?.answers(shortPartKey(value))) means.push(shortPartKey(value));
@@ -195,8 +206,9 @@ export class Reader {
     if (near(after, TOUCHING) && after.text === "s") return this.make("number", at, next + 1, { means, value });
     const startsPart = after !== undefined && after.gap > TOUCHING && near(atoms[next + 1], TOUCHING) && atoms[next + 1].kind === "number";
     const unit = !near(after, SPACED) || startsPart ? null : after.text === "'" ? "FT" : after.kind === "word" ? unitOf(after.text) : null;
-    // "3/4 lb" is a conduit body. "25 lb" is a weight.
-    if (!unit || Number.isNaN(n) || (unit === "LB" && value.includes("/"))) {
+    // "3/4 lb" and "3 LB 3/4 threaded" are conduit bodies. "25 lb" is a weight.
+    const body = unit === "LB" && (value.includes("/") || (near(atoms[next + 1], SPACED) && atoms[next + 1].text.includes("/")));
+    if (!unit || Number.isNaN(n) || body) {
       return this.make("number", at, next, { means, value, n, spoken, loose });
     }
     const measured = unit === "FT" || unit === "LB";
@@ -226,9 +238,18 @@ export class Reader {
     return this.atoms[at].text === "can" && (PRONOUNS.has(before) || PRONOUNS.has(after));
   }
 
+  /** The capital in "3/4 L" and "1/2 M copper" is the type of the pipe. */
+  private isPipeType(at: number): boolean {
+    const { atoms, raw } = this;
+    const [before, atom, after] = [atoms[at - 1], atoms[at], atoms[at + 1]];
+    if (!/^[klm]$/.test(atom.text) || atom.gap !== SPACED || raw[atom.start] === atom.text || !/^\d-?\d?\/?\d?$/.test(before?.text ?? "")) return false;
+    return !near(after, SPACED) || COPPER_BEHIND.test(after.text);
+  }
+
   private word(at: number): Token {
     const { text } = this.atoms[at];
     if (this.isAsking(at)) return this.make("chat", at, at + 1);
+    if (this.book && this.isPipeType(at)) return this.make("fact", at, at + 1, { means: [attribute("family", text.toUpperCase())] });
     const unit = unitOf(text);
     const means = meaningsOf(text);
     if (means) return this.meaningful(at, at + 1, means, { unit });
@@ -272,7 +293,7 @@ export class Reader {
         // "4 L5-30 plugs" are four plugs, not a 4L530 belt.
         if (j === at + 1 && atoms[at].kind === "number" && plugShapeAt(atoms, j)) break;
       }
-      key += bare(atom.text);
+      key += j === at ? (SPELLED_OUT[atom.text] ?? bare(atom.text)) : bare(atom.text);
       if (!book.parts.begins(key)) break;
       if (book.parts.has(key) && this.endsPart(j + 1, spaced)) best = { key, next: j + 1 };
     }

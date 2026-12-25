@@ -1,6 +1,8 @@
 "use client";
 
+import clsx from "clsx";
 import { CirclePlay, Inbox, MailX, UserRound, X } from "lucide-react";
+import { FLOATING_BAR } from "@/components/shell/floating-bar";
 import { Button, IconButton, Menu, toast } from "@/components/ui";
 import { PEOPLE } from "@/data/company";
 import { money, plural } from "@/lib/format";
@@ -49,7 +51,7 @@ export function SelectionBar({
   const owner = rows.every((row) => row.owner === rows[0].owner) ? rows[0].owner : null;
 
   return (
-    <div className="pointer-events-none sticky bottom-5 z-1 mt-4 flex justify-center">
+    <div data-floating-bar className={clsx(FLOATING_BAR, "z-1")}>
       <div
         role="group"
         aria-label="Selected requests"

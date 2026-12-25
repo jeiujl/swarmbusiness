@@ -23,6 +23,8 @@ export interface Piece {
 export interface Run {
   start: number;
   lineId: string | null;
+  /** Lines that stand for the very same words: everything they had "last time". */
+  others: string[];
   /** The first words of that line in the document. */
   first: boolean;
   pieces: Piece[];
@@ -39,6 +41,7 @@ export interface TextRow {
   cells: Cell[];
   /** The order line this row belongs to, when it belongs to just one. */
   lineId: string | null;
+  others: string[];
 }
 
 export interface TextBlock {
@@ -47,6 +50,8 @@ export interface TextBlock {
   rows: TextRow[];
   /** Why the engine left this out of the order. */
   ignored: string | null;
+  /** The reason again, where it has to be said: once for a stretch of the same. */
+  note: string | null;
 }
 
 /** The words of a cell, without the space after them. */
@@ -98,7 +103,8 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
     const start = cuts[i];
     const here = near.filter((mark) => covers(mark, start));
     // Words added by hand can stand inside a longer line. They are the closer fit.
-    const lineId = here.filter((mark) => mark.lineId).sort((a, b) => size(a) - size(b))[0]?.lineId ?? null;
+    const [owner, ...more] = here.filter((mark) => mark.lineId).sort((a, b) => size(a) - size(b));
+    const lineId = owner?.lineId ?? null;
     const piece: Piece = {
       start,
       text: text.slice(start, cuts[i + 1]),
@@ -108,7 +114,8 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
     const last = runs.at(-1);
     if (last?.lineId === lineId) last.pieces.push(piece);
     else {
-      runs.push({ start, lineId, first: lineId !== null && !seen.has(lineId), pieces: [piece] });
+      const others = more.filter((mark) => size(mark) === size(owner)).map((mark) => mark.lineId!);
+      runs.push({ start, lineId, others, first: lineId !== null && !seen.has(lineId), pieces: [piece] });
       if (lineId) seen.add(lineId);
     }
   }
@@ -153,6 +160,7 @@ export function layOut(
   };
 
   const blocks: (TextBlock & { table: number })[] = [];
+  let before: string | null = null;
   rows.forEach((row, i) => {
     const grid = grids.get(i);
     const kind: TextBlock["kind"] = grid ? "table" : isRule(typed[i]) ? "rule" : "prose";
@@ -171,17 +179,20 @@ export function layOut(
       runs: runsIn(text, { start, end }, marks, seen),
       gap: text.slice(end, next),
     }));
-    const owners = new Set(cells.flatMap((cell) => cell.runs.flatMap((run) => run.lineId ?? [])));
+    const owned = cells.flatMap((cell) => cell.runs.filter((run) => run.lineId));
+    const one = new Set(owned.map((run) => run.lineId)).size === 1 ? owned[0] : null;
     const drawn: TextRow = {
       start: row.start,
       cells,
-      lineId: owners.size === 1 ? [...owners][0] : null,
+      lineId: one?.lineId ?? null,
+      others: one?.others ?? [],
     };
     if (last && last.kind === kind && last.table === table && last.ignored === ignored) {
       last.rows.push(drawn);
     } else {
-      blocks.push({ kind, table, start: row.start, rows: [drawn], ignored });
+      blocks.push({ kind, table, start: row.start, rows: [drawn], ignored, note: ignored === before ? null : ignored });
     }
+    if (!blank) before = ignored;
   });
   return blocks;
 }

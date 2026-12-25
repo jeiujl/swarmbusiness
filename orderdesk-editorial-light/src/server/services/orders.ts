@@ -75,6 +75,9 @@ export interface StoredOrder {
 /* Reading                                                             */
 /* ------------------------------------------------------------------ */
 
+/** Where an order stands once nobody has to do anything about it any more. */
+export const ENDED = { approved: "Approved", closed: "Closed" } as const;
+
 const read = (
   doc: SourceDoc,
   customerId: string | null | undefined,
@@ -122,7 +125,7 @@ async function assemble(
     ctx,
     order,
     readiness: state,
-    nextStep: row.status === "approved" ? "Approved" : nextStepLabel(state, order),
+    nextStep: row.status === "open" ? nextStepLabel(state, order) : ENDED[row.status],
   };
 }
 
@@ -200,6 +203,9 @@ async function holdOpenOrder(desk: Desk, orderId: string): Promise<StoredOrder> 
     throw new ApiProblem("order-approved", `This order was approved as ${order.quoteId}.`, {
       extra: { quoteId: order.quoteId },
     });
+  }
+  if (order.row.status === "closed") {
+    throw new ApiProblem("order-closed", `${order.row.closedBy} closed this order: ${order.row.closedReason}`);
   }
   return order;
 }
@@ -529,6 +535,8 @@ export async function approveOrder(
     touches: row.touches + 1,
     history: earlier?.quote.events,
   });
+  // The contractor is told to ask for this person. When a program approves, the quote names the branch instead.
+  if (!desk.caller.person) quote.approval.by = "";
   await fileQuote(desk.db, organizationId, quote, { orderId, eventsOnFile: earlier?.quote.events.length ?? 0 });
 
   await desk.db
@@ -553,11 +561,28 @@ export async function approveOrder(
   return { quote, order: await readOrder(desk, orderId) };
 }
 
-/** Opens an approved order again. The quote on file stands until it is approved once more. */
+/** Takes an open order off the list without a quote. What was decided on it stays. */
+export async function closeOrder(desk: Desk, orderId: string, reason: string): Promise<StoredOrder> {
+  const { row } = await holdOpenOrder(desk, orderId);
+  await desk.db
+    .update(orders)
+    .set({
+      status: "closed",
+      closedBy: desk.caller.by,
+      closedAt: desk.now,
+      closedReason: reason,
+      updatedAt: desk.now,
+    })
+    .where(and(eq(orders.organizationId, row.organizationId), eq(orders.id, orderId)));
+  await desk.audit("order.closed", orderId);
+  return readOrder(desk, orderId);
+}
+
+/** Opens an approved or closed order again. A quote on file stands until the order is approved once more. */
 export async function reviseOrder(desk: Desk, orderId: string): Promise<StoredOrder> {
   const before = await holdOrder(desk, orderId);
-  if (before.row.status !== "approved") {
-    throw new ApiProblem("order-open", "This order has not been approved yet, so there is nothing to revise.");
+  if (before.row.status === "open") {
+    throw new ApiProblem("order-open", "This order is open already, so there is nothing to reopen.");
   }
   const chosen = before.row.customerChosen ? before.row.customerId : undefined;
   await desk.db
@@ -565,6 +590,9 @@ export async function reviseOrder(desk: Desk, orderId: string): Promise<StoredOr
     .set({
       status: "open",
       snapshot: null,
+      closedBy: null,
+      closedAt: null,
+      closedReason: null,
       result: read(before.doc, chosen, await desk.desk()),
       deskVersion: desk.caller.organization.deskVersion,
       activeAt: desk.now,

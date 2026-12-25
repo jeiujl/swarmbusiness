@@ -2,9 +2,9 @@
 
 import clsx from "clsx";
 import { CircleCheck, CircleX, Ellipsis } from "lucide-react";
-import Link from "next/link";
 import { useMemo } from "react";
 import { FilterButton, type FilterOption } from "@/components/filters/filter-button";
+import { OrderLink } from "@/components/shell/order-link";
 import { Button, EmptyState, Menu, Td, Th, toast } from "@/components/ui";
 import {
   accountKey,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/asks";
 import { count, money, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
+import { useGoTo } from "@/lib/inbox";
 import { useMe } from "@/lib/store";
 import { accountOf, outcomeOf } from "./ask-item";
 
@@ -100,9 +101,9 @@ function Request({ ask, withItem = false, className }: { ask: Ask; withItem?: bo
   const { line, exception } = ask;
   return (
     <span className={className}>
-      <Link href={`/rfq/${ask.docId}`} className="rounded-tag font-medium hover:text-carbon hover:underline">
+      <OrderLink doc={ask.open.doc} className="rounded-tag text-left font-medium hover:text-carbon hover:underline">
         {accountOf(ask)}
-      </Link>
+      </OrderLink>
       <span className="block text-small text-pretty text-ink-2">
         {exception.askedBy}: {exception.reason}
       </span>
@@ -127,6 +128,7 @@ function summaryOf(asks: Ask[]): string {
 function Row({ ask }: { ask: Ask }) {
   const now = useNow();
   const me = useMe();
+  const goTo = useGoTo();
   const { exception, line, open } = ask;
   const { sku, price } = line;
   const declined = exception.status === "declined";
@@ -175,7 +177,7 @@ function Row({ ask }: { ask: Ask }) {
           variant="quiet"
           size="sm"
           items={[
-            { label: "Open the order", href: `/rfq/${open.doc.id}` },
+            { label: "Open the order", onSelect: () => goTo(open.doc.id) },
             {
               label: "Answer it again",
               hint: can ? undefined : open.work.approved ? "The quote is filed" : "Only a manager can",

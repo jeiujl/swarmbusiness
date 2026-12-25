@@ -132,6 +132,7 @@ export function QuotesToolbar({
         </div>
         <SearchInput
           label="Search quotes, jobs, parts"
+          placeholder="Quotes, jobs, parts"
           value={filters.q}
           onChange={(event) => change({ q: event.target.value })}
           className="min-w-0 flex-1 sm:max-w-80"

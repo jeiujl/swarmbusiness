@@ -41,7 +41,7 @@ runScript(async () => {
   if (given.list) {
     const keys = await atTheDesk(db, organization.id, listKeys);
     if (keys.length === 0) say(`${organization.name} has no keys yet.`);
-    for (const { id, prefix, name, scopes, lastUsedAt, expiresAt, revokedAt } of keys) {
+    const rows = keys.map(({ id, prefix, name, scopes, lastUsedAt, expiresAt, revokedAt }) => {
       const state = revokedAt
         ? "revoked"
         : expiresAt && expiresAt <= new Date()
@@ -49,8 +49,10 @@ runScript(async () => {
           : lastUsedAt
             ? `last used ${lastUsedAt.toISOString().slice(0, 10)}`
             : "never used";
-      print([id, `${prefix}...`, scopes.join(","), state, name].join("  "));
-    }
+      return [id, `${prefix}...`, scopes.join(","), state, name];
+    });
+    const widths = [0, 1, 2, 3, 4].map((column) => Math.max(...rows.map((row) => row[column].length)));
+    for (const row of rows) print(row.map((cell, column) => cell.padEnd(widths[column])).join("  ").trimEnd());
     return;
   }
 

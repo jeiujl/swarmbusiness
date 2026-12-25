@@ -51,7 +51,7 @@ export function RangeChart({
   };
 
   return (
-    <div>
+    <div className="@container">
       <p className="flex flex-wrap gap-x-5 gap-y-1 pb-4 text-small text-ink-2">
         {([["quiet", lowerName], ["accent", higherName]] as const).map(([tone, name]) => (
           <span key={tone} className="inline-flex items-center gap-2">
@@ -60,11 +60,14 @@ export function RangeChart({
           </span>
         ))}
       </p>
-      <ul aria-label={label} className="@container flex flex-col">
+      <ul
+        aria-label={label}
+        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 @xl:grid-cols-[13rem_minmax(0,1fr)_auto]"
+      >
         {ranges.map(({ id, label: name, lower, higher, note }) => (
           <li
             key={id}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 border-t border-line py-2.5 @xl:grid-cols-[13rem_minmax(0,1fr)_9.5rem]"
+            className="col-span-full grid grid-cols-subgrid items-center gap-y-1.5 border-t border-line py-2.5"
           >
             <span className="min-w-0 text-small">
               {name}

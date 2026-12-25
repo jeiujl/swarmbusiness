@@ -20,10 +20,14 @@ export interface Bench {
   editing: { lineId: string; field: EditField } | null;
   /** A line is being put on by hand. picked is the words in the document it answers, if there are any. */
   adding: { picked: Picked | null } | null;
-  /** ask: a price under the floor, for a manager. source: a part we do not carry. reply: to the contractor. */
+  /**
+   * ask: a price under the floor, for a manager. source: a part we do not carry.
+   * repeat: what they had on an earlier quote. reply: to the contractor.
+   */
   dialog:
     | { kind: "ask"; lineId: string; price?: number }
     | { kind: "source"; lineId: string }
+    | { kind: "repeat"; lineId: string; quoteId: string }
     | { kind: "reply"; lineId?: never }
     | null;
   /** The header fact whose words are lit in the document. */
@@ -59,6 +63,8 @@ export const askAbout = (lineId: string, price?: number) =>
   useBench.setState({ dialog: { kind: "ask", lineId, price } });
 export const findSource = (lineId: string) =>
   useBench.setState({ dialog: { kind: "source", lineId } });
+export const repeatFrom = (lineId: string, quoteId: string) =>
+  useBench.setState({ dialog: { kind: "repeat", lineId, quoteId } });
 /** Opens one message to the contractor with everything that is still open. */
 export const writeBack = () => useBench.setState({ dialog: { kind: "reply" } });
 
@@ -73,17 +79,18 @@ export function closeDialog() {
 /* Finding things on the page                                          */
 /* ------------------------------------------------------------------ */
 
+/** One of the words of an attribute, because the same place can stand for several lines. */
 const findAll = (attributes: string[], id: string) => [
   ...document.querySelectorAll<HTMLElement>(
-    attributes.map((attribute) => `[${attribute}="${CSS.escape(id)}"]`).join(),
+    attributes.map((attribute) => `[${attribute}~="${CSS.escape(id)}"]`).join(),
   ),
 ];
 const find = (attribute: string, id: string): HTMLElement | null => findAll([attribute], id)[0] ?? null;
 
 export const rowOf = (lineId: string) => find("data-line-row", lineId);
-export const markOf = (lineId: string) => find("data-line-mark", lineId);
 /** Everything in the document that belongs to a line, in reading order. */
 export const marksOf = (lineId: string) => findAll(["data-line-mark", "data-line-mark-more"], lineId);
+export const markOf = (lineId: string): HTMLElement | null => marksOf(lineId)[0] ?? null;
 export const factOf = (factId: FactId) => find("data-fact", factId);
 export const factMarksOf = (factId: FactId) => findAll(["data-fact-mark"], factId);
 
@@ -96,16 +103,28 @@ export function show(element: HTMLElement | null) {
 /** Longer than anything takes to unfold. */
 const UNFOLD_MS = 300;
 
-/** Goes along with something that is still growing, until all of it is in view. Returns the way to stop. */
+/**
+ * Goes along with something that is still growing, until all of it is in view
+ * or the person goes somewhere else. Returns the way to stop.
+ */
 export function keepInView(element: HTMLElement): () => void {
   const until = performance.now() + UNFOLD_MS;
+  const watching = new AbortController();
   let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    watching.abort();
+  };
   const step = () => {
     element.scrollIntoView({ block: "nearest" });
     if (performance.now() < until) frame = requestAnimationFrame(step);
+    else stop();
   };
+  for (const move of ["keydown", "wheel", "touchmove"]) {
+    window.addEventListener(move, stop, { capture: true, passive: true, signal: watching.signal });
+  }
   step();
-  return () => cancelAnimationFrame(frame);
+  return stop;
 }
 
 /** Takes the keyboard to where a line is started. */

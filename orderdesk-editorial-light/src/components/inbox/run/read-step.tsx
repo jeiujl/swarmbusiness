@@ -17,7 +17,7 @@ import { APPROVE, DECIDE, go } from "./session";
 const landing = (i: number) => ({ animationDelay: `${Math.min(i, 24) * 40}ms` });
 
 const FOUND: { kinds: RunKind[]; words: string }[] = [
-  { kinds: ["match", "quantity"], words: "to check" },
+  { kinds: ["match", "unsaid", "earlier", "quantity"], words: "to check" },
   { kinds: ["stock"], words: "short" },
   { kinds: ["price", "allow"], words: "under the floor" },
   { kinds: ["no-match"], words: "not in our catalog" },
@@ -56,7 +56,9 @@ export function ReadStep({
   const lines = read.reduce((sum, open) => sum + open.result.lines.length, 0);
   const ms = read.reduce((sum, open) => sum + open.result.ms, 0);
   const left = unanswered(list);
-  const waiting = read.filter((open) => open.readiness.kind === "waiting").length;
+  // A manager who reads this is the one they wait for, and finds them among the questions.
+  const asked = new Set(left.filter(({ kind }) => kind === "allow").map(({ docId }) => docId));
+  const waiting = read.filter(({ doc, readiness }) => readiness.kind === "waiting" && !asked.has(doc.id)).length;
   const rest =
     waiting === 0
       ? "the rest is settled"
@@ -95,7 +97,7 @@ export function ReadStep({
             ? `Reading ${plural(docIds.length, "request")}`
             : `${plural(docIds.length, "request")} read in ${count(Math.max(1, ms))} ms`}
         </Landing>
-        <p className="mt-1.5 max-w-[68ch] text-ink-2">
+        <p className="mt-1.5 max-w-[68ch] text-pretty text-ink-2">
           {reading ? (
             <Unread>45 lines found. 19 things need a person, one order waits on a manager, and the rest is settled.</Unread>
           ) : left.length === 0 ? (

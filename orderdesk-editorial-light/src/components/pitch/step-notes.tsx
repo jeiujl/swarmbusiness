@@ -11,18 +11,17 @@ import { Objections, Sources } from "./objections";
 import { StepList } from "./run-sheet";
 import { Speech } from "./speech";
 
+/** Stands beside the step's number, so the script stays put when it comes and goes. Most pages are there before it shows. */
+const Opening = () => (
+  <span className="flex animate-settle items-center gap-1.5 text-small text-ink-2 [animation-delay:700ms]">
+    <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+    Opening the page
+  </span>
+);
+
 /** Says so when the app does not stand where the script thinks it does, and what to do about it. */
 function Standing({ status, help, act }: Pick<Board, "status" | "help"> & { act: (act: Act) => void }) {
-  if (status === "there") return null;
-  if (status === "moving") {
-    return (
-      // Most pages are there before anyone could read this.
-      <p className="mb-3 flex animate-settle items-center gap-2 text-small text-ink-2 [animation-delay:700ms]">
-        <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-        Opening the page
-      </p>
-    );
-  }
+  if (status === "there" || status === "moving") return null;
   const away = status === "away";
   return (
     <Notice
@@ -79,7 +78,10 @@ export function StepNotes({ board, act }: { board: Board; act: (act: Act) => voi
   return (
     <div className="gap-x-8 md:max-lg:grid md:max-lg:grid-cols-2">
       <div className="min-w-0">
-        <StepList steps={steps} at={at} onGo={(id) => act({ do: "go", id })} />
+        <div className="flex items-center justify-between gap-3">
+          <StepList steps={steps} at={at} onGo={(id) => act({ do: "go", id })} />
+          {board.status === "moving" ? <Opening /> : null}
+        </div>
         <h3 className="mt-0.5 mb-3 text-heading font-semibold text-balance">{steps[at].title}</h3>
         <Standing status={board.status} help={board.help} act={act} />
         <div className="flex flex-col gap-3 text-lead text-pretty">

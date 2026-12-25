@@ -9,7 +9,7 @@ import { quoteFileName } from "@/lib/export/filenames";
 import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { useBook, useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { markSent, useRequest } from "./actions";
+import { markSent, recordEmail, useRequest } from "./actions";
 
 const ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
@@ -54,7 +54,7 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
     setFailure(null);
     try {
       await sendQuote(quote, { to: list, subject, text });
-      markSent([quote]);
+      recordEmail(quote, list);
       onClose();
     } catch (error) {
       setFailure(error instanceof ApiError ? error.message : "The server did not answer. Check the connection and try again.");

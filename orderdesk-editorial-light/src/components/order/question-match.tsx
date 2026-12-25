@@ -7,13 +7,16 @@ import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
 import { editLine, findSource, writeBack } from "@/components/workbench/bench";
 import { money } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
-import { useDesk, useOrder } from "@/lib/store";
+import { isUnclear, noMatchOf } from "@/lib/no-match";
+import { pastOrders } from "@/lib/repeat";
+import { useDesk, useOrder, useQuotes } from "@/lib/store";
 import type { Candidate, Issue, Sku } from "@/lib/types";
-import { candidatesOn, leaveOff, pickItem } from "./actions";
+import { candidatesOn, choicesOn, leaveOff, pickItem } from "./actions";
 import { differences } from "./attributes";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { whatIf, type LineView } from "./line-view";
+import { PastOrders } from "./past-orders";
 import { writerOf } from "./reply";
 
 const band = (confidence: number) =>
@@ -78,14 +81,14 @@ export function Candidates({
 }
 
 /** Whoever wrote it knows. Opens one message with every open question on the order. */
-function AskWriter({ n }: { n: number }) {
+function AskWriter({ n, first = false }: { n: number; /** It is the answer to try first. */ first?: boolean }) {
   const open = useOrder();
   const writer = open && writerOf(open);
   const label = writer ? `Ask ${writer}` : "Write back";
   return (
     <Button
       size="sm"
-      variant="quiet"
+      variant={first ? "secondary" : "quiet"}
       icon={<Reply className="size-3.5" />}
       aria-label={`${label} about line ${n}`}
       onClick={writeBack}
@@ -124,22 +127,35 @@ export function MatchQuestion({ view, issue }: { view: LineView; issue: Issue })
   );
 }
 
-/** Nothing on file fits. It does not hold the order up: the quote says we are sourcing it. */
+/**
+ * No item: they did not name one, or nothing on file fits. It does not hold the
+ * order up. The quote says where the line stands.
+ */
 export function NoMatchQuestion({ view, issue }: { view: LineView; issue: Issue }) {
   const { line, n } = view;
+  const open = useOrder();
+  const quotes = useQuotes();
+  const unclear = isUnclear(line);
+  const past = open && noMatchOf(line) === "earlier" ? pastOrders(quotes, open) : [];
+  const closest = choicesOn(view);
   return (
     <IssueFrame
       tone="ask"
-      title={issue.message}
+      title={past.length > 0 ? "They mean an order from before. Which one?" : issue.message}
       actions={
         <>
+          {unclear ? <AskWriter n={n} first /> : null}
           <Button size="sm" icon={<Search className="size-3.5" />} onClick={() => editLine(line.id, "item")}>
             Search the catalog
           </Button>
-          <Button size="sm" icon={<Truck className="size-3.5" />} onClick={() => findSource(line.id)}>
-            Find a source
-          </Button>
-          <AskWriter n={view.n} />
+          {unclear ? null : (
+            <>
+              <Button size="sm" icon={<Truck className="size-3.5" />} onClick={() => findSource(line.id)}>
+                Find a source
+              </Button>
+              <AskWriter n={n} />
+            </>
+          )}
           <Button
             size="sm"
             variant="quiet"
@@ -151,8 +167,19 @@ export function NoMatchQuestion({ view, issue }: { view: LineView; issue: Issue 
         </>
       }
     >
+      {past.length > 0 || closest.length > 0 ? (
+        <div className="my-1.5">
+          {past.length > 0 ? (
+            <PastOrders view={view} past={past} />
+          ) : (
+            <Candidates view={view} candidates={closest} numbered />
+          )}
+        </div>
+      ) : null}
       <p className="mt-0.5 text-body text-pretty text-ink-2">
-        If it stays open, the quote says we are sourcing it.
+        {unclear
+          ? "If it stays open, the quote asks them which item it is."
+          : "If it stays open, the quote says we are sourcing it."}
       </p>
     </IssueFrame>
   );

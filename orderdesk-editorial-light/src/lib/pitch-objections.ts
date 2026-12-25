@@ -186,7 +186,7 @@ export const OBJECTIONS: Objection[] = [
     tracks: ["investor"],
     they: "Who else does this?",
     answer: () => [
-      say`Others do. Proton sells distributors software that reads requests and drafts the quote. Conexiom has automated emailed orders for years.`,
+      say`Others do. Proton sells distributors software that reads requests and drafts the quote. Conexiom has automated orders for distributors for more than 15 years.`,
       say`So the problem is real. What I would put against them is what you just saw: a reason on every line, and a price that stops. Whether that wins isn't proven.`,
     ],
     sources: [

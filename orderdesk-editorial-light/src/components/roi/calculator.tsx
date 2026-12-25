@@ -1,6 +1,7 @@
 "use client";
 
 import { Link2, RotateCcw } from "lucide-react";
+import { useRef } from "react";
 import { Button, Field, NumberInput, Notice, Panel, Segmented, Switch, toast } from "@/components/ui";
 import { copyText } from "@/lib/download";
 import { moneyWhole } from "@/lib/format";
@@ -11,6 +12,7 @@ import { TOUR } from "@/lib/tour";
 import {
   chooseStart,
   clearInput,
+  dropping,
   editInputs,
   keepLink,
   resetCalculator,
@@ -36,6 +38,17 @@ export async function copyLink(roi: Roi) {
     tone: "check",
     title: "Copy the address instead",
     body: "Your browser did not allow copying. The address bar now has the link.",
+  });
+}
+
+/** Numbers somebody typed are offered back, whatever took their place, an earlier undo included. */
+function orUndo(title: string, change: () => void) {
+  const undo = dropping(change);
+  if (!undo) return;
+  toast({
+    tone: "neutral",
+    title,
+    action: { label: "Undo", run: () => orUndo("Your earlier numbers replaced these", undo) },
   });
 }
 
@@ -91,11 +104,19 @@ function Price({ roi }: { roi: Roi }) {
 export function Calculator({ roi }: { roi: Roi }) {
   const { inputs, start, before, changed } = roi;
   const total = moneyWhole(rounded(calculate(inputs)).total);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const startOver = () => {
+    orUndo("Your numbers are cleared", resetCalculator);
+    // The button is about to be out of use, and the keyboard should not be left on it.
+    heading.current?.focus();
+  };
   return (
     <Panel className="min-w-0">
       <div data-tour={TOUR.roiInputs}>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line px-5 py-4">
-          <h2 className="text-heading font-semibold">Your numbers</h2>
+          <h2 ref={heading} tabIndex={-1} className="text-heading font-semibold outline-none">
+            Your numbers
+          </h2>
           <div className="flex items-center gap-1">
             <Button variant="quiet" size="sm" icon={<Link2 className="size-3.5" />} onClick={() => copyLink(roi)}>
               Copy link
@@ -105,7 +126,7 @@ export function Calculator({ roi }: { roi: Roi }) {
               size="sm"
               icon={<RotateCcw className="size-3.5" />}
               disabled={!changed && !inputs.monthlyPrice && !inputs.cautious}
-              onClick={resetCalculator}
+              onClick={startOver}
             >
               Start over
             </Button>
@@ -140,7 +161,7 @@ export function Calculator({ roi }: { roi: Roi }) {
                 label="Start from"
                 value={start}
                 options={STARTS.map(({ id, label }) => ({ value: id, label }))}
-                onChange={chooseStart}
+                onChange={(id) => orUndo("Our numbers replaced yours", () => chooseStart(id))}
               />
             </div>
             <p className="min-w-52 flex-1 text-small text-pretty text-ink-2">{startOf(start).about}</p>

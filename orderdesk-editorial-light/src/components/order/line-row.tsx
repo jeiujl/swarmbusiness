@@ -2,10 +2,12 @@
 
 import clsx from "clsx";
 import { Check, RotateCcw, X } from "lucide-react";
+import Link from "next/link";
 import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button, IconButton, Quoted, Skeleton } from "@/components/ui";
 import { editLine, selectLine, show, turnTo, useBench } from "@/components/workbench/bench";
 import { money, count } from "@/lib/format";
+import { isUnclear } from "@/lib/no-match";
 import { useDesk } from "@/lib/store";
 import { leaveOff, putBack, toggleAccepted } from "./actions";
 import { GUTTER } from "./issue-frame";
@@ -77,6 +79,26 @@ const FIGURE = "@max-[37rem]/order:self-center";
 /** More letters than this may not fit beside the figures. */
 const FITS = 24;
 
+/** What stands where the item would, when there is none. */
+function NoItem({ view: { read, repeats } }: { view: LineView }) {
+  return (
+    <span className="font-medium text-ink-2">
+      {repeats ? (
+        <>
+          Same as{" "}
+          <Link href={`/quotes/${repeats.quoteId}`} className="text-carbon hover:underline">
+            {repeats.quoteId}
+          </Link>
+        </>
+      ) : isUnclear(read) ? (
+        "Not clear which item"
+      ) : (
+        "Not in our catalog"
+      )}
+    </span>
+  );
+}
+
 /** The line as it was typed. All of it lights up in the document. */
 function Written({ view }: { view: LineView }) {
   const words = asWritten(view.read);
@@ -86,12 +108,13 @@ function Written({ view }: { view: LineView }) {
       <Quoted
         title={words.length > FITS ? words : undefined}
         className={clsx(
-          "-ml-1 min-w-0 truncate rounded-[1px] bg-canary px-1 text-small text-ink group-data-active/row:bg-canary-2",
+          "-ml-1 min-w-0 truncate text-small",
           "@max-[42rem]/order:line-clamp-2 @max-[42rem]/order:whitespace-normal",
-          view.line.removed && "line-through decoration-ink-2",
+          view.line.removed && !view.repeats && "line-through decoration-ink-2",
         )}
       >
-        {words}
+        {/* A stroke on every row the words take, no longer than they are. */}
+        <span className="rounded-[1px] bg-canary box-decoration-clone px-1 group-data-active/row:bg-canary-2">{words}</span>
       </Quoted>
     </div>
   );
@@ -99,6 +122,8 @@ function Written({ view }: { view: LineView }) {
 
 const Actions = ({ view, tabIndex }: { view: LineView; tabIndex?: number }) => {
   const { n, line } = view;
+  // It is answered, and the way back stands under it.
+  if (view.repeats) return null;
   if (line.removed) {
     return (
       <IconButton
@@ -175,6 +200,8 @@ export const LineRow = memo(function LineRow({
   const [matched, checked, swapped, priced] = [1, 2, 3, 4].map((at) => stage >= at);
   // One stop for Tab per line. The questions under it are always reachable.
   const tabIndex = active ? undefined : -1;
+  // Without an item, the only count worth showing is one they wrote.
+  const counted = sku !== null || read.written.qty !== null;
   const replaced =
     swapped && read.substitute !== null && !read.substitute.blocked && questionsOn(view).some((q) => q.kind === "stock");
 
@@ -210,18 +237,14 @@ export const LineRow = memo(function LineRow({
             <Skeleton className="h-2.5 w-2/5" />
           ) : (
             <Land value={sku?.id ?? "none"} turn={turn}>
-              {sku ? (
-                <ItemName item={sku} struck={replaced || line.removed} />
-              ) : (
-                <span className="font-medium text-ink-2">Not in our catalog</span>
-              )}
+              {sku ? <ItemName item={sku} struck={replaced || line.removed} /> : <NoItem view={view} />}
             </Land>
           )}
         </div>
 
         <Written view={view} />
 
-        {matched ? (
+        {matched && counted ? (
           <EditableFigure
             label={`Quantity ${line.qty} on line ${n}, edit`}
             onEdit={() => editLine(line.id, "qty")}
@@ -269,7 +292,7 @@ export const LineRow = memo(function LineRow({
             </span>
           </>
         ) : null}
-        {line.removed ? (
+        {line.removed && !view.repeats ? (
           <span className="text-right text-small whitespace-nowrap text-ink-2 [grid-area:amount]">Left off</span>
         ) : null}
 

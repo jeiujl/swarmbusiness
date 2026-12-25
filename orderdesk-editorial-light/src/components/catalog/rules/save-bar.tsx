@@ -1,6 +1,8 @@
 "use client";
 
+import clsx from "clsx";
 import { Ban, Undo2 } from "lucide-react";
+import { FLOATING_BAR } from "@/components/shell/floating-bar";
 import { signInAs } from "@/components/shell/person-menu";
 import { Button, IconButton, KeyHint } from "@/components/ui";
 import { PEOPLE } from "@/data/company";
@@ -31,7 +33,7 @@ export function SaveBar({
   const [first] = problems;
 
   return (
-    <div className="pointer-events-none sticky bottom-5 z-2 mt-4 flex justify-center max-sm:bottom-3">
+    <div data-floating-bar className={clsx(FLOATING_BAR, "z-2 max-sm:bottom-3")}>
       <div
         role="group"
         aria-label="Changed floors"

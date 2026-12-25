@@ -392,7 +392,7 @@ const deliverWith = (method: "GET" | "POST") =>
     tag: "Setup",
     summary: method === "POST" ? "Retry ERP deliveries" : "Retry ERP deliveries, for schedulers that only GET",
     description:
-      "Hands over the quotes the ERP did not take earlier and clears out expired records. Call it every minute or so from a scheduler, with CRON_SECRET as the bearer token.",
+      "Hands over the quotes the ERP did not take earlier and clears out expired records. Have a scheduler call it every five minutes or so, with CRON_SECRET as the bearer token.",
     access: "scheduler",
     needs: "scheduler",
     work: "steps",

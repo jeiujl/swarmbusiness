@@ -2,7 +2,7 @@ import { Document, Image as Picture, Page, StyleSheet, Text, View, type Styles }
 import type { ReactNode } from "react";
 import { formInks } from "@/lib/export/color";
 import { PDF } from "@/lib/export/pdf-theme";
-import { printable, textWidth } from "@/lib/export/text-fit";
+import { oneLine, printable, textWidth } from "@/lib/export/text-fit";
 import type { Brand } from "@/lib/types";
 
 /**
@@ -73,6 +73,8 @@ export function PaperDocument({
 
 /** Repeats at the foot of every page: who it is from, what it is, and which page. */
 export function PageFooter({ left, title }: { left: string; title: string }) {
+  const name = printable(title);
+  const room = PAPER_WIDTH - textWidth(`${name}, page 88 of 88`, 9) - 16;
   return (
     <View
       fixed
@@ -88,10 +90,10 @@ export function PageFooter({ left, title }: { left: string; title: string }) {
         lineHeight: 0,
       }}
     >
-      <Text>{printable(left)}</Text>
+      <Text>{oneLine(printable(left), room, 9)}</Text>
       <Text
         style={FIGURES}
-        render={({ pageNumber, totalPages }) => `${printable(title)}, page ${pageNumber} of ${totalPages}`}
+        render={({ pageNumber, totalPages }) => `${name}, page ${pageNumber} of ${totalPages}`}
       />
     </View>
   );

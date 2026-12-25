@@ -25,6 +25,8 @@ export const PRICE_ASK = {
 
 export const PRICE_ANSWER = { approved: true, granted: 7.4, note: "This job only." };
 
+export const CLOSING = { reason: "Not a request, they only said thank you." };
+
 export const QUOTE_NEWS = { kind: "won" as const, note: "PO 44821" };
 
 export const QUOTE_EMAIL = {

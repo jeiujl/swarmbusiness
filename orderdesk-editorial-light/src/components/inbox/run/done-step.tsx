@@ -13,8 +13,11 @@ import { APPROVE, DECIDE, go, useSession } from "./session";
 
 type Task = "erp" | "pdf";
 
-/** "2 seconds a line", "1.4 minutes a line" is nobody's language, so past a minute it says min and s. */
-const pace = (seconds: number, lines: number) => duration(Math.max(1, seconds / lines));
+/** "about 4 seconds a line". Nobody believes a second a line for nine lines in one second, so it says less. */
+function pace(seconds: number, lines: number): string {
+  const each = seconds / Math.max(1, lines);
+  return each < 1 ? "less than a second a line" : `about ${duration(each)} a line`;
+}
 
 function Left({ children, action }: { children: ReactNode; action: ReactNode }) {
   return (
@@ -81,7 +84,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
           {plural(quotes.length, "quote")} filed in {duration(Math.max(1, spent))}
         </Landing>
         <p className="mt-2 max-w-[68ch] text-lead text-pretty text-ink-2">
-          {money(total)} across {plural(lines, "line")}, about {pace(spent, Math.max(1, lines))} a line.
+          {money(total)} across {plural(lines, "line")}, {pace(spent, lines)}.
           {kept > 0 ? ` ${money(kept)} of margin was kept.` : null} Nothing has gone to a customer yet: send each quote from its own page.
         </p>
 
@@ -99,7 +102,10 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
             {quotes.map((quote) => (
               <tr key={quote.id} className="hover:bg-desk">
                 <Td>
-                  <Link href={`/quotes/${quote.id}`} className="rounded-tag font-medium text-carbon hover:underline">
+                  <Link
+                    href={`/quotes/${quote.id}`}
+                    className="rounded-tag font-medium text-carbon hover:underline touch:inline-flex touch:min-h-10 touch:items-center"
+                  >
                     {quote.id}
                   </Link>
                 </Td>

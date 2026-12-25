@@ -171,6 +171,16 @@ export function toParams(inputs: RoiInputs, company = ""): URLSearchParams {
   return params;
 }
 
+const OUR_PARAMS = [...FIELD_IDS.map((id) => FIELDS[id].param), PRICE_PARAM, CAUTIOUS_PARAM, COMPANY_PARAM];
+
+/** An address with these numbers in it, or with none. Whatever else it says is left as it is. */
+export function withNumbers(search: string, ours: { inputs: RoiInputs; company: string } | null): string {
+  const params = new URLSearchParams(search);
+  for (const name of OUR_PARAMS) params.delete(name);
+  if (ours) toParams(ours.inputs, ours.company).forEach((value, name) => params.append(name, value));
+  return params.size > 0 ? `?${params}` : "";
+}
+
 export interface FromLink {
   inputs: Partial<RoiInputs>;
   company: string;

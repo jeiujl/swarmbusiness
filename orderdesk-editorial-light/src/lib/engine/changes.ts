@@ -20,10 +20,10 @@ const CANCEL =
 /** "Drop it at gate 4", "drop the stuff off": that is where it goes. */
 const ELSEWHERE = "(?: [a-z0-9/-]{1,14}){0,3} (?:at|off|by|in|on|with|to|there|here|outside|behind|near|down|over|today|tomorrow|before|after)\\b";
 const REMOVE = new RegExp(
-  String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b(?!${ELSEWHERE})|(?:take|leave|strike|pull|cross) ${ONE} (?:[a-z0-9/#.-]{1,14} ){0,4}(?:off|out)\b(?! (?:at|by|to|front|back|there|on the))|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
+  String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b(?!${ELSEWHERE})|hold ${ONE} (?:[a-z0-9/#.-]{1,14} ){1,4}(?:for now|off|until|till)\b|(?:take|leave|strike|pull|cross) ${ONE} (?:[a-z0-9/#.-]{1,14} ){0,4}(?:off|out)\b(?! (?:at|by|to|front|back|there|on the))|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
 );
 const SET = new RegExp(
-  String.raw`\b(?:(?:make|change|switch|bump) (?:${ONE}|line|item)\b|actually|correction|(?:no|oh|oops|sorry|wait)[ ,]{0,2}(?:wait|sorry|make|i mean|i meant)|i meant?|should(?:'ve| have)? be(?:en)?|let's (?:do|go with|make|say)|better (?:make|do|get)|call it \d|instead|on second thought|mejor|que sean)\b`,
+  String.raw`\b(?:(?:make|change|bump|(?<!\b(?!and |please |then |so |to |you |just |can |we |i )[a-z0-9/-]{1,16} )switch) (?:${ONE}|line|item)\b|actually|correction|(?:no|oh|oops|sorry|wait)[ ,]{0,2}(?:wait|sorry|make|i mean|i meant)|i meant?|should(?:'ve| have)? be(?:en)?|let's (?:do|go with|make|say)|better (?:make|do|get)|call it \d|instead|on second thought|mejor|que sean)\b`,
 );
 const MORE = /\b(?:\d{1,5}|couple|few|one|two|three|four|five|six|dozen) (?:\w{1,12} )?(?:more|mas)\b/;
 const DOUBLE = new RegExp(String.raw`\b(?:double|twice)(?: up)?(?: on)? ${ONE}\b`);

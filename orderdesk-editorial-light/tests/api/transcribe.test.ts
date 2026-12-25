@@ -10,7 +10,7 @@ import {
   type PageBody,
   type TestServer,
 } from "./support/server";
-import { startStub, type Said, type Stub } from "./support/stub";
+import { saying, startStub, type Said, type Stub } from "./support/stub";
 
 /** Photos and scans, with this process in the place of the transcription service. */
 
@@ -34,38 +34,6 @@ afterAll(async () => {
 beforeEach(() => {
   service.heard.length = 0;
 });
-
-/** The answer the way it is streamed. */
-const saying = (text: string, stopReason = "end_turn"): Said => {
-  const events = [
-    {
-      type: "message_start",
-      message: {
-        id: "msg_1",
-        type: "message",
-        role: "assistant",
-        model: "stub-model",
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: { input_tokens: 900, output_tokens: 1 },
-      },
-    },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    ...(text.match(/[^]{1,7}/g) ?? []).map((piece) => ({
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "text_delta", text: piece },
-    })),
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 40 } },
-    { type: "message_stop" },
-  ];
-  return {
-    headers: { "Content-Type": "text/event-stream" },
-    body: events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-  };
-};
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 const photo = (bytes: Uint8Array<ArrayBuffer> = JPEG, name = "whiteboard.jpg") => {

@@ -76,15 +76,23 @@ test("words the reading passed over become a line, marked in the message like an
 
 test("a message without a part gets an answer that asks for one", async ({ desk, page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const pointsAtPicture = RFQS.find(({ body, attachment }) => !attachment && /\bpic\b/i.test(body))!;
-  await desk.go(`/rfq/${pointsAtPicture.id}`);
-  await desk.reviewed();
+  await desk.paste(emailFrom(ACCOUNT, "Pic attached, call me about it."));
   await desk.main.getByRole("button", { name: "Ask what they need" }).click();
   const reply = desk.dialog(startsWith("Write"));
-  await expect(reply.getByRole("textbox", { name: "Message" })).toHaveValue(/You mention a picture, but none came/);
+  await expect(reply.getByRole("textbox", { name: "Message" })).toHaveValue(/could not find a part number/);
   await reply.getByRole("button", { name: "Copy the message" }).click();
   await expect(reply).toBeHidden();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Can you send me the part number");
+});
+
+test("a line that names nothing is not guessed at, it is asked about in their own words", async ({ desk }) => {
+  const pointsAtPicture = RFQS.find(({ body, attachment }) => !attachment && /\bpic\b/i.test(body))!;
+  await desk.go(`/rfq/${pointsAtPicture.id}`);
+  await desk.reviewed();
+  await desk.row(1).getByRole("button", { name: startsWith("Ask ") }).click();
+  const message = desk.dialog(startsWith("Write")).getByRole("textbox", { name: "Message" });
+  await expect(message).toHaveValue(/You mention a picture, but none came/);
+  await expect(message).toHaveValue(new RegExp(`"${await desk.words(1).innerText()}": which item is that`));
 });
 
 test("every open question on an order fits in one message back", async ({ desk }) => {

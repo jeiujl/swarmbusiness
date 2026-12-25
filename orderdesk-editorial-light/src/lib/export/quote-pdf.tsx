@@ -1,30 +1,31 @@
 import { Document, Page, Text, View } from "@react-pdf/renderer";
-import type { ReactNode } from "react";
 import { FIGURES, Logo, paper, type PdfStyle } from "@/lib/export/pdf-parts";
 import { PDF } from "@/lib/export/pdf-theme";
 import {
-  CLOSING,
-  COLUMN,
-  FOOTER,
-  GUTTER,
   layoutQuote,
-  LETTERHEAD,
-  PAGE,
-  PARTY,
-  PARTY_WIDTH,
-  ROW,
-  RUNNING_HEAD,
-  SIGN,
-  SKIPPED,
-  STRIP,
-  TABLE_HEAD,
-  TEXT,
+  type Box,
   type LaidQuote,
   type LineRow,
   type QuotePage,
   type SkippedRow,
 } from "@/lib/export/quote-layout";
-import { pageLabel, quoteSheet, type QuoteSheet } from "@/lib/export/quote-sheet";
+import {
+  CLOSING,
+  FOOTER,
+  GUTTER,
+  LETTERHEAD,
+  PAGE,
+  PARTY,
+  ROW,
+  RUNNING_HEAD,
+  SIGN,
+  SKIPPED_HEADING,
+  STRIP,
+  TABLE_HEAD,
+  TEXT,
+  UOM_GAP,
+} from "@/lib/export/quote-measures";
+import { quoteSheet, type QuoteSheet } from "@/lib/export/quote-sheet";
 import type { Brand, Quote } from "@/lib/types";
 
 /** The quote on US Letter. Pages come ready cut from quote-layout.ts. */
@@ -53,21 +54,12 @@ const Lines = ({ lines, style = {} }: { lines: string[]; style?: PdfStyle }) => 
   <Text style={style}>{lines.join("\n")}</Text>
 );
 
-function Seller({ seller }: Pick<QuoteSheet, "seller">) {
+function Seller({ sheet, laid }: Drawn) {
+  const { logo } = sheet.seller;
   return (
-    <View style={{ width: 320 }}>
-      {seller.logo ? (
-        <Logo src={seller.logo} />
-      ) : (
-        <>
-          <Text style={paper.title}>{seller.name}</Text>
-          <Text style={paper.quiet}>{seller.tagline}</Text>
-        </>
-      )}
-      <Text style={paper.quiet}>
-        {seller.logo ? `${seller.name}, ${seller.address}` : seller.address}
-      </Text>
-      <Text style={paper.quiet}>{`${seller.phone}    ${seller.email}`}</Text>
+    <View style={{ width: LETTERHEAD.seller }}>
+      {logo ? <Logo src={logo} /> : <Lines lines={laid.seller.name} style={paper.title} />}
+      <Lines lines={[...laid.seller.under.flat(), ...laid.seller.reach]} style={paper.quiet} />
     </View>
   );
 }
@@ -89,8 +81,8 @@ function Opening({ sheet, laid }: Drawn) {
           },
         ]}
       >
-        <Seller seller={sheet.seller} />
-        <View style={{ width: 200 }}>
+        <Seller sheet={sheet} laid={laid} />
+        <View style={{ width: LETTERHEAD.about }}>
           <Text style={[paper.title, right]}>{sheet.title}</Text>
           {sheet.revision ? <Text style={[paper.strong, right]}>{sheet.revision}</Text> : null}
           <Text style={[paper.quiet, right]}>{sheet.issued}</Text>
@@ -98,40 +90,25 @@ function Opening({ sheet, laid }: Drawn) {
         </View>
       </View>
       <View style={{ flexDirection: "row", marginBottom: PARTY.gap }}>
-        {laid.parties.map(({ label: name, lines: [first, ...rest] }) => (
-          <View key={name} style={{ width: PARTY_WIDTH }}>
-            <Text style={[label, { height: PARTY.label }]}>{name}</Text>
-            <Text style={paper.strong}>{first}</Text>
-            <Lines lines={rest} />
+        {laid.parties.map(([first, ...rest], i) => (
+          <View key={i} style={{ width: PARTY.width }}>
+            <Text style={[label, { height: PARTY.label }]}>{sheet.parties[i].label}</Text>
+            <Lines lines={first} style={paper.strong} />
+            {rest.length > 0 ? <Lines lines={rest.flat()} /> : null}
           </View>
         ))}
       </View>
-      <Strip
-        sheet={sheet}
-        cells={laid.facts.map(({ label: name, value, width }) => ({
-          label: name,
-          width,
-          value: <Lines lines={value} style={strong} />,
-        }))}
-      />
+      <Strip sheet={sheet} boxes={laid.facts} />
     </>
   );
 }
 
 /** Boxes with their label in the corner, the way order forms have always had them. */
-function Strip({
-  sheet,
-  cells,
-  height,
-}: {
-  sheet: QuoteSheet;
-  cells: { label: string; width: number; value: ReactNode }[];
-  height?: number;
-}) {
+function Strip({ sheet, boxes, height }: { sheet: QuoteSheet; boxes: Box[]; height?: number }) {
   const { label, hairline } = inksOf(sheet);
   return (
     <View style={[hairline, { flexDirection: "row", borderWidth: ROW.rule, height }]}>
-      {cells.map(({ label: name, width, value }, i) => (
+      {boxes.map(({ label: name, width, value }, i) => (
         <View
           key={name}
           style={[
@@ -145,14 +122,14 @@ function Strip({
           ]}
         >
           <Text style={label}>{name}</Text>
-          {value}
+          {value.length > 0 ? <Lines lines={value} style={strong} /> : null}
         </View>
       ))}
     </View>
   );
 }
 
-function RunningHead({ sheet }: { sheet: QuoteSheet }) {
+function RunningHead({ laid }: { laid: LaidQuote }) {
   return (
     <View
       style={{
@@ -162,13 +139,13 @@ function RunningHead({ sheet }: { sheet: QuoteSheet }) {
         color: PDF.ink2,
       }}
     >
-      <Text>{sheet.seller.name}</Text>
-      <Text>{`${sheet.title} for ${sheet.parties[0].lines[0]}, continued`}</Text>
+      <Text>{laid.running.left}</Text>
+      <Text>{laid.running.right}</Text>
     </View>
   );
 }
 
-function TableHead({ sheet }: { sheet: QuoteSheet }) {
+function TableHead({ sheet, laid: { columns } }: Drawn) {
   const { label, rule } = inksOf(sheet);
   const cell = (width: number, more: PdfStyle = {}): PdfStyle => ({ ...label, width, ...more });
   const right: PdfStyle = { textAlign: "right" };
@@ -176,25 +153,25 @@ function TableHead({ sheet }: { sheet: QuoteSheet }) {
     <View
       style={[rule, { height: TABLE_HEAD, paddingTop: 4, flexDirection: "row", borderBottomWidth: ROW.rule }]}
     >
-      <Text style={cell(COLUMN.position)}> </Text>
-      <Text style={cell(COLUMN.item)}>Item</Text>
-      <Text style={cell(COLUMN.availability)}>Availability</Text>
-      <Text style={cell(COLUMN.qty, right)}>Qty</Text>
-      <Text style={cell(COLUMN.uom, { paddingLeft: COLUMN.uomGap })}>Unit</Text>
-      <Text style={cell(COLUMN.price, right)}>Price</Text>
-      <Text style={cell(COLUMN.extended, right)}>Extended</Text>
+      <Text style={cell(columns.position)}> </Text>
+      <Text style={cell(columns.item)}>Item</Text>
+      <Text style={cell(columns.availability)}>Availability</Text>
+      <Text style={cell(columns.qty, right)}>Qty</Text>
+      <Text style={cell(columns.uom, { paddingLeft: UOM_GAP })}>Unit</Text>
+      <Text style={cell(columns.price, right)}>Price</Text>
+      <Text style={cell(columns.extended, right)}>Extended</Text>
     </View>
   );
 }
 
-function Line({ row, sheet }: { row: LineRow; sheet: QuoteSheet }) {
+function Line({ row, sheet, laid: { columns } }: Drawn & { row: LineRow }) {
   const { label, hairline } = inksOf(sheet);
   const { line } = row;
   return (
     <View style={[hairline, { height: row.height, paddingTop: ROW.pad, borderBottomWidth: ROW.rule }]}>
       <View style={{ flexDirection: "row" }}>
-        <Text style={[FIGURES, label, beside, { width: COLUMN.position }]}>{line.position}</Text>
-        <View style={{ width: COLUMN.item, paddingRight: GUTTER }}>
+        <Text style={[FIGURES, label, beside, { width: columns.position }]}>{line.position}</Text>
+        <View style={{ width: columns.item, paddingRight: GUTTER }}>
           <Text>
             <Text style={strong}>{row.mpn.join("\n")}</Text>
             <Text style={paper.quiet}>{`${row.brandBeside ? "   " : "\n"}${row.brand.join("\n")}`}</Text>
@@ -203,25 +180,25 @@ function Line({ row, sheet }: { row: LineRow; sheet: QuoteSheet }) {
         </View>
         <Lines
           lines={row.availability}
-          style={{ ...beside, width: COLUMN.availability, paddingRight: GUTTER }}
+          style={{ ...beside, width: columns.availability, paddingRight: GUTTER }}
         />
-        <Text style={[figure, beside, { width: COLUMN.qty }]}>{line.qty}</Text>
-        <Text style={[beside, { width: COLUMN.uom, paddingLeft: COLUMN.uomGap }]}>{line.uom}</Text>
-        <Text style={[figure, beside, { width: COLUMN.price }]}>{line.price}</Text>
-        <Text style={[figure, beside, { width: COLUMN.extended }]}>{line.extended}</Text>
+        <Text style={[figure, beside, { width: columns.qty }]}>{line.qty}</Text>
+        <Text style={[beside, { width: columns.uom, paddingLeft: UOM_GAP }]}>{line.uom}</Text>
+        <Text style={[figure, beside, { width: columns.price }]}>{line.price}</Text>
+        <Text style={[figure, beside, { width: columns.extended }]}>{line.extended}</Text>
       </View>
       {row.note.length > 0 ? (
-        <Lines lines={row.note} style={{ marginLeft: COLUMN.position, color: PDF.ink2 }} />
+        <Lines lines={row.note} style={{ marginLeft: columns.position, color: PDF.ink2 }} />
       ) : null}
     </View>
   );
 }
 
-function Skipped({ row, sheet }: { row: SkippedRow; sheet: QuoteSheet }) {
+function Skipped({ row, sheet, laid: { columns } }: Drawn & { row: SkippedRow }) {
   return (
     <>
       {row.heading ? (
-        <Text style={[paper.strong, { height: SKIPPED.heading, paddingTop: 8 }]}>{row.heading}</Text>
+        <Text style={[paper.strong, { height: SKIPPED_HEADING, paddingTop: 8 }]}>{row.heading}</Text>
       ) : null}
       <View
         style={[
@@ -232,8 +209,8 @@ function Skipped({ row, sheet }: { row: SkippedRow; sheet: QuoteSheet }) {
         <Lines
           lines={row.text}
           style={{
-            width: COLUMN.item,
-            marginLeft: COLUMN.position,
+            width: columns.item,
+            marginLeft: columns.position,
             paddingRight: GUTTER,
             fontStyle: "italic",
           }}
@@ -286,15 +263,7 @@ function Closing({ sheet, laid }: Drawn) {
       </View>
       {/* Pushes the signature strip to the foot, so a one-line quote is still a whole form. */}
       <View style={{ flexGrow: 1, minHeight: SIGN.gap }} />
-      <Strip
-        sheet={sheet}
-        height={SIGN.height}
-        cells={SIGN.boxes.map(({ label, width }) => ({
-          label,
-          width,
-          value: label === "PO number" && sheet.po ? <Text style={strong}>{sheet.po}</Text> : null,
-        }))}
-      />
+      <Strip sheet={sheet} boxes={laid.sign} height={SIGN.height} />
     </>
   );
 }
@@ -311,15 +280,15 @@ function Sheet({ page, sheet, laid }: Drawn & { page: QuotePage }) {
     >
       {/* The renderer cuts an unwrapped page to its content, so the content is made page high. */}
       <View style={{ height: PAGE.height - PAGE.top - PAGE.bottom }}>
-        {page.number === 1 ? <Opening sheet={sheet} laid={laid} /> : <RunningHead sheet={sheet} />}
+        {page.number === 1 ? <Opening sheet={sheet} laid={laid} /> : <RunningHead laid={laid} />}
         <View style={page.number === 1 ? { marginTop: STRIP.gap } : {}}>
-          <TableHead sheet={sheet} />
+          {page.rows.some((row) => row.kind === "line") ? <TableHead sheet={sheet} laid={laid} /> : null}
         </View>
         {page.rows.map((row, i) =>
           row.kind === "line" ? (
-            <Line key={i} row={row} sheet={sheet} />
+            <Line key={i} row={row} sheet={sheet} laid={laid} />
           ) : (
-            <Skipped key={i} row={row} sheet={sheet} />
+            <Skipped key={i} row={row} sheet={sheet} laid={laid} />
           ),
         )}
         {page.closing ? <Closing sheet={sheet} laid={laid} /> : <View style={{ flexGrow: 1 }} />}
@@ -332,8 +301,8 @@ function Sheet({ page, sheet, laid }: Drawn & { page: QuotePage }) {
             color: PDF.ink3,
           }}
         >
-          <Text>{sheet.seller.name}</Text>
-          <Text>{pageLabel(sheet, page.number, page.of)}</Text>
+          <Text>{page.foot.left}</Text>
+          <Text>{page.foot.right}</Text>
         </View>
       </View>
     </Page>

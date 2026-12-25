@@ -154,9 +154,9 @@ function Assumptions({ of }: { of: BusinessCase }) {
       {of.sample ? <Text style={paper.quiet}>{printable(of.sample)}</Text> : null}
       {of.sources.map(({ label, url }) => (
         <Text key={url} style={paper.quiet}>
-          {`Source: ${printable(label)}. `}
-          <Link src={url} style={{ color: PDF.ink2, textDecoration: "none" }}>
-            {url}
+          {"Source: "}
+          <Link src={url} style={{ color: PDF.carbon, textDecoration: "none" }}>
+            {printable(label)}
           </Link>
         </Text>
       ))}
@@ -183,18 +183,20 @@ export function BusinessCasePdf({ of }: { of: BusinessCase }) {
         Open the calculator with these numbers
       </Link>
 
-      {/* The answer and its working on one page, what they rest on overleaf. */}
-      <View break />
+      {/* The answer and its working on one page, what they rest on overleaf, where a heading needs no room above it. */}
+      <View break style={{ marginBottom: -14 }} />
       <Assumptions of={of} />
       <Heading note="Each number a quarter lower, in grey, and a quarter higher, in blue. The line is the total now.">
         Which number matters most
       </Heading>
       <Swings swings={of.swings} total={of.total} />
 
-      <Heading>What was not counted</Heading>
-      <View style={{ flexDirection: "row" }} wrap={false}>
-        <LeftOut title="Would make it smaller" items={of.notCounted.smaller} width={318} />
-        <LeftOut title="Would make it bigger" items={of.notCounted.bigger} width={PAPER_WIDTH - 318 - 18} />
+      <View wrap={false}>
+        <Heading>What was not counted</Heading>
+        <View style={{ flexDirection: "row" }}>
+          <LeftOut title="Would make it smaller" items={of.notCounted.smaller} width={300} />
+          <LeftOut title="Would make it bigger" items={of.notCounted.bigger} width={PAPER_WIDTH - 300 - 18} />
+        </View>
       </View>
     </PaperDocument>
   );

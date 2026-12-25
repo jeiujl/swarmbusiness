@@ -1,12 +1,12 @@
 "use client";
 
 import clsx from "clsx";
-import Link from "next/link";
 import { memo, useMemo } from "react";
+import { OrderLink } from "@/components/shell/order-link";
 import { Checkbox, Quoted, Skeleton, Th } from "@/components/ui";
 import { PERSON_BY_ID } from "@/data/company";
 import { money, plural, receivedLabel } from "@/lib/format";
-import { GROUP_LABEL, groupOf, useGoTo, type Group, type InboxRow } from "@/lib/inbox";
+import { GROUP_LABEL, groupOf, type Group, type InboxRow } from "@/lib/inbox";
 import { accountName, type InboxFilters } from "@/lib/inbox-filters";
 import type { ListKeys } from "@/lib/list";
 import { CHANNEL_ICON, firstWords, needLabel, StandingMark } from "./words";
@@ -16,7 +16,8 @@ import { CHANNEL_ICON, firstWords, needLabel, StandingMark } from "./words";
  * phone the same table folds into two or three lines per request.
  */
 const ROW = clsx(
-  "relative transition-colors",
+  // Going up, it stops under the heading that sticks to the top.
+  "relative scroll-mt-9 transition-colors @max-[60rem]:scroll-mt-0",
   "@max-[60rem]:grid @max-[60rem]:gap-x-3 @max-[60rem]:gap-y-0.5 @max-[60rem]:border-b @max-[60rem]:border-line @max-[60rem]:px-2 @max-[60rem]:py-2.5",
   "@max-[60rem]:grid-cols-[1.75rem_minmax(0,1.5fr)_minmax(0,1fr)_8.5rem]",
   "@max-[38rem]:grid-cols-[1.75rem_minmax(0,1fr)_auto]",
@@ -77,7 +78,6 @@ export function RequestTable({
   onSort: (sort: string) => void;
 }) {
   const groups = useMemo(() => sections(rows, filters.sort === "next", now), [rows, filters.sort, now]);
-  const goTo = useGoTo();
   const all = list.selected.length === rows.length;
 
   const selectAll = {
@@ -155,7 +155,6 @@ export function RequestTable({
               here={list.at === row.id}
               itemProps={list.itemProps}
               onToggle={list.toggle}
-              onOpen={goTo}
             />
           ))}
         </tbody>
@@ -172,7 +171,6 @@ const Request = memo(function Request({
   here,
   itemProps,
   onToggle,
-  onOpen,
 }: {
   row: InboxRow;
   now: Date;
@@ -182,17 +180,10 @@ const Request = memo(function Request({
   here: boolean;
   itemProps: ListKeys["itemProps"];
   onToggle: ListKeys["toggle"];
-  onOpen: (id: string) => void;
 }) {
   const { id, doc, open } = row;
   const Channel = CHANNEL_ICON[doc.channel];
   const account = open?.order.customer;
-  const link = {
-    ...itemProps(id),
-    className: "font-medium text-ink outline-none after:absolute after:inset-0 after:content-['']",
-  };
-  // OrderDesk names what was pasted; everything else is the sender's own subject line.
-  const title = doc.origin === "rfq" ? <Quoted className="text-ink!">{doc.title}</Quoted> : doc.title;
 
   return (
     <tr role="row" className={clsx(ROW, selected ? "bg-carbon-wash" : here ? "bg-desk" : "hover:bg-desk")}>
@@ -216,15 +207,14 @@ const Request = memo(function Request({
       </td>
       <td role="cell" className={clsx(CELL, AT.request, "@max-[60rem]:truncate")}>
         <span className="block truncate @max-[60rem]:inline">
-          {doc.origin === "rfq" ? (
-            <Link href={`/rfq/${id}`} {...link}>
-              {title}
-            </Link>
-          ) : (
-            <button type="button" onClick={() => onOpen(id)} {...link}>
-              {title}
-            </button>
-          )}
+          <OrderLink
+            doc={doc}
+            {...itemProps(id)}
+            className="font-medium text-ink outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            {/* OrderDesk names what was pasted; everything else is the sender's own subject line. */}
+            {doc.origin === "rfq" ? <Quoted className="text-ink!">{doc.title}</Quoted> : doc.title}
+          </OrderLink>
         </span>{" "}
         <span className="block truncate @max-[60rem]:inline">
           <Quoted className="text-ink-3!">{firstWords(doc.text)}</Quoted>

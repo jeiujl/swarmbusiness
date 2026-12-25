@@ -1,16 +1,26 @@
+import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "@/lib/csv";
+import { seedQuotes } from "@/lib/desk";
+import { BusinessCasePdf } from "@/lib/export/business-case";
 import { moneyWhole } from "@/lib/format";
 import { calculate, payback, rounded, type RoiInputs } from "@/lib/roi";
 import { breakEvens, businessCase } from "@/lib/roi-case";
 import { businessCaseHtml } from "@/lib/roi-case-html";
 import { roiCsv } from "@/lib/roi-csv";
-import { defaultsFor, STARTS, withEdits } from "@/lib/roi-sources";
+import { measureDesk, type DeskMeasure } from "@/lib/roi-measure";
+import { CITED, defaultsFor, STARTS, withEdits } from "@/lib/roi-sources";
+import { readPdf } from "./export-reading";
 
 const DATE = new Date(2027, 0, 12);
 
-function caseFor(edits: Partial<RoiInputs> = {}, company = "Dorsey Electric", start = STARTS[1].id) {
-  const defaults = defaultsFor(start, null);
+function caseFor(
+  edits: Partial<RoiInputs> = {},
+  company = "Dorsey Electric",
+  start = STARTS[1].id,
+  desk: DeskMeasure | null = null,
+) {
+  const defaults = defaultsFor(start, desk);
   const inputs = withEdits(defaults, edits);
   const of = businessCase({
     inputs,
@@ -64,8 +74,11 @@ describe("businessCase", () => {
   });
 
   it("cites a public figure only while it is in use", () => {
-    expect(caseFor().of.sources).toHaveLength(1);
-    expect(caseFor({ hourlyCost: 52 }).of.sources).toEqual([]);
+    expect(caseFor().of.sources).toHaveLength(2);
+    expect(caseFor({ hourlyCost: 52 }).of.sources).toEqual([
+      { label: CITED.margins.label, url: CITED.margins.url },
+    ]);
+    expect(caseFor({ hourlyCost: 52, grossMargin: 30 }).of.sources).toEqual([]);
   });
 });
 
@@ -88,6 +101,24 @@ describe("the web page", () => {
     const page = businessCaseHtml(caseFor().of);
     expect(page).not.toMatch(/<(img|link|script|iframe)\b|url\(\s*["']?http|@import/);
   });
+});
+
+describe("on paper", () => {
+  /** As long as the field for it allows. */
+  const NAME = "Northwestern Wisconsin Wholesale Machinery, Plumbing, Heating & Electrical Co-op";
+  const desk = measureDesk(seedQuotes());
+
+  it.each(STARTS)("takes two pages with everything in it: $label", async ({ id }) => {
+    for (const from of [desk, null]) {
+      const { of } = caseFor({ monthlyPrice: 2499, cautious: true }, NAME, id, from);
+      const { pages } = await readPdf(createElement(BusinessCasePdf, { of }));
+      expect(pages).toHaveLength(2);
+      expect(pages[0]).toContain(of.priceWords);
+      for (const words of ["What it assumes", "Which number matters most", "What was not counted"]) {
+        expect(pages[1]).toContain(words);
+      }
+    }
+  }, 30_000);
 });
 
 describe("the spreadsheet", () => {

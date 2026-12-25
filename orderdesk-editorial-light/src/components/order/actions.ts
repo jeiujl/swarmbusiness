@@ -1,9 +1,20 @@
 import { announce } from "@/components/ui";
-import { clearBench, selectLine, stopLine, withoutRow } from "@/components/workbench/bench";
+import {
+  clearBench,
+  closeDialog,
+  keepInView,
+  repeatFrom,
+  rowOf,
+  selectLine,
+  stopLine,
+  withoutRow,
+} from "@/components/workbench/bench";
 import { isAdded } from "@/lib/added-lines";
-import { money } from "@/lib/format";
+import { money, plural } from "@/lib/format";
+import { noMatchOf } from "@/lib/no-match";
+import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { useDesk, type OpenOrder } from "@/lib/store";
-import type { Candidate, LineDecision, Span } from "@/lib/types";
+import type { Candidate, LineDecision, Quote, Span } from "@/lib/types";
 import { cannotAccept, questionsOn, type LineView } from "./line-view";
 
 /** What a person can do to a line. Buttons and shortcuts call the same functions. */
@@ -30,7 +41,7 @@ export const leaveOff = (view: LineView) =>
   decide(view, { removed: true, approved: undefined }, `Line ${view.n} left off the quote`);
 
 export const putBack = (view: LineView) =>
-  decide(view, { removed: undefined }, `Line ${view.n} is back on the quote`);
+  view.repeats ? undoRepeat(view) : decide(view, { removed: undefined }, `Line ${view.n} is back on the quote`);
 
 /** Takes a line that was added by hand off again, as if it had never been there. */
 export function dropLine({ docId, line, n }: LineView) {
@@ -45,6 +56,7 @@ export const canReset = (view: LineView): boolean => isTouched(view) || isAdded(
 
 /** Takes back what was done to a line, and then the line itself if someone added it. */
 export function resetLine(view: LineView) {
+  if (view.repeats) return undoRepeat(view);
   if (!isTouched(view) && isAdded(view.read)) return dropLine(view);
   useDesk.getState().resetLine(view.docId, view.line.id);
   announce(`Line ${view.n} is back to how it ${isAdded(view.read) ? "was added" : "was read"}`);
@@ -79,8 +91,43 @@ export const pickItem = (view: LineView, skuId: string) => {
 export function addItem(docId: string, skuId: string, qty: number, span?: Span) {
   const lineId = useDesk.getState().addLine(docId, { skuId, qty, span });
   stopLine();
-  // Its row is drawn by then.
-  if (lineId) requestAnimationFrame(() => selectLine(lineId, { focus: true }));
+  if (!lineId) return;
+  // Its row is drawn by then, and what it asks is about to open under it.
+  requestAnimationFrame(() => {
+    selectLine(lineId, { focus: true });
+    const row = rowOf(lineId);
+    if (row) keepInView(row);
+  });
+}
+
+/** Answers "same as last time": those items take the place of the words. */
+export function repeatOrder({ docId, line }: LineView, { quoteId }: PastOrder, items: Repeated[]) {
+  const ids = useDesk.getState().repeatOrder(docId, line.id, quoteId, items);
+  closeDialog();
+  announce(`${plural(ids.length, "line")} added as on ${quoteId}`);
+}
+
+/** Takes them off again, and the question is open once more. */
+export function undoRepeat({ docId, line, n, repeats }: LineView) {
+  const { dropLine: drop, resetLine: reset } = useDesk.getState();
+  repeats?.lineIds.forEach((id) => drop(docId, id));
+  reset(docId, line.id);
+  announce(`Line ${n} is open again`);
+  requestAnimationFrame(() => rowOf(line.id)?.focus({ preventScroll: true }));
+}
+
+/** The items a person can pick from with one click, or one key. */
+export function choicesOn(view: LineView): Candidate[] {
+  const asked = questionsOn(view).some(({ kind }) => kind === "match") || noMatchOf(view.line) === "near";
+  return asked ? candidatesOn(view) : [];
+}
+
+/** What the keys 1 to 4 do on this line: pick an item, or open what they had before. */
+export function picksOn(view: LineView, open: OpenOrder, quotes: Quote[]): (() => void)[] {
+  if (view.line.removed) return [];
+  return noMatchOf(view.line) === "earlier"
+    ? pastOrders(quotes, open).map(({ quoteId }) => () => repeatFrom(view.line.id, quoteId))
+    : choicesOn(view).map(({ skuId }) => () => pickItem(view, skuId));
 }
 
 /** The items this line might be, best first. */

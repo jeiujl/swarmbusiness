@@ -110,9 +110,10 @@ export function go(step: number) {
 
 export const show = (questionId: string) => set({ at: questionId });
 
-/** The first open question of one order, for "Answer them" beside an order that is not ready. */
+/** The first open question of one order, for "Answer" beside an order that is not ready. */
 export function showOpen(docId: string) {
-  const first = listNow().find((question) => question.docId === docId && question.answer === null);
+  const about = listNow().filter((question) => question.docId === docId);
+  const first = about.find((question) => question.answer === null) ?? about[0];
   if (first) set({ step: DECIDE, at: first.id });
 }
 
@@ -127,58 +128,79 @@ export const leaveOutAll = (docIds: string[]) => set({ leftOut: docIds });
 /* Answering                                                           */
 /* ------------------------------------------------------------------ */
 
-/** Does what the choice says. False when it takes more than one press. */
-function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string): boolean {
+/** Does what the choice says, and tells which lines that put on the order. Null when it takes more than one press. */
+function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string): Pick<RunAnswer, "added"> | null {
   const desk = useDesk.getState();
   const lineId = view?.line.id;
   switch (act.do) {
     case "aside":
       desk.setAside([docId], true);
-      return true;
+      return {};
     case "keep":
-      return true;
+      return {};
     case "type":
     case "source":
-      return false;
+    case "reply":
+    case "look-back":
+      return null;
   }
-  if (!lineId) return false;
+  if (!lineId) return null;
   switch (act.do) {
     case "decide":
       desk.decide(docId, lineId, act.change);
-      return true;
+      return {};
     case "ask":
       desk.askException(docId, lineId, { price: act.price, reason });
-      return true;
+      return {};
     case "answer":
       desk.answerException(docId, lineId, act.answer);
       if (act.hold !== undefined) desk.decide(docId, lineId, { price: act.hold });
-      return true;
+      return {};
+    case "repeat":
+      return { added: desk.repeatOrder(docId, lineId, act.quoteId, act.items) };
   }
 }
 
 /** Puts back what these answers changed, latest first. */
 function restore(answers: RunAnswer[]) {
   const desk = useDesk.getState();
-  for (const { kind, docId, lineId, before } of [...answers].reverse()) {
+  for (const { kind, docId, lineId, before, added = [] } of [...answers].reverse()) {
+    for (const id of added) desk.dropLine(docId, id);
     if (lineId) desk.resetLine(docId, lineId, before);
     else if (kind === "empty") desk.setAside([docId], false);
   }
 }
 
-/** Takes back an answer and whatever was answered about the same line because of it. */
+/** The lines an answer is about, those it put on the order included. */
+const linesOf = ({ docId, lineId, added = [] }: RunAnswer) => [lineId, ...added].map((id) => `${docId}:${id}`);
+
+/** These answers, and everything answered since that rests on them. */
+function restingOn(first: RunAnswer[]): RunAnswer[] {
+  const { answers } = session();
+  const from = answers.indexOf(first[0]);
+  const lines = new Set(first.flatMap(linesOf));
+  return answers.filter((given, i) => i >= from && linesOf(given).some((line) => lines.has(line)));
+}
+
+/** Takes back an answer and whatever was answered because of it. */
 function takeBack(question: RunQuestion) {
   const { answers } = session();
-  const at = answers.findIndex(({ questionId }) => questionId === question.id);
-  if (at < 0) return;
-  const { docId, lineId } = answers[at];
-  const gone = answers.filter((a, i) => i >= at && a.docId === docId && a.lineId === lineId);
+  const given = answers.find(({ questionId }) => questionId === question.id);
+  if (!given) return;
+  const gone = restingOn([given]);
   restore(gone);
   set({ answers: answers.filter((answer) => !gone.includes(answer)) });
 }
 
 const nextBatch = () => (session().answers.at(-1)?.batch ?? 0) + 1;
 
-const entry = (question: RunQuestion, choice: Choice, before: LineDecision | undefined, batch: number): RunAnswer => ({
+const entry = (
+  question: RunQuestion,
+  choice: Choice,
+  before: LineDecision | undefined,
+  batch: number,
+  did: Pick<RunAnswer, "added"> = {},
+): RunAnswer => ({
   questionId: question.id,
   kind: question.kind,
   docId: question.docId,
@@ -187,6 +209,7 @@ const entry = (question: RunQuestion, choice: Choice, before: LineDecision | und
   said: choice.said,
   before,
   batch,
+  ...did,
 });
 
 const decisionOn = (question: RunQuestion): LineDecision | undefined =>
@@ -196,8 +219,9 @@ const decisionOn = (question: RunQuestion): LineDecision | undefined =>
 export function answer(question: RunQuestion, choice: Choice, reason = ""): boolean {
   if (question.answer) takeBack(question);
   const before = decisionOn(question);
-  if (!carryOut(question, choice, reason)) return false;
-  set({ answers: [...session().answers, entry(question, choice, before, nextBatch())] });
+  const did = carryOut(question, choice, reason);
+  if (!did) return false;
+  set({ answers: [...session().answers, entry(question, choice, before, nextBatch(), did)] });
   set({ at: nextOpen(listNow(), question.id)?.id ?? null });
   return true;
 }
@@ -225,9 +249,8 @@ export function acceptAll(picks: { question: RunQuestion; choice: Choice }[]): (
   const batch = nextBatch();
   for (const { question, choice } of picks) {
     const before = decisionOn(question);
-    if (carryOut(question, choice, "")) {
-      set({ answers: [...session().answers, entry(question, choice, before, batch)] });
-    }
+    const did = carryOut(question, choice, "");
+    if (did) set({ answers: [...session().answers, entry(question, choice, before, batch, did)] });
   }
   set({ at: null });
   return () => undoBatch(batch);
@@ -235,17 +258,12 @@ export function acceptAll(picks: { question: RunQuestion; choice: Choice }[]): (
 
 function undoBatch(batch: number) {
   const { answers } = session();
-  const first = answers.find((given) => given.batch === batch);
-  if (!first) return;
-  // Later answers about the same lines rest on these.
-  const lines = new Set(answers.filter((given) => given.batch === batch).map(lineOf));
-  const from = answers.indexOf(first);
-  const gone = answers.filter((given, i) => i >= from && lines.has(lineOf(given)));
+  const together = answers.filter((given) => given.batch === batch);
+  if (together.length === 0) return;
+  const gone = restingOn(together);
   restore(gone);
-  set({ answers: answers.filter((given) => !gone.includes(given)), at: first.questionId });
+  set({ answers: answers.filter((given) => !gone.includes(given)), at: together[0].questionId });
 }
-
-const lineOf = ({ docId, lineId }: RunAnswer) => `${docId}:${lineId}`;
 
 /** The last thing answered, in words. Null when there is nothing to take back. */
 export function lastSaid({ answers }: Pick<Session, "answers">): string | null {

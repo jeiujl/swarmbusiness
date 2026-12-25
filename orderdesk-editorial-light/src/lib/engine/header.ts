@@ -84,21 +84,43 @@ function readJob({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; cl
   return null;
 }
 
-const WANTED = /(?:need(?:s|ed|ing)?|want(?:ed)?|requir(?:e|ed|es)|ha(?:ve|s) to (?:have|be)|must (?:have|be)|gotta have|deliver(?:y|ed)?|ship(?:ped|ping)?|arrive|in hand|on ?site|here|there|get (?:it|them|these)|pick(?:ing)? (?:it |them |this )?up|due|ready|start(?:ing)?|eta|para|antes)\b/;
+const WANTED = /(?:need(?:s|ed|ing)?|want(?:ed)?|requir(?:e|ed|es)|ha(?:ve|s) to (?:have|be)|must (?:have|be)|gotta have|deliver(?:y|ed)?|ship(?:ped|ping)?|arrive|in hand|on ?site|(?:be|it|them|these|this|stuff|everything|all) (?:over |out |down )?(?:here|there)|(?:get|have|like|want|use|send|bring|drop) (?:it|them|these|this|everything)|grab|(?:swing|stop|com)(?:e|p?ing)? (?:by|in|get)|go(?:es|ing)? (?:out|live)|install(?:s|ing|ation)?|deadline|req'?d|pick(?:ing)? (?:it |them |this )?up|due|ready|start(?:s|ing)?|eta|para|antes|paso|pasar|recoj[oa]|recoger|necesito|necesitamos|ocupo|ocupamos|quiero)\b/;
 const BEFORE_IT = /\b(?:by|before|no later than|not later than|until|for|on|due|para|antes del?)(?: (?:the|el|la|this))?[ :]{0,3}$/;
 /** Another date on the page: when an answer is due, when something happened. */
-const OTHER_DATE = /\b(?:quotes?|bids?|proposals?|pricing|prices|respon(?:d|se|ses)|repl(?:y|ies)|answer|submit(?:ted)?|submittals?|turn(?:ing)? (?:this|it|them|that) in|hand(?:ing)? (?:this|it) in|leav(?:e|ing)|out of (?:the )?office|vacation|let me know|hear (?:back|from)|get back to|call me|met|inspect(?:ion|or)s?|close[sd]?|opening|valid|expires?|dated?|invoice[ds]?|ordered|received|shipped|sent|last|since|was|were|yesterday|picked up|called|talked|spoke|meeting|issued|revised|rev|good thru|good through)\b[^.;]{0,40}$/;
+const OTHER_DATE = /\b(?:quotes?|bids?|proposals?|pricing|prices|respon(?:d|se|ses)|repl(?:y|ies)|answer|submit(?:ted)?|submittals?|turn(?:ing)? (?:this|it|them|that) in|hand(?:ing)? (?:this|it) in|leav(?:e|ing)|out of (?:the )?office|vacation|let me know|hear (?:back|from)|get back to|call (?:me|you)|see you|p\.?o\.? (?:will|to|is|should)|met|inspect(?:ion|or)s?|close[sd]?|opening|valid|expires?|dated?|invoice[ds]?|ordered|received|shipped|sent|last|since|was|were|yesterday|picked up|called|talked|spoke|meeting|issued|revised|rev|good thru|good through)\b[^.;]{0,40}$/;
+
+/** Figures that are a size far more often than a day: 3/8 pipe, 12/2 cable. */
+const SIZE = /^(?:\d?[13579]\/(?:2|4|8|16)|(?:6|8|10|12)\/[2-4])$/;
+/** Only a deadline with nothing behind it makes a day of one: "need it by 3/4.", and not "7/8 by 3/4 reducer". */
+const DEADLINE = /\b(?:by|before|no later than|not later than|until|due|needed|required|para|antes del?)(?: (?:the|el))?[ :]{0,3}$/;
+const ENDS_THERE = /^ ?(?:$|[.,;!?)]|(?:please|pls|if|at|or|latest|thanks|thx|first)\b)/;
+
+/** "Need pricing today": the day is for our answer and not for the goods. */
+const FOR_AN_ANSWER =
+  /\b(?:need|want|get|send|have|give|like)(?: (?:me|us|you))?(?: (?:a|an|the|your|some|my|this))?(?: (?:firm|ballpark|updated|new|best))? (?:quotes?|quotation|pricing|prices?|numbers?|bids?|proposals?|answers?|lead times?|etas?|submittals?|p\.?o\.?)\b[^.;,]{0,30}$/;
+/** With nothing but these around it, a day is the answer to when: "Tomorrow is fine", "Thurs at the latest". */
+const SAYS_WHEN = new Set(
+  "is would will be fine ok okay good great perfect works work for me us if possible you can please pls thanks thx at the latest or sooner earlier before better preferred no rush hurry any time anytime sometime am pm morning afternoon noon first thing early late maybe say around about delivery pickup pick up call on of any chance do does doable could asap soon awesome ideal best nice u".split(" "),
+);
 
 function scoreOf(text: string, row: TextRow, date: DateWords): number {
   const before = text.slice(Math.max(row.start, date.start - 70), date.start);
   const after = text.slice(date.end, Math.min(row.end, date.end + 40));
-  const wanted = WANTED.test(before) || WANTED.test(after);
+  // Only the sentence the day stands in says what it is for.
+  const lead = before.split(/[.;!?] /).at(-1)!;
+  const rest = after.split(/[.;!?](?= |$)/, 1)[0];
+  const wanted = WANTED.test(lead) || WANTED.test(rest);
+  if (FOR_AN_ANSWER.test(before)) return 0;
   if (OTHER_DATE.test(before) && !/\b(?:need|deliver|requir|on ?site)[a-z]{0,3}\b[^.;]{0,30}$/.test(before)) return 0;
-  if (/^(?:'s)? (?:order|invoice|quote|delivery was|shipment|call|meeting)\b/.test(after)) return 0;
+  if (/^(?:'s)? (?:order|invoice|quote|delivery was|shipment|call|meeting)\b/.test(after) || /\bfrom $/.test(before)) return 0;
   if (/^[^.;]{0,20}(?:needed|required|delivery|due|ship)[^.;]{0,14}[:\t]\s{0,20}$/.test(before)) return 4;
+  if (SIZE.test(text.slice(date.start, date.end))) return DEADLINE.test(before) && ENDS_THERE.test(after) ? 3 : 0;
   if (BEFORE_IT.test(before)) return wanted ? 3 : 2;
-  if (date.exact) return wanted ? 2 : 0;
-  return wanted ? 2 : 1;
+  if (wanted) return 2;
+  if (date.exact) return 0;
+  // "12 qo120 and a roll of 12/2 thursday" ends in when. "Boss is back Monday" does not order anything.
+  const onlyWhen = `${lead} ${rest}`.split(/[^a-z]+/).every((word) => word === "" || SAYS_WHEN.has(word));
+  return onlyWhen || (/\d/.test(lead) && !/[a-z]/.test(rest)) ? 1 : 0;
 }
 
 function readNeedBy({ raw, text, today }: Page, rows: TextRow[]): { value: Extracted<string>; claims: Span[] } | null {
@@ -120,7 +142,7 @@ function readNeedBy({ raw, text, today }: Page, rows: TextRow[]): { value: Extra
   return { value: { value: isoOf(best.date.day), span: { start: best.date.start, end: best.date.end } }, claims };
 }
 
-const RUSH = /\b(?:asap|a\.s\.a\.p|rush(?: order| job)?|urgent(?:ly|e)?|emergency(?= (?:order|call|service|job|repair)|[.!,]|$)|right away|immediately|(?:units?|lines?|systems?|machines?|plant|production|we|store|cooler|freezer|building|furnace|boiler|rtus?|compressor|conveyor|elevator|pump|oven|chiller)(?: (?:# ?)?[a-z]?-?\d{1,3}[a-z]?)?(?:'re|'s| is| are)? (?:all |completely |hard )?(?:down|dead)(?! (?:the|to|by|there|below|on|from|at))|down unit|(?:truck|driver|guy|guys|crew|someone) (?:is |are )?(?:waiting|standing (?:by|around))|(?:losing|lose) product|without (?:heat|power|cooling|air|a\/?c|hot water)|right now|in a (?:bind|jam|pinch)|no (?:heat|cooling|a\/?c|hot water)(?= (?:call|situation|at|in|and|since|right)|[.!,]|$)|needed (?:it |them )?yesterday|dead in the water|soon as (?:possible|you can|humanly)|quick as you can|(?:super |really |this is |red )hot(?= (?:one|job|order|item)|[.!,]|$)|hot (?:job|order|item|shot)|expedited?|overnight(?: it| them)?|next day air|critical(?= (?:order|down|need)|[.!,]|$)|lo antes posible|lo mas pronto posible|para ayer|drop everything)/g;
+const RUSH = /\b(?:asap|a\.s\.a\.p|rush(?: order| job)?|urgent(?:ly|e)?|emergency(?= (?:order|call|service|job|repair)|[.!,]|$)|right away|immediately|(?:units?|lines?|systems?|machines?|plant|production|we|store|cooler|freezer|building|furnace|boiler|rtus?|compressor|conveyor|elevator|pump|oven|chiller)(?: (?:# ?)?[a-z]?-?\d{1,3}[a-z]?)?(?:'re|'s| is| are)? (?:all |completely |hard )?(?:down|dead)(?! (?:the|to|by|there|below|on|from|at))|down unit|(?:truck|driver|guy|guys|crew|someone) (?:is |are )?(?:waiting|standing (?:by|around))|(?:losing|lose) product|without (?:heat|power|cooling|air|a\/?c|hot water)|(?<=(?<!(?:n'?t|not|no|never) )\b(?:need|want|gotta have|have to have|must have)(?:s|ed)?\b[^.;!?]{0,40})right now|in a (?:bind|jam|pinch)|no (?:heat|cooling|a\/?c|hot water)(?= (?:call|situation|at|in|and|since|right)|[.!,]|$)|needed (?:it |them )?yesterday|dead in the water|soon as (?:possible|you can|humanly)|quick as you can|(?:super |really |this is |red )hot(?= (?:one|job|order|item)|[.!,]|$)|hot (?:job|order|item|shot)|expedited?|overnight(?: it| them)?|next day air|critical(?= (?:order|down|need)|[.!,]|$)|lo antes posible|lo mas pronto posible|para ayer|drop everything)/g;
 const NOT_RUSH = /\b(?:no|not|isn't|not a|nothing|without a|don't)(?: (?:real|big|super|that|an?|need to))?\s?$/;
 
 function readRush({ raw, text }: Page, rows: TextRow[]): Extracted<string> | null {

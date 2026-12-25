@@ -33,7 +33,7 @@ function quote({
 }
 
 const heldLine = (recovered: number, recoveredFrom: QuoteLine["recoveredFrom"]) =>
-  line(1, { qty: 10, unitPrice: 10, cost: 7, recovered, recoveredFrom });
+  line(1, { qty: 10, unitPrice: 10, cost: 7, floorPct: 0.25, recovered, recoveredFrom });
 
 describe("median", () => {
   it("takes the middle one, or halfway between the middle two", () => {
@@ -70,7 +70,8 @@ describe("measureDesk", () => {
       value: 20,
       requested: { lines: 2, value: 15 },
       lastPaid: { lines: 1, value: 5 },
-      onWon: { lines: 1, value: 12, sales: 100 },
+      // The floor is 7.00 / 0.75, up to the next cent: 9.34. It would have gone out at 8.80.
+      onWon: { lines: 1, value: 12, sales: 100, toFloor: expect.closeTo(5.4) },
     });
     expect(desk.wonSales).toBe(100);
     expect(desk.held.requested.value + desk.held.lastPaid.value).toBe(desk.held.value);
@@ -80,7 +81,7 @@ describe("measureDesk", () => {
     expect(measureDesk([quote({ then: ["won", "revised"] })])).toMatchObject({
       won: 0,
       wonSales: 0,
-      held: { onWon: { lines: 0, value: 0, sales: 0 } },
+      held: { onWon: { lines: 0, value: 0, sales: 0, toFloor: 0 } },
     });
   });
 
@@ -95,6 +96,17 @@ describe("measureDesk", () => {
     // The floor is 7.50 / 0.75 = 10.00, so ten of them at 8.00 gave up 20.00.
     const desk = measureDesk([quote({ lines: [under, line(2)] })])!;
     expect(desk.exceptions).toEqual({ lines: 1, value: 20 });
+  });
+
+  it("takes the floor as the price it is, a cent up, like the approvals and the reports", () => {
+    const under = line(1, {
+      qty: 100,
+      unitPrice: 9,
+      cost: 7,
+      floorPct: 0.25,
+      exception: { reason: "Matched a competitor", approvedBy: "Dale Brandt" },
+    });
+    expect(measureDesk([quote({ lines: [under] })])!.exceptions.value).toBeCloseTo(34);
   });
 
   it("counts stand-ins for short items, not cross-references", () => {
@@ -161,11 +173,26 @@ describe("defaults measured on the desk", () => {
     const desk = measureDesk(Array.from({ length: 5 }, () => partly("won")))!;
     const { inputs } = defaultsFor("regional", desk);
     expect(inputs.linesUnderFloor).toBe(10);
-    expect(inputs.pointsLost).toBe(8);
     // Share of sales times points is the margin held, whatever the mix of lines.
     expect((inputs.linesUnderFloor / 100) * (inputs.pointsLost / 100) * desk.wonSales).toBeCloseTo(
-      desk.held.onWon.value,
+      desk.held.onWon.toFloor,
     );
+  });
+
+  it("counts points up to the floor only, and says how much more an out-of-date price gained", () => {
+    const desk = measureDesk(Array.from({ length: 5 }, () => partly("won")))!;
+    const { inputs, sources } = defaultsFor("regional", desk);
+    // Ten at 9.20 are 1.40 short of the floor at 9.34, and went out at 10.00.
+    expect(inputs.pointsLost).toBe(1.4);
+    expect(sources.pointsLost.note).toContain("8 points in all");
+  });
+
+  it("does not speak of out-of-date prices when every price only went up to the floor", () => {
+    const named = line(1, { qty: 10, unitPrice: 9.34, cost: 7, floorPct: 0.25, recovered: 5.4, recoveredFrom: "requested" });
+    const desk = measureDesk(Array.from({ length: 5 }, () => quote({ lines: [named], then: ["won"] })))!;
+    const { inputs, sources } = defaultsFor("regional", desk);
+    expect(inputs.pointsLost).toBe(5.8);
+    expect(sources.pointsLost.note).toBe("Counted up to the floor only.");
   });
 
   it("counts held prices only where the customer took them", () => {

@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Menu, Spinner, toast, type ButtonSize, type ButtonVariant } from "@/components/ui";
-import { releaseToErp, useApiStatus } from "@/lib/api-client";
+import { ApiError, releaseToErp, useApiStatus } from "@/lib/api-client";
 import { downloadErpFile } from "@/lib/export/downloads";
 import { ERP_LAYOUTS } from "@/lib/export/erp";
 import { useErpLayouts } from "@/lib/export/layouts";
@@ -11,20 +11,38 @@ import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 
-/** Hands quotes straight to the ERP, for a desk with a server behind it. */
+/**
+ * Hands quotes straight to the ERP, for a desk with a server behind it. They go
+ * one at a time, so each one that arrived is on record whatever the next does.
+ */
 async function sendToErp(quotes: Quote[]) {
-  try {
-    await releaseToErp(quotes);
-    const { logQuote } = useDesk.getState();
-    for (const { id } of quotes) logQuote(id, "released", "Sent to the ERP");
-    toast({ title: `${plural(quotes.length, "order")} sent to the ERP` });
-  } catch (error) {
-    toast({
-      title: "The ERP did not take the order",
-      body: error instanceof Error ? error.message : "Try again, or save a file and import it.",
-      tone: "check",
-    });
+  const { logQuote } = useDesk.getState();
+  const left = new Map(quotes.map((quote) => [quote, ""]));
+  for (const quote of quotes) {
+    try {
+      await releaseToErp([quote]);
+      logQuote(quote.id, "released", "Sent to the ERP");
+      left.delete(quote);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : "The ERP did not answer.";
+      left.set(quote, why.startsWith(quote.id) ? why : `${quote.id}: ${why}`);
+      // The key no longer opens the server, for this quote or any other.
+      if (error instanceof ApiError && error.status === 401) break;
+    }
   }
+  const sent = quotes.length - left.size;
+  if (left.size === 0) {
+    toast({ title: `${plural(sent, "order")} sent to the ERP` });
+    return;
+  }
+  const reasons = [...left.values()].filter(Boolean);
+  const more = left.size - Math.min(reasons.length, 2);
+  toast({
+    title: sent > 0 ? `${sent} of ${quotes.length} orders sent to the ERP` : "Nothing was sent to the ERP",
+    body: [...reasons.slice(0, 2), more > 0 && `${plural(more, "more order")} did not go either.`].filter(Boolean).join(" "),
+    tone: "check",
+    action: { label: "Try again", run: () => void sendToErp([...left.keys()]) },
+  });
 }
 
 /** Saves an import file in one of the layouts. The one used last is marked. */

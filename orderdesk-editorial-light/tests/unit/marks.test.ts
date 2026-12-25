@@ -154,10 +154,47 @@ describe("laying out a document", () => {
     expect(last.rows).toHaveLength(3);
   });
 
+  it("gives the reason once for a stretch that was left out for one reason", () => {
+    const pitch = "Hello there,\nwe sell leads.\n\nA         B\n1         2\n3         4\n\nBuy now.";
+    const reason = "A sales message to us, not a request";
+    const at = pitch.indexOf("we sell");
+    const blocks = layOut(pitch, read([], [
+      { start: 0, end: 12, reason: "Greeting" },
+      { start: at, end: pitch.length, reason },
+    ]));
+    expect(blocks.length).toBeGreaterThan(3);
+    expect(blocks.filter((block) => block.ignored === reason).length).toBeGreaterThan(1);
+    expect(blocks.map((block) => block.note).filter(Boolean)).toEqual(["Greeting", reason]);
+  });
+
+  it("gives it again when something else stands between", () => {
+    const thread = "> old\nneed 2 hom120\n> older";
+    const blocks = layOut(thread, read([], [
+      { start: 0, end: 5, reason: "Quoted message" },
+      { start: thread.indexOf("> older"), end: thread.length, reason: "Quoted message" },
+    ]));
+    expect(blocks.map((block) => block.note)).toEqual(["Quoted message", null, "Quoted message"]);
+  });
+
+  it("gives words added by hand their own line, also inside a longer one", () => {
+    const long = "4 hom120 and the usual wire nuts";
+    const words = "the usual wire nuts";
+    const result = read([
+      source(long, long, "4", "hom120"),
+      { ...source(long, words, "the", "usual wire nuts") },
+    ]);
+    const runs = layOut(long, result).flatMap((b) => b.rows.flatMap((r) => r.cells.flatMap((c) => c.runs)));
+    expect(runs.map((run) => [run.lineId, run.pieces.map((p) => p.text).join("")])).toEqual([
+      ["L1", "4 hom120 and "],
+      ["L2", words],
+    ]);
+  });
+
+  // It takes some 60 ms on a quiet machine. The limit is for a mistake that makes it take minutes.
   it("lays out sixty thousand characters quickly", () => {
     const long = `${text}\n`.repeat(Math.ceil(60_000 / text.length));
     const started = performance.now();
     layOut(long, null);
-    expect(performance.now() - started).toBeLessThan(400);
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });

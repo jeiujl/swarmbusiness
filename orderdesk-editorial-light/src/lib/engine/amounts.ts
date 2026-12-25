@@ -1,5 +1,5 @@
 import type { Reader, Token } from "@/lib/engine/tokens";
-import { SPACED, TOUCHING } from "@/lib/engine/text";
+import { NEW_ROW, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { TIMES, type Unit } from "@/lib/engine/units";
 import { isNotForSale, isNumbered, singular } from "@/lib/engine/words";
 
@@ -45,6 +45,10 @@ const LINKS = new Set(["of", "the", "more", "other", "full", "whole", "business"
 const PAIRED = new Set(["plier", "stripper", "cutter", "snip", "glove", "glasses", "shear", "scissors", "klein", "linemen", "lineman", "dike", "crimper", "guantes", "lentes"]);
 const WHOSE = new Set(["my", "your", "our", "their", "his", "her", "mi", "su", "tu"]);
 const WHEN = new Set(["at", "by", "before", "after", "until", "till", "since"]);
+/** In front of these, a "one" at the end counts: "from a 90 percent furnace, need one". */
+const WANTING = new Set(["need", "needs", "want", "wants", "get", "send", "take", "give", "me", "us", "order", "grab", "just", "only", "qty", "quantity", "x"]);
+/** What comes out of the wall or stands on a capacitor. At the end of the words such a figure is hardly a count. */
+const SUPPLIES = new Set([110, 115, 120, 208, 220, 230, 240, 277, 347, 370, 440, 460, 480, 575, 600]);
 /** A run of dots or dashes that leads the eye across to the count. */
 export const isLeader = (sign: string) => /^([._=~-])\1+$/.test(sign);
 
@@ -57,12 +61,15 @@ const isBare = (token: Token) => token.kind === "number" && !Number.isNaN(token.
 const isCount = (token: Token) => isBare(token) && Number.isInteger(token.n) && token.n > 0 && token.n < 200_000;
 /** Lengths and weights are counts only when nothing better is in sight. */
 const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
+const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
 
 const reading = (prior: number, qty: number | null, unit: Unit | null, used: [number, number][], more: Partial<Reading> = {}): Reading => ({
   qty, unit, prior, used, aside: [], each: false, how: null, vague: null, inEach: null, ...more,
 });
 
 export const NO_QUANTITY: Reading = reading(30, null, null, []);
+/** At this and below a number counts nothing anybody sells. */
+const NEVER = 8;
 /** A bare number in the middle of the words. */
 const INSIDE = 22;
 /** From here on a count is plain enough to leave no other. */
@@ -89,7 +96,10 @@ class Counter {
   private readonly first: number;
   private readonly last: number;
 
-  constructor(private readonly tokens: Token[]) {
+  constructor(
+    private readonly tokens: Token[],
+    private readonly atoms: Atom[],
+  ) {
     this.first = Math.max(0, tokens.findIndex((token) => !isMark(token) && token.kind !== "unit" && !isAside(token)));
     this.last = tokens.findLastIndex((token) => !isMark(token) && token.kind !== "unit");
   }
@@ -117,7 +127,20 @@ class Counter {
     while (LINKS.has(this.value(after))) after++;
     const before = this.value(k - 1);
     if ((isNotForSale(this.value(after)) && !isGoods(this.tokens[after])) || WHOSE.has(before)) return true;
-    return !unit && (isNumbered(before) || (WHEN.has(before) && this.trails(k, next)));
+    // "the 1900 block of Auburn"
+    if (this.value(after) === "block" && this.value(after + 1) === "of") return true;
+    // "I'll be by around 10"
+    const time = /^(?:around|about|like)$/.test(before) ? this.value(k - 2) : before;
+    return !unit && (isNumbered(before) || (WHEN.has(time) && this.trails(k, next)));
+  }
+
+  /** "370 or 440", "115/230": supplies, said two at a time. */
+  private isEitherSupply(k: number, next: number): boolean {
+    const beside = (mark: number, other: number) => {
+      const token = this.tokens[other];
+      return token !== undefined && isBare(token) && isSupply(token) && /^(?:or|to|o|a|-|\/)$/.test(this.value(mark));
+    };
+    return isSupply(this.tokens[k]) && (beside(k - 1, k - 2) || beside(next, next + 1));
   }
 
   /** How likely a number at this place, in this dress, is the count. */
@@ -126,7 +149,7 @@ class Counter {
     const before = this.value(k - 1);
     const label = before === ":" || before === "=" || before === "." || before === "#" ? this.value(k - 2) : before;
     if (QUANTITY_WORDS.has(label) || QUANTITY_WORDS.has(this.value(next))) return 100;
-    if (this.countsNothing(k, next, unit)) return 8;
+    if (this.countsNothing(k, next, unit) || this.isEitherSupply(k, next)) return NEVER;
     const leads = this.leads(k);
     const trails = this.trails(k, next);
     if (trails && isLeader(before)) return 96;
@@ -144,15 +167,22 @@ class Counter {
     // A thousand of anything without a unit is rare, and so is a part number that is asked for by its own count.
     const doubt = (tokens[k].n >= 10_000 ? 45 : tokens[k].n >= 1000 ? 20 : 0) + (tokens[k].n >= 100 && tokens[k].means.some((m) => m.startsWith("p:")) ? 12 : 0);
     if (leads) return (this.value(next) === "-" ? 88 : 82) + spoken - doubt;
-    if (!trails) return INSIDE;
-    if (tokens[k].spoken && tokens[k].n === 1) return 5;
+    if (!trails) {
+      const [behind, after] = [tokens[k - 1], tokens[next]];
+      // "The big fan takes two B68s."
+      if (after?.kind === "part" && tokens[k].n < 100 && behind?.kind !== "word") return COUNTED + 2;
+      // "BAL-EM3558T    2", and the description on the row below.
+      return behind?.kind === "part" && after && this.atoms[after.at].gap >= NEW_ROW ? COUNTED : INSIDE;
+    }
+    if (tokens[k].spoken && tokens[k].n === 1) return WANTING.has(before) ? 90 : NEVER;
     // The grouper took out the comma in "portable generator, 1".
     const parted = k > 0 && tokens[k - 1].next !== tokens[k].at;
-    return (parted || before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1]?.kind === "part" ? 78 : 60) - doubt;
+    const plain = parted || before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1]?.kind === "part" ? 78 : 60;
+    return plain - doubt - (isSupply(tokens[k]) ? 25 : 0);
   }
 
   /** The atoms of a stretch of tokens, with the brackets and the x around them. */
-  private atoms(k: number, next: number): [number, number] {
+  private around(k: number, next: number): [number, number] {
     const { tokens } = this;
     const wrapped = this.wrapped(k, next);
     let from = wrapped ? k - 1 : k;
@@ -172,18 +202,33 @@ class Counter {
     return EACH.has(this.value(next - 1)) || this.tokens[next - 1]?.unit === "EA" ? next : null;
   }
 
+  /** "BX 2 wire nuts", "LEN 6 strut": the unit stands first in lists that a machine printed. */
+  private unitAhead(k: number): Unit | null {
+    const ahead = this.tokens[k - 1];
+    if (ahead?.kind !== "unit" || isMeasure(ahead.unit) || this.tokens[k].unit || !this.leads(k)) return null;
+    return /^(?:a|an|the|una?)$/.test(this.value(k - 2)) ? null : ahead.unit;
+  }
+
+  /** "2 - boxes 74B wire nuts": the unit behind the dash. */
+  private unitBehindDash(k: number): number | null {
+    const unit = this.tokens[k + 2];
+    return this.value(k + 1) === "-" && this.leads(k) && unit?.kind !== "number" && unit?.unit && !isMeasure(unit.unit) ? k + 2 : null;
+  }
+
   numbers(): Reading[] {
     const found: Reading[] = [];
     this.tokens.forEach((token, k) => {
       const part = token.kind === "number" && token.unit !== null && !isMeasure(token.unit) && token.n > 0 && token.n < 1000;
       if (!isCount(token) && !part) return;
-      const { qty, unit, next } = multiplied(this.tokens, k, token.n, token.unit);
+      const ahead = this.unitAhead(k);
+      const dashed = this.unitBehindDash(k);
+      const { qty, unit, next } = multiplied(this.tokens, dashed ?? k, token.n, token.unit ?? ahead ?? (dashed ? this.tokens[dashed].unit : null));
       const range = this.rangeAfter(k, next);
       const end = range ? range.next : next;
       const each = this.eachAfter(end);
       const to = each ?? end;
       const prior = this.prior(k, to, unit);
-      const read = reading(prior, range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? null, [this.atoms(k, to)], {
+      const read = reading(prior, range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? null, [this.around(ahead ? k - 1 : k, to)], {
         each: each !== null,
         vague: range ? `${token.value} to ${range.n}` : null,
       });
@@ -201,6 +246,8 @@ class Counter {
   private rangeAfter(k: number, next: number): { n: number; unit: Unit | null; next: number } | null {
     const other = this.tokens[next + 1];
     if (!/^(?:to|or|o)$/.test(this.value(next)) || !other || !isCount(other) || other.n < this.tokens[k].n) return null;
+    // "370 or 440" are volts.
+    if (isSupply(this.tokens[k]) && isSupply(other)) return null;
     const { qty, unit, next: after } = multiplied(this.tokens, next + 1, other.n, other.unit);
     return { n: qty, unit, next: after };
   }
@@ -218,7 +265,7 @@ class Counter {
         const counted = after?.unit && after.kind !== "number" ? multiplied(this.tokens, next, 2, after.unit) : { qty: 2, unit: null, next };
         const couple = token.value === "couple";
         const words = couple ? "a couple" : token.value === "some" ? "some" : token.value === "few" ? "a few" : "several";
-        found.push(reading(leads ? 90 : 60, couple ? counted.qty : null, counted.unit, [this.atoms(article, Math.max(next, counted.next))], { vague: words }));
+        found.push(reading(leads ? 90 : 60, couple ? counted.qty : null, counted.unit, [this.around(article, Math.max(next, counted.next))], { vague: words }));
         return;
       }
       if (token.unit && token.kind !== "part") {
@@ -226,12 +273,12 @@ class Counter {
         const times = TIMES[token.unit];
         const { qty, unit, next } = multiplied(this.tokens, k, 1, token.unit);
         const of = this.value(next) === "of";
-        if (times) found.push(reading(leads ? 90 : 65, qty, unit, [this.atoms(article, next)]));
-        else if (leads && !isMeasure(token.unit) && (article < k || of) && token.unit !== "EA") found.push(reading(76, 1, token.unit, [this.atoms(article, next)]));
+        if (times) found.push(reading(leads ? 90 : 65, qty, unit, [this.around(article, next)]));
+        else if (leads && !isMeasure(token.unit) && (article < k || of) && token.unit !== "EA") found.push(reading(76, 1, token.unit, [this.around(article, next)]));
         return;
       }
       const single = /^(?:a|an|another|una?)$/.test(token.value) && leads && this.tokens[k + 1] && !isMark(this.tokens[k + 1]);
-      if (single) found.push(reading(45, 1, null, [this.atoms(k, k + 1)]));
+      if (single) found.push(reading(45, 1, null, [this.around(k, k + 1)]));
     });
     return found;
   }
@@ -271,6 +318,8 @@ class Counter {
     const [count, mark, size] = atoms.slice(token.at, token.at + 3);
     if (count.kind !== "number" || !/^\d{1,4}$/.test(count.text) || size.gap > SPACED) return [];
     const dashed = mark.text === "-" && mark.gap === TOUCHING;
+    // 6205-2RS1 is a bearing, and nobody writes 1,200 breakers that way.
+    if (dashed && count.text.length > 3) return [];
     if (!dashed && !/^[x*]$/.test(mark.text)) return [];
     // 1-1/4 is a size people really use. 10-3/4 is ten of 3/4. And 20 x 25 x 2 is a filter.
     const isSize = (dashed && size.text.includes("/") && Number(count.text) < 5) || token.means.some((m) => m.startsWith("@dims=") && m.split("x").length > 2);
@@ -288,11 +337,11 @@ class Counter {
 
 /** Every way to read how many a stretch of tokens asks for, likeliest form first. The last one is "not said". */
 export function readingsOf(reader: Reader, tokens: Token[]): Reading[] {
-  const counter = new Counter(tokens);
+  const counter = new Counter(tokens, reader.atoms);
   const found = [...counter.groups(), ...counter.numbers(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
   found.sort((a, b) => b.prior - a.prior);
   // "1 ucp 210 pillow block": the count is there, so the other figure belongs to the item.
-  const likely = found.filter(({ prior }) => prior > INSIDE || (found[0]?.prior ?? 0) < COUNTED);
+  const likely = found.filter(({ prior }) => prior > INSIDE || (prior > NEVER && found[0].prior < COUNTED));
   return [...likely, NO_QUANTITY];
 }
 

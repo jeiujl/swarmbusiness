@@ -34,7 +34,7 @@ export function QuantityBreaks({ category, rule }: { category: Category; rule: M
               {category.label}
             </th>
             {TIERS.map((tier) => (
-              <th key={tier} role="columnheader" scope="col" className="truncate pl-2 text-left font-medium @max-[36rem]:pl-1">
+              <th key={tier} role="columnheader" scope="col" className="truncate pl-2 text-left font-medium @max-[36rem]:pr-1.5 @max-[36rem]:pl-0 @max-[36rem]:text-right">
                 {TIER_LABEL[tier]}
               </th>
             ))}
@@ -57,7 +57,9 @@ export function QuantityBreaks({ category, rule }: { category: Category; rule: M
                 return (
                   <td key={tier} role="cell" className={PAIR}>
                     <span className="pr-2 text-right @max-[36rem]:pr-1.5">{floorLabel(Math.max(target, floor))}</span>
-                    <span className="text-small text-ink-3 @max-[40rem]:text-micro">{target < floor ? "floor" : ""}</span>
+                    <span className="text-small text-ink-3 @max-[40rem]:text-micro @max-[36rem]:block @max-[36rem]:pr-1.5">
+                      {target < floor ? "floor" : ""}
+                    </span>
                   </td>
                 );
               })}

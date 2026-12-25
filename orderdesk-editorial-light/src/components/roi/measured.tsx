@@ -189,7 +189,7 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
       </div>
       <ChartFrame
         title={chart}
-        note={note}
+        note={by === "week" && metric === "held" ? `${note} This week, in grey, is not over.` : note}
         table={{
           head: [by === "week" ? "Week of" : "Rep", "Quotes", ...METRIC_IDS.map((id) => METRICS[id].label)],
           rows: groups.map(({ label: name, measure }) => [

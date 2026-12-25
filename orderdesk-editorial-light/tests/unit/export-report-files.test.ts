@@ -13,13 +13,13 @@ import { ReportPdf } from "@/lib/export/report-pdf";
 import { REPORT_DEFAULTS, SAMPLE_NOTE, type Records, type ReportFilters } from "@/lib/export/report-records";
 import { buildReport, REPORTS, reportFileName } from "@/lib/export/reports";
 import type { Quote } from "@/lib/types";
-import { at, BRAND, DORSEY, event, filed, KETTLE, line, SECRETS, TYPICAL } from "./export-fixtures";
-import { packed, readPdf, visible } from "./export-reading";
+import { at, BRAND, DORSEY, event, filed, KETTLE, line, LONG_BRAND, SECRETS, TYPICAL } from "./export-fixtures";
+import { collisions, packed, readPdf, visible } from "./export-reading";
 import { ask, recordsOf, RENEE, reportOf, request, tableIn } from "./export-report-fixtures";
 
 /** The reports as files: that a sheet, a PDF and a spreadsheet say the same, and to whom. */
 
-const readReport = (report: Report) => readPdf(createElement(ReportPdf, { report, brand: BRAND }));
+const readReport = (report: Report, brand = BRAND) => readPdf(createElement(ReportPdf, { report, brand }));
 
 const seeds = seedQuotes();
 const now = new Date(Math.max(...seeds.map(({ createdAt }) => Date.parse(createdAt))) + 3_600_000);
@@ -87,6 +87,19 @@ describe("a report on every kind of paper", () => {
       }
     }
   });
+
+  it("runs nothing together, also for a company with a very long name", async () => {
+    for (const [id, report] of reports) {
+      expect(await collisions(files.get(id)!.pdf), id).toEqual([]);
+      const { pdf, pages } = await readReport(report, LONG_BRAND);
+      expect(await collisions(pdf), `${id}, long name`).toEqual([]);
+      expect(packed(pages[0]), id).toContain(packed(LONG_BRAND.name));
+    }
+    const { pdf, pages } = await readReport(onFile({ report: "account", copy: "customer" }), LONG_BRAND);
+    expect(await collisions(pdf)).toEqual([]);
+    expect(pages).toHaveLength(1);
+    for (const text of [LONG_BRAND.name, LONG_BRAND.phone, LONG_BRAND.email]) expect(packed(pages[0])).toContain(packed(text));
+  }, 30_000);
 
   it("explains an empty period on one page, with nothing half drawn", async () => {
     for (const { id } of REPORTS) {

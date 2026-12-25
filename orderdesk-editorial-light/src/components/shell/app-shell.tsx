@@ -51,10 +51,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         ref={main}
         id="main"
         tabIndex={-1}
-        className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-paper outline-none"
+        // A field that takes the focus stops above a bar that floats over the end of the page.
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-paper outline-none has-data-floating-bar:scroll-pb-20 max-sm:has-data-floating-bar:scroll-pb-36"
       >
         {children}
       </main>
+      {/* Where that bar is, for the notices: they cannot follow something that moves with the page. */}
+      <div
+        aria-hidden="true"
+        className="page-foot pointer-events-none fixed inset-x-0 bottom-0 hidden h-16 max-sm:h-29 [main:has([data-floating-bar])+&]:block"
+      />
       <PitchMode />
       <CommandCenter />
       <SmallScreenMenu />

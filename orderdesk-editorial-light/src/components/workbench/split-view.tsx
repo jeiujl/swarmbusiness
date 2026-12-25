@@ -54,7 +54,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
   const stage = useDesk((s) => s.stage);
   const side = useBench((s) => s.side);
   const split = useSplit();
-  const revealing = open === null || stage < STAGES.length;
+  const revealing = stage < STAGES.length;
   useReveal(open);
   useEffect(() => clearBench, []);
 
@@ -91,10 +91,14 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
         )}
       >
         {open ? <OrderPane open={open} stage={stage} /> : <OrderSkeleton />}
+        <div aria-hidden="true" className="soft-edge" />
       </section>
-      <div className="page-foot min-w-0 [grid-area:bar]">
-        {open?.work.approved ? <Filed open={open} /> : <ApproveBar open={revealing ? null : open} />}
-      </div>
+      {/* A filed order has a taller one, so nothing holds its place until that is known. */}
+      {open ? (
+        <div className="page-foot min-w-0 [grid-area:bar]">
+          {open.work.approved ? <Filed open={open} /> : <ApproveBar open={revealing ? null : open} />}
+        </div>
+      ) : null}
       {open ? <Thread frame={frame} /> : null}
     </div>
   );

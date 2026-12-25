@@ -12,11 +12,14 @@ import { Words } from "./words";
 export function Outline({
   list,
   current,
+  acceptable,
   onShow,
   onAcceptAll,
 }: {
   list: RunQuestion[];
   current: RunQuestion | null;
+  /** Groups where a yes to all of them is an answer. */
+  acceptable: RunGroup[];
   onShow: (question: RunQuestion) => void;
   onAcceptAll: (group: RunGroup) => void;
 }) {
@@ -27,7 +30,8 @@ export function Outline({
   }, [current?.id]);
 
   return (
-    <nav aria-label="Questions" className="pb-6">
+    // Inherited twice, so the head hides what scrolls under it on either ground it is shown on.
+    <nav aria-label="Questions" className="bg-inherit pb-6">
       <div className="sticky top-0 z-1 bg-inherit px-4 pt-4 pb-3">
         <p role="status" className="flex items-baseline justify-between gap-3">
           <span className="font-semibold">{left === 0 ? "All answered" : `${count(left)} left`}</span>
@@ -45,7 +49,7 @@ export function Outline({
               <h2 className="font-medium">
                 {GROUP_LABEL[group]} <span className="font-normal text-ink-3">{open > 0 ? count(open) : null}</span>
               </h2>
-              {open > 1 ? (
+              {acceptable.includes(group) ? (
                 <Button
                   variant="quiet"
                   size="sm"

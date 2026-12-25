@@ -130,6 +130,21 @@ describe("items", () => {
     ]);
   });
 
+  it("may name a substitute that comes in the same call", async () => {
+    const twin = (id: string, other: string) => ({
+      ...BREAKER,
+      id,
+      mpn: id,
+      aliases: [],
+      replaces: [],
+      subs: [{ skuId: other, grade: "direct", note: "Same breaker, other box" }],
+    });
+    const answer = await api.put<ItemsReceipt>("/items", { items: [twin("PAIR-A", "PAIR-B"), twin("PAIR-B", "PAIR-A")] });
+    expect(answer.body).toMatchObject({ added: 2 });
+    expect((await api.get<Sku>("/items/PAIR-A")).body.subs).toMatchObject([{ skuId: "PAIR-B" }]);
+    for (const id of ["PAIR-A", "PAIR-B"]) expect((await api.delete(`/items/${id}`)).status).toBe(204);
+  });
+
   it("say what a change would do without doing it", async () => {
     const { body } = await api.put<ItemsReceipt>("/items?dryRun=true", { items: [{ id: BREAKER.id, cost: 7 }] });
     expect(body).toMatchObject({ dryRun: true, changed: 1 });

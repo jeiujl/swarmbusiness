@@ -19,6 +19,12 @@ interface Step {
   at: string;
 }
 
+/** "Email: panel order", unless the title already says how it came in. */
+function request({ channel, sourceTitle }: Quote): string {
+  const by = `${CHANNEL_LABEL[channel]}: `;
+  return sourceTitle.startsWith(by) ? sourceTitle : by + sourceTitle;
+}
+
 function steps(quote: Quote): Step[] {
   const [first] = quote.events;
   const wait = turnaroundMinutes({ ...quote, createdAt: first.at });
@@ -29,7 +35,7 @@ function steps(quote: Quote): Step[] {
     at: event.at,
   });
   return [
-    { what: "Request received", note: `${CHANNEL_LABEL[quote.channel]}: ${quote.sourceTitle}`, at: quote.receivedAt },
+    { what: "Request received", note: request(quote), at: quote.receivedAt },
     ...quote.events.map(told),
   ];
 }

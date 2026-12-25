@@ -44,6 +44,7 @@ Ledgerock Signs, Janesville`,
 7/8 soft copper 150 ft
 3/8 soft copper 100 ft
 1-1/8 hard ACR 40 ft
+one EK-163S drier
 unistrut the deep slotted 40 ft
 spring nuts for it 3/8, 60 pcs
 tek screws #10 x 3/4, 250 pcs
@@ -61,6 +62,7 @@ Northcut Refrigeration`,
         line("7/8 soft copper 150 ft", "MUE-ACR-78-50", 3, { traits: ["uom", "slang"] }),
         line("3/8 soft copper 100 ft", "MUE-ACR-38-50", 2, { traits: ["uom", "slang"] }),
         line("1-1/8 hard ACR 40 ft", "MUE-CTACR-118-20", 2, { traits: ["uom"] }),
+        line("one EK-163S drier", "EME-EK-163S", 1, { traits: ["short-stock"] }),
         line("unistrut the deep slotted 40 ft", "BLI-B22SH-120GLV", 4, { traits: ["uom", "slang"] }),
         line("spring nuts for it 3/8, 60 pcs", "BLI-N228ZN", 60),
         line("tek screws #10 x 3/4, 250 pcs", "DOT-SDS-10-34", 3, { traits: ["uom", "slang"] }),
@@ -120,6 +122,7 @@ Dougie: 50 mc connectors them snap in ones
 Marty: 20 1900 boxes deep
 Marty: 20 single gang mud rings 5/8
 Dougie: 6 homeland 20s single pole
+Marty: 2 homeline gfi breakers 20 amp
 Sam B: 2 boxes red wirenuts and 2 boxes wagos the 3 port
 Dougie: super 33, 10 rolls
 Sam B: drop it at gate 4 by 7 if the truck can do it`,
@@ -133,6 +136,7 @@ Sam B: drop it at gate 4 by 7 if the truck can do it`,
         line("20 1900 boxes deep", "RAC-232", 20, { traits: ["slang"] }),
         line("20 single gang mud rings 5/8", "RAC-768", 20, { traits: ["slang"] }),
         line("6 homeland 20s single pole", "SQD-HOM120", 6, { traits: ["typo", "slang"] }),
+        line("2 homeline gfi breakers 20 amp", "SQD-HOM120GFI", 2, { traits: ["short-stock"] }),
         line("2 boxes red wirenuts", "IDL-30-076", 2, { alsoAcceptable: ["IDL-30-452"], traits: ["uom", "slang"] }),
         line("2 boxes wagos the 3 port", "WAG-221-413", 2, { traits: ["uom", "slang"] }),
         line("super 33, 10 rolls", "MMM-33SUPER-3-4X66FT", 10, { traits: ["partial"] }),

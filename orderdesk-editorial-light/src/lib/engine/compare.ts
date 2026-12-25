@@ -3,7 +3,7 @@ import { CALLED, type Item } from "@/lib/engine/book-index";
 import { asFraction, pairKind, worth } from "@/lib/engine/numbers";
 import type { PartHit } from "@/lib/engine/part-numbers";
 import type { Token } from "@/lib/engine/tokens";
-import { attribute, numberKey, type Meaning } from "@/lib/engine/words";
+import { ASKED_FOR, attribute, numberKey, type Meaning } from "@/lib/engine/words";
 
 /**
  * One item held against one ask. Two numbers come out. `score` ranks items
@@ -31,6 +31,8 @@ export interface Comparison {
   alias: string | null;
   /** The slang is all they wrote, so it names the item by itself. */
   called: boolean;
+  /** The item they named, when this is the version of it that they describe: "QO120 gfci". */
+  versionOf: Item | null;
 }
 
 /** What each kind of word is worth when it matches, and what it costs when it does not. */
@@ -46,6 +48,8 @@ const WORTH: Record<AskWord["role"], { match: number; miss: number; fit: number 
   support: { match: 0.7, miss: 0, fit: 1 },
 };
 const HEAD_MISS = { score: -5, fit: 0.4 };
+/** They want it hospital grade, and this one is not. */
+const SPECIAL_MISS = { score: -4, fit: 0.6 };
 /** The word stands in the item's description, and the item is something else: a lamp "for ballast bypass". */
 const HEAD_IN_PASSING = { score: 0.5, fit: 0.72 };
 const CONTRADICTION = { score: -6, fit: 0.35 };
@@ -59,6 +63,8 @@ const SOFT = { score: -2.5, fit: 0.75 };
 const BESIDE_A_NUMBER: Record<AskWord["role"], number> = {
   part: 0.7, code: 0.15, noun: 0.6, feature: 0.2, fact: 0.6, brand: 0.5, number: 0.2, unknown: 0, support: 0,
 };
+/** "HOM120 arc fault": the number is for the plain one, and that is not what they want. */
+const ASKED_BESIDE_A_NUMBER = 0.85;
 /** A borrowed word was our guess, so an item that answers otherwise is let off half the doubt. */
 const LENT = 0.5;
 const SOFT_FACTS = new Set(["lengthFt", "weightLb", "percent", "deep", "kaic", "frame", "spaces", "circuits", "va", "btu", "tons"]);
@@ -94,6 +100,13 @@ function answersBySide(item: Item, token: Token): boolean {
   return sides.length > 0 && new Set(sides).size === sides.length && sides.every((side) => item.keys.has(numberKey(side)));
 }
 
+/** "Line set 1/4 x 3/8 x 50" is two sizes and a length. */
+function answersWithLength(item: Item, asked: string, accepted: Set<string>): boolean {
+  const sides = asked.split("x");
+  const length = sides.pop();
+  return sides.length === 2 && length !== undefined && accepted.has(sides.join("x")) && item.facts.get("lengthFt")?.has(length) === true;
+}
+
 /** How an item answers one fact, going by every attribute the words could state. */
 function factVerdict(item: Item, token: Token): Verdict {
   let verdict: Verdict = "silent";
@@ -106,6 +119,7 @@ function factVerdict(item: Item, token: Token): Verdict {
     if (item.keys.has(key)) return "matches";
     const accepted = item.facts.get(nameOf(key));
     if (!accepted) continue;
+    if (nameOf(key) === "dims" && answersWithLength(item, valueOf(key), accepted)) return "matches";
     if (covers(item, nameOf(key), valueOf(key), accepted)) return "covers";
     verdict = "contradicts";
   }
@@ -140,12 +154,12 @@ interface Said {
 /** Slang on file that the ask says completely. Word for word is worth more than in other words. */
 function aliasSaid(item: Item, ask: Ask): Said | null {
   let best: Said | null = null;
-  const literal = ` ${ask.literal} `;
+  const literal = ` ${ask.around} `;
   for (const { text, tokens, literal: written } of item.aliases) {
     if (tokens.length === 0) continue;
     const wordForWord = literal.includes(` ${written} `);
     if (!wordForWord && !tokens.every((means) => means.some((m) => ask.means.has(m)))) continue;
-    const whole = ask.literal === written;
+    const whole = ask.literal === written || ask.around === written;
     const worth = Math.min(3, 1 + tokens.length * 0.5) + (wordForWord ? 2.5 : 0) + (whole ? 2 : 0);
     if (!best || worth > best.worth) best = { text, worth, whole };
   }
@@ -171,9 +185,9 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
 
   for (const { token, role, head, lent } of ask.words) {
     const { match, miss: cost, fit: share } = WORTH[role];
-    const miss = (as: AskWord["role"], points: number, left: number) => {
+    const miss = (as: AskWord["role"], points: number, left: number, kept = BESIDE_A_NUMBER[as]) => {
       score += points;
-      fit *= 1 - (1 - left) * (hit ? BESIDE_A_NUMBER[as] : lent ? LENT : 1);
+      fit *= 1 - (1 - left) * (hit ? kept : lent ? LENT : 1);
       missed = true;
     };
     if (role === "part") {
@@ -212,6 +226,7 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
       miss("fact", CONTRADICTION.score, CONTRADICTION.fit);
     } else if (role === "support") score += cost;
     else if (head) miss(role, HEAD_MISS.score, HEAD_MISS.fit);
+    else if (token.means.some((m) => ASKED_FOR.has(m))) miss(role, SPECIAL_MISS.score, SPECIAL_MISS.fit, ASKED_BESIDE_A_NUMBER);
     else miss(role, cost, share);
   }
 
@@ -222,7 +237,8 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
   score -= extra * 0.25;
 
   const said = hit ? null : aliasSaid(item, ask);
-  if (said) score += said.worth;
+  // "4 sq box 2-1/8" says more than the slang does, and this one is not that deep.
+  if (said) score += missed && !said.whole ? said.worth * 0.5 : said.worth;
   if (said?.whole) {
     fit = 1;
     missed = false;
@@ -231,7 +247,7 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
     score -= said ? 0 : 2.5;
     if (!hit && !said) fit *= 0.8;
   }
-  return { item: position, score, fit, verdicts, hit, alias: missed ? null : (said?.text ?? null), called: said?.whole ?? false };
+  return { item: position, score, fit, verdicts, hit, alias: missed ? null : (said?.text ?? null), called: said?.whole ?? false, versionOf: null };
 }
 
 /** Whether something in the ask names this kind of item without its noun. */

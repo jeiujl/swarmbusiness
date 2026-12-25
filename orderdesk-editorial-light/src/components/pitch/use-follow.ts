@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { selectLine } from "@/components/workbench/bench";
 import type { Status } from "@/lib/pitch-board";
+import { useDesk } from "@/lib/store";
 import { pageOf, useStage, type Wanted } from "./director";
 import { bring, face, find, lineOf } from "./targets";
 
@@ -22,6 +23,24 @@ async function until<T>(look: () => T | null | false, ms: number, signal: AbortS
     await new Promise((resolve) => window.setTimeout(resolve, LOOK_EVERY_MS));
   }
   return null;
+}
+
+/**
+ * Lights the line of a step the moment its request is on the bench. Any later,
+ * and the workbench has already lit the first line that wants an answer.
+ */
+function lightAtOnce({ path, at }: Wanted, signal: AbortSignal) {
+  const line = lineOf(at);
+  if (!line) return;
+  const light = () => {
+    const { docId, setActiveLine } = useDesk.getState();
+    if (path === `/rfq/${docId}`) setActiveLine(line);
+  };
+  light();
+  const stop = useDesk.subscribe((now, before) => {
+    if (now.docId !== before.docId) light();
+  });
+  signal.addEventListener("abort", stop);
 }
 
 async function arrive({ path, at }: Wanted, signal: AbortSignal) {
@@ -47,6 +66,7 @@ export function useFollow() {
   useEffect(() => {
     if (!wanted) return;
     const job = new AbortController();
+    lightAtOnce(wanted, job.signal);
     void arrive(wanted, job.signal);
     return () => job.abort();
   }, [wanted]);

@@ -32,15 +32,21 @@ const NAME_ROW = /^[-~*\s]{0,3}[a-z][a-z.'-]{0,20}(?: [a-z][a-z.'-]{0,20}){0,3},
 
 const longest = 14;
 
+/**
+ * Whether a row asks for goods by itself. `counted` wants a count in front of
+ * them, because "Master lic. 30-452" is no part number.
+ */
+export type ItemTest = (row: TextRow, counted?: boolean) => boolean;
+
 /** Finds where the signature starts and ends, as positions in the rows. `name` is the sender's. */
-function signatureIn(rows: TextRow[], isItem: (row: TextRow) => boolean, name: string | null): [from: number, to: number] | null {
+function signatureIn(rows: TextRow[], isItem: ItemTest, name: string | null): [from: number, to: number] | null {
   for (let i = 0; i < rows.length; i++) {
     const { text } = rows[i];
     const dashes = /^-{2,3}$/.test(text);
     const signs = i > 0 && name !== null && text.replace(/[^a-z ]/g, "").trim() === name;
     if (!dashes && !signs && !SIGN_OFF.test(text) && !SENT_FROM.test(text)) continue;
     let j = i + 1;
-    while (j < rows.length && j - i < longest && !isItem(rows[j]) && !/^p\.?s\b/.test(rows[j].text)) j++;
+    while (j < rows.length && j - i < longest && !isItem(rows[j], dashes) && !/^p\.?s\b/.test(rows[j].text)) j++;
     // "Need the following, thanks" stands above the list.
     if (j === rows.length || (j > i + 1 && (rows[j].opens || /^p\.?s\b/.test(rows[j].text)))) return [i, j];
   }
@@ -61,7 +67,7 @@ function signatureIn(rows: TextRow[], isItem: (row: TextRow) => boolean, name: s
   return start < rows.length && (marks > 0 || signed) ? [start, rows.length] : null;
 }
 
-function cut(message: Message, isItem: (row: TextRow) => boolean, name: string | null): Section {
+function cut(message: Message, isItem: ItemTest, name: string | null): Section {
   let rows = message.body;
   const aside: Ignored[] = [];
   const setAside = (some: TextRow[], reason: string) => {
@@ -88,5 +94,5 @@ function cut(message: Message, isItem: (row: TextRow) => boolean, name: string |
 }
 
 /** The messages of a document, each with its request told apart from the rest. `sender` wrote the first one. */
-export const layOut = (raw: string, rows: TextRow[], isItem: (row: TextRow) => boolean, sender: string | null): Section[] =>
+export const layOut = (raw: string, rows: TextRow[], isItem: ItemTest, sender: string | null): Section[] =>
   splitMessages(raw, rows).map((message, i) => cut(message, isItem, message.from?.name ?? (i === 0 ? sender : null)));

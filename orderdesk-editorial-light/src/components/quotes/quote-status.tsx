@@ -1,13 +1,14 @@
 "use client";
 
-import { ChevronDown, Ellipsis } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Badge, Button, Menu, type MenuItem, type Tone } from "@/components/ui";
-import { orderPo } from "@/lib/export/acceptance";
+import { ChevronDown, CircleCheck, CircleX, Ellipsis, Mail, PencilLine, Send, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, Menu, type Tone } from "@/components/ui";
+import { useCommands, type Command } from "@/lib/commands";
+import { orderPo, poWords } from "@/lib/export/acceptance";
 import { daysBetween, plural, shortDate } from "@/lib/format";
 import { isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
 import { useDesk } from "@/lib/store";
-import type { Quote, QuoteStatus } from "@/lib/types";
+import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
 import { markSent, useOpenRequest, useRequest } from "./actions";
 import { EmailDialog } from "./email-dialog";
 import { LostDialog, WonDialog } from "./outcome-dialogs";
@@ -30,7 +31,8 @@ const last = (quote: Quote, kind: string) => quote.events.findLast((event) => ev
 function standing(quote: Quote, status: QuoteStatus, now: Date, canRevise: boolean): string {
   const until = shortDate(quote.validUntil);
   const left = daysBetween(now, quote.validUntil);
-  const holds = `Prices hold through ${until}, ${left === 0 ? "the last day" : `${plural(left, "more day", "more days")}`}.`;
+  const holds =
+    left > 0 ? `Prices hold for ${plural(left, "more day", "more days")}, through ${until}.` : "Prices hold through today.";
   switch (status) {
     case "open":
       return `The customer has not seen it yet. ${holds}`;
@@ -42,94 +44,128 @@ function standing(quote: Quote, status: QuoteStatus, now: Date, canRevise: boole
       return `Prices held through ${until}. ${canRevise ? "Revise it to give it a new date." : "To give it a new date, quote the request again."}`;
     case "won": {
       const po = orderPo(quote);
-      const order = `Won ${shortDate(last(quote, "won")!.at)}${po ? ` on PO ${po}` : ", no PO number yet"}.`;
+      const order = `Won ${shortDate(last(quote, "won")!.at)}${po ? ` on ${poWords(po)}` : ", no PO number yet"}.`;
       const released = last(quote, "released");
       return isReleased(quote)
         ? `${order} Written to an ERP file ${shortDate(released!.at)}.`
         : `${order} Next, save the ERP file.`;
     }
-    case "lost":
-      return `Lost ${shortDate(last(quote, "lost")!.at)}. ${last(quote, "lost")!.note ?? "No reason was given."}`;
+    case "lost": {
+      const { at, note = "No reason was given" } = last(quote, "lost")!;
+      return `Lost ${shortDate(at)}. ${note}${/[.!?]$/.test(note) ? "" : "."}`;
+    }
   }
 }
 
+/**
+ * Marking a quote takes away the button that did it. The keyboard then goes to
+ * the sentence that says where the quote stands now, not to the top of the page.
+ */
+function useFocusOnChange(status: QuoteStatus) {
+  const target = useRef<HTMLParagraphElement>(null);
+  const known = useRef(status);
+  useEffect(() => {
+    if (known.current === status) return;
+    known.current = status;
+    if (document.activeElement === document.body) target.current?.focus({ preventScroll: true });
+  }, [status]);
+  return target;
+}
+
 type Task = "email" | "won" | "lost";
+type Step = Task | "sent" | "revise";
+
+/** What to do next in each state, the likeliest first, and what else is possible. */
+const STEPS: Record<QuoteStatus, { next: Step[]; more: Step[] }> = {
+  open: { next: ["email", "sent"], more: ["won", "lost", "revise"] },
+  sent: { next: ["won", "lost"], more: ["email", "revise"] },
+  expired: { next: ["revise", "won"], more: ["email", "lost"] },
+  won: { next: ["revise"], more: ["email", "lost"] },
+  lost: { next: ["revise"], more: ["email", "won"] },
+};
+
+interface Action {
+  label: string;
+  run: () => void;
+  icon: LucideIcon;
+  /** Other words people type to find it. */
+  keywords: string[];
+  hint?: string;
+  /** Why it cannot be done. */
+  disabled?: string;
+}
+
+function useActions(quote: Quote, status: QuoteStatus, request: SourceDoc | null, start: (task: Task) => void) {
+  const openRequest = useOpenRequest();
+  return useMemo((): Record<Step, Action> => {
+    return {
+      email: {
+        label: status === "open" ? "Email it" : "Email it again",
+        run: () => start("email"),
+        icon: Mail,
+        keywords: ["send", "message"],
+      },
+      sent: { label: "Mark as sent", run: () => markSent([quote]), icon: Send, keywords: ["emailed"] },
+      won: { label: "Mark as won", run: () => start("won"), icon: CircleCheck, keywords: ["accepted", "order", "po"] },
+      lost: { label: "Mark as lost", run: () => start("lost"), icon: CircleX, keywords: ["declined", "reason"] },
+      revise: {
+        label: "Revise",
+        run: () => {
+          if (!request) return;
+          useDesk.getState().revise(request.id);
+          openRequest(request);
+        },
+        icon: PencilLine,
+        keywords: ["edit", "change", "revision"],
+        hint: "Opens the order again. This quote stands until you approve the new one.",
+        disabled: request ? undefined : "The request is no longer in this browser.",
+      },
+    };
+  }, [quote, status, request, start, openRequest]);
+}
 
 /** Where the quote stands and the next thing to do about it. */
 export function QuoteNextStep({ quote, now }: { quote: Quote; now: Date }) {
   const [task, setTask] = useState<Task | null>(null);
   const request = useRequest(quote);
-  const openRequest = useOpenRequest();
   const status = quoteStatus(quote, now);
+  const sentence = useFocusOnChange(status);
+  const actions = useActions(quote, status, request, setTask);
+  const { next, more } = STEPS[status];
+  const ready = next.filter((step) => !actions[step].disabled);
+  // Once the customer has answered, the page has another main action, or none.
+  const leads = status !== "won" && status !== "lost";
   const close = () => setTask(null);
 
-  const revise = () => {
-    if (!request) return;
-    useDesk.getState().revise(request.id);
-    openRequest(request);
-  };
-
-  const email = (primary: boolean, label = "Email it") => (
-    <Button key="email" variant={primary ? "primary" : "secondary"} onClick={() => setTask("email")}>
-      {label}
-    </Button>
+  useCommands(
+    useMemo(
+      (): Command[] =>
+        [...next, ...more].map((step) => {
+          const { label, run, icon, keywords, disabled } = actions[step];
+          return { id: `quote.${step}`, label, group: "This quote", icon, keywords, disabled, run };
+        }),
+      [next, more, actions],
+    ),
   );
-  const won = (primary: boolean) => (
-    <Button key="won" variant={primary ? "primary" : "secondary"} onClick={() => setTask("won")}>
-      Mark as won
-    </Button>
-  );
-  const reviseButton = (primary: boolean) =>
-    request ? (
-      <Button key="revise" variant={primary ? "primary" : "secondary"} onClick={revise}>
-        Revise
-      </Button>
-    ) : null;
-
-  const steps: Record<QuoteStatus, ReactNode[]> = {
-    open: [
-      email(true),
-      <Button key="sent" onClick={() => markSent([quote])}>
-        Mark as sent
-      </Button>,
-    ],
-    sent: [
-      won(true),
-      <Button key="lost" onClick={() => setTask("lost")}>
-        Mark as lost
-      </Button>,
-    ],
-    expired: [reviseButton(true), won(!request)],
-    won: [reviseButton(false)],
-    lost: [reviseButton(false)],
-  };
-
-  const rest: (MenuItem | false)[] = [
-    status !== "open" && { label: "Email it again", onSelect: () => setTask("email") },
-    status !== "won" && status !== "sent" && status !== "expired" && { label: "Mark as won", onSelect: () => setTask("won") },
-    status !== "lost" && status !== "sent" && { label: "Mark as lost", onSelect: () => setTask("lost") },
-    (status === "open" || status === "sent") && {
-      label: "Revise",
-      hint: request
-        ? "Opens the order again. This quote stands until you approve the new one."
-        : "The request is no longer in this browser.",
-      disabled: !request,
-      divided: true,
-      onSelect: revise,
-    },
-  ];
-
-  const next = steps[status].filter(Boolean);
 
   return (
     <div>
-      <p className="text-body text-pretty text-ink-2">{standing(quote, status, now, request != null)}</p>
+      <p ref={sentence} tabIndex={-1} className="rounded-tag text-body text-pretty text-ink-2">
+        {standing(quote, status, now, request != null)}
+      </p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {next}
+        {ready.map((step, i) => (
+          <Button key={step} variant={leads && i === 0 ? "primary" : "secondary"} onClick={actions[step].run}>
+            {actions[step].label}
+          </Button>
+        ))}
         <Menu
           label="More to do with this quote"
-          icon={next.length > 0 ? <Ellipsis className="size-4" /> : undefined}
-          items={rest.filter((item) => item !== false)}
+          icon={ready.length > 0 ? <Ellipsis className="size-4" /> : undefined}
+          items={more.map((step) => {
+            const { label, run, hint, disabled } = actions[step];
+            return { label, hint: disabled ?? hint, disabled: disabled != null, divided: step === "revise", onSelect: run };
+          })}
         >
           More
           <ChevronDown aria-hidden="true" className="-mr-1 size-4 opacity-70" />

@@ -43,7 +43,7 @@ test("one order goes from the email to the ERP file in six calls, and both files
 
 test("a call can be changed, sent from the keyboard and taken along as cURL", async ({ desk, page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await desk.go("/connections");
+  await desk.goWithKey("/connections");
   const body = desk.main.getByRole("textbox", { name: "Body" });
   const example = await body.inputValue();
   await body.fill(JSON.stringify({ ...JSON.parse(example), text: emailFrom(ACCOUNT, `10 ${ITEM.mpn}`) }));
@@ -51,9 +51,9 @@ test("a call can be changed, sent from the keyboard and taken along as cURL", as
   await expect(answer(page)).toContainText(ITEM.mpn);
 
   await desk.main.getByRole("button", { name: "Copy as cURL" }).click();
-  await expect(desk.main.getByRole("button", { name: startsWith("Copied") })).toBeVisible();
-  const command = await page.evaluate(() => navigator.clipboard.readText());
-  expect(command).toMatch(/^curl '.*\/api\/v1\/parse'/);
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(copied).toMatch(/^curl '.*\/api\/v1\/parse'/);
+  const command = await copied();
   expect(command).toContain(`10 ${ITEM.mpn}`);
   expect(command, "the key itself stays out of it").not.toContain("od_test_");
 
@@ -67,7 +67,7 @@ test("the reference finds a call by its words, and a wrong id is answered with w
   problems,
 }) => {
   problems.allow(/404/);
-  await desk.go("/connections");
+  await desk.goWithKey("/connections");
   await desk.main.getByRole("searchbox", { name: "Find a call" }).fill("read quote");
   await desk.main.getByRole("button", { name: /\/quotes\/\{quoteId\} / }).click();
   await desk.main.getByRole("button", { name: "Try this call" }).click();

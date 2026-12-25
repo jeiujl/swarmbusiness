@@ -7,7 +7,8 @@ import type { Cell, FactId, Piece, Run } from "./marks";
 /** Quantity and item words are what the order is made of, so they get the highlighter. */
 const lit = (piece: Piece) => piece.part === "qty" || piece.part === "item";
 
-const isSpace = (piece: Piece | undefined) => piece !== undefined && piece.text.trim() === "";
+/** What the hand runs over on its way: the space in "12 QO120", the comma in "20A, white". */
+const isBetween = ({ part, fact, text }: Piece) => !part && !fact && /^[\s,;:()-]{1,3}$/.test(text);
 
 function PieceText({ piece, bridge, sweep }: { piece: Piece; bridge: boolean; sweep: number | null }) {
   const { part, fact } = piece;
@@ -16,7 +17,7 @@ function PieceText({ piece, bridge, sweep }: { piece: Piece; bridge: boolean; sw
     <mark
       style={style}
       className={clsx(
-        "bg-[linear-gradient(var(--marker),var(--marker))] bg-transparent bg-no-repeat box-decoration-clone py-0.5 text-ink [--marker:var(--color-canary)] group-data-active/mark:[--marker:var(--color-canary-2)]",
+        "marker text-ink [--marker:var(--color-canary)] group-data-active/mark:[--marker:var(--color-canary-2)]",
         sweep !== null && "animate-mark",
       )}
     >
@@ -48,7 +49,7 @@ function FactMark({ factId, children }: { factId: FactId; children: ReactNode })
         event.stopPropagation();
         selectFact(factId);
       }}
-      className="scroll-my-24 cursor-pointer box-decoration-clone shadow-[inset_0_-2px_0_var(--color-canary-2)] data-active:bg-canary-2"
+      className={clsx("scroll-my-24 cursor-pointer [--marker:var(--color-canary-2)]", active ? "marker" : "marker-line")}
     >
       {children}
     </span>
@@ -60,36 +61,38 @@ function Pieces({ run, sweep }: { run: Run; sweep: number | null }) {
     <PieceText
       key={piece.start}
       piece={piece}
-      // One stroke of the marker covers "12 QO120", space and all.
       bridge={
-        isSpace(piece) && [run.pieces[i - 1], run.pieces[i + 1]].every((next) => next && lit(next))
+        isBetween(piece) && [run.pieces[i - 1], run.pieces[i + 1]].every((next) => next && lit(next))
       }
       sweep={sweep}
     />
   ));
 }
 
-/** The words of one order line. Selecting them selects the line. */
+/** The words of an order line, or of several. Selecting them selects the first. */
 export function LineMark({
   lineId,
+  others,
   first,
   row = false,
   children,
   className,
 }: {
   lineId: string;
+  /** Lines that stand for the same words. */
+  others: string[];
   first: boolean;
   /** The whole table row stands for the line. */
   row?: boolean;
   children: ReactNode;
   className?: string;
 }) {
-  const active = useDesk((s) => s.activeLineId === lineId);
-  const [mark, more] = first ? [lineId, undefined] : [undefined, lineId];
+  const active = useDesk(({ activeLineId: at }) => at === lineId || (at !== null && others.includes(at)));
+  const more = first ? others : [lineId, ...others];
   return (
     <span
-      data-line-mark={mark}
-      data-line-mark-more={more}
+      data-line-mark={first ? lineId : undefined}
+      data-line-mark-more={more.join(" ") || undefined}
       data-active={active || undefined}
       role={first ? "button" : undefined}
       tabIndex={first ? (active ? 0 : -1) : undefined}
@@ -109,7 +112,7 @@ export function LineMark({
 export function CellText({ cell, whole = false, sweep }: { cell: Cell; whole?: boolean; sweep: number | null }) {
   return cell.runs.map((run) =>
     run.lineId && !whole ? (
-      <LineMark key={run.start} lineId={run.lineId} first={run.first}>
+      <LineMark key={run.start} lineId={run.lineId} others={run.others} first={run.first}>
         <Pieces run={run} sweep={sweep} />
       </LineMark>
     ) : (

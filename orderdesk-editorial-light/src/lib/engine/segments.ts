@@ -5,6 +5,7 @@ import { CUE_START, cueIn, type Cue } from "@/lib/engine/changes";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { Stretch } from "@/lib/engine/stretches";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import type { Several } from "@/lib/engine/multiples";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { disagree, isCount, isNoun, namesGoods, tells } from "@/lib/engine/traits";
 
@@ -33,6 +34,10 @@ export interface Group {
   sentence: number;
   /** Nothing but a guess of ours parts it from the group before: no comma, no "and". */
   guessed: boolean;
+  /** "With" stands in front of it: "boxes with blank covers". */
+  along: boolean;
+  /** It is said of one of several: "per rooftop". */
+  several: Several | null;
 }
 
 /** From here on a number is a count, and not a stray figure. */
@@ -46,6 +51,10 @@ const ABBREVIATED = new Set(
   bldg sch ga hp ph temp conn cplg brkr blk wht grn str sol ins a p m x bx bxs rl rls cs pk pkg ctn cyl std reg req dept attn ave rd blvd tel
   ext cat mfg mfr equiv eq alum cu al galv ss od id wt`.split(/\s+/),
 );
+/** Words that start to ask in the middle of a sentence nobody put a period in. */
+const STARTS_ASKING = new Set(["need", "needs", "needing", "want", "wants", "gimme", "necesito", "necesitamos", "ocupo", "ocupamos"]);
+/** "Don't need 4 HOM120" does not ask. */
+const REFUSED = /\b(?:not|never|no longer|no|don'?t|doesn'?t|didn'?t|won'?t) (?:really |even )?$/;
 const QUANTITY_LABEL = /^(?:qty|quantity|cant|cantidad|count|price|size|color|part|item)$/;
 
 /** Two part numbers that no single item answers to. */
@@ -59,14 +68,40 @@ const onlyCounts = (tokens: Token[]) =>
 
 const goesOn = (token: Token) => isCount(token) || GOES_ON.has(token.value);
 
+const CONDUIT = new Set(["@material=EMT", "@material=PVC", "@material=RMC", "@material=IMC", "flex", "liquidtight"]);
+
+/** "20 sticks half inch emt", "10 3/4 pvc": conduit needs no noun to be what is asked for. */
+const isRunOf = ([count, ...rest]: Token[]) =>
+  count !== undefined && rest.some(({ means }) => means.some((m) => CONDUIT.has(m))) && !rest.some((token) => token.kind === "part");
+
+/** Small words that may stand around a count that has a sentence to itself: "Need one.", "Qty two please." */
+const AROUND_A_COUNT = new Set(
+  "qty quantity cant cantidad i we i'll we'll need needs want would like will take get send give me us just only please pls x of them these those each ea total for now thanks".split(" "),
+);
+const isJustACount = (tokens: Token[]) => onlyCounts(tokens) && tokens.every((token) => token.kind !== "chat" || AROUND_A_COUNT.has(token.value));
+
+/** "96 tubes, 4 ft, 4000k": how long each of them is, and not how much they want. */
+function isHowLong(tokens: Token[]): boolean {
+  const at = tokens.findIndex((token) => token.unit === "FT");
+  return at >= 0 && tokens[at].n <= 20 && tokens[at + 1]?.value !== "of" && !tokens.some((token) => isCount(token) || token.means.some((m) => CONDUIT.has(m)));
+}
+
+/** "Smoke detectors, the wired kind with battery backup": says which ones. */
+const saysWhich = ([first, ...rest]: Token[]) => first?.value === "the" && rest.some(({ value }) => /^(?:kind|type|style|version|sort|ones?)$/.test(value));
+
 interface Segment {
   tokens: Token[];
+  /** "Also", "and" or "plus" stood in front of it. */
+  more: boolean;
   /** A price stands in it. */
   price: Price | null;
   /** The sentence ended before it. */
   opens: boolean;
   guessed: boolean;
+  along: boolean;
 }
+
+const newSegment = (opens: boolean, guessed: boolean): Segment => ({ tokens: [], more: false, price: null, opens, guessed, along: false });
 
 export class Grouper {
   constructor(
@@ -77,30 +112,39 @@ export class Grouper {
   ) {}
 
   /** `before` is the mood of the row above, which a row that starts with "and" or a count goes on in. */
-  groups({ from, to }: Stretch, before: boolean | null = null): Group[] {
+  groups({ from, to, prose }: Stretch, before: boolean | null = null): Group[] {
     const groups: Group[] = [];
     let current: Group | null = null;
     let heading: Token[] = [];
     let sentence = 0;
-    const segments = this.segments(from, to);
+    const segments = this.segments(from, to, prose);
     const [opening] = segments[0]?.tokens ?? [];
     let asked = opening && (goesOn(opening) || /^(?:a|an|some|the)$/.test(opening.value)) ? before : null;
     for (const segment of segments) {
-      if (segment.opens && groups.length > 0) {
+      const last = groups.at(-1);
+      // "30 amp, non fused, outdoor. Qty two."
+      const counts = last !== undefined && last.names && last.counts < FIRM && isJustACount(segment.tokens);
+      if (segment.opens && last && !counts) {
         sentence++;
         current = null;
         heading = [];
         // "I need 12 QO120. Also 4 QO130." asks twice. "I need a hand. The QO120 tripped." does not.
+        // And after "the unit is dead." a count starts the list.
         const [first] = segment.tokens;
-        if (!first || !goesOn(first)) asked = null;
+        if (!first || !(segment.more || goesOn(first)) || (asked === false && isCount(first))) asked = null;
       }
       const colon = segment.tokens.findIndex((token, k) => token.value === ":" && k > 0 && !QUANTITY_LABEL.test(segment.tokens[k - 1].value));
       const before = segment.tokens.slice(0, Math.max(0, colon));
       let tokens = segment.tokens;
       if (colon > 0 && !before.some((token) => isCount(token) || token.kind === "part") && tokens.length > colon + 1) {
-        // "Breakers: 12 QO120" and "Kitchen: 4 GFCI". What it is about helps, where it goes does not.
-        heading = before.filter(tells);
-        tokens = tokens.slice(colon + 1);
+        const rest = tokens.slice(colon + 1);
+        // "12/2 NM: 6 rolls" names it first and counts it after.
+        if (!rest.some(speaks)) tokens = [...before, ...rest];
+        else {
+          // "Breakers: 12 QO120" and "Kitchen: 4 GFCI". What it is about helps, where it goes does not.
+          heading = before.filter(tells);
+          tokens = rest;
+        }
       }
       asked = this.moodOf(tokens) ?? asked;
       const group = this.group(tokens, segment, asked, heading, sentence);
@@ -128,7 +172,7 @@ export class Grouper {
     return moodOf(this.written(tokens), goods ? this.startOf(goods.at) - this.startOf(tokens[0].at) : Infinity);
   }
 
-  private group(tokens: Token[], { price, guessed }: Segment, asked: boolean | null, heading: Token[], sentence: number): Group {
+  private group(tokens: Token[], { price, guessed, along }: Segment, asked: boolean | null, heading: Token[], sentence: number): Group {
     const ranges: Range[] = [];
     for (const { at, next } of tokens) {
       const last = ranges.at(-1);
@@ -136,7 +180,7 @@ export class Grouper {
       else ranges.push([at, next]);
     }
     return {
-      tokens, ranges, price, asked, heading, sentence, guessed,
+      tokens, ranges, price, asked, heading, sentence, guessed, along, several: null,
       cue: cueIn(this.written(tokens)),
       names: tokens.some((token) => namesGoods(token, this.index)),
       counts: this.countIn(tokens),
@@ -159,17 +203,24 @@ export class Grouper {
 
   /** Whether some more words still speak of the same thing. */
   private belongs(group: Group, more: Group): boolean {
+    // Whether these are two things is settled once both have been matched.
+    if (more.along) return false;
     // "45/5 round caps, 8 of them": a count and nothing else goes with what stands before it.
     // "I need 40 breakers and 12 rolls" counts two things.
     const twice = group.counts >= FIRM && more.counts >= FIRM && more.tokens.some((token) => token.unit !== null && token.unit !== "EA");
     const lengths = [group, more].filter(({ tokens }) => tokens.some((token) => token.unit === "FT")).length;
     if (!more.tokens.some(speaks)) return !twice || lengths === 1;
     if (!group.tokens.some((token) => speaks(token) || isCount(token))) return true;
+    if (group.names && saysWhich(more.tokens)) return true;
+    // "a taco 007, a 30 extrol": an article counts as well as a figure does.
+    if (group.tokens.some(speaks) && /^(?:a|an|another|una?)$/.test(more.tokens[0].value)) return false;
     // "for 3 floors, 12 QO120 each floor"
     const grouping = (g: Group) => g.tokens.some((token, k) => isCount(token) && GROUPS.has(g.tokens[k + 1]?.value ?? "")) && !g.names;
     if (grouping(group) || grouping(more)) return true;
     const [first, then] = [group.counts >= FIRM, more.counts >= FIRM];
     if (!first && group.names && onlyCounts(more.tokens)) return true;
+    // "HOM120 at 4.55 and romex for 91": each has its price.
+    if (group.price && more.price && group.names && more.names) return false;
     if (disagree(group.tokens, more.tokens)) return false;
     if (group.names && more.names) {
       if (group.tokens.some((a) => a.kind === "part" && more.tokens.some((b) => b.kind === "part" && areDifferent(a, b)))) return false;
@@ -178,6 +229,7 @@ export class Grouper {
       return more.counts === 0 && this.sameThing(group.tokens, more.tokens);
     }
     if (first && then) {
+      if (!more.names && isHowLong(more.tokens)) return true;
       // "500 ft of 12 black, 2 rolls" is one line told twice.
       return group.tokens.some((token) => token.unit === "FT") && more.tokens.some((token) => token.unit !== null && token.unit !== "FT");
     }
@@ -216,28 +268,46 @@ export class Grouper {
     return !abbreviated || (capital && after.gap > SPACED) ? "sentence" : null;
   }
 
-  /** "Contactor, 9A, 120V coil, LC1D09G7 .. 4": dots that lead to a count make the whole row one line. */
-  private isLed(tokens: Token[]): boolean {
+  /** "Contactor, 9A, 120V coil, LC1D09G7 .. 4" and "Wall pack, LED, bronze, qty 4": all of the row leads to one count. */
+  private isLed(tokens: Token[], prose: boolean): boolean {
     const said = tokens.filter((token) => token.kind !== "skip" && !this.claimed(token.at));
+    const counts = said.filter(isCount);
+    if (!prose && counts.length === 1 && counts[0] === said.at(-1) && QUANTITY_LABEL.test(said.at(-2)?.value ?? "") && !said.some(({ value }) => value === "and" || value === "&")) return true;
     const leaders = said.filter((token) => isLeader(token.value));
     const at = said.indexOf(leaders[0]);
     return leaders.length === 1 && at > 0 && isCount(said[at + 1] ?? said[at]) && !said.slice(at + 2).some(speaks);
   }
 
-  private segments(from: number, to: number): Segment[] {
+  /** "10 boxes w/ blank covers": a word for other goods follows, and not more about the first. */
+  private goesAlong(tokens: Token[], k: number): boolean {
+    if (!/^(?:with|w|con)$/.test(tokens[k].value) || tokens[k].kind !== "chat") return false;
+    const before = this.nounsIn(tokens.slice(0, k));
+    for (const token of tokens.slice(k + 1, k + 8)) {
+      if (token.kind === "part" || BREAKS.has(token.value)) return false;
+      if (token.kind === "word" && isNoun(token, this.index)) return before.length > 0 && !token.means.some((m) => before.includes(m));
+    }
+    return false;
+  }
+
+  /** "2 black 1 white 1 red": one thing in several colors, each with its count. */
+  private isNextOfKind(tokens: Token[], count: number, k: number): boolean {
+    return count === k - 2 && isCount(tokens[k]) && tokens[k + 1] !== undefined && disagree([tokens[k - 1]], [tokens[k + 1]]);
+  }
+
+  private segments(from: number, to: number, prose: boolean): Segment[] {
     const { atoms } = this.reader;
     const all = this.reader.tokens(from, to);
     const prices = pricesIn(atoms, all, from, to);
-    const whole = this.isLed(all);
-    const segments: Segment[] = [{ tokens: [], price: null, opens: false, guessed: false }];
+    const whole = this.isLed(all, prose);
+    const segments: Segment[] = [newSegment(false, false)];
     let depth = 0;
-    let [name, count, part] = [-1, -1, -1];
+    let [name, count, part, told] = [-1, -1, -1, -1];
     const cut = (opens: boolean, guessed = false) => {
       const last = segments[segments.length - 1];
-      if (last.tokens.length > 0 || last.price) segments.push({ tokens: [], price: null, opens, guessed });
+      if (last.tokens.length > 0 || last.price) segments.push(newSegment(opens, guessed));
       else last.opens ||= opens;
       depth = 0;
-      name = count = part = -1;
+      name = count = part = told = -1;
     };
     all.forEach((token, k) => {
       const price = prices.find(({ used }) => token.at < used[1] && token.next > used[0]);
@@ -251,22 +321,41 @@ export class Grouper {
       const stop = depth === 0 && !whole ? this.breaksAt(all, k) : null;
       if (stop) {
         cut(stop === "sentence");
+        segments[segments.length - 1].more ||= GOES_ON.has(token.value);
         return;
       }
+      // What stands before a colon is what the rest is about, and no item of its own.
+      if (token.value === ":") name = count = part = told = -1;
       const names = namesGoods(token, this.index);
-      if (token.kind === "chat" && CUE_START.test(this.text.slice(this.startOf(token.at), this.startOf(token.at) + 24))) cut(false);
-      if (depth === 0 && !whole && name >= 0) {
-        const next = isCount(token) && count >= 0 && this.namesAhead(all, k);
-        const trailing = names && count > name;
-        const another = token.kind === "part" && part >= 0 && areDifferent(all[part], token);
-        if (next || trailing || another) cut(false, true);
+      if (depth === 0 && !whole && this.goesAlong(all, k)) {
+        cut(false, true);
+        segments[segments.length - 1].along = true;
+        return;
+      }
+      if (this.startsAsking(all, k)) cut(true);
+      if ((token.kind === "chat" || token.value === "no") && CUE_START.test(this.text.slice(this.startOf(token.at), this.startOf(token.at) + 24))) cut(false);
+      if (depth === 0 && !whole) {
+        const next = isCount(token) && count >= 0 && (name >= 0 || isRunOf(all.slice(count, told + 1))) && this.namesAhead(all, k);
+        const trailing = names && name >= 0 && count > name;
+        // "Siemens Q220 or homeline 220": either will do.
+        const another = token.kind === "part" && part >= 0 && areDifferent(all[part], token) && !/^(?:or|o)$/.test(all[k - 1].value);
+        if (next || trailing || another || this.isNextOfKind(all, count, k)) cut(false, true);
       }
       segments[segments.length - 1].tokens.push(token);
       if (names) name = k;
       if (token.kind === "part") part = k;
-      if (isCount(token)) count = k;
+      if (isCount(token) || token.unit === "FT") count = k;
+      else if (tells(token)) told = k;
     });
     return segments.filter((segment) => segment.tokens.length > 0 || segment.price);
+  }
+
+  /** "Rtu is down need 2 hom230": why they ask is one thing, and what they ask for another. */
+  private startsAsking(tokens: Token[], k: number): boolean {
+    const next = tokens[k + 1];
+    if (!STARTS_ASKING.has(tokens[k].value) || !next || !isCount(next) || !this.namesAhead(tokens, k + 1)) return false;
+    const start = this.startOf(tokens[k].at);
+    return !REFUSED.test(this.text.slice(Math.max(0, start - 24), start));
   }
 
   /** Whether a number starts another item: what follows it names goods before the next number comes. */

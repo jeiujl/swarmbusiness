@@ -20,6 +20,8 @@ import { booksCheck, NOT_COUNTED, plainText, priceView, workings } from "@/lib/r
 
 /** Rows in the chart. The other numbers move the total too little to read. */
 export const SWINGS_SHOWN = 6;
+/** A longer name stands at the head of the page and would only trip up the sentence under it. */
+const NAME_IN_A_SENTENCE = 45;
 
 const hundred = (value: number) => moneyWhole(Math.round(value / 100) * 100);
 /** A quarter up or down, or a break-even, at the precision the field has. */
@@ -28,7 +30,7 @@ export const nearly = (id: FieldId, value: number) =>
 
 /** On paper "this desk" would be read as the reader's own, so it is named for what it is. */
 const FROM: Record<SourceKind, string> = { ...SOURCE_LABEL, measured: "Sample desk" };
-const SAMPLE_DESK = `Sample desk: measured from the quotes of ${DEFAULT_BRAND.name}, the made-up company in the demonstration. Put your own numbers in their place.`;
+const SAMPLE_DESK = `Sample desk: the quotes of ${DEFAULT_BRAND.name}, the made-up company in the demonstration. Put in your own.`;
 
 export interface SwingRow {
   id: FieldId;
@@ -146,7 +148,7 @@ export function businessCase({
             { label: "On the hours alone", value: price.onHours, note: "A month, counting nothing else" },
           ]),
     ],
-    opening: `At ${fieldValue("requestsPerDay", inputs.requestsPerDay)} requests a day, quoting on OrderDesk would be worth about ${total} a year to ${name || "you"}. It is the sum of three parts: time your people get back, orders you now lose to whoever answers first, and margin given away under your own floor. No dollar is in two of them.`,
+    opening: `At ${fieldValue("requestsPerDay", inputs.requestsPerDay)} requests a day, quoting on OrderDesk would be worth about ${total} a year to ${name && name.length <= NAME_IN_A_SENTENCE ? name : "you"}. It is the sum of three parts: time your people get back, orders you now lose to whoever answers first, and margin given away under your own floor. No dollar is in two of them.`,
     parts: parts.map(({ title, claim, value, steps }) => ({
       title,
       claim,

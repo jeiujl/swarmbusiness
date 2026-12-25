@@ -1,6 +1,7 @@
 import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT, SALES_TAX_RATE } from "@/data/company";
 import { count, longDate, money, weekdayDate } from "@/lib/format";
 import { formInks, type FormInks } from "@/lib/export/color";
+import { shipToLines } from "@/lib/export/ship-to";
 import { printable } from "@/lib/export/text-fit";
 import type { Brand, Quote, QuoteLine } from "@/lib/types";
 
@@ -14,8 +15,8 @@ import type { Brand, Quote, QuoteLine } from "@/lib/types";
 export interface QuoteSheet {
   seller: {
     name: string;
-    tagline: string;
-    address: string;
+    /** Under the name: tagline and address. Under a logo: name and address. */
+    under: string[];
     phone: string;
     email: string;
     logo: string | null;
@@ -119,12 +120,9 @@ function shippingNotes(lines: QuoteLine[]): string[] {
 /** What the approver filed, in words meant for the person who asked. */
 const NOT_QUOTED: Record<string, string> = {
   "Not in our catalog, sourcing": "We do not stock this. Ask us to find a source and a price.",
+  "Not clear which item": "We could not tell which item this is. Send us the part number or a photo and we will price it.",
 };
 const LEFT_OFF = "Not included. Call us if you still need it.";
-
-/** A ship-to written on one line, as address lines. A state stays with its city. */
-const addressLines = (text: string): string[] =>
-  text.split(/\s*(?:\n|,(?!\s*[A-Z]{2}\b))\s*/).filter(Boolean);
 
 /**
  * The number to call about this quote. A branch has its own, until someone puts
@@ -148,7 +146,7 @@ function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
             ...(headOffice ? brand.address : [`${branch.city}, ${branch.state}`]),
           ],
         }
-      : { label: "Ship to", lines: [name, ...(quote.shipTo ? addressLines(quote.shipTo) : street)] };
+      : { label: "Ship to", lines: [name, ...shipToLines(quote)] };
 
   return [
     {
@@ -170,6 +168,9 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
   const issued = longDate(quote.createdAt);
   const po = quote.po ? printable(quote.po) : null;
   const phone = printable(deskPhone(quote, brand));
+  const logo = brand.logo && LOGO.test(brand.logo) ? brand.logo : null;
+  const name = printable(brand.name);
+  const address = brand.address.map(printable).filter(Boolean).join(", ");
 
   const facts = [
     { label: "Your PO", value: po ?? "Not given yet" },
@@ -181,12 +182,11 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
 
   return {
     seller: {
-      name: printable(brand.name),
-      tagline: printable(brand.tagline),
-      address: brand.address.map(printable).filter(Boolean).join(", "),
+      name,
+      under: (logo ? [[name, address].filter(Boolean).join(", ")] : [printable(brand.tagline), address]).filter(Boolean),
       phone: printable(brand.phone),
       email: printable(brand.email),
-      logo: brand.logo && LOGO.test(brand.logo) ? brand.logo : null,
+      logo,
       inks: formInks(brand.accent),
     },
     title: `Quote ${quote.id}`,
@@ -218,7 +218,7 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
       taxRow(totals),
     ],
     total: money(totals.total),
-    toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${phone} and ask for ${firstName}, or sign below and send this page back.`,
+    toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${phone}${firstName ? ` and ask for ${firstName}` : ""}, or sign below and send this page back.`,
     phone,
     notes: [
       `Prices are good through ${validUntil} for the quantities shown.`,

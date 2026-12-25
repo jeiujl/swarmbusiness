@@ -198,7 +198,7 @@ export function booksCheck(inputs: RoiInputs): string {
 /** Costs and gains left out on purpose, and which way each would push the total. */
 export const NOT_COUNTED: { text: string; effect: "up" | "down" }[] = [
   {
-    text: "Hours are only money if you use them. If you would not, count that part as zero.",
+    text: "Hours are only money if you use them. If not, count that part as zero.",
     effect: "down",
   },
   {

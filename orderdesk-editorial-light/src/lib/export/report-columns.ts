@@ -1,6 +1,6 @@
 import { piecesOf } from "@/lib/export/html";
 import type { Cell, Table } from "@/lib/export/report-model";
-import { textWidth, type Weight } from "@/lib/export/text-fit";
+import { figuresWidth, textWidth, type Weight } from "@/lib/export/text-fit";
 
 /**
  * How wide each column of a report's table is. The shares it was given decide,
@@ -17,21 +17,13 @@ const TYPE = { size: 13, under: 12, gap: 12 } as const;
 const WHOLE = SHEET.width - 2 * SHEET.side;
 const HALF = (WHOLE - SHEET.between) / 2;
 
-/** Digits in a column of numbers are all as wide as the widest one. */
-const DIGIT = 0.7;
-
-function numberWidth(text: string, size: number, weight: Weight): number {
-  const digits = text.match(/[\d$]/g)?.length ?? 0;
-  return textWidth(text.replace(/[\d$]/g, ""), size, weight) + digits * DIGIT * size;
-}
-
 /** The widest piece that cannot be broken across lines. */
 const longestPiece = (text: string, size: number): number =>
   Math.max(0, ...text.split(/\s+/).flatMap(piecesOf).map((piece) => textWidth(piece, size)));
 
 const cellNeed = ({ text, under = "", quotes }: Cell, right: boolean, weight: Weight): number =>
   right
-    ? Math.max(numberWidth(text, TYPE.size, weight), textWidth(under, TYPE.under))
+    ? Math.max(figuresWidth(text, TYPE.size, weight), textWidth(under, TYPE.under))
     : Math.max(...(quotes ?? [text]).map((piece) => longestPiece(piece, TYPE.size)), longestPiece(under, TYPE.under));
 
 const sum = (widths: number[]) => widths.reduce((total, width) => total + width, 0);

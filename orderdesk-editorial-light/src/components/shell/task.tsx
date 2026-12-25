@@ -85,7 +85,7 @@ export function Step({
   return (
     <>
       <div className={clsx("min-h-0 flex-1 overflow-y-auto", className)}>{children}</div>
-      <footer className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-6 py-3 max-sm:px-4">
+      <footer className="page-foot flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-6 py-3 max-sm:px-4">
         <div className="min-w-0 text-ink-2">{status}</div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>
       </footer>

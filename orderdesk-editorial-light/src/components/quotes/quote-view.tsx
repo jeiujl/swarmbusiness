@@ -1,10 +1,18 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { Columns3, Copy, Download, FileSpreadsheet, Palette, Printer } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button, LinkButton, Page, Skeleton } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
-import { downloadQuoteHtml, downloadQuotePdf, printQuote } from "@/lib/export/downloads";
+import {
+  copyQuoteForEmail,
+  downloadErpFile,
+  downloadQuoteHtml,
+  downloadQuotePdf,
+  printQuote,
+} from "@/lib/export/downloads";
 import { quoteSheetHtml } from "@/lib/export/quote-html";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -86,6 +94,7 @@ function Section({ title, children, className = "" }: { title: string; children:
 
 function FiledQuote({ quote, now }: { quote: Quote; now: Date }) {
   const brand = useDesk((s) => s.brand);
+  const router = useRouter();
   const [branding, setBranding] = useState(false);
   const html = useMemo(() => quoteSheetHtml(quote, brand), [quote, brand]);
   const status = quoteStatus(quote, now);
@@ -94,25 +103,51 @@ function FiledQuote({ quote, now }: { quote: Quote; now: Date }) {
     useMemo((): Command[] => {
       const group = "This quote";
       return [
-        { id: "quote.pdf", label: "Download the PDF", group, run: () => void downloadQuotePdf(quote, brand) },
-        { id: "quote.html", label: "Download the HTML file", group, run: () => void downloadQuoteHtml(quote, brand) },
+        { id: "quote.pdf", label: "Download PDF", group, icon: Download, run: () => void downloadQuotePdf(quote, brand) },
+        { id: "quote.html", label: "Download HTML", group, icon: Download, run: () => void downloadQuoteHtml(quote, brand) },
+        {
+          id: "quote.copy",
+          label: "Copy for email",
+          group,
+          icon: Copy,
+          keywords: ["clipboard", "paste"],
+          run: () => void copyQuoteForEmail(quote, brand),
+        },
         {
           id: "quote.print",
-          label: "Print the quote",
+          label: "Print",
           group,
+          icon: Printer,
           keys: "mod+p",
           whileTyping: true,
           run: () => void printQuote(quote, brand),
         },
         {
+          id: "quote.erp",
+          label: "Save the ERP file",
+          group,
+          icon: FileSpreadsheet,
+          keywords: ["csv", "import", "export"],
+          run: () => void downloadErpFile([quote]),
+        },
+        {
+          id: "quote.erp-columns",
+          label: "Change the columns of the ERP file",
+          group,
+          icon: Columns3,
+          keywords: ["mapping", "layout"],
+          run: () => router.push(`/quotes/erp-file?quote=${quote.id}`),
+        },
+        {
           id: "quote.branding",
           label: "Change the branding",
           group,
+          icon: Palette,
           keywords: ["logo", "color", "letterhead"],
           run: () => setBranding(true),
         },
       ];
-    }, [quote, brand]),
+    }, [quote, brand, router]),
   );
 
   return (

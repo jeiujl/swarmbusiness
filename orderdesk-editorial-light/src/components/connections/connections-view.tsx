@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import { KeyRound, RefreshCw, Route } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { BrowserKey } from "@/components/connections/browser-key";
@@ -148,7 +149,10 @@ export function ConnectionsView({
       description="Everything on these screens runs in the browser. A server adds an API for your other systems, email in and out, and a direct line to your ERP."
       actions={
         <>
-          {found ? <span className="text-small text-ink-3">Checked at {clockTime(found.time)}</span> : null}
+          {/* Its place is kept, because on a phone it stands before the button. */}
+          <span className={clsx("text-small text-ink-3", !found && "invisible")}>
+            Checked at {found ? clockTime(found.time) : "10:00 AM"}
+          </span>
           <Button busy={checking} icon={<RefreshCw aria-hidden="true" className="size-3.5" />} onClick={() => void checkAgain()}>
             Check again
           </Button>

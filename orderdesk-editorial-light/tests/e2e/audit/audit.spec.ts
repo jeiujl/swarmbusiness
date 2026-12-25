@@ -16,7 +16,7 @@ import { SCREENS } from "./screens";
  * Pictures and findings land in AUDIT_OUT, or test-results/audit.
  */
 const OUT = process.env.AUDIT_OUT ?? "test-results/audit";
-const WIDTHS = (process.env.AUDIT_WIDTHS ?? "1440,1280,1024,768,390").split(",").map(Number);
+const WIDTHS = (process.env.AUDIT_WIDTHS || "1440,1280,1024,768,390").split(",").map(Number);
 const HEIGHT: Record<number, number> = { 768: 1024, 390: 844 };
 /** A longer screen is photographed in pieces, so that each one can still be read. */
 const PIECE = 2400;

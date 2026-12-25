@@ -1,14 +1,17 @@
 import { candidatesOn } from "@/components/order/actions";
 import { differences } from "@/components/order/attributes";
 import { asWritten, linesOf, questionsOn, whatIf, type LineView, type Question } from "@/components/order/line-view";
+import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
-import { count, money, percent, plural } from "@/lib/format";
+import { count, money, percent, plural, shortDate, weekdayDate } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
+import { noMatchOf } from "@/lib/no-match";
 import { workingLine } from "@/lib/order";
+import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { needsStandIn } from "@/lib/stock";
 import type { OpenOrder } from "@/lib/store";
-import type { Issue, LineDecision, Person, Sku, WorkingLine } from "@/lib/types";
+import type { Issue, LineDecision, Person, Quote, Sku, WorkingLine } from "@/lib/types";
 
 /**
  * Everything a set of orders needs from a person, gathered and put in the order
@@ -18,6 +21,10 @@ import type { Issue, LineDecision, Person, Sku, WorkingLine } from "@/lib/types"
 
 export type RunKind =
   | "match"
+  /** They point at something without naming it: "2 of these". */
+  | "unsaid"
+  /** They mean something they bought before: "same as last time". */
+  | "earlier"
   | "quantity"
   | "stock"
   | "price"
@@ -29,10 +36,12 @@ export type RunKind =
 
 export type RunGroup = "items" | "stock" | "price" | "sourcing" | "no-parts";
 
-const KINDS: RunKind[] = ["match", "quantity", "stock", "price", "allow", "no-match", "empty"];
+const KINDS: RunKind[] = ["match", "unsaid", "earlier", "quantity", "stock", "price", "allow", "no-match", "empty"];
 
 const GROUP_OF: Record<RunKind, RunGroup> = {
   match: "items",
+  unsaid: "items",
+  earlier: "items",
   quantity: "items",
   stock: "stock",
   price: "price",
@@ -44,7 +53,7 @@ const GROUP_OF: Record<RunKind, RunGroup> = {
 export const GROUPS: RunGroup[] = ["items", "stock", "price", "sourcing", "no-parts"];
 
 export const GROUP_LABEL: Record<RunGroup, string> = {
-  items: "Which item, how many",
+  items: "What they want",
   stock: "Short or late",
   price: "Under the floor",
   sourcing: "Not in our catalog",
@@ -77,6 +86,8 @@ export interface RunAnswer {
   said: string;
   /** Every decision on the line before this answer. */
   before: LineDecision | undefined;
+  /** Lines the answer put on the order. */
+  added?: string[];
   /** Answers given in one go are taken back in one go. */
   batch: number;
 }
@@ -93,6 +104,13 @@ const KIND_OF: Record<Question, RunKind> = {
   price: "price",
   waiting: "allow",
 };
+
+/** A line without an item is one of three things, and each is asked about in its own way. */
+function kindOf({ read }: LineView, question: Question): RunKind {
+  if (question !== "no-match") return KIND_OF[question];
+  const why = noMatchOf(read);
+  return why === "unsaid" || why === "earlier" ? why : "no-match";
+}
 
 const isManager = (me: Pick<Person, "role">) => me.role === "manager";
 
@@ -111,7 +129,7 @@ export function openQuestions(open: OpenOrder, me: Pick<Person, "role">): RunQue
   if (open.result.lines.length === 0) return [ask(open, null, "empty", null)];
   return linesOf(open).flatMap((view) => {
     const next = questionsOn(view).find(({ kind }) => kind !== "waiting" || isManager(me));
-    return next ? [ask(open, view, KIND_OF[next.kind], next.issue)] : [];
+    return next ? [ask(open, view, kindOf(view, next.kind), next.issue)] : [];
   });
 }
 
@@ -130,7 +148,7 @@ function answered(open: OpenOrder, answer: RunAnswer): RunQuestion[] {
   if (lineId === null) return [{ ...base, view: null, issue: null }];
   const view = viewBefore(open, lineId, answer.before);
   if (!view) return [];
-  const issue = questionsOn(view).find((question) => KIND_OF[question.kind] === kind)?.issue ?? null;
+  const issue = questionsOn(view).find((question) => kindOf(view, question.kind) === kind)?.issue ?? null;
   return [{ ...base, view, issue }];
 }
 
@@ -200,14 +218,26 @@ function priceWording({ line, decision, ctx }: LineView): Wording {
   return { title: `${sku!.mpn} would go out at ${money(unitPrice)}`, detail: `That is what they last paid${ago}. ${detail}` };
 }
 
-/** The question in words: what is the matter, and what there is to know about it. */
-export function wordingOf({ kind, view, issue, open }: RunQuestion): Wording {
+/** The question in words: what is the matter, and what there is to know about it. quotes are all that were filed. */
+export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quote[] = []): Wording {
   const line = view?.line;
   switch (kind) {
     case "match":
       return {
         title: candidatesOn(view!).length > 1 ? "Which of these is it?" : "Is it this one?",
         detail: issue?.message ?? null,
+      };
+    case "unsaid":
+      return { title: "Which item is it?", detail: "They point at something without naming it. Only they can say." };
+    case "earlier":
+      return {
+        title: "Which order do they mean?",
+        detail:
+          pastOrders(quotes, open).length > 0
+            ? "Pick one, then set how many of each."
+            : open.ctx.customer
+              ? `There is no earlier quote for ${open.ctx.customer.name} here.`
+              : "We do not know the account, so there is nothing to look back at.",
       };
     case "quantity":
       return { title: "How many do they want?", detail: issue?.message ?? null };
@@ -253,6 +283,10 @@ export function briefOf({ kind, view }: RunQuestion): string {
       const known = candidatesOn(view!);
       return known.length > 1 ? `${known.length} could fit` : `Perhaps ${line!.sku?.mpn}`;
     }
+    case "unsaid":
+      return "They did not say which";
+    case "earlier":
+      return "An order from before";
     case "quantity":
       return "How many";
     case "stock":
@@ -287,7 +321,13 @@ export type Act =
   /** Needs a figure first. */
   | { do: "type"; what: "qty" | "price" }
   /** Asks a vendor for it. */
-  | { do: "source" };
+  | { do: "source" }
+  /** Opens a message to whoever wrote, with everything that is not clear. */
+  | { do: "reply" }
+  /** Shows what they had on an earlier order, to set how many of each. */
+  | { do: "look-back"; past: PastOrder }
+  /** Puts those items on this order. */
+  | { do: "repeat"; quoteId: string; items: Repeated[] };
 
 export interface Choice {
   id: string;
@@ -302,6 +342,8 @@ export interface Choice {
   after?: WorkingLine;
   /** Money kept against letting the price stand. */
   keeps?: number;
+  /** What an earlier order came to. */
+  total?: number;
   act: Act;
   /** The answer in a few words, for the list. */
   said: string;
@@ -337,6 +379,66 @@ export const leaveItOff: Choice = {
   act: { do: "decide", change: { removed: true, approved: undefined } },
   said: "Left off",
 };
+
+const keepIt: Choice = {
+  id: "keep",
+  label: "Keep it in the inbox",
+  why: "Someone answers it by hand.",
+  act: { do: "keep" },
+  said: "Kept in the inbox",
+};
+
+function writeBack(open: OpenOrder, label: string): Choice {
+  const own = open.doc.channel === "text" ? "phone" : "mail";
+  return {
+    id: "reply",
+    label,
+    why: `Opens a message with what is not clear, to send from your own ${own}.`,
+    act: { do: "reply" },
+    said: "",
+  };
+}
+
+/** Only they can say what it is, so the choice is when to ask. */
+function unclearChoices({ open, view }: RunQuestion): Choice[] {
+  const ask = writeBack(open, `Ask ${writerOf(open) ?? "them"} now`);
+  const others = open.order.lines.some(({ id, sku, removed }) => id !== view!.line.id && sku && !removed);
+  if (!others) return [ask, keepIt];
+  return [
+    {
+      id: "open",
+      label: "Ask on the quote",
+      why: "The quote goes out for the rest and asks them what this is.",
+      act: { do: "decide", change: { approved: true } },
+      said: "Asked on the quote",
+    },
+    ask,
+  ];
+}
+
+/** "4 C240A, 6 TRCFD505 and 3 more" */
+function brief(items: PastOrder["items"], most = 6): string {
+  const named = items.slice(0, most).map(({ sku, qty }) => `${count(qty)} ${sku.mpn}`);
+  const more = items.length - named.length;
+  return more > 0 ? `${named.join(", ")} and ${more} more` : named.join(", ");
+}
+
+const pastChoice = (past: PastOrder): Choice => ({
+  id: `past:${past.quoteId}`,
+  label: `${past.won ? "What they ordered" : "What we quoted"} on ${weekdayDate(past.at)}`,
+  why: `${brief(past.items)}. ${past.quoteId}.`,
+  total: past.total,
+  act: { do: "look-back", past },
+  said: "",
+});
+
+/** The same again, with the counts set by hand. */
+export const sameAgain = (past: PastOrder, items: Repeated[]): Choice => ({
+  id: `past:${past.quoteId}`,
+  label: `Add ${plural(items.length, "line")}`,
+  act: { do: "repeat", quoteId: past.quoteId, items },
+  said: `${plural(items.length, "line")} as on ${shortDate(past.at)}`,
+});
 
 function quantityChoices({ line, read }: LineView): Choice[] {
   const unit = line.sku?.uom ?? "";
@@ -462,11 +564,16 @@ function allowChoices(view: LineView): Choice[] {
   ];
 }
 
-/** Every way to answer, the one we would take first. */
-export function choicesFor({ kind, view }: RunQuestion, me: Pick<Person, "role">): Choice[] {
+/** Every way to answer, the one we would take first. quotes are all that were filed, for words about an earlier one. */
+export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quotes: Quote[] = []): Choice[] {
+  const { kind, view, open } = question;
   switch (kind) {
     case "match":
       return itemChoices(view!);
+    case "unsaid":
+      return unclearChoices(question);
+    case "earlier":
+      return [...pastOrders(quotes, open).map(pastChoice), ...unclearChoices(question)];
     case "quantity":
       return quantityChoices(view!);
     case "stock":
@@ -502,13 +609,8 @@ export function choicesFor({ kind, view }: RunQuestion, me: Pick<Person, "role">
           act: { do: "aside" },
           said: "Set aside",
         },
-        {
-          id: "keep",
-          label: "Keep it in the inbox",
-          why: "Someone answers it by hand.",
-          act: { do: "keep" },
-          said: "Kept in the inbox",
-        },
+        writeBack(open, "Ask what they need"),
+        keepIt,
       ];
   }
 }
@@ -563,10 +665,23 @@ const CLEAR_LEAD = 15;
  */
 export function needsALook({ kind, view }: RunQuestion): string | null {
   if (kind === "allow") return "Someone asked for this price";
+  if (kind === "unsaid" || kind === "earlier") return "Only they can say";
   if (kind === "quantity" && view!.line.qty <= 0) return "No quantity to go on";
   if (kind !== "match") return null;
   const [first, second] = candidatesOn(view!);
   return first && second && first.confidence - second.confidence < CLEAR_LEAD ? "Two items fit about as well" : null;
+}
+
+/** Our suggestion, where a yes is all it takes: no form to fill in, no message to write. */
+export function suggestionFor(question: RunQuestion, me: Pick<Person, "role">, quotes: Quote[] = []): Choice | null {
+  const [first] = choicesFor(question, me, quotes);
+  return first && ["decide", "answer", "aside", "keep"].includes(first.act.do) ? first : null;
+}
+
+/** The groups where saying yes to all of them saves anything. */
+export function acceptableGroups(list: RunQuestion[], me: Pick<Person, "role">, quotes: Quote[] = []): RunGroup[] {
+  const yes = unanswered(list).filter((question) => suggestionFor(question, me, quotes));
+  return GROUPS.filter((group) => yes.filter((question) => question.group === group).length > 1);
 }
 
 /* ------------------------------------------------------------------ */

@@ -33,14 +33,14 @@ jbox: j box, j boxes, jboxes, junction box, junction boxes
 square: sq, sqr, cuadrada
 octagon: oct, octagonal
 handy: utility
-deep: hondo, honda
+deep: hondo, honda, dp, profundo, profunda, profundos, profundas
 extension: ext, extn
 mudring: mud ring, mud rings, plaster ring, plaster rings, device ring, p ring
 ring: rings
 oldwork: old work, cut in, remodel, retrofit
 newwork: new work
-nailon: nail on, nail up
-connector: connectors, conn, conns, connectr, conector, conectores, connecter, connecters, cnctr
+nailon: nail on, nail up, nailons, nail ons
+connector: connectors, conn, conns, connectr, conector, conectores, conectors, conecter, conecters, connecter, connecters, connector's, cnctr
 coupling: couplings, cplg, cplgs, coup, coups, coupler, couplers, cople, coples, cpling, cplng
 strap: straps, strp, abrazadera, abrazaderas
 onehole: one hole, single hole, 1 hole, 1h
@@ -60,7 +60,7 @@ insulated: insul, ins
 conduit: cndt, conduits, tubo, tubos, tuberia, cond
 pipe: pipes, tuberia
 flex: flexible, greenfield, fmc
-liquidtight: liquid tight, liquidtite, liquid tite, sealtite, seal tite, sealtight, seal tight, lfmc, lfnc, carflex, lt
+liquidtight: liquid tight, liqtight, liqtite, liq tite, liq tight, liquidtite, liquid tite, sealtite, seal tite, sealtight, seal tight, lfmc, lfnc, carflex, lt
 whip: whips
 wire: wires, alambre
 cable: cables
@@ -148,6 +148,7 @@ condenserfan: condenser fan, cond fan, condensor fan, condensing fan, outdoor fa
 blower: blwr, blowers
 inducer: inducers, draft inducer, combustion blower, draft blower
 fanblade: fan blade, fan blades
+blade: blades, aspa, aspas
 thermostat: thermostats, tstat, tstats, t stat, t stats, stat, stats, thermastat, thermostst, termostato, termostatos
 programmable: prog, program, programable
 nonprogrammable: non programmable, non prog, nonprog, non programable
@@ -226,7 +227,7 @@ battery: batteries, batts, batt, pila, pilas, bateria, baterias, 9 volts, nine v
 rags: rag, shop towels, shop towel, wipers, trapos
 cleaner: cleaners, clnr, limpiador
 brakecleaner: brake cleaner, brake clean, brake parts cleaner, brakleen, brake kleen
-coilcleaner: coil cleaner, condenser cleaner, evap cleaner
+coilcleaner: coil cleaner, condenser cleaner, evap cleaner, condenser coil cleaner, limpiador para condensador, limpiador de condensador, limpiador para serpentin, limpiador de serpentin
 contactcleaner: contact cleaner, electrical cleaner, electronics cleaner
 cuttingoil: cutting oil, threading oil, dark cutting oil
 grease: greases, grasa
@@ -290,13 +291,13 @@ kit: kits
 @stranding=solid: solid, sol, sld, solido
 @shape=round: round, rnd, redondo, redonda
 @shape=oval: oval, ovl, ovalo, ovalado
-@poles=1: single pole, one pole, spst, sp, un polo, singlepole, single pull, s p
+@poles=1: sencillo, sencilla, sencillos, sencillas, single pole, one pole, spst, sp, un polo, singlepole, single pull, s p
 @poles=2: double pole, two pole, dpst, dp, dpdt, dos polos, doublepole, dbl pole, double pull, d p
 @poles=3: three pole, triple pole, tres polos, threepole, 3pst
 @phase=1: single phase, one phase, monofasico
 @phase=3: three phase, trifasico
 @gang=1: single gang, one gang
-@gang=2: double gang, two gang
+@gang=2: double gang, dubble gang, dbl gang, two gang, doble gang
 @gang=3: three gang, triple gang
 @gang=4: four gang
 @volts=9: 9 volts, nine volts
@@ -310,6 +311,7 @@ kit: kits
 /** Nouns people swap freely. An item called one of them also answers to the others. */
 export const LOOSE_NOUNS = `
 wire: cable cord
+fanblade: blade
 cable: wire
 cord: cable wire
 conduit: pipe tube
@@ -486,7 +488,7 @@ hora horas minuto minutos personas viajes paginas vez veces pisos
 /** What a number behind them names, instead of counting: "Van 3", "phase 2", "gate 4". */
 export const NUMBERED = `
 van truck unit phase page rev revision gate dock door suite ste apt apartment room rm building bldg floor lot site step section line cooler
-freezer rooftop rtu ahu release store shop route zone area bay level bid job ticket invoice po account acct highway hwy mile station number
+freezer rooftop rtu ahu release store shop route zone area bay level bid job ticket invoice po account acct highway hwy mile station number code lockbox combo pin lic license licence permit dot
 `;
 
 /**
@@ -497,6 +499,11 @@ export const SPECIAL_WORDS = `
 arcfault gfci dualfunction tandem usb hospital decora dryer range industrial weatherresistant occupancy extension oldwork
 nailon weatherproof compression raintight liquidtight locking iec icecube overload start rescue ecm wifi heatpump cogged
 sweat fullport solenoid strut glass blade emergency flex deep fender gas winged reclaimed selectable media rigid iron
+`;
+
+/** More that has to be there when they ask for it, and is no surprise when they do not. */
+export const WANTED_WORDS = `
+tamper photocell dimmable fused nonfused
 `;
 
 /** An attribute that names the thing by itself: "3/4 EMT" is conduit unless they say otherwise. */

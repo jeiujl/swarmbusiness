@@ -1,6 +1,6 @@
-import { isAdded } from "@/lib/added-lines";
+import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
-import { dropLine } from "./actions";
+import { dropLine, undoRepeat } from "./actions";
 import { QuietLine, TextButton } from "./issue-frame";
 import { notesOn, questionsOn, settledOn, type LineView, type OpenQuestion, type Settled } from "./line-view";
 import { MatchQuestion, NoMatchQuestion, QuantityQuestion } from "./question-match";
@@ -50,6 +50,25 @@ function AddedBy({ view, locked }: { view: LineView; locked: boolean }) {
   );
 }
 
+/** Under "same as last time" once it is answered. The lines that came of it follow. */
+function Repeats({ view, locked }: { view: LineView; locked: boolean }) {
+  const { repeats, n } = view;
+  return (
+    <QuietLine
+      kind="settled"
+      action={
+        locked ? null : (
+          <TextButton label={`Undo the answer to line ${n}`} onClick={() => undoRepeat(view)}>
+            Undo
+          </TextButton>
+        )
+      }
+    >
+      {plural(repeats!.lineIds.length, "line")} from that order, at today&apos;s prices.
+    </QuietLine>
+  );
+}
+
 /** Under a line: what was settled, what to know, and what still needs an answer. */
 export function LineAnswers({ view, stage, locked }: { view: LineView; stage: number; locked: boolean }) {
   const { docId, line, n } = view;
@@ -57,7 +76,8 @@ export function LineAnswers({ view, stage, locked }: { view: LineView; stage: nu
   const questions = locked ? [] : questionsOn(view).filter(({ kind }) => stage >= (kind === "stock" ? 3 : 4));
   return (
     <>
-      {isAdded(view.read) ? <AddedBy view={view} locked={locked} /> : null}
+      {view.added && !view.added.from ? <AddedBy view={view} locked={locked} /> : null}
+      {view.repeats ? <Repeats view={view} locked={locked} /> : null}
       {settledOn(view).map(({ id, text, undo }) => (
         <QuietLine
           key={id}

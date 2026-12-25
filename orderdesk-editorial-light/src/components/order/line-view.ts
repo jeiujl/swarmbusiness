@@ -1,3 +1,4 @@
+import { isAdded, type AddedLine } from "@/lib/added-lines";
 import { applyChange } from "@/lib/decisions";
 import { count, money, plural } from "@/lib/format";
 import { availabilityLabel, workingLine, type OrderContext } from "@/lib/order";
@@ -15,19 +16,34 @@ export interface LineView {
   line: WorkingLine;
   decision: LineDecision;
   ctx: OrderContext;
+  /** How it got on the order, when a person put it there. */
+  added?: AddedLine;
+  /** "Same as last time" was answered: with which quote, and the lines that came of it. */
+  repeats?: { quoteId: string; lineIds: string[] };
 }
 
 const UNDECIDED: LineDecision = {};
 
-export const linesOf = (open: OpenOrder): LineView[] =>
-  open.order.lines.map((line, i) => ({
+/** The lines taken from an earlier quote for the words this one was read from. */
+function repeatsOf({ id, source }: OrderLine, added: AddedLine[]): LineView["repeats"] {
+  if (isAdded({ id })) return undefined;
+  const same = added.filter(({ from, span }) => from && span?.start === source.start && span.end === source.end);
+  return same.length > 0 ? { quoteId: same[0].from!, lineIds: same.map((line) => line.id) } : undefined;
+}
+
+export function linesOf({ doc, result, work, order, ctx }: OpenOrder): LineView[] {
+  const { added = [], decisions } = work;
+  return order.lines.map((line, i) => ({
     n: i + 1,
-    docId: open.doc.id,
-    read: open.result.lines[i],
+    docId: doc.id,
+    read: result.lines[i],
     line,
-    decision: open.work.decisions[line.id] ?? UNDECIDED,
-    ctx: open.ctx,
+    decision: decisions[line.id] ?? UNDECIDED,
+    ctx,
+    added: added.find(({ id }) => id === line.id),
+    repeats: repeatsOf(result.lines[i], added),
   }));
+}
 
 /** The line as it would be after one more choice. Nothing is recorded. */
 export const whatIf = ({ read, decision, ctx }: LineView, change: LineDecision): WorkingLine =>
@@ -126,7 +142,7 @@ function itemSettled(view: LineView): string | null {
   if (decision.skuId === matched.id) return "You confirmed this item.";
   if (!line.substituted) return `Changed from ${matched.mpn}.`;
   const { stock } = workingLine(read, { qty: decision.qty }, ctx);
-  const why = stock!.short > 0 ? `which is ${stock!.short} short` : "which would come too late";
+  const why = stock!.short > 0 ? `which is ${count(stock!.short)} short` : "which would come too late";
   return `In place of ${matched.mpn}, ${why}.`;
 }
 

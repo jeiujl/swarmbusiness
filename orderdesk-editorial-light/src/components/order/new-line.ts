@@ -1,5 +1,6 @@
 import { NEW_LINE } from "@/components/workbench/bench";
 import { runEngine } from "@/lib/engine";
+import { isUnclear } from "@/lib/no-match";
 import type { OpenOrder } from "@/lib/store";
 import type { EngineResult, OrderLine, Span } from "@/lib/types";
 import { itemWords } from "./line-view";
@@ -66,7 +67,8 @@ export function readPicked({ doc, ctx }: Pick<OpenOrder, "doc" | "ctx">, span: S
   return {
     span: { start: span.start + source.start, end: span.start + source.end },
     qty: line.qty,
-    words: itemWords(line),
+    // "these" is nothing to look for.
+    words: isUnclear(line) ? "" : itemWords(line),
     likely: [...(match ? [match] : []), ...alternatives].map(({ skuId }) => skuId),
   };
 }

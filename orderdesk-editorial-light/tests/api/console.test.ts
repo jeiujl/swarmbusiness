@@ -8,7 +8,7 @@ import { fileSize, type Answer } from "@/components/connections/answer";
 import { referenceFrom, type ApiCall } from "@/components/connections/calls";
 import { changeDraft, resetDraft, send, showCall, useConsole, walk, WALK, walkTime } from "@/components/connections/console-state";
 import { canTry, findCalls } from "@/components/connections/find-calls";
-import { asCurl, type Outgoing } from "@/components/connections/request";
+import { addressOf, asCurl, UNTOUCHED, valueOf, type Outgoing } from "@/components/connections/request";
 import { SNIPPETS, SPECIMEN } from "@/components/connections/snippets";
 import { isSet, standingOf } from "@/components/connections/standing";
 import { checkServer, forgetKey, saveKey, useServerLink } from "@/lib/api-client";
@@ -62,12 +62,39 @@ describe("the calls on the page", () => {
     });
   });
 
+  it("stand together by group, in the order an order takes", () => {
+    const order = calls.map(({ group }) => group).filter((group, i, all) => group !== all[i - 1]);
+    expect(order).toEqual(["Requests", "Orders", "Quotes", "Catalog", "Setup"]);
+    expect(order).toEqual(groups.map(({ name }) => name));
+  });
+
   it("are found by words in any order", () => {
     expect(findCalls(calls, "quote pdf").map(({ id }) => id)).toEqual(["getQuotePdf"]);
     expect(findCalls(calls, "PDF  quote").map(({ id }) => id)).toEqual(["getQuotePdf"]);
     expect(findCalls(calls, "delete keys").map(({ id }) => id)).toEqual(["revokeKey"]);
     expect(findCalls(calls, "")).toHaveLength(calls.length);
     expect(findCalls(calls, "refrigerator")).toEqual([]);
+  });
+
+  it("are found by a sentence, in spite of its small words", () => {
+    const ids = (query: string) => findCalls(calls, query).map(({ id }) => id);
+    expect(ids("list the quotes")).toEqual(ids("list quotes"));
+    expect(ids("list the quotes")).toContain("listQuotes");
+    // The other one takes an approved order back.
+    expect(ids("how do I approve an order")).toEqual(["approveOrder", "reviseOrder"]);
+  });
+
+  it("start with an empty field where an example could only lead to an error", () => {
+    const pdf = callOf("getQuotePdf");
+    const [quoteId] = pdf.params;
+    expect(quoteId.example).toBeTruthy();
+    expect(valueOf(pdf, quoteId, UNTOUCHED, {})).toBe("");
+    expect(addressOf(pdf, UNTOUCHED, {})).toBe("/api/v1/quotes/{quoteId}/pdf");
+    expect(addressOf(pdf, UNTOUCHED, { quoteId: "Q-20001" })).toBe("/api/v1/quotes/Q-20001/pdf");
+    // What somebody types counts more than what is known.
+    expect(addressOf(pdf, { ...UNTOUCHED, params: { quoteId: "Q-7/a" } }, { quoteId: "Q-20001" })).toBe(
+      "/api/v1/quotes/Q-7%2Fa/pdf",
+    );
   });
 });
 
@@ -114,7 +141,7 @@ describe("the console, on a server without any settings", () => {
     expect(useServerLink.getState().status?.access?.key.scopes).toEqual(["read", "write", "admin"]);
     expect(WALK.map(({ id }) => answerOf(id).status)).toEqual([200, 201, 200, 201, 200, 200]);
     expect(walkTime(useConsole.getState().outcomes)).toBeGreaterThan(0);
-    expect(useConsole.getState()).toMatchObject({ walking: false, running: null, callId: "getErpFile" });
+    expect(useConsole.getState()).toMatchObject({ walking: false, running: null, steady: true, callId: "getErpFile" });
 
     expect(answerOf("parse").words).toMatch(/^4 lines for Dorsey Mechanical, \$[\d.]+ in all\. 1 line has a fix ready to accept\. Nothing was kept\.$/);
     expect(answerOf("createDocument").words).toMatch(/^Filed\. 4 lines/);
@@ -251,6 +278,7 @@ describe("the console, on a server without any settings", () => {
     });
     vi.stubGlobal("fetch", good);
     showCall("parse");
+    expect(useConsole.getState().steady).toBe(false);
     await forgetKey();
     expect(useServerLink.getState().key).toBeNull();
   });

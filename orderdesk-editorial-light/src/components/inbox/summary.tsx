@@ -26,6 +26,9 @@ const listed = (parts: ReactNode[]) =>
     </Fragment>
   ));
 
+/** Four lines of words, six on a phone, so the list below stands still when they come and as they change. */
+export const ROOM = "min-h-22 max-sm:min-h-32";
+
 /** Holds the place of the two sentences until every request is read. */
 export const SummaryLoading = () => (
   <>
@@ -55,20 +58,10 @@ export function Summary({
   onShow: (filters: Partial<InboxFilters>) => void;
 }) {
   const read = ctx !== null && rows.length > 0 && rows.every((row) => row.standing !== "todo" || row.open);
-  const busy = rows.some((row) => row.standing === "todo");
+  const busy = !read || rows.some((row) => row.standing === "todo");
   return (
-    <span data-tour={TOUR.triage} className="grid *:[grid-area:1/1]">
-      {read ? (
-        <span>
-          <Sentences rows={rows} ctx={ctx} quotes={quotes} onShow={onShow} />
-        </span>
-      ) : null}
-      {/* Keeps its place under the words, so the list below stands still when they come. */}
-      {busy || !read ? (
-        <span className={clsx(read && "invisible")}>
-          <SummaryLoading />
-        </span>
-      ) : null}
+    <span data-tour={TOUR.triage} className={clsx("block", busy && ROOM)}>
+      {read ? <Sentences rows={rows} ctx={ctx} quotes={quotes} onShow={onShow} /> : <SummaryLoading />}
     </span>
   );
 }

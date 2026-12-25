@@ -13,7 +13,7 @@ import { SourceTable, type SweepAt } from "./source-table";
 const SWEEP_MS = 480;
 
 /** Why the engine passed something over, beside it. Drawn by CSS, so copying the text leaves it behind. */
-const NOTE = "text-ink-3 before:font-sans before:text-micro before:content-[attr(data-note)]";
+const NOTE = "before:font-sans before:text-micro before:content-[attr(data-note)]";
 /** In the empty row above, where it never moves the text. */
 const NOTE_ABOVE = "relative before:absolute before:right-0 before:bottom-full before:bg-inherit";
 /** At the end of the row, when the one above is taken. */
@@ -32,7 +32,7 @@ const Rows = ({ rows, sweepAt }: { rows: TextRow[]; sweepAt: SweepAt }) =>
 /** A paragraph of a text message is one bubble, the way it was sent. */
 function Bubbles({ blocks, sweepAt }: { blocks: TextBlock[]; sweepAt: SweepAt }) {
   const rows = blocks.flatMap((block) =>
-    block.rows.map((row, i) => ({ row, ignored: block.ignored !== null, note: i === 0 ? block.ignored : null })),
+    block.rows.map((row, i) => ({ row, ignored: block.ignored !== null, note: i === 0 ? block.note : null })),
   );
   const groups: { blank: boolean; rows: typeof rows }[] = [];
   for (const item of rows) {
@@ -69,11 +69,12 @@ function Page({ blocks, typed, sweepAt }: { blocks: TextBlock[]; typed: boolean;
     return (
       <span
         key={block.start}
-        data-note={block.ignored ?? undefined}
+        data-note={block.note ?? undefined}
         className={clsx(
           "block",
           block.kind === "rule" && !typed && "overflow-hidden whitespace-pre text-line-2",
-          block.ignored && [NOTE, !above || isBlank(above) ? NOTE_ABOVE : NOTE_BESIDE],
+          block.ignored && "text-ink-3",
+          block.note && [NOTE, !above || isBlank(above) ? NOTE_ABOVE : NOTE_BESIDE],
         )}
       >
         {block.kind === "table" ? (
@@ -88,7 +89,7 @@ function Page({ blocks, typed, sweepAt }: { blocks: TextBlock[]; typed: boolean;
 
 const lineAt = (target: EventTarget): string | null => {
   const mark = (target as Element).closest<HTMLElement>("[data-line-mark], [data-line-mark-more]");
-  return mark?.dataset.lineMark ?? mark?.dataset.lineMarkMore ?? null;
+  return mark?.dataset.lineMark ?? mark?.dataset.lineMarkMore?.split(" ")[0] ?? null;
 };
 
 /**

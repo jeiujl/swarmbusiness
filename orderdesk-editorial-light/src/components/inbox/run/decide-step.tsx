@@ -3,18 +3,20 @@
 import clsx from "clsx";
 import { ListChecks, MailOpen, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { linesOf } from "@/components/order/line-view";
+import { ReplyDialog } from "@/components/order/reply-dialog";
 import { SourceDialog } from "@/components/order/source-dialog";
 import { Landing, Step } from "@/components/shell/task";
 import { announce, Button, Drawer, Kbd, KeyHint } from "@/components/ui";
 import { useBench } from "@/components/workbench/bench";
 import { useCommands, type Command } from "@/lib/commands";
 import { plural } from "@/lib/format";
-import { useDesk } from "@/lib/store";
+import { useDesk, useMe, useQuotes } from "@/lib/store";
 import { AcceptAllDialog } from "./accept-all-dialog";
 import { Message } from "./message";
 import { Outline } from "./outline";
 import { QuestionView } from "./question-view";
-import { nextOpen, unanswered, type RunGroup, type RunQuestion } from "./questions";
+import { acceptableGroups, nextOpen, unanswered, type RunGroup, type RunQuestion } from "./questions";
 import { APPROVE, go, lastSaid, show, undoLast, useSession } from "./session";
 
 function takeBack() {
@@ -28,10 +30,10 @@ const KEYS = [
   ["shift+a", "the whole group"],
 ];
 
-/** The three keys that make this quick, until the first answer takes their place. */
-const Keys = () => (
+/** The keys that make this quick, until the first answer takes their place. */
+const Keys = ({ group }: { group: boolean }) => (
   <p aria-hidden="true" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-small touch:hidden">
-    {KEYS.map(([keys, does]) => (
+    {(group ? KEYS : KEYS.slice(0, 2)).map(([keys, does]) => (
       <span key={keys} className="flex items-center gap-1.5">
         <Kbd keys={keys} /> {does}
       </span>
@@ -46,6 +48,10 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
   const dialog = useBench((s) => s.dialog);
   const [accepting, setAccepting] = useState<RunGroup | null>(null);
   const [drawer, setDrawer] = useState<"outline" | "message" | null>(null);
+
+  const me = useMe();
+  const quotes = useQuotes();
+  const acceptable = useMemo(() => acceptableGroups(list, me, quotes), [list, me, quotes]);
 
   const current = list.find(({ id }) => id === at) ?? nextOpen(list, null);
   const left = unanswered(list).length;
@@ -62,7 +68,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
         { ...common, id: "run.next", label: "Next question", keys: "j", also: ["arrowdown", "arrowright"], unlisted: true, run: step(1) },
         { ...common, id: "run.previous", label: "Question before", keys: "k", also: ["arrowup", "arrowleft"], unlisted: true, run: step(-1) },
         { ...common, id: "run.undo", label: "Take back the last answer", keys: "u", disabled: last ? undefined : "Nothing answered yet", run: takeBack },
-        ...(current && !current.answer
+        ...(current && acceptable.includes(current.group)
           ? [{ ...common, id: "run.accept-group", label: "Accept our suggestion for the whole group", keys: "shift+a", run: () => setAccepting(current.group) }]
           : []),
         {
@@ -74,7 +80,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
           run: () => go(APPROVE),
         },
       ];
-    }, [list, current, last, left]),
+    }, [list, current, acceptable, last, left]),
   );
 
   // The line in question is lit in the message, wherever the message is shown.
@@ -87,6 +93,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
     <Outline
       list={list}
       current={current}
+      acceptable={acceptable}
       onShow={(question) => {
         setDrawer(null);
         show(question.id);
@@ -120,7 +127,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
             </Button>
           </p>
         ) : current ? (
-          <Keys />
+          <Keys group={acceptable.includes(current.group)} />
         ) : null
       }
       actions={
@@ -130,7 +137,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
         </Button>
       }
     >
-      <div className="grid h-full grid-cols-[17rem_minmax(20rem,27rem)_minmax(0,1fr)] @max-[72rem]/decide:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)] @max-[54rem]/decide:block @max-[54rem]/decide:overflow-y-auto">
+      <div className="grid h-full grid-cols-[16rem_minmax(20rem,28rem)_minmax(0,1fr)] @max-[72rem]/decide:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)] @max-[54rem]/decide:block @max-[54rem]/decide:overflow-y-auto">
         <div className="min-h-0 overflow-y-auto border-r border-line bg-desk @max-[72rem]/decide:hidden">{outline}</div>
         {current ? (
           <section
@@ -183,6 +190,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       </Drawer>
       <AcceptAllDialog group={accepting} list={list} onClose={() => setAccepting(null)} />
       {dialog?.kind === "source" && current?.view ? <SourceDialog view={current.view} order={current.open} /> : null}
+      {dialog?.kind === "reply" && current ? <ReplyDialog open={current.open} lines={linesOf(current.open)} /> : null}
     </Step>
   );
 }

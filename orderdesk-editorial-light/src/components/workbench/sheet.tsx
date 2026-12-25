@@ -44,9 +44,22 @@ const When = ({ received }: { received: string | null }) => <span>{received ?? "
 /** "Text message, yesterday, 2:20 PM" */
 const midSentence = (received: string) => received.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
 
-function Paper({ children, className }: { children: ReactNode; className?: string }) {
+function Paper({
+  children,
+  tilt,
+  className,
+}: {
+  children: ReactNode;
+  /** How askew it lay on the glass, in degrees. The thread follows it. */
+  tilt?: number;
+  className?: string;
+}) {
   return (
-    <article className={clsx("mx-auto w-full max-w-[680px] rounded-sheet bg-paper shadow-paper", className)}>
+    <article
+      data-tilt={tilt}
+      style={tilt ? { rotate: `${tilt}deg` } : undefined}
+      className={clsx("mx-auto w-full max-w-[680px] rounded-sheet bg-paper shadow-paper", className)}
+    >
       {children}
     </article>
   );
@@ -166,7 +179,7 @@ export function Sheet({ doc, received, result, sweeping, heading: Heading = "h1"
       return (
         <>
           <AttachmentHeader doc={doc} received={received} heading={Heading} />
-          <Paper className={clsx("relative -rotate-[0.6deg] overflow-hidden bg-well", TONER)}>
+          <Paper tilt={-0.6} className={clsx("relative overflow-hidden bg-well", TONER)}>
             <SourceText
               {...text}
               layout="typed"

@@ -18,23 +18,22 @@ import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import {
   acceptLine,
-  candidatesOn,
   canReset,
   canSubstitute,
   leaveOff,
   nextStep,
-  pickItem,
+  picksOn,
   putBack,
   resetLine,
   takeSubstitute,
 } from "@/components/order/actions";
-import { cannotAccept, linesOf, questionsOn, type LineView } from "@/components/order/line-view";
+import { cannotAccept, linesOf, type LineView } from "@/components/order/line-view";
 import { setAsideWithUndo } from "@/components/order/order-header";
 import { somethingToAsk } from "@/components/order/reply";
 import { useCommands, type Command } from "@/lib/commands";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { nextStepLabel } from "@/lib/labels";
-import { STAGES, useDesk, type OpenOrder } from "@/lib/store";
+import { STAGES, useDesk, useQuotes, type OpenOrder } from "@/lib/store";
 import { editLine, selectLine, startLine, writeBack } from "./bench";
 import { copyText } from "./copy";
 
@@ -48,7 +47,12 @@ function whyLocked(open: OpenOrder, stage: number): string | undefined {
   return open.order.lines.length === 0 ? "There are no lines" : undefined;
 }
 
-function lineCommands(lines: LineView[], active: LineView | undefined, locked: string | undefined): Command[] {
+function lineCommands(
+  lines: LineView[],
+  active: LineView | undefined,
+  locked: string | undefined,
+  picks: (() => void)[],
+): Command[] {
   const at = active ? lines.indexOf(active) : -1;
   const go = (to: number) => {
     const next = lines[Math.max(0, Math.min(lines.length - 1, to))];
@@ -58,7 +62,6 @@ function lineCommands(lines: LineView[], active: LineView | undefined, locked: s
   const on = (run: (view: LineView) => void) => () => {
     if (active) run(active);
   };
-  const choices = active && questionsOn(active).some((q) => q.kind === "match") ? candidatesOn(active) : [];
 
   return [
     {
@@ -135,12 +138,12 @@ function lineCommands(lines: LineView[], active: LineView | undefined, locked: s
     ...[0, 1, 2, 3].map(
       (i): Command => ({
         id: `line.pick.${i + 1}`,
-        label: `Pick candidate ${i + 1}`,
+        label: `Pick answer ${i + 1}`,
         group: LINE,
         keys: String(i + 1),
         unlisted: true,
-        disabled: why ?? (choices[i] ? undefined : "This line has no candidates to pick from"),
-        run: on((view) => pickItem(view, choices[i].skuId)),
+        disabled: why ?? (picks[i] ? undefined : "This line has nothing to pick from"),
+        run: () => picks[i](),
       }),
     ),
   ];
@@ -153,12 +156,14 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
   const activeLineId = useDesk((s) => s.activeLineId);
   const { previous, next } = useNeighbours(open.doc.id);
   const lines = useMemo(() => linesOf(open), [open]);
+  const quotes = useQuotes();
   const locked = whyLocked(open, stage);
 
   useCommands(
     useMemo((): Command[] => {
       const { doc, order, readiness, work } = open;
       const running = stage < STAGES.length;
+      const active = lines.find(({ line }) => line.id === activeLineId);
       return [
         {
           id: "order.approve",
@@ -263,9 +268,9 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
           icon: Copy,
           run: () => copyText(doc.text),
         },
-        ...lineCommands(lines, lines.find(({ line }) => line.id === activeLineId), locked),
+        ...lineCommands(lines, active, locked, active ? picksOn(active, open, quotes) : []),
       ];
-    }, [open, stage, lines, activeLineId, locked, previous, next, goTo, router]),
+    }, [open, stage, lines, activeLineId, quotes, locked, previous, next, goTo, router]),
   );
   return null;
 }

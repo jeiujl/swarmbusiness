@@ -650,7 +650,14 @@ export const Quote = z
       total: Amount,
       recovered: Amount,
     }),
-    approval: z.strictObject({ by: line(120), seconds: z.number().min(0), touches: Count }),
+    approval: z.strictObject({
+      by: line(120, 0).meta({
+        description:
+          "The person who approved it, printed as the contact. Empty when a program did and named nobody: then the branch is the contact, and the history has the name of the key.",
+      }),
+      seconds: z.number().min(0),
+      touches: Count,
+    }),
     events: z.array(QuoteEvent).min(1).max(500),
   })
   .meta({ id: "Quote", description: "One approved revision, frozen on the day it was approved" });
@@ -699,6 +706,10 @@ export const Order = z
       .array(z.strictObject({ id, lineId: z.string(), ...PriceException.shape }))
       .meta({ description: "Prices under the floor that were asked for, one per line at the most" }),
     quoteId: z.string().nullable().meta({ description: "Set once the order has been approved" }),
+    closed: z
+      .strictObject({ by: z.string(), at: Moment, reason: z.string() })
+      .nullable()
+      .meta({ description: "Set when it was taken off the list without a quote" }),
     seconds: z.number().meta({ description: "Attention it took so far, not counting breaks" }),
     touches: Count.meta({ description: "Changes made by people" }),
     createdAt: Moment,

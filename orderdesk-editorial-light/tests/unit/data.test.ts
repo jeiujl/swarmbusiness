@@ -4,6 +4,7 @@ import { extractText } from "unpdf";
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "@/data/catalog";
 import { CATEGORIES, TIERS } from "@/data/categories";
+import { PERSON_BY_ID } from "@/data/company";
 import { CUSTOMERS } from "@/data/customers";
 import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
 import { RFQS } from "@/data/rfqs";
@@ -19,6 +20,7 @@ import type { Attrs, Customer, Rfq, Sku } from "@/lib/types";
 const SKU = new Map(CATALOG.map((sku) => [sku.id, sku]));
 const ACCOUNT = new Map(CUSTOMERS.map((customer) => [customer.id, customer]));
 
+const onHand = (sku: Sku) => Object.values(sku.stock).reduce((sum, n) => sum + n, 0);
 const broken = (test: (sku: Sku) => boolean) => CATALOG.filter((sku) => !test(sku)).map((sku) => sku.id);
 const repeated = (values: string[]) => values.filter((value, index) => values.indexOf(value) !== index);
 const tally = (values: string[]) =>
@@ -225,6 +227,33 @@ describe("requests", () => {
     expect(named.filter(({ sku }) => sku && !SKU.has(sku))).toEqual([]);
     expect(lines.filter(({ line }) => !Number.isInteger(line.qty) || line.qty < 1)).toEqual([]);
     expect(lines.filter(({ line }) => !line.skuId && !line.traits?.some((t) => t === "not-carried" || t === "ambiguous"))).toEqual([]);
+  });
+
+  it("mark the lines a branch cannot fill off its own shelf, and only those", () => {
+    const wrong = RFQS.flatMap((rfq) => {
+      const branch = ACCOUNT.get(rfq.customerId ?? "")?.branch ?? PERSON_BY_ID[rfq.owner].branch;
+      return rfq.expected.lines.flatMap(({ text, skuId, qty, traits = [] }) => {
+        const sku = SKU.get(skuId ?? "");
+        return sku && sku.stock[branch] < qty !== traits.includes("short-stock") ? [`${rfq.id}: ${text}`] : [];
+      });
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("give the reports of the last 30 days their stories", () => {
+    const month = RFQS.filter((rfq) => rfq.quoted && rfq.daysAgo <= 30);
+    const ranOut = month.flatMap(({ quoted, expected }) =>
+      expected.lines.flatMap(({ skuId, qty }) => {
+        const sku = SKU.get(skuId ?? "");
+        if (!sku || onHand(sku) >= qty) return [];
+        return [{ id: sku.id, won: quoted?.outcome === "won", saved: sku.subs.some((sub) => onHand(SKU.get(sub.skuId)!) >= qty) }];
+      }),
+    );
+    expect(ranOut.filter(({ won, saved }) => won && saved).length, "orders kept with a substitute").toBeGreaterThanOrEqual(6);
+    expect(ranOut.filter(({ won, saved }) => !won && !saved).length, "orders lost for want of stock").toBeGreaterThanOrEqual(3);
+    expect(repeated(ranOut.map(({ id }) => id)), "short more than once").toContain("SQD-HOM120GFI");
+    const dampers = month.filter(({ expected }) => expected.lines.some(({ skuId, text }) => !skuId && text.includes("FD-150")));
+    expect(dampers.map(({ customerId }) => customerId), "asked for twice, not carried").toEqual(["C-1088", "C-1088"]);
   });
 
   it("include three messages that ask for nothing", () => {

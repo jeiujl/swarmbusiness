@@ -112,6 +112,7 @@ Qty	Unit	Item	Size / type
 30	ea	Siemens breaker	Q120
 6	ea	Siemens breaker	Q230
 2	ea	PVC junction box	4x4x2
+24	ea	Steel handy box	4x2, 1-7/8 deep
 
 Deb
 Riverward Electric
@@ -129,6 +130,7 @@ Riverward Electric
         line("30	ea	Siemens breaker	Q120", "SIE-Q120", 30),
         line("6	ea	Siemens breaker	Q230", "SIE-Q230", 6),
         line("2	ea	PVC junction box	4x4x2", "CAR-E989NNJ", 2),
+        line("24	ea	Steel handy box	4x2, 1-7/8 deep", "RAC-660", 24, { traits: ["short-stock"] }),
       ],
     },
   },

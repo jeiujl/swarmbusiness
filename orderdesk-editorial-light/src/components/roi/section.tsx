@@ -30,7 +30,7 @@ export function Section({
         {badge}
       </div>
       {lead ? <p className="mt-1.5 max-w-[72ch] text-body text-pretty text-ink-2">{lead}</p> : null}
-      <div className="mt-6">{children}</div>
+      <div className="@container mt-6">{children}</div>
     </section>
   );
 }

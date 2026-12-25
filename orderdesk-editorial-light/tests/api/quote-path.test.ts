@@ -4,6 +4,7 @@ import {
   expectProblem,
   handIn,
   openShop,
+  quoteFor,
   startServer,
   type Client,
   type OrderBody,
@@ -326,6 +327,60 @@ describe("working on an order", () => {
     const order = await handIn(api, "3 QO120\n1 QO230");
     const problem = expectProblem(await api.patch(`/orders/${order.id}/lines/L9`, { qty: 1 }), 404, "not-found");
     expect(problem.detail).toContain("L1, L2");
+  });
+
+  it("has the contractor ask for whoever approved, and for nobody when a program did", async () => {
+    const pageOf = async ({ quote }: QuoteBody) =>
+      text((await api.get(`/quotes/${quote.id}/html`)).body).replace(/<[^>]*>|\s+/g, " ").replace(/ +/g, " ");
+
+    const byRep = await quoteFor(api.for(REP.id));
+    expect(await pageOf(byRep)).toContain(`ask for ${REP.name.split(" ")[0]}`);
+
+    const byProgram = await quoteFor(api);
+    expect(byProgram.quote).toMatchObject({ approval: { by: "" }, events: [{ kind: "approved", by: "Test key" }] });
+    expect(await pageOf(byProgram)).not.toMatch(/Test key|ask for/);
+  });
+
+  it("closes what needs no quote, says who did and why, and opens it again as it was", async () => {
+    const rep = api.for(REP.id);
+    const { id, document } = await handIn(api, "12 QO120\n2 22964158");
+    await api.patch(`/orders/${id}/lines/L1`, { qty: 9 });
+    await rep.post(`/orders/${id}/exceptions`, { lineId: "L1", price: 1, reason: "Asked for it" });
+    const listed = async (status: string) =>
+      (await api.get<PageBody<{ id: string }>>(`/documents?status=${status}`)).body.data.map((row) => row.id);
+    const waiting = async () =>
+      (await api.get<PageBody<{ orderId: string }>>("/exceptions")).body.data.map((row) => row.orderId);
+    expect(await listed("open")).toContain(document.id);
+    expect(await waiting()).toContain(id);
+
+    const reason = "The same as on Tuesday.";
+    const closed = await rep.post<OrderBody>(`/orders/${id}/close`, { reason });
+    expect(closed.status).toBe(200);
+    expect(closed.body).toMatchObject({
+      status: "closed",
+      label: "Closed",
+      nextStep: "Closed",
+      closed: { by: REP.name, reason },
+      quoteId: null,
+    });
+    expect(await listed("open")).not.toContain(document.id);
+    expect(await listed("closed")).toEqual([document.id]);
+    expect(await waiting()).not.toContain(id);
+
+    const told = expectProblem(await api.patch(`/orders/${id}/lines/L1`, { qty: 1 }), 409, "order-closed");
+    expect(told.detail).toBe(`${REP.name} closed this order: ${reason}`);
+    expectProblem(await api.post(`/orders/${id}/approve`), 409, "order-closed");
+    expectProblem(await api.post(`/orders/${id}/close`, { reason }), 409, "order-closed");
+
+    const again = await api.post<OrderBody>(`/orders/${id}/revise`);
+    expect(again.body).toMatchObject({ status: "open", closed: null, readiness: { kind: "waiting" } });
+    expect(again.body.lines[0].qty).toBe(9);
+    expectProblem(await api.post(`/orders/${id}/revise`), 409, "order-open");
+  });
+
+  it("does not close an order that has its quote", async () => {
+    const { orderId } = await quoteFor(api);
+    expectProblem(await api.post(`/orders/${orderId}/close`, { reason: "Too late" }), 409, "order-approved");
   });
 
   it("lets go of an item that has left the catalog", async () => {

@@ -100,10 +100,10 @@
   /* A highlighter stroke, drawn left to right over source text. */
   @keyframes mark {
     from {
-      background-size: 0% 100%;
+      background-size: 0% var(--stroke);
     }
     to {
-      background-size: 100% 100%;
+      background-size: 100% var(--stroke);
     }
   }
   /* A value landing in its cell. */
@@ -156,6 +156,23 @@
 }
 
 @layer components {
+  /*
+   * A stroke of the highlighter over a few words. It is a little lower than a row of type,
+   * so that rows stay apart, and the thread has paper to run on between them (STROKE_GAP in thread.tsx).
+   */
+  .marker,
+  .marker-line {
+    --stroke: calc(1lh - 0.25rem);
+    padding-block: 0.125rem;
+    background: linear-gradient(var(--marker), var(--marker)) 0 50% / 100% var(--stroke) no-repeat;
+    box-decoration-break: clone;
+  }
+  /* Only its lower edge. */
+  .marker-line {
+    background-position-y: calc(50% + var(--stroke) / 2 - 1px);
+    background-size: 100% 2px;
+  }
+
   /* Notices stand clear of a bar of buttons at the foot of the page, if there is one. */
   .page-foot {
     anchor-name: --page-foot;
@@ -163,6 +180,19 @@
   .toasts {
     inset: auto 1rem 1rem auto;
     bottom: calc(anchor(--page-foot top, 0px) + 1rem);
+  }
+
+  /*
+   * Lines go out of sight softly at the lower edge of what scrolls. This stands behind the last
+   * of them, so at the end of the list it lies on empty paper, where nobody sees it.
+   */
+  .soft-edge {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    height: 1.75rem;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--color-paper));
   }
 
   /*

@@ -3,7 +3,7 @@ import { ChartFrame, ColumnChart, LineChart, type Position } from "@/components/
 import { Badge } from "@/components/ui";
 import { FIRST_WEEK, HISTORY, HISTORY_AFTER, HISTORY_BEFORE } from "@/data/history";
 import { count } from "@/lib/format";
-import { Section, SPLIT } from "./section";
+import { Section } from "./section";
 
 const WEEKS: Position[] = HISTORY.map(({ week, note }) => ({
   short: String(week),
@@ -11,6 +11,8 @@ const WEEKS: Position[] = HISTORY.map(({ week, note }) => ({
 }));
 const STARTS = { at: FIRST_WEEK - 1, label: "OrderDesk starts" };
 const HEIGHT = 168;
+/** Beside the table once each of the four charts can be wide enough to read. Under it until then. */
+const LAYOUT = "grid items-start gap-x-14 gap-y-10 @4xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]";
 
 const hours = (value: number) => `${Number(value.toFixed(1))} h`;
 const points = (value: number) => `${value.toFixed(1)}%`;
@@ -43,7 +45,7 @@ export function BeforeAfter() {
       badge={<Badge>Sample data</Badge>}
       lead="An illustration, not a customer story: Pecatonica Supply is made up and so are these twelve weeks. The first week on the desk is slower, a busy week still hurts, and requests do not rise because of software."
     >
-      <div className={SPLIT}>
+      <div className={LAYOUT}>
         <div className="min-w-0">
           <table className="w-full border-collapse text-body">
             <caption className="sr-only">Four weeks before OrderDesk and the last four weeks with it</caption>
@@ -52,10 +54,10 @@ export function BeforeAfter() {
                 <th scope="col" className="py-2 text-left font-normal">
                   <span className="sr-only">Measure</span>
                 </th>
-                <th scope="col" className="py-2 pl-4 text-right font-normal">
+                <th scope="col" className="py-2 pl-4 text-right font-normal whitespace-nowrap">
                   Weeks 1 to 4
                 </th>
-                <th scope="col" className="py-2 pl-4 text-right font-normal">
+                <th scope="col" className="py-2 pl-4 text-right font-normal whitespace-nowrap">
                   Weeks 9 to 12
                 </th>
               </tr>
@@ -73,8 +75,9 @@ export function BeforeAfter() {
             </tbody>
           </table>
           <p className="pt-3 text-small text-pretty text-ink-2">
-            Averages of the weeks. Time counts every quote, including those still typed by hand. Short-priced
-            lines are the ones where the customer asked for, or last paid, a price under the floor.
+            Averages of the weeks. Request to quote is the middle quote of each. Time counts every quote,
+            including those still typed by hand. Short-priced lines are the ones where the customer asked for, or
+            last paid, a price under the floor.
           </p>
         </div>
         <ChartFrame
@@ -82,8 +85,8 @@ export function BeforeAfter() {
           note="Point at a week, or move through them with the arrow keys, to see what else happened."
           table={{
             head: ["Week", "Requests", "Request to quote", "Hours quoting", "Margin on short-priced lines"],
-            rows: HISTORY.map((w) => [
-              w.week === FIRST_WEEK ? `${w.week}, OrderDesk starts` : String(w.week),
+            rows: HISTORY.map((w, i) => [
+              WEEKS[i].long + (w.week === FIRST_WEEK ? ", OrderDesk starts" : ""),
               String(w.requests),
               hours(w.turnaround),
               hours(w.quotingHours),
@@ -91,7 +94,7 @@ export function BeforeAfter() {
             ]),
           }}
         >
-          <div className="grid gap-x-10 gap-y-7 sm:grid-cols-2">
+          <div className="grid gap-x-10 gap-y-7 @lg:grid-cols-2">
             <Small title="Requests that came in">
               <ColumnChart
                 label="Requests by week"
@@ -103,7 +106,7 @@ export function BeforeAfter() {
                 split={STARTS}
               />
             </Small>
-            <Small title="Hours from request to quote, middle value">
+            <Small title="Hours from request to quote">
               <LineChart
                 label="Hours from request to quote by week"
                 x={WEEKS}

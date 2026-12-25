@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import { CirclePlay, FilterX, MailX, UserRound, UsersRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
@@ -23,7 +24,7 @@ import { useListKeys } from "@/lib/list";
 import { useDesk, useMe, useQuotes } from "@/lib/store";
 import { RequestTable } from "./request-table";
 import { assignTo, SelectionBar, setAside } from "./selection-bar";
-import { Summary, SummaryLoading } from "./summary";
+import { ROOM, Summary, SummaryLoading } from "./summary";
 import { Toolbar, type Change } from "./toolbar";
 
 const Actions = ({ run }: { run: boolean }) => (
@@ -39,7 +40,15 @@ const Actions = ({ run }: { run: boolean }) => (
 
 /** What the server sends: the page at the size it will have. */
 export const InboxLoading = () => (
-  <Page title="Inbox" description={<SummaryLoading />} actions={<Actions run />}>
+  <Page
+    title="Inbox"
+    description={
+      <span className={clsx("block", ROOM)}>
+        <SummaryLoading />
+      </span>
+    }
+    actions={<Actions run />}
+  >
     <Opening />
   </Page>
 );

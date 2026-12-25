@@ -16,7 +16,7 @@ const SPELLED: Record<string, string> = {
   "\u03a9": "ohm",
   "\u2264": "<=",
   "\u2265": ">=",
-  "\u2212": "-",
+  "\u2212": "\u2013",
   "\u2010": "-",
   "\u2011": "-",
   "\u2015": "-",
@@ -72,7 +72,25 @@ export function textWidth(text: string, size: number, weight: Weight = 400): num
   return (total * size) / 1000;
 }
 
-/** Cuts a word that is wider than the line, after a hyphen, slash or comma where there is one. */
+/** Digits in a column of numbers are all as wide as the widest one, 0.7 of their size, and so is the dollar sign. */
+export function figuresWidth(text: string, size: number, weight: Weight = 400): number {
+  const digits = text.match(/[\d$]/g)?.length ?? 0;
+  return textWidth(text.replace(/[\d$]/g, ""), size, weight) + digits * 0.7 * size;
+}
+
+/** As much of a text as fits on one line, with an ellipsis where it was cut. */
+export function oneLine(text: string, width: number, size: number, weight: Weight = 400): string {
+  if (textWidth(text, size, weight) <= width) return text;
+  let end = text.length;
+  const cut = () => `${text.slice(0, end).replace(/[\s,.;:&-]+$/, "")}\u2026`;
+  while (end > 0 && textWidth(cut(), size, weight) > width) end--;
+  return cut();
+}
+
+/** Where a long part number, address or email can be broken: after one of these. */
+const SEAMS = ["-", "/", ",", "@", "."];
+
+/** Cuts a word that is wider than the line, after a seam where there is one. */
 function splitWord(word: string, width: number, size: number, weight: Weight): string[] {
   const pieces: string[] = [];
   let rest = word;
@@ -83,7 +101,7 @@ function splitWord(word: string, width: number, size: number, weight: Weight): s
       fits++;
     }
     const head = chars.slice(0, fits).join("");
-    const seam = Math.max(head.lastIndexOf("-"), head.lastIndexOf("/"), head.lastIndexOf(",")) + 1;
+    const seam = Math.max(...SEAMS.map((mark) => head.lastIndexOf(mark))) + 1;
     const cut = seam > head.length / 3 ? seam : head.length;
     pieces.push(rest.slice(0, cut));
     rest = rest.slice(cut);

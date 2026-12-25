@@ -1,11 +1,12 @@
 import { z } from "zod";
 import type { LineDecision } from "@/lib/types";
 import { exceptionRow, orderAnswer, quoteAnswer } from "@/server/api/answers";
-import { ACCOUNT_CHOICE, LINE_CHANGE, PRICE_ANSWER, PRICE_ASK } from "@/server/api/examples";
+import { ACCOUNT_CHOICE, CLOSING, LINE_CHANGE, PRICE_ANSWER, PRICE_ASK } from "@/server/api/examples";
 import {
   block,
   ExceptionInQueue,
   id,
+  line,
   Order,
   Quantity,
   QuoteOnFile,
@@ -23,6 +24,7 @@ import {
   approveOrder,
   askForPrice,
   changeAccount,
+  closeOrder,
   decideLine,
   readOrder,
   reviseOrder,
@@ -75,7 +77,7 @@ export const patchOrder = operation({
   ),
   work: "whole",
   reply: asItStands,
-  problems: ["order-approved"],
+  problems: ["order-approved", "order-closed"],
   run: async (context) => ({
     body: orderAnswer(await changeAccount(context, context.params.orderId, context.body.customerId)),
   }),
@@ -123,7 +125,7 @@ export const patchLine = operation({
   body: json(LineChange, { example: LINE_CHANGE }),
   work: "whole",
   reply: asItStands,
-  problems: ["order-approved"],
+  problems: ["order-approved", "order-closed"],
   run: async (context) => {
     const { params, body } = context;
     return {
@@ -143,7 +145,7 @@ export const postAccept = operation({
   params: LinePath,
   work: "whole",
   reply: asItStands,
-  problems: ["order-approved"],
+  problems: ["order-approved", "order-closed"],
   run: async (context) => {
     const { orderId, lineId } = context.params;
     return { body: orderAnswer(await acceptLine(context, orderId, lineId)) };
@@ -173,7 +175,7 @@ export const postException = operation({
   work: "whole",
   repeatable: true,
   reply: { ...asItStands, status: 201 },
-  problems: ["order-approved", "exception-not-needed"],
+  problems: ["order-approved", "order-closed", "exception-not-needed"],
   run: async (context) => {
     const { lineId, ...ask } = context.body;
     const { order } = await askForPrice(context, context.params.orderId, lineId, ask);
@@ -229,7 +231,7 @@ export const postAnswer = operation({
   ),
   work: "whole",
   reply: asItStands,
-  problems: ["manager-required", "exception-answered", "order-approved"],
+  problems: ["manager-required", "exception-answered", "order-approved", "order-closed"],
   run: async (context) => ({
     body: orderAnswer(await answerPrice(context, context.params.exceptionId, context.body)),
   }),
@@ -248,7 +250,7 @@ export const postApprove = operation({
   work: "whole",
   repeatable: true,
   reply: { status: 201, description: "The quote. Its address is in the Location header.", schema: QuoteOnFile },
-  problems: ["order-not-ready", "order-approved"],
+  problems: ["order-not-ready", "order-approved", "order-closed"],
   run: async (context) => {
     const { quote } = await approveOrder(context, context.params.orderId);
     return {
@@ -258,14 +260,39 @@ export const postApprove = operation({
   },
 });
 
+export const postClose = operation({
+  id: "closeOrder",
+  method: "POST",
+  path: "/orders/{orderId}/close",
+  tag: "Orders",
+  summary: "Close an order without a quote",
+  description:
+    "Takes it off the open list: a thank-you note, a duplicate, or a request somebody takes on elsewhere. Nothing is lost, and POST /orders/{orderId}/revise opens it again.",
+  access: "write",
+  params: OrderPath,
+  body: json(
+    z
+      .strictObject({ reason: line(300).meta({ description: "For whoever wonders later why there is no quote" }) })
+      .meta({ id: "Closing" }),
+    { example: CLOSING },
+  ),
+  work: "whole",
+  repeatable: true,
+  reply: asItStands,
+  problems: ["order-approved", "order-closed"],
+  run: async (context) => ({
+    body: orderAnswer(await closeOrder(context, context.params.orderId, context.body.reason)),
+  }),
+});
+
 export const postRevise = operation({
   id: "reviseOrder",
   method: "POST",
   path: "/orders/{orderId}/revise",
   tag: "Orders",
-  summary: "Reopen an approved order",
+  summary: "Reopen an approved or closed order",
   description:
-    "The decisions are kept, and the lines are worked out again at today's stock and prices. The quote on file stands until the order is approved again.",
+    "The decisions are kept, and the lines are worked out again at today's stock and prices. A quote on file stands until the order is approved again.",
   access: "write",
   params: OrderPath,
   work: "whole",

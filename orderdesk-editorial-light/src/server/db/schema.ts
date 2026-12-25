@@ -542,6 +542,10 @@ export const orders = pgTable(
     seconds: doublePrecision("seconds").notNull().default(0),
     activeAt: moment("active_at"),
     touches: integer("touches").notNull().default(0),
+    /** Who took it off the list without a quote, when and why. All three or none. */
+    closedBy: text("closed_by"),
+    closedAt: moment("closed_at"),
+    closedReason: text("closed_reason"),
     createdAt: moment("created_at").notNull().default(now),
     updatedAt: moment("updated_at").notNull().default(now),
   },
@@ -561,6 +565,10 @@ export const orders = pgTable(
     index("orders_customer_idx").on(t.organizationId, t.customerId),
     check("orders_status", oneOf(t.status, ORDER_STATUSES)),
     check("orders_approved_is_frozen", sql`(${t.status} = 'approved') = (${t.snapshot} is not null)`),
+    check(
+      "orders_closed_says_why",
+      sql`num_nonnulls(${t.closedBy}, ${t.closedAt}, ${t.closedReason}) = case when ${t.status} = 'closed' then 3 else 0 end`,
+    ),
   ],
 );
 

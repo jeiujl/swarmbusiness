@@ -25,10 +25,10 @@ import type { Book, Customer, EngineInput, EngineResult, Extracted, OrderHeader,
 const HEADER_FIELDS = ["po", "job", "needBy", "rush", "shipTo"] as const;
 
 /** A row that asks for goods by itself, whatever stands around it. Used to tell a list from a signature. */
-function itemRow(row: TextRow, reader: Reader, index: CatalogIndex): boolean {
+function itemRow(row: TextRow, reader: Reader, index: CatalogIndex, counted: boolean): boolean {
   if (/[a-z0-9]@[a-z][a-z0-9-]{0,40}\.[a-z]|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}/.test(row.text)) return false;
   const tokens = reader.tokens(row.from, row.to);
-  if (tokens.some((token) => token.kind === "part" && token.hits[0].sure > 90)) return true;
+  if (!counted && tokens.some((token) => token.kind === "part" && token.hits[0].sure > 90)) return true;
   const first = tokens.find((token) => tells(token) || isCount(token));
   return first !== undefined && isCount(first) && tokens.some((token) => namesGoods(token, index));
 }
@@ -41,15 +41,16 @@ function readSubject(subject: string | null | undefined, today: Date): HeaderRea
 }
 
 export function run(input: EngineInput, book: Book): EngineResult {
+  // Built once for a catalog and kept, so it is not part of what reading this request takes.
+  const index = indexCatalog(book);
   const started = performance.now();
   const marks: Partial<Record<StageId, number>> = {};
   const { text: raw } = input;
-  const index = indexCatalog(book);
   const text = plain(raw);
   const atoms = atomize(text);
   const reader = new Reader(raw, index, skippedAtoms(text, atoms), text, atoms);
   const rows = textRows(text, atoms);
-  const sections = layOut(raw, rows, (row) => itemRow(row, reader, index), input.from?.name ?? null);
+  const sections = layOut(raw, rows, (row, counted = false) => itemRow(row, reader, index, counted), input.from?.name ?? null);
 
   const account = readAccount(input, sections, book.customers);
   const { customer } = account;

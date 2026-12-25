@@ -95,6 +95,14 @@ describe("sending a quote", () => {
     expect(Buffer.from(sent.attachments[0].content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
   });
 
+  it("writes the message itself when none comes along, and signs for the company when a program approved", async () => {
+    const { quote } = await quoteFor(api);
+    expect((await api.post(`/quotes/${quote.id}/send`, { to })).status).toBe(200);
+    const { text } = JSON.parse(mail.heard[0].body);
+    expect(text).toContain(`or call us at ${BRAND.phone}.\n\n${BRAND.name}\n${BRAND.phone}`);
+    expect(text).not.toContain("Test key");
+  });
+
   it("tries again when the service is busy, under the same key", async () => {
     mail.say(inTurn({ status: 429, headers: { "Retry-After": "0.05" } }, { status: 500 }, { body: { id: "x" } }));
     const { quote } = await quoteFor(api);

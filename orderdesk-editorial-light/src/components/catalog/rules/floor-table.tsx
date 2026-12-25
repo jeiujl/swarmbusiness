@@ -14,9 +14,9 @@ export const ROW = clsx(
   "grid grid-cols-[minmax(0,1fr)_repeat(4,var(--cell))] items-center [--cell:7.125rem] @max-[40rem]:[--cell:6rem]",
   "@max-[36rem]:grid-cols-4 @max-[36rem]:gap-x-1",
 );
-/** A floor, and its target beside it. */
+/** A floor with its target beside it, and under it where four pairs in a row would run into each other. */
 export const PAIR =
-  "grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-2 @max-[40rem]:grid-cols-[3.5rem_minmax(0,1fr)] @max-[40rem]:gap-x-1.5 @max-[36rem]:grid-cols-[3.25rem_minmax(0,1fr)] @max-[36rem]:gap-x-1";
+  "grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-2 @max-[40rem]:grid-cols-[3.5rem_minmax(0,1fr)] @max-[40rem]:gap-x-1.5 @max-[36rem]:block @max-[36rem]:text-right";
 
 /** The field the problem of a floor is written in, for the ones that cannot see it is about theirs. */
 export const PROBLEM_ID = "floor-problem";
@@ -133,7 +133,7 @@ export function FloorTable({
             <span className="sr-only">Category</span>
           </th>
           {TIERS.map((tier) => (
-            <th key={tier} role="columnheader" scope="col" className="truncate pb-2 pl-2 text-left font-medium @max-[36rem]:pl-1">
+            <th key={tier} role="columnheader" scope="col" className="truncate pb-2 pl-2 text-left font-medium @max-[36rem]:pr-1.5 @max-[36rem]:pl-0 @max-[36rem]:text-right">
               {TIER_LABEL[tier]}
             </th>
           ))}
@@ -155,7 +155,7 @@ export function FloorTable({
                 role="row"
                 className={clsx(
                   ROW,
-                  "relative isolate border-t border-line py-1.5 @max-[36rem]:pt-1 @max-[36rem]:pb-3",
+                  "relative isolate border-t border-line py-1.5 @max-[36rem]:pt-1 @max-[36rem]:pb-2.5",
                   here && clsx(BEHIND, "@min-[60rem]/page:before:bg-desk"),
                 )}
               >
@@ -165,7 +165,7 @@ export function FloorTable({
                     aria-pressed={here}
                     onClick={() => onShow(category.id)}
                     className={clsx(
-                      "block max-w-full truncate rounded-tag py-1 text-left hover:text-carbon hover:underline touch:min-h-10 touch:py-2",
+                      "block max-w-full truncate rounded-tag py-1 text-left hover:text-carbon hover:underline touch:min-h-10 touch:min-w-10 touch:py-2",
                       here && "@min-[60rem]/page:font-medium",
                     )}
                   >
@@ -182,7 +182,7 @@ export function FloorTable({
                       text={draft[floorKey(category.id, tier)]}
                       rules={rules}
                     />
-                    <span className="text-small text-ink-3">
+                    <span className="text-small text-ink-3 @max-[36rem]:block @max-[36rem]:pt-0.5 @max-[36rem]:pr-1.5">
                       <span className="sr-only">Target </span>
                       {floorLabel(target[tier])}
                     </span>

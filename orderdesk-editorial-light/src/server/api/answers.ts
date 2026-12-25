@@ -17,7 +17,7 @@ import { erpDeliveries, outboundMessages } from "@/server/db/schema";
 import type { Desk } from "@/server/services/desk";
 import type { KeyRow } from "@/server/services/keys";
 import type { ListedException, QuoteListRow } from "@/server/services/lists";
-import type { StoredOrder } from "@/server/services/orders";
+import { ENDED, type StoredOrder } from "@/server/services/orders";
 import { readQuote } from "@/server/services/quotes";
 
 /** What the services work with, in the shapes the API answers with. */
@@ -25,7 +25,7 @@ import { readQuote } from "@/server/services/quotes";
 const iso = (at: Date | null): string | null => at?.toISOString() ?? null;
 
 const labelOf = ({ row, readiness }: StoredOrder): string =>
-  row.status === "approved" ? "Approved" : readinessLabel(readiness);
+  row.status === "open" ? readinessLabel(readiness) : ENDED[row.status];
 
 /** The customer's whole record stays out: it holds every price they have been invoiced at. */
 const standing = ({ customer, tier, branch, lines, totals, notices }: WorkingOrder, chosen: boolean) => ({
@@ -47,6 +47,7 @@ export const orderAnswer = (stored: StoredOrder): z.input<typeof Order> => {
     decisions,
     exceptions: exceptions.map(({ id, lineId, exception }) => ({ id, lineId, ...exception })),
     quoteId,
+    closed: row.closedAt && { by: row.closedBy!, at: row.closedAt.toISOString(), reason: row.closedReason! },
     seconds: Math.round(row.seconds),
     touches: row.touches,
     createdAt: row.createdAt.toISOString(),

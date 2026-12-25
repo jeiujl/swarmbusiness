@@ -12,6 +12,7 @@ import { StretchFinder, type Stretch } from "@/lib/engine/stretches";
 import { TableFinder, type Cell, type Table } from "@/lib/engine/tables";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { isCount, tells } from "@/lib/engine/traits";
+import type { Unit } from "@/lib/engine/units";
 
 /** Finds the lines of a request in its rows, whether they stand in a table, a list or a sentence. */
 
@@ -114,8 +115,11 @@ export class LineFinder {
     let mood: boolean | null = null;
     stretches.forEach((stretch, i) => {
       this.place++;
-      const groups = this.grouper.groups(stretch, stretch.opens ? null : mood);
+      const above = stretch.opens ? null : mood;
+      const groups = this.grouper.groups(stretch, above);
       mood = groups.at(-1)?.asked ?? null;
+      // "The contactor burnt up" is why they ask. Only "you shorted us:" speaks of what stands below it.
+      if (mood === false && above !== false && !this.pointsDown(stretch)) mood = null;
       if (stretch.opens && under > 0) this.heading = this.each = null;
       if (this.isHeading(stretch, groups, stretches[i + 1])) {
         this.heading = this.about(groups.flatMap((group) => group.tokens));
@@ -130,6 +134,11 @@ export class LineFinder {
       }
       under += this.sentences(groups, stretch.prose);
     });
+  }
+
+  private pointsDown({ from, to }: Stretch): boolean {
+    const { atoms } = this.reader;
+    return atoms[to - 1].text === ":" || atoms.slice(from, to).some(({ text }) => /^(?:following|these|this|below)$/.test(text));
   }
 
   /** A row that names what the rows below are about: "QO breakers:", "EMT FITTINGS". */
@@ -160,13 +169,15 @@ export class LineFinder {
     });
 
     let kept = 0;
-    for (const { group, piece } of pieces) {
+    for (const [i, { group, piece }] of pieces.entries()) {
       if (group.cue) {
         this.found.push({ change: { cue: group.cue, piece, back: /\b(?:that|it|those|actually|no|instead)\b/i.test(this.written(group)) } });
         continue;
       }
       const asks = asksFor(piece, group, prose);
-      const giver = pieces.find((other) => other.group.sentence === group.sentence && other.piece.reading.each && other.piece.reading.qty !== null);
+      const gives = (other: Weighed) => other.group.sentence === group.sentence && other.piece.reading.each && other.piece.reading.qty !== null;
+      // "10 each of A and B, and 4 each of C and D"
+      const giver = pieces.slice(0, i).findLast(gives) ?? pieces.slice(i + 1).find(gives);
       const shared = piece.reading.qty === null ? (giver?.piece.reading ?? this.each) : null;
       const counted = countedBy(piece) >= HINTED || shared !== null;
       if (group.price && !counted && !names(piece)) {
@@ -237,13 +248,13 @@ export class LineFinder {
   /* Tables                                                            */
   /* ---------------------------------------------------------------- */
 
-  private table({ rows }: Table) {
+  private table({ rows, unit }: Table) {
     let last: Draft | null = null;
     for (const { row, cells } of rows) {
       this.place++;
       const named = cells.filter((cell) => cell.role === "part" || cell.role === "item");
       const ranges = named.map((cell): Range => [cell.from, cell.to]);
-      const quantity = this.quantityIn(cells);
+      const quantity = this.quantityIn(cells, unit ?? null);
       const notes = cells.filter((cell) => cell.role === "note").map((cell): Range => [cell.from, cell.to]);
       if (quantity === 0) {
         this.empty.push(row);
@@ -272,7 +283,7 @@ export class LineFinder {
   }
 
   /** What the count column says: a reading, nought, or nothing. */
-  private quantityIn(cells: Cell[]): Reading | 0 | null {
+  private quantityIn(cells: Cell[], headed: Unit | null): Reading | 0 | null {
     const cell = cells.find(({ role }) => role === "qty");
     if (!cell) return null;
     const tokens = this.reader.tokens(cell.from, cell.to).filter((token) => !this.claimed(token.at));
@@ -280,7 +291,7 @@ export class LineFinder {
     const reading = readingsOf(this.reader, tokens).find(({ qty }) => qty !== null);
     if (!reading) return null;
     const unit = cells.filter(({ role }) => role === "unit").flatMap(({ from, to }) => this.reader.tokens(from, to)).find((token) => token.unit)?.unit;
-    return { ...reading, prior: 100, unit: reading.unit ?? unit ?? null };
+    return { ...reading, prior: 100, unit: reading.unit ?? unit ?? headed };
   }
 
   /** "Lamp LED T8. Target price $7.45 each" in one cell. */

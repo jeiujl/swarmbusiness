@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, type ReactNode } from "react";
+import { OrderLink } from "@/components/shell/order-link";
 import { Landing, Step, StepBody } from "@/components/shell/task";
 import { Button, Change, KeyHint, LinkButton, Progress, Quoted } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { count, moneyWhole, money, percent, plural } from "@/lib/format";
 import { impactOfCosts, type CostImpact, type MovedLine } from "@/lib/impact";
-import { openIds, runHref, useGoTo } from "@/lib/inbox";
+import { openIds, runHref } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import type { PriceRow } from "@/lib/price-file";
 import { useOpenOrders } from "@/lib/reading";
@@ -26,22 +26,14 @@ function byOrder(lines: MovedLine[]): MovedLine[][] {
   return [...orders.values()].sort((a, b) => stake(b) - stake(a));
 }
 
-function OrderLink({ open }: { open: OpenOrder }) {
-  const goTo = useGoTo();
-  const { doc } = open;
-  const name = accountName({ doc, open });
-  const look =
-    "rounded-tag text-left font-medium hover:text-carbon hover:underline touch:-my-2.5 touch:inline-block touch:py-2.5";
-  return doc.origin === "rfq" ? (
-    <Link href={`/rfq/${doc.id}`} className={look}>
-      {name}
-    </Link>
-  ) : (
-    <button type="button" onClick={() => goTo(doc.id)} className={look}>
-      {name}
-    </button>
-  );
-}
+const Account = ({ open }: { open: OpenOrder }) => (
+  <OrderLink
+    doc={open.doc}
+    className="rounded-tag text-left font-medium hover:text-carbon hover:underline touch:-my-2.5 touch:inline-block touch:py-2.5"
+  >
+    {accountName({ doc: open.doc, open })}
+  </OrderLink>
+);
 
 /** Lines on open orders, with what the new costs did to each. */
 function Lines({ label, lines, children }: { label: string; lines: MovedLine[]; children: (entry: MovedLine) => ReactNode }) {
@@ -53,7 +45,7 @@ function Lines({ label, lines, children }: { label: string; lines: MovedLine[]; 
           className="grid gap-x-8 gap-y-1 border-b border-line py-3 @min-[48rem]:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
         >
           <p>
-            <OrderLink open={entries[0].open} />
+            <Account open={entries[0].open} />
             <Quoted title={entries[0].open.doc.title} className="block truncate text-small">
               {entries[0].open.doc.title}
             </Quoted>
@@ -193,17 +185,19 @@ export function DoneStep({ outcome: { list, before }, rows }: { outcome: Outcome
       <StepBody>
         <Landing>{done.join(", ")}</Landing>
         {impact ? (
-          <Effects impact={impact} />
+          <>
+            <Effects impact={impact} />
+            <p className="mt-8 max-w-[72ch] text-pretty text-ink-2">
+              Quotes on file keep the costs they were filed with.
+              {leftOut > 0 ? ` ${plural(leftOut, "row")} of ${list.name} could not be read and changed nothing.` : null}
+            </p>
+          </>
         ) : (
           <div className="mt-3 max-w-md" role="status">
             <p className="text-ink-2">Pricing {plural(ids.length, "open order")} from the new costs</p>
             <Progress label="Open orders priced" value={read} max={ids.length} className="mt-3" />
           </div>
         )}
-        <p className="mt-8 max-w-[72ch] text-pretty text-ink-2">
-          Quotes on file keep the costs they were filed with.
-          {leftOut > 0 ? ` ${plural(leftOut, "row")} of ${list.name} could not be read and changed nothing.` : null}
-        </p>
       </StepBody>
     </Step>
   );

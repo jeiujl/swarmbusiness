@@ -55,6 +55,17 @@ describe("what the rep put right on a past request", () => {
     expect(decisions).toEqual({ L2: { removed: true }, L3: { removed: true } });
   });
 
+  it("puts on what they bought in for a line we do not carry", () => {
+    const request = read([{ mpn: null, qty: 4, text: "6 fire dampers 12x12" }]);
+    const sourced = {
+      mpn: "FD-150", brand: "Greenheck", description: "FIRE DAMPER", category: "hvac-parts" as const,
+      uom: "EA" as const, vendor: "Tamblin Air Products", cost: 52.4, leadDays: 6,
+    };
+    const { decisions, added } = correct(request, [{ text: "6 fire dampers 12x12", skuId: null, qty: 6, sourced }]);
+    expect(decisions).toEqual({ L1: { sourced, qty: 6 } });
+    expect(added).toEqual([]);
+  });
+
   it("gives each line of the key to one of ours only", () => {
     const request = read([
       { mpn: "PLAIN1", qty: 2, text: "2 plain one" },
@@ -101,11 +112,12 @@ describe("the ledger the demo opens with", () => {
 
   it("sells everything that was ordered, or a stand-in for it, and nothing else", () => {
     for (const { rfq, quote } of filed) {
-      const wanted = rfq.expected.lines.filter(({ skuId }) => skuId !== null);
+      const wanted = rfq.expected.lines.filter(({ skuId, sourced }) => skuId !== null || sourced);
       expect(quote!.lines.length, rfq.id).toBe(wanted.length);
       const ordered = wanted.flatMap(({ skuId, alsoAcceptable = [] }) => [skuId, ...alsoAcceptable]);
       const odd = quote!.lines.filter(
-        ({ skuId, substitution }) => !ordered.includes(skuId) && substitution?.kind !== "stand-in",
+        ({ skuId, vendor, substitution }) =>
+          !vendor && !ordered.includes(skuId) && substitution?.kind !== "stand-in",
       );
       expect(odd.map(({ asWritten }) => asWritten), rfq.id).toEqual([]);
     }

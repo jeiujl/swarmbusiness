@@ -21,11 +21,29 @@ const DEEPEST = 12;
 /** Logos and icons in a signature are pictures too. */
 const SMALL_PICTURE = 25_000;
 
+const ADDRESS = /[^\s<>"(),;:[\]]{1,80}@[^\s<>"(),;:[\]]{1,120}/;
+
+/**
+ * Where the first sender's address stands. Anybody can call himself by somebody else's address, as in
+ * "mike@torres.example" <someone@elsewhere.example>, so the one in the brackets counts and never the one in the name.
+ */
+function addressIn(written: string): { at: number; email: string } | null {
+  const blank = (name: string) => " ".repeat(name.length);
+  const unquoted = written.replace(/"[^"]{0,300}"/g, blank).split(/(?<=>)\s{0,20}[,;]/, 1)[0];
+  const open = unquoted.lastIndexOf("<");
+  const found = [
+    { from: open, text: open < 0 ? "" : unquoted.slice(open) },
+    { from: 0, text: unquoted },
+    { from: 0, text: written },
+  ].map(({ from, text }) => ({ from, match: ADDRESS.exec(text) })).find(({ match }) => match);
+  return found ? { at: found.from + found.match!.index, email: found.match![0].replace(/\.+$/, "").toLowerCase() } : null;
+}
+
 /** "Mike Torres <mike@torres.example>", "Torres, Mike <mike@...>", "mike@torres.example (Mike Torres)": the first one named. */
 export function personIn(written: string): Mail["from"] {
-  const address = /[^\s<>"(),;:[\]]{1,80}@[^\s<>"(),;:[\]]{1,120}/.exec(written);
-  const email = address?.[0].replace(/\.+$/, "").toLowerCase();
-  const before = (address ? written.slice(0, address.index) : written).replace(/["'<]|\([^)]{0,100}\)/g, " ").replace(/\s+/g, " ").trim();
+  const address = addressIn(written);
+  const email = address?.email;
+  const before = (address ? written.slice(0, address.at) : written).replace(/["'<>]|\([^)]{0,100}\)/g, " ").replace(/\s+/g, " ").trim();
   const [last, first, ...more] = before.split(",").map((part) => part.trim());
   const name = first && more.length === 0 ? `${first} ${last}` : before;
   const note = /\(([^)]{1,100})\)/.exec(written)?.[1].trim();

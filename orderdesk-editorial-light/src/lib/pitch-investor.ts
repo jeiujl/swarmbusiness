@@ -208,7 +208,7 @@ const built: Step = {
   title: "What is built, and what is not",
   seconds: 30,
   say: () => [
-    say`Everything you saw runs today. Behind it there is a server with a database, email in and out, and a hand-off to an ERP, each waiting for its keys.`,
+    say`Everything you saw runs today. Behind it there is a server with a database, email in and out, reading photos, and a hand-off to an ERP, each waiting for its keys.`,
     say`What isn't there: a certified connector for any ERP, and a day on a real distributor's catalog. The company you saw is made up.`,
     say`Who uses it today: ${gap("customers")}.`,
   ],

@@ -29,7 +29,8 @@ function Headings({ count }: { count: string }) {
       data-lines-head=""
       className={clsx("line-head sticky top-0 z-1 border-b border-line bg-paper py-1.5 text-small text-ink-3", GUTTER)}
     >
-      <span className="[grid-area:words]">{count}</span>
+      {/* The gutter has no heading, which leaves the room for this. */}
+      <span className="col-start-1 row-start-1 [grid-column-end:words-end]">{count}</span>
       <span className="text-right [grid-area:qty]">Qty</span>
       <span className="[grid-area:stock]">Stock</span>
       <span className="text-right [grid-area:price]">Price</span>

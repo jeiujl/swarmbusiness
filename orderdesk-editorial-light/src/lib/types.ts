@@ -245,6 +245,8 @@ export interface ExpectedLine {
   qty: number;
   /** Unit price the contractor asked for, if any. */
   requestedPrice?: number;
+  /** We do not carry it, and the rep bought it in for a request that is already quoted. */
+  sourced?: SourcedItem;
   /** What this line is meant to exercise. */
   traits?: (
     | "typo"

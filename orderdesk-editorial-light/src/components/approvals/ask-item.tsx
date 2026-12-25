@@ -1,11 +1,11 @@
 "use client";
 
 import clsx from "clsx";
-import Link from "next/link";
 import { useState } from "react";
 import { needLabel } from "@/components/inbox/words";
 import { ItemName } from "@/components/order/item-name";
-import { Button, Change, Fact, Facts, Field, KeyHint, LinkButton, NumberInput, Popover } from "@/components/ui";
+import { OrderLink } from "@/components/shell/order-link";
+import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
 import { allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
 import { count, money, percent, plural, receivedLabel } from "@/lib/format";
@@ -35,7 +35,7 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
       label="Earlier asks from this account"
       align="end"
       bare
-      className="rounded-tag text-carbon hover:underline"
+      className="rounded-tag text-carbon hover:underline touch:-my-2.5 touch:py-2.5"
       panelClassName="w-96! p-0!"
       trigger={
         <>
@@ -201,9 +201,13 @@ export function AskItem({
     >
       <div className="min-w-0">
         <h2 className="text-heading font-semibold text-pretty">
-          <Link href={`/rfq/${open.doc.id}`} data-list-item={ask.id} className="rounded-tag hover:text-carbon">
+          <OrderLink
+            doc={open.doc}
+            data-list-item={ask.id}
+            className="rounded-tag text-left text-pretty hover:text-carbon touch:-my-2 touch:inline-block touch:py-2"
+          >
             {mine ? "You ask" : `${exception.askedBy} asks`} to sell {sku!.mpn} at {money(exception.price)}
-          </Link>
+          </OrderLink>
         </h2>
         <p className="mt-1">
           <ItemName item={sku!} wrap />
@@ -255,9 +259,9 @@ export function AskItem({
               Sell at {money(price!.recommended)} instead
             </Button>
           ) : null}
-          <LinkButton href={`/rfq/${open.doc.id}`} variant={manager || mine ? "quiet" : "secondary"}>
+          <OrderLink doc={open.doc} className={buttonClass(manager || mine ? "quiet" : "secondary")}>
             Open the order
-          </LinkButton>
+          </OrderLink>
         </div>
       </div>
       <Figures ask={ask} asks={asks} />

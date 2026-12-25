@@ -5,11 +5,11 @@ import { ItemName } from "@/components/order/item-name";
 import { announce, Button, Checkbox, Dialog } from "@/components/ui";
 import { money, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
-import { useMe } from "@/lib/store";
+import { useMe, useQuotes } from "@/lib/store";
 import {
-  choicesFor,
   GROUP_LABEL,
   needsALook,
+  suggestionFor,
   unanswered,
   wordsOf,
   type Choice,
@@ -51,16 +51,17 @@ export function AcceptAllDialog({
 
 function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) {
   const me = useMe();
+  const quotes = useQuotes();
   const [picks] = useState(() =>
     list.flatMap((question): Pick[] => {
-      const [choice] = choicesFor(question, me);
-      const usable = choice && ["decide", "answer", "aside", "keep"].includes(choice.act.do);
-      return usable ? [{ question, choice, doubt: needsALook(question) }] : [];
+      const choice = suggestionFor(question, me, quotes);
+      return choice ? [{ question, choice, doubt: needsALook(question) }] : [];
     }),
   );
   const [ticked, setTicked] = useState(() => new Set(picks.filter(({ doubt }) => !doubt).map(({ question }) => question.id)));
   const taken = picks.filter(({ question }) => ticked.has(question.id));
   const keeps = taken.reduce((sum, { choice }) => sum + (choice.keeps ?? 0), 0);
+  const others = list.length - picks.length;
 
   const toggle = (id: string) => {
     const next = new Set(ticked);
@@ -109,6 +110,11 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
           );
         })}
       </ul>
+      {others > 0 ? (
+        <p className="mt-3 text-ink-2">
+          {plural(others, "question")} in this group {others === 1 ? "takes" : "take"} more than a yes and {others === 1 ? "stays" : "stay"} open.
+        </p>
+      ) : null}
       <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
         {keeps > 0 ? <p className="mr-auto font-medium text-good">Keeps {money(keeps)} of margin</p> : null}
         <Button onClick={onClose}>Cancel</Button>

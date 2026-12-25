@@ -40,6 +40,8 @@ interface ConsoleState {
   running: string | null;
   /** All six are being run, one after the other. */
   walking: boolean;
+  /** The request stays as tall as the tallest of the six, so that running them does not move the page. */
+  steady: boolean;
 }
 
 export const useConsole = create<ConsoleState>(() => ({
@@ -50,6 +52,7 @@ export const useConsole = create<ConsoleState>(() => ({
   known: {},
   running: null,
   walking: false,
+  steady: false,
 }));
 
 const { getState, setState } = useConsole;
@@ -65,7 +68,7 @@ const draftKey = (callId: string): string => (callId === "createDocument" ? "par
 export const draftFor = (drafts: ConsoleState["drafts"], callId: string): Draft =>
   drafts[draftKey(callId)] ?? UNTOUCHED;
 
-export const showCall = (callId: string): void => setState({ callId });
+export const showCall = (callId: string): void => setState({ callId, steady: false });
 
 export function changeDraft(callId: string, change: Partial<Draft>): void {
   setState(({ drafts, flaws }) => ({
@@ -163,7 +166,7 @@ export async function send(call: ApiCall, draft?: Draft): Promise<boolean> {
 
 /** Runs the six calls in order and stops at the first that does not go well. */
 export async function walk(calls: ApiCall[]): Promise<void> {
-  setState({ walking: true, outcomes: {} });
+  setState({ walking: true, steady: true, outcomes: {} });
   for (const { id } of WALK) {
     setState({ callId: id });
     const call = calls.find((one) => one.id === id)!;

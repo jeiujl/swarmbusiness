@@ -41,6 +41,9 @@ function into(sku: Sku, count: number, size: number, said: string): Converted {
 
 const plain = (qty: number): Converted => ({ qty: Math.max(1, Math.ceil(qty - 1e-6)), conversion: null, rounded: false, doubt: null });
 
+/** One pair of these is one of them. */
+const IS_A_PAIR = /\b(?:GLASSES|GOGGLES|PLIERS|STRIPPERS?|CUTTERS?|SNIPS)\b/i;
+
 /** From this many on, a bare number in front of a 250 or 500 ft roll means feet. */
 const FEET_FROM = 50;
 
@@ -85,7 +88,7 @@ export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length:
       return { ...plain(qty), doubt: `They asked for ${tidy(qty)} ${unitWord(unit, qty)}, and we sell these one at a time. How many are in their ${each}?` };
     }
     case "PR":
-      if (uom === "PR") return plain(qty);
+      if (uom === "PR" || IS_A_PAIR.test(sku.description)) return plain(qty);
       return pack?.unit === "EA" ? into(sku, qty * 2, pack.qty, `${tidy(qty)} ${unitWord("PR", qty)}`) : { ...plain(qty * 2), conversion: `${tidy(qty)} ${unitWord("PR", qty)} is ${tidy(qty * 2)}` };
     default: {
       if (pack?.unit === "EA") return into(sku, qty, pack.qty, `${grouped(qty)} ${unitWord("EA", qty)}`);

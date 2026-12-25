@@ -7,12 +7,23 @@ import { quoteHtml } from "@/lib/export/quote-html";
 import { layoutQuote } from "@/lib/export/quote-layout";
 import { QuotePdf } from "@/lib/export/quote-pdf";
 import { quoteSheet } from "@/lib/export/quote-sheet";
+import { shipToLines } from "@/lib/export/ship-to";
 import { money } from "@/lib/format";
 import type { Quote } from "@/lib/types";
-import { BRAND, line, longQuote, ONE_LINE, quoteOf, SECRETS, TYPICAL } from "./export-fixtures";
-import { readPdf, visible } from "./export-reading";
+import {
+  BRAND,
+  line,
+  LONG_BRAND,
+  longNames,
+  longQuote,
+  ONE_LINE,
+  quoteOf,
+  SECRETS,
+  TYPICAL,
+} from "./export-fixtures";
+import { collisions, packed, placedOn, readPdf, visible } from "./export-reading";
 
-const readQuote = (quote: Quote) => readPdf(createElement(QuotePdf, { quote, brand: BRAND }));
+const readQuote = (quote: Quote, brand = BRAND) => readPdf(createElement(QuotePdf, { quote, brand }));
 
 const fromBase64 = (text: string) => Buffer.from(text, "base64").toString("utf8");
 
@@ -88,6 +99,7 @@ describe("what a customer receives", () => {
     for (const quote of quotes) {
       const { pdf, pages } = await readQuote(quote);
       expect(pdf.numPages).toBe(layoutQuote(quoteSheet(quote, BRAND)).pages.length);
+      expect(await collisions(pdf), quote.id).toEqual([]);
       const text = pages.join(" ");
       expect(text).toContain(money(quote.totals.total));
       for (const l of quote.lines) expect(text.replace(/ /g, "")).toContain(l.mpn.replace(/ /g, ""));
@@ -101,9 +113,32 @@ describe("what a customer receives", () => {
   }, 30_000);
 });
 
+/** The footer stands on the same line of every page, with nothing under it. */
+async function expectFeetInPlace(pdf: Awaited<ReturnType<typeof readQuote>>["pdf"], which: string) {
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const placed = await placedOn(pdf, n);
+    const foot = placed.find(({ text }) => /^Quote Q-10432, page/.test(text))!;
+    expect(foot.baseline, `page ${n} of ${pdf.numPages}, ${which}`).toBeCloseTo(31.2, 0);
+    expect(Math.min(...placed.map(({ baseline }) => baseline))).toBeCloseTo(foot.baseline, 1);
+  }
+}
+
 describe("the quote on paper", () => {
   it("fits one page when it can", async () => {
     for (const quote of [ONE_LINE, TYPICAL]) expect((await readQuote(quote)).pages).toHaveLength(1);
+  });
+
+  it("sets availability in two lines only when that spares the customer a page", () => {
+    const wide = { description: "BREAKER 1P 20A 120/240V 10KAIC PLUG-ON HOMELINE HOM" };
+    const order = (count: number) => {
+      const lines = Array.from({ length: count }, (_, i) => line(i + 1, wide));
+      const { pages } = layoutQuote(quoteSheet(quoteOf(lines), BRAND));
+      const inLines = pages.flatMap(({ rows }) => rows.map((row) => (row.kind === "line" ? row.availability.length : 0)));
+      return { pages: pages.length, inLines: [...new Set(inLines)] };
+    };
+    expect(order(4)).toEqual({ pages: 1, inLines: [1] });
+    expect(order(8)).toEqual({ pages: 1, inLines: [2] });
+    expect(order(30)).toEqual({ pages: 3, inLines: [1] });
   });
 
   it("carries 38 lines over with the table header on every page and the totals in company", async () => {
@@ -157,18 +192,29 @@ describe("the quote on paper", () => {
           })),
         },
       );
-      const { pdf, pages } = await readQuote(quote);
+      const { pdf } = await readQuote(quote);
       expect(pdf.numPages).toBe(layoutQuote(quoteSheet(quote, BRAND)).pages.length);
-      for (let n = 1; n <= pdf.numPages; n++) {
-        const { items } = await (await pdf.getPage(n)).getTextContent();
-        const placed = items.flatMap((item) => ("str" in item && item.str.trim() ? [item] : []));
-        const foot = placed.find((item) => /^Quote Q-10432, page/.test(item.str))!;
-        expect(foot.transform[5], `page ${n} of ${pages.length}, round ${round}`).toBeCloseTo(31.2, 0);
-        const lowest = Math.min(...placed.map((item) => item.transform[5]));
-        expect(lowest).toBeCloseTo(foot.transform[5], 1);
-      }
+      await expectFeetInPlace(pdf, `round ${round}`);
     }
   }, 60_000);
+
+  it("runs nothing together and loses nothing when names, numbers and addresses are long", async () => {
+    const pixel =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const quote = longNames(longQuote(38));
+    for (const brand of [BRAND, LONG_BRAND, { ...LONG_BRAND, logo: pixel }]) {
+      const { pdf, pages } = await readQuote(quote, brand);
+      expect(pdf.numPages).toBe(layoutQuote(quoteSheet(quote, brand)).pages.length);
+      expect(await collisions(pdf)).toEqual([]);
+      await expectFeetInPlace(pdf, brand.name);
+      const [front] = pages.map(packed);
+      const { customer, contact, po, job } = quote;
+      for (const text of [brand.name, brand.email, brand.phone, ...brand.address, ...customer.address, contact, po, job]) {
+        expect(front).toContain(packed(text!));
+      }
+      for (const { extended } of quote.lines) expect(pages.join(" ")).toContain(money(extended).slice(1));
+    }
+  });
 
   it("prints a revision as one, and names the pick-up counter for will call", async () => {
     const { pages } = await readQuote({ ...ONE_LINE, revision: 2, delivery: "will-call" });
@@ -184,12 +230,33 @@ describe("the quote on paper", () => {
     expect(new Set(phones({ ...BRAND, phone: "414-555-0123" }))).toEqual(new Set(["414-555-0123"]));
   });
 
+  it("tells the customer what to do about each item that is not quoted, and why it is not", () => {
+    const reasons = ["Not in our catalog, sourcing", "Not clear which item", "Left off at approval"];
+    const { notQuoted } = quoteSheet(quoteOf([line(1)], { notQuoted: reasons.map((reason) => ({ text: "2 of these", reason })) }), BRAND);
+    expect(notQuoted.map(({ reason }) => reason)).toEqual([
+      "We do not stock this. Ask us to find a source and a price.",
+      "We could not tell which item this is. Send us the part number or a photo and we will price it.",
+      "Not included. Call us if you still need it.",
+    ]);
+  });
+
   it("ships to the address on the request when it is not the account's own", () => {
     const sheet = quoteSheet({ ...ONE_LINE, shipTo: "Harlem Road school, 4400 Harlem Road, Loves Park, IL 61111" }, BRAND);
     expect(sheet.parties[1]).toEqual({
       label: "Ship to",
       lines: ["Dorsey Mechanical", "Harlem Road school", "4400 Harlem Road", "Loves Park, IL 61111"],
     });
+  });
+
+  it("keeps the account's address when the request only says where on the premises, or when", () => {
+    const own = ["2214 Kilburn Avenue", "Rockford, IL 61101"];
+    const ship = (shipTo: string, address = own) =>
+      shipToLines({ ...ONE_LINE, shipTo, customer: { ...ONE_LINE.customer, address } });
+    expect(ship("our shop, one drop")).toEqual([...own, "One drop"]);
+    expect(ship("Dock B, 7 AM to 2 PM")).toEqual([...own, "Dock B", "7 AM to 2 PM"]);
+    expect(ship("our shop")).toEqual(own);
+    expect(ship("Harlem Road school, back door")).toEqual(["Harlem Road school", "Back door"]);
+    expect(ship("our shop, one drop", [])).toEqual(["Our shop", "One drop"]);
   });
 });
 

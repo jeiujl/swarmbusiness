@@ -1,6 +1,6 @@
 import { packSizes, readingsOf, type Reading } from "@/lib/engine/amounts";
 import { askOf, type Ask } from "@/lib/engine/ask";
-import type { CatalogIndex } from "@/lib/engine/book-index";
+import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { sells } from "@/lib/engine/convert";
 import type { Answer, Matcher } from "@/lib/engine/match";
 import type { Price } from "@/lib/engine/prices";
@@ -64,6 +64,9 @@ const WRONG_UNIT = 25;
 /** Words that start what the goods are for, where they go or who wants them. */
 const ASIDE = new Set(["for", "para", "because", "since", "so", "if", "when", "where", "but"]);
 
+/** "But I'd rather have the cogged one" goes on about the goods. */
+const PREFERS = /^(?:rather|prefer|want|like|make|get|need)$/;
+
 export class Weigher {
   constructor(
     private readonly reader: Reader,
@@ -94,9 +97,10 @@ export class Weigher {
     for (const option of readings) {
       if (best && best.worth >= option.prior * FORM + 100 * SENSE) break;
       const taken = [...option.used, ...option.aside, ...packs.filter(([from, to]) => !option.used.some(([a, b]) => a < to && b > from))];
-      const item = this.named(without(ranges, taken), option, prose);
+      const left = without(ranges, taken);
+      const item = this.named(left, option, prose);
       const words = this.tokens(item);
-      const ask = askOf(words, this.reader.atoms, this.index, loan?.tokens);
+      const ask = askOf(words, this.reader.atoms, this.index, loan?.tokens, this.tokens(left));
       const answer = this.matcher.answer(ask);
       const misfit = answer.match && !sells(answer.match.item.sku, option.unit) ? WRONG_UNIT : 0;
       // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name.
@@ -107,6 +111,12 @@ export class Weigher {
       if (option.prior >= PLAIN && quality >= 80 && !misfit) break;
     }
     return best!;
+  }
+
+  /** A piece that says how it differs from an item we already have: "the fusible version of the same". */
+  like(piece: Piece, item: Item): Piece | null {
+    const answer = piece.ask.parts.length === 0 ? this.matcher.version(piece.ask, item) : null;
+    return answer && { ...piece, answer };
   }
 
   /** Words that ask for something without saying what: "2 of these", "same as last time". */
@@ -127,7 +137,8 @@ export class Weigher {
     if (prose) {
       const counted = used[0]?.[0] ?? -1;
       while (first > 0 && tokens[first - 1].kind === "unknown" && tokens[first - 1].next === tokens[first].at && tokens[first - 1].at > counted) first--;
-      const purpose = tokens.findIndex((token, k) => k > first && ASIDE.has(token.value));
+      const goesOn = (k: number) => tokens[k].value === "but" && tokens.slice(k + 1, k + 6).some(({ value }) => PREFERS.test(value));
+      const purpose = tokens.findIndex((token, k) => k > first && ASIDE.has(token.value) && !goesOn(k));
       if (purpose > first && tokens.slice(first, purpose).some(tells)) last = Math.min(last, tokens.findLastIndex((token, k) => k < purpose && telling(token)));
       if (tokens[last + 1]?.kind === "unknown" && tokens[last].kind === "word") last++;
     }

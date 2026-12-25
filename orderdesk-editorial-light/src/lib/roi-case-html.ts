@@ -17,9 +17,9 @@ a{color:var(--carbon);text-underline-offset:3px}
 h1,.from{font-size:24px;line-height:30px;font-weight:600;letter-spacing:-.01em}
 h2{font-size:18px;line-height:26px;font-weight:600;margin-top:40px}
 h3,dt,th{font-weight:400}
-header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;padding-bottom:16px;border-bottom:2px solid var(--carbon)}
+header{display:flex;justify-content:space-between;gap:12px 32px;padding-bottom:16px;border-bottom:2px solid var(--carbon)}
 header p:not(.from),.quiet,.steps dt{color:var(--ink-2)}
-header>div+div{text-align:right}
+header>div+div{max-width:60%;text-align:right;text-wrap:balance}
 .opening{max-width:66ch;margin-top:20px;font-size:17px;line-height:26px}
 .figures{display:flex;flex-wrap:wrap;gap:20px 0;margin-top:24px}
 .figures>div{flex:1 1 180px;padding:0 20px;border-left:1px solid var(--line)}
@@ -56,7 +56,8 @@ thead th{border-bottom-color:var(--ink-3)}
 .left-out p+p{margin-top:4px}
 @media (max-width:640px){
 main{padding:28px 20px 48px}
-header>div+div{text-align:left}
+header{flex-direction:column}
+header>div+div{max-width:none;text-align:left}
 .figures>div{flex-basis:100%;padding:0;border:0}
 .steps{padding-left:0}
 .steps .row{gap:16px}
@@ -76,14 +77,15 @@ body{font-size:9.5pt;line-height:13pt}
 main{max-width:none;padding:0}
 h1,.from{font-size:16pt;line-height:20pt}
 h2{font-size:12pt;line-height:16pt;margin-top:16pt;break-after:avoid}
-.opening{font-size:10.5pt;line-height:15pt;margin-top:12pt}
-.figures{margin-top:12pt}
+.opening{font-size:10.5pt;line-height:14.5pt;margin-top:10pt}
+.figures{margin-top:10pt}
 .figures dd:nth-child(2){font-size:16pt;line-height:21pt}
 .figures dd,.label,.steps,table,.small,.swings{font-size:9pt;line-height:12pt}
 .part{padding:6pt 0}
 .steps{padding-top:2pt}
 .steps,.steps .row{line-height:12.5pt}
-.foot{padding:4pt 0}
+.foot{padding:3pt 0}
+.after{max-width:none;margin-top:5pt}
 th,td{padding-top:3pt;padding-bottom:3pt}
 tbody th{white-space:nowrap}
 .swing{padding:1pt 0}

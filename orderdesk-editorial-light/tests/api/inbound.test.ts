@@ -14,7 +14,7 @@ import {
   type Shop,
   type TestServer,
 } from "./support/server";
-import { startStub, type Stub } from "./support/stub";
+import { saying, startStub, type Stub } from "./support/stub";
 
 /** Mail coming in: a signed notice from the mail service, whose API this process plays. */
 
@@ -55,6 +55,7 @@ beforeAll(async () => {
   });
   shop = await openShop(server.db, { addresses: [DESK] });
   mail.say(({ path }) => {
+    if (path === "/v1/messages") return saying("12 QO120\n3 QO230");
     if (trouble) return { status: trouble.status, body: { message: "Not now" } };
     const [, id, rest] = /^\/emails\/receiving\/([^/?]+)(.*)$/.exec(path) ?? [];
     const message = box.get(id);
@@ -129,8 +130,14 @@ interface OnFile {
 }
 const read = async ({ body }: Answer<Receipt>) =>
   (await shop.api.get<OnFile>(`/documents/${body.documents[0].id}`)).body;
+interface Order {
+  customer: object;
+  lines: { qty: number; sku: { mpn: string } | null }[];
+}
 const orderOf = async ({ body }: Answer<Receipt>) =>
-  (await shop.api.get<{ customer: object; totals: { lines: number } }>(`/orders/${body.documents[0].orderId}`)).body;
+  (await shop.api.get<Order>(`/orders/${body.documents[0].orderId}`)).body;
+const linesOf = async (answer: Answer<Receipt>) =>
+  (await orderOf(answer)).lines.map(({ qty, sku }) => `${qty} ${sku?.mpn}`);
 
 describe("the signature", () => {
   it("is checked the way Svix makes it", () => {
@@ -221,6 +228,47 @@ describe("a message", () => {
     expect(document.text).toContain("8 QO230\n2 TRCFD455");
     expect(message!.unread).toEqual([{ filename: "drawings.txt", reason: "It is larger than 15 MB." }]);
     expect(mail.heard.filter((one) => one.path.startsWith("/files/"))).toHaveLength(1);
+  });
+
+  const PHOTO = { filename: "IMG_2231.jpg", type: "image/jpeg", content: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]) };
+
+  it("keeps a photo in sight that nobody can read yet", async () => {
+    const answer = await deliver(received(putIn({ text: "Need these by Friday, list in the photo.", attachments: [PHOTO] })));
+    const { document, message } = await read(answer);
+    expect(document).toMatchObject({
+      channel: "email",
+      text: "Need these by Friday, list in the photo.\n\nIMG_2231.jpg (not read: a picture)",
+    });
+    expect(document.attachment).toBeUndefined();
+    expect(message!.unread).toEqual([
+      { filename: "IMG_2231.jpg", reason: "This is a picture, with no text in it. Type or paste what it says instead." },
+    ]);
+    expect(await linesOf(answer)).toEqual([]);
+  });
+
+  it("has its photos read once the transcription service is connected", async () => {
+    const service = { ANTHROPIC_BASE_URL: mail.url, ANTHROPIC_API_KEY: "stub-key", ORDERDESK_TRANSCRIBE_MODEL: "stub-model" };
+    setEnv(service);
+    const answer = await deliver(received(putIn({ text: "1 TRCFD455 and what is in the photo", attachments: [PHOTO] })));
+    setEnv({ ANTHROPIC_BASE_URL: "", ANTHROPIC_API_KEY: "", ORDERDESK_TRANSCRIBE_MODEL: "" });
+    expect((await read(answer)).document).toMatchObject({
+      text: "1 TRCFD455 and what is in the photo\n\nIMG_2231.jpg\n12 QO120\n3 QO230",
+      attachment: { filename: "IMG_2231.jpg", kind: "scan" },
+    });
+    expect(await linesOf(answer)).toEqual(["1 TRCFD455", "12 QO120", "3 QO230"]);
+  });
+
+  it("written as a table is read from the table, where the plain version has lost its rows", async () => {
+    const answer = await deliver(
+      received(
+        putIn({
+          text: "Please quote:\n\nQty\n\nPart\n\n12\n\nQO120\n\n3\n\nQO230\n\nNell",
+          html: "<p>Please quote:</p><table><tr><th>Qty</th><th>Part</th></tr><tr><td>12</td><td>QO120</td></tr><tr><td>3</td><td>QO230</td></tr></table><p>Nell</p>",
+        }),
+      ),
+    );
+    expect((await read(answer)).document.text).toContain("12\tQO120\n3\tQO230");
+    expect(await linesOf(answer)).toEqual(["12 QO120", "3 QO230"]);
   });
 
   it("without a word in it is still something to look at", async () => {

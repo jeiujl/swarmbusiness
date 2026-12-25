@@ -56,7 +56,7 @@ export const SUBSTITUTION_KINDS = ["stand-in", "cross-reference"] as const;
 export const SCOPES = ["read", "write", "admin"] as const;
 export type Scope = (typeof SCOPES)[number];
 
-export const ORDER_STATUSES = ["open", "approved"] as const;
+export const ORDER_STATUSES = ["open", "approved", "closed"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const DELIVERY_STATUSES = ["pending", "delivered", "failed"] as const;

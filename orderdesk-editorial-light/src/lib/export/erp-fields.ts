@@ -1,6 +1,7 @@
 import { BRANCH_BY_ID } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { orderPo } from "@/lib/export/acceptance";
+import { shipToLines } from "@/lib/export/ship-to";
 import { roundCents } from "@/lib/pricing";
 import type { AccountFlag, Quote, QuoteLine } from "@/lib/types";
 
@@ -73,9 +74,7 @@ export const ERP_FIELDS = {
   rush: order("Rush, Y or N", "text", (q) => yesNo(q.rush)),
   shipVia: order("Ship via", "text", (q) => q.totals.freightLabel.split(",")[0]),
   shipTo: order("Ship to address", "text", (q) =>
-    q.delivery === "will-call"
-      ? null
-      : (q.shipTo ?? q.customer.address.filter((part) => part !== q.customer.name).join(", ")),
+    q.delivery === "will-call" ? null : shipToLines(q).join(", "),
   ),
   branch: order("Branch code", "text", (q) => q.branch),
   branchName: order("Branch", "text", (q) => BRANCH_BY_ID[q.branch].city),

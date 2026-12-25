@@ -1,4 +1,5 @@
 import { isAdded } from "@/lib/added-lines";
+import { noMatchOf, type NoMatch } from "@/lib/no-match";
 import type { OpenOrder } from "@/lib/store";
 import type { Brand, SourceDoc } from "@/lib/types";
 import { candidatesOn } from "./actions";
@@ -35,12 +36,19 @@ function whichOne(view: LineView): string {
   return choices.length > 1 ? `is that ${either(choices)}?` : `do you mean ${choices[0]}?`;
 }
 
+const WHICH_ITEM: Record<NoMatch, string> = {
+  unsaid: "which item is that? The part number or a photo of the label is enough.",
+  earlier: "which order do you mean? A quote number or the date is enough.",
+  near: "can you send the part number, or a photo of the label?",
+  none: "can you send the part number, or a photo of the label?",
+};
+
 /** What a line leaves open that only the person who wrote it can say. Null when nothing does. */
 export function whatToAsk(view: LineView): string | null {
   if (isAdded(view.read)) return null;
   const open = new Set(questionsOn(view).map(({ kind }) => kind));
   const questions = [
-    open.has("no-match") && "can you send the part number, or a photo of the label?",
+    open.has("no-match") && WHICH_ITEM[noMatchOf(view.line) ?? "none"],
     open.has("match") && whichOne(view),
     open.has("quantity") && "how many do you need?",
   ].filter((question) => question !== false);
@@ -48,19 +56,19 @@ export function whatToAsk(view: LineView): string | null {
 }
 
 /** They point at something that is not there. Only a request we hold in full can tell. */
-function missing({ origin, text, attachment }: ReplyFacts["doc"]): string {
-  if (origin !== "rfq" || attachment) return "";
-  if (/\b(pics?|pictures?|photos?)\b/i.test(text)) return " You mention a picture, but none came with it.";
-  return /\battach(ed|ment)\b/i.test(text) ? " You mention an attachment, but none came with it." : "";
+function missing({ origin, text, attachment }: ReplyFacts["doc"]): string | null {
+  if (origin !== "rfq" || attachment) return null;
+  if (/\b(pics?|pictures?|photos?)\b/i.test(text)) return "You mention a picture, but none came with it.";
+  return /\battach(ed|ment)\b/i.test(text) ? "You mention an attachment, but none came with it." : null;
 }
 
-function questionsIn(asks: string[], total: number): string[] {
+const together = (...sentences: (string | null)[]) => sentences.filter(Boolean).join(" ");
+
+function questionsIn(asks: string[], total: number, first: string | null): string[] {
   const all = total > 1 ? "all of it" : "it";
   const clear = total - asks.length;
   return [
-    asks.length === 1
-      ? `One question before I can price ${all}:`
-      : `${asks.length} questions before I can price ${all}:`,
+    together(first, `${asks.length === 1 ? "One question" : `${asks.length} questions`} before I can price ${all}:`),
     "",
     ...(asks.length === 1 ? asks : asks.map((ask, i) => `${i + 1}. ${ask}`)),
     ...(clear > 0 ? ["", clear === 1 ? "The other line is clear." : `The other ${clear} lines are clear.`] : []),
@@ -73,11 +81,12 @@ export const somethingToAsk = (lines: LineView[]): boolean =>
 /** One message with every open question in it, or one that asks for a part when none was named. */
 export function writeReply({ doc, writer, lines, me, brand }: ReplyFacts): { subject: string; body: string } {
   const asks = lines.flatMap((view) => whatToAsk(view) ?? []);
+  const pointing = lines.some(({ line }) => noMatchOf(line) === "unsaid");
   const questions =
     asks.length > 0
-      ? questionsIn(asks, lines.length)
+      ? questionsIn(asks, lines.length, pointing ? missing(doc) : null)
       : [
-          `I could not find a part number or a description in your message.${missing(doc)}`,
+          together("I could not find a part number or a description in your message.", missing(doc)),
           "",
           "Can you send me the part number, or a photo of the label on the old one? Then I can give you a price and tell you when you can have it.",
         ];

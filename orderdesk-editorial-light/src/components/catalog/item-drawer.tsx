@@ -2,9 +2,9 @@
 
 import clsx from "clsx";
 import { Copy } from "lucide-react";
-import Link from "next/link";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { differences } from "@/components/order/attributes";
+import { OrderLink } from "@/components/shell/order-link";
 import { Button, Drawer, Fact, Facts, NumberInput, Quoted, toast } from "@/components/ui";
 import { CATEGORY_BY_ID, TIER_LABEL, TIERS } from "@/data/categories";
 import { BRANCHES } from "@/data/company";
@@ -153,12 +153,12 @@ function Asked({ sku, onOpen }: { sku: Sku; onOpen: (skuId: string) => void }) {
   const line = ({ open, qty, swap }: AskedFor, i: number) => (
     <li key={`${open.doc.id}:${i}`} className="flex items-baseline justify-between gap-4 py-2.5">
       <span className="min-w-0">
-        <Link
-          href={`/rfq/${open.doc.id}`}
-          className={clsx("rounded-tag font-medium hover:text-carbon hover:underline", TALL)}
+        <OrderLink
+          doc={open.doc}
+          className={clsx("rounded-tag text-left font-medium hover:text-carbon hover:underline", TALL)}
         >
           {accountName({ doc: open.doc, open })}
-        </Link>
+        </OrderLink>
         <span className="block text-small text-ink-2">
           {count(qty)} {sku.uom}
           {swap ? (

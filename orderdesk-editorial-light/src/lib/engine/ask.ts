@@ -38,6 +38,8 @@ export interface Ask {
   parts: AskWord[];
   /** The words as written, spaced and in lower case. */
   literal: string;
+  /** The same with the small words at either end, which belong to some slang: "exit light with heads". */
+  around: string;
   /** Two asks with the same key get the same answer. */
   key: string;
 }
@@ -81,27 +83,42 @@ function setContainersAside(words: AskWord[], index: CatalogIndex) {
   for (const word of words) if (word.role === "noun" && word.token.unit && !sold(word.token)) word.role = "support";
 }
 
-/** The noun that says what kind of thing is asked for: the last one, or what stands right behind it. */
-function headOf(words: AskWord[]): AskWord | undefined {
-  const head = words.findLast((word) => word.role === "noun");
+/** After one of these a new phrase starts: "wall pack, LED, photocell". */
+const PARTS_PHRASES = new Set([",", ";", "(", "with", "w", "con"]);
+
+/**
+ * The noun that says what kind of thing is asked for: the last one of the first
+ * phrase that has any, or what stands right behind it.
+ */
+function headOf(words: AskWord[], phrases: Map<AskWord, number>): AskWord | undefined {
+  const nouns = words.filter((word) => word.role === "noun");
+  const [first] = nouns.flatMap((word) => phrases.get(word) ?? []);
+  const head = nouns.findLast((word) => phrases.get(word) === first);
   // "breaker lockout" is a lockout, whatever that is.
   const after = head && words[words.indexOf(head) + 1];
   return after?.role === "unknown" && after.token.at === head!.token.next ? after : head;
 }
 
-export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: Token[] = []): Ask {
+export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: Token[] = [], beside: Token[] = own): Ask {
   const words: AskWord[] = [];
+  /** Which phrase each of their own words stands in. */
+  const phrases = new Map<AskWord, number>();
+  let phrase = 0;
   let purpose = false;
   const add = (token: Token, isLent: boolean) => {
     const role = roleOf(token, index);
-    if (role) words.push({ token, role: purpose && role !== "part" ? "support" : role, head: false, lent: isLent });
+    if (!role) return;
+    const word: AskWord = { token, role: purpose && role !== "part" ? "support" : role, head: false, lent: isLent };
+    words.push(word);
+    if (!isLent) phrases.set(word, phrase);
   };
   // Borrowed words go where people would have put them: sizes in front, the thing itself last.
   const names = (token: Token) => token.kind === "word";
   const front = lent.filter((token) => !names(token));
   const back = lent.filter(names);
   for (const token of front) add(token, true);
-  for (const token of own) {
+  for (const [i, token] of own.entries()) {
+    if (PARTS_PHRASES.has(token.value) || (i > 0 && token.at !== own[i - 1].next)) phrase++;
     if (PURPOSE.has(token.value) && words.length > front.length) purpose = true;
     add(token, false);
   }
@@ -109,9 +126,11 @@ export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: To
   for (const token of back) add(token, true);
   setContainersAside(words, index);
   if (!words.some((word) => word.role === "noun")) nameByBend(words);
-  const head = headOf(words);
+  const head = headOf(words, phrases);
   if (head) head.head = true;
-  const literal = [...front, ...own, ...back].map((token) => literalOf(atoms.slice(token.at, token.next))).filter(Boolean).join(" ");
+  const written = (tokens: Token[]) => [...front, ...tokens, ...back].map((token) => literalOf(atoms.slice(token.at, token.next))).filter(Boolean).join(" ");
+  const literal = written(own);
+  const around = beside.length > own.length ? written(beside) : literal;
   const playing = (word: AskWord) => (word.lent ? "+" : "") + word.role[0] + (word.token.means.join("|") || word.token.value);
 
   return {
@@ -120,6 +139,7 @@ export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: To
     hasNoun: words.some((word) => word.role === "noun"),
     parts: words.filter((word) => word.role === "part"),
     literal,
-    key: `${literal} / ${words.map(playing).join(" ")}`,
+    around,
+    key: `${around} / ${literal.length} / ${words.map(playing).join(" ")}`,
   };
 }

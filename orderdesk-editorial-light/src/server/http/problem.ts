@@ -64,10 +64,15 @@ export const PROBLEMS = {
     title: "The order is already approved",
     fix: "Reopen it with POST /orders/{orderId}/revise before changing it.",
   },
+  "order-closed": {
+    status: 409,
+    title: "The order was closed without a quote",
+    fix: "Reopen it with POST /orders/{orderId}/revise before changing it.",
+  },
   "order-open": {
     status: 409,
     title: "The order is still open",
-    fix: "Only an approved order can be revised. This one can be changed as it is.",
+    fix: "Only an approved or closed order can be reopened. This one can be changed as it is.",
   },
   "exception-not-needed": {
     status: 409,

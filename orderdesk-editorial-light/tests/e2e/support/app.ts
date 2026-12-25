@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test as base, type BrowserContext, type Download, type Locator, type Page } from "@playwright/test";
+import { PEOPLE } from "@/data/company";
 
 export { expect };
 export type { Download, Locator, Page };
@@ -67,6 +68,15 @@ export const startsWith = (words: string) => new RegExp(`^\\s*${words.replace(/[
 /** The approve button when one click is all it takes. */
 export const ONE_CLICK = /^(Approve order|Accept \d+ fix(es)? and approve)/;
 
+/** One key for all tests of a worker: the server gives an address six a minute. */
+let sandboxKey: Promise<string> | undefined;
+
+async function newSandboxKey(page: Page): Promise<string> {
+  const answer = await page.request.post("/api/v1/sandbox/key");
+  expect(answer.status(), "the server hands out a sandbox key").toBe(201);
+  return (await answer.json()).key;
+}
+
 const keyName = (key: string) => KEYS[key] ?? (/^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key);
 
 /** What a person does on the desk, in the words they would use. */
@@ -88,11 +98,18 @@ export class Desk {
       const taken = (el: Element) => Object.keys(el).some((key) => key.startsWith("__reactProps$"));
       // Pages with filters in the address arrive empty and are filled in by the browser.
       const page = document.querySelector("main") ?? document.body;
-      const parts = [...page.querySelectorAll(":is(h1, h2, button, input, textarea)")];
+      const parts = [...page.querySelectorAll(":is(h1, h2, a, button, input, textarea)")];
       return parts.length > 0 && parts.every(taken);
     });
     // Shortcuts are registered in React's last task, so let everything that is queued run first.
     await this.page.evaluate(() => scheduler.postTask(() => undefined, { priority: "background" }));
+  }
+
+  /** Opens an address in a browser that already has a key to the server. */
+  async goWithKey(path: string) {
+    const key = await (sandboxKey ??= newSandboxKey(this.page));
+    await this.page.addInitScript((saved) => localStorage.setItem("orderdesk-api-key", saved), key);
+    await this.go(path);
   }
 
   /** Sends a shortcut the way a person types it: "g i", "mod+k", "shift+p", "?". */
@@ -118,7 +135,12 @@ export class Desk {
   /** Takes someone else's chair: "Dale Brandt". */
   async switchTo(person: string) {
     await this.command(`Switch to ${person}`);
-    await expect(this.page.getByRole("button", { name: new RegExp(person) }).first()).toBeAttached();
+    // The name on screen moves into the menu on narrow windows, the choice itself does not.
+    const { id } = PEOPLE.find(({ name }) => name === person)!;
+    await this.page.waitForFunction(
+      (id) => JSON.parse(localStorage.getItem("orderdesk-pro") ?? "{}").state?.personId === id,
+      id,
+    );
   }
 
   toast(text: string | RegExp): Locator {

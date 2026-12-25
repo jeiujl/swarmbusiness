@@ -8,6 +8,7 @@ import { LineList } from "./line-list";
 import { linesOf } from "./line-view";
 import { NoLines } from "./no-lines";
 import { OrderHeader } from "./order-header";
+import { RepeatDialog } from "./past-orders";
 import { ReplyDialog } from "./reply-dialog";
 import { SourceDialog } from "./source-dialog";
 import { StageStrip } from "./stage-strip";
@@ -50,6 +51,9 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
         <AskDialog view={about} order={open} price={dialog.price} />
       ) : null}
       {about && dialog?.kind === "source" ? <SourceDialog view={about} order={open} /> : null}
+      {about && dialog?.kind === "repeat" ? (
+        <RepeatDialog view={about} order={open} quoteId={dialog.quoteId} />
+      ) : null}
       {dialog?.kind === "reply" ? <ReplyDialog open={open} lines={lines} /> : null}
     </div>
   );

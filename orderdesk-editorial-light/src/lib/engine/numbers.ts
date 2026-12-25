@@ -127,6 +127,17 @@ function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
   return { value: scaled ? String(n) : digits || String(n), n, next, spoken: true, loose: false };
 }
 
+/** "half a dozen" is 6, and "a dozen and a half" is 18. */
+export function brokenDozen(atoms: Atom[], at: number): NumberRead | null {
+  const word = (i: number) => (atoms[i] && (i === at || atoms[i].gap <= SPACED) ? atoms[i].text : "");
+  const isDozen = (i: number) => /^(?:dozen|doz|dz|docena)$/.test(word(i));
+  const isHalf = (i: number) => /^(?:half|1\/2|media)$/.test(word(i));
+  const past = (i: number) => (word(i) === "a" ? i + 1 : i);
+  const count = (n: number, next: number): NumberRead => ({ value: String(n), n, next, spoken: true, loose: false });
+  if (isHalf(at) && isDozen(past(at + 1))) return count(6, past(at + 1) + 1);
+  return isDozen(at) && word(at + 1) === "and" && isHalf(past(at + 2)) ? count(18, past(at + 2) + 1) : null;
+}
+
 const DIGIT_WORDS: Record<string, string> = {
   oh: "0", o: "0", zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
 };
@@ -210,8 +221,10 @@ export function readNumber(atoms: Atom[], at: number, join = true): NumberRead |
     if (isProperFraction(second.text) && second.gap <= SPACED) {
       const value = `${Number(first.text)}-${second.text}`;
       const touching = second.gap === TOUCHING;
-      if (touching || (join && TRADE_SIZES.has(value))) {
-        return { value, n: worth(value), next: at + 2, spoken: false, loose: !touching };
+      // Nothing is counted across: "5 5/8 dia" is one size, whatever the trade stocks.
+      const across = third !== undefined && third.gap <= SPACED && /^(?:dia|diam|diameter|od|bore|shaft)$/.test(third.text);
+      if (touching || across || (join && TRADE_SIZES.has(value))) {
+        return { value, n: worth(value), next: at + 2, spoken: false, loose: !touching && !across };
       }
     }
   }
@@ -222,6 +235,6 @@ export function readNumber(atoms: Atom[], at: number, join = true): NumberRead |
 
 /** "12/2" is gauge and conductors, "45/5" a capacitor for two motors. Null for other pairs. */
 export function pairKind(value: string): "cable" | "capacitor" | null {
-  if (/^(?:1[02468]|[1-8])\/[2-5]$/.test(value) && !isProperFraction(value)) return "cable";
+  if (/^(?:(?:1[02468]|[1-8])\/[2-5]|18\/(?:[6-9]|1[02]))$/.test(value) && !isProperFraction(value)) return "cable";
   return /^[2-9][05]\/(?:3|4|5|6|7\.5|10|12\.5)$/.test(value) ? "capacitor" : null;
 }

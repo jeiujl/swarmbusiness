@@ -1,6 +1,6 @@
-import { asFraction, isProperFraction, readNumber, spelledOut, spokenSize, type NumberRead } from "@/lib/engine/numbers";
+import { asFraction, brokenDozen, isProperFraction, pairKind, readNumber, spelledOut, spokenSize, type NumberRead } from "@/lib/engine/numbers";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
-import { attribute, numberKey, type Meaning } from "@/lib/engine/words";
+import { attribute, meaningsOf, numberKey, type Meaning } from "@/lib/engine/words";
 import type { Attrs } from "@/lib/types";
 
 /**
@@ -13,7 +13,7 @@ export type FactKey =
   | keyof Attrs
   | "watts" | "kelvin" | "lumens" | "ways" | "ounces" | "gallons" | "tons" | "mm" | "degrees" | "btu" | "va"
   | "psi" | "teeth" | "kaic" | "conductors" | "spaces" | "circuits" | "deep" | "percent" | "schedule" | "cubic"
-  | "frame" | "stages";
+  | "frame" | "stages" | "bolts" | "blades";
 
 export interface Figure {
   next: number;
@@ -43,7 +43,7 @@ const LABELS: Partial<Record<FactKey, string>> = {
   kelvin: "k kelvin",
   lumens: "lm lumen lumens",
   ways: "way ways vias",
-  gang: "g gang gangs",
+  gang: "g gang gangs dev",
   ounces: "oz ounce ounces onza onzas",
   gallons: "gal gals gallon gallons galon galones",
   tons: "ton tons tonelada toneladas",
@@ -58,7 +58,9 @@ const LABELS: Partial<Record<FactKey, string>> = {
   spaces: "space spaces",
   circuits: "circuit circuits ckt cir",
   frame: "fr frame",
-  percent: "%",
+  percent: "% percent pct",
+  bolts: "bolt",
+  blades: "blade blades aspas",
 };
 
 const LABEL_OF = new Map<string, FactKey>(
@@ -73,6 +75,8 @@ const LABEL_BEFORE: Record<string, FactKey> = {
 const COIL = /^(?:coil|bobina)$/;
 const COIL_VOLTS = /^(?:12|24|48|110|115|120|208|220|230|240|277|480)$/;
 
+/** "5 5/8 dia" and "7/8 bore" are inches without saying so. */
+const ACROSS_IT = /^(?:dia|diam|diameter|od|bore|shaft)$/;
 const INCHES = new Set(['"', "inch", "inches", "pulgada", "pulgadas", "pulg"]);
 const ACROSS = new Set(["x", "by", "*"]);
 const MACHINE_THREADS = new Set(["4/40", "6/32", "8/32", "10/24", "10/32", "12/24"]);
@@ -125,8 +129,12 @@ function labelAt(atoms: Atom[], at: number, value: string, raw: string): Label |
   if (label?.key === "phase" && !/^[13]$/.test(value)) return null;
   // The 1 in "16x20x1 MERV 8" is an inch.
   if (label?.key === "merv" && !(Number(value) >= 4)) return null;
-  // "4 uf 12-2" is cable.
-  return atoms[at]?.text === "uf" && isCable(atoms, at + 1) ? null : label;
+  // A flange has 2 or 4 of them. "4 bolt cutters" are tools.
+  if (label?.key === "bolts" && (!/^[234]$/.test(value) || atoms[label.next]?.text.startsWith("cutter"))) return null;
+  // A condenser fan has 2 to 6 of them. "3 blade fuses" are fuses.
+  if (label?.key === "blades" && (!/^[2-6]$/.test(value) || /^(?:fuses?|switch|disconnects?|terminals?)$/.test(atoms[label.next]?.text ?? ""))) return null;
+  // "4 uf 12-2" and "12-2 uf" are cable.
+  return atoms[at]?.text === "uf" && (isCable(atoms, at + 1) || pairKind(value) === "cable") ? null : label;
 }
 
 function labelWord(atoms: Atom[], at: number, raw: string): Label | null {
@@ -157,8 +165,10 @@ function pastInches(atoms: Atom[], at: number, value: string): number {
   if (INCHES.has(atom.text)) return at + 1;
   if (atom.text === "'" && near(atoms[at + 1], TOUCHING) && atoms[at + 1].text === "'") return at + 2;
   if (atom.text !== "in") return at;
-  // "3/4 in emt" and "4in" are inches. "12 in stock" is not.
-  return atom.gap === TOUCHING || value.includes("/") ? at + (atoms[at + 1]?.text === "." ? 2 : 1) : at;
+  // "3/4 in emt", "4in" and "36 in thermocouple" are inches. "12 in stock" and "12 in white" are not.
+  const after = atoms[at + 1];
+  const named = near(after) && (meaningsOf(after.text) ?? []).some((m) => !m.startsWith("@"));
+  return atom.gap === TOUCHING || value.includes("/") || named ? at + (after?.text === "." ? 2 : 1) : at;
 }
 
 const isFoot = (atom: Atom | undefined) =>
@@ -212,6 +222,30 @@ function chainAt(atoms: Atom[], first: NumberRead): { value: string; links: stri
   return { value: links.join(pair ? "/" : "-"), links, next };
 }
 
+const CABLE_BEHIND = new Set(["romex", "romx", "mc", "nm", "nmb", "uf", "ufb", "ser", "seu", "so", "soow", "sjoow", "sj", "cable", "bx", "thermostat", "tstat", "stat", "w", "with"]);
+/** Goods for a cable, and not the cable. */
+const FOR_CABLE = /^(?:connectors?|clamps?|straps?|ties?|staples?|cutters?|strippers?)$/;
+const CAPACITOR_BEHIND = new Set(["cap", "caps", "capacitor", "capacitors", "mfd", "mfds", "uf", "mic", "microfarad", "440", "370", "round", "oval", "dual"]);
+
+/** "Twelve two romex", "45 five round 440", "45 and 5": a pair said without its slash. */
+function saidPair(atoms: Atom[], first: NumberRead, raw: string): { value: string; links: string[]; next: number } | null {
+  if (!/^\d{1,2}$/.test(first.value)) return null;
+  const joined = near(atoms[first.next]) && /^(?:and|plus|slash|over)$/.test(atoms[first.next].text);
+  const at = joined ? first.next + 1 : first.next;
+  if (!near(atoms[at])) return null;
+  const second = readNumber(atoms, at, false);
+  if (!second || !/^\d{1,2}(?:\.5)?$/.test(second.value)) return null;
+  const value = `${first.value}/${second.value}`;
+  const kind = pairKind(value);
+  if (!kind || (joined && kind === "cable" && atoms[first.next].text !== "slash")) return null;
+  const label = labelAt(atoms, second.next, second.value, raw);
+  if (label && label.key !== "mfd") return null;
+  const behind: string[] = [];
+  for (let j = second.next; near(atoms[j]) && behind.length < 4; j++) behind.push(atoms[j].text);
+  const fits = kind === "cable" ? CABLE_BEHIND.has(behind[0]) && !FOR_CABLE.test(behind[1] ?? "") : behind.some((word) => CAPACITOR_BEHIND.has(word));
+  return fits ? { value, links: [first.value, second.value], next: second.next } : null;
+}
+
 /** "12-2", "10/3": gauge and conductors. */
 const isCable = (atoms: Atom[], at: number) =>
   near(atoms[at]) && /^(?:1[0248]|[68])(?:\/[2-4])?$/.test(atoms[at].text) && (atoms[at].text.includes("/") || (atoms[at + 1]?.text === "-" && near(atoms[at + 2], TOUCHING)));
@@ -242,11 +276,13 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
   const from = hash ? at + 1 : at;
   const spelled = atoms[from].kind === "word" ? spelledOut(atoms, from) : null;
   if (spelled) return { ...spelled, labelled: false, means: [numberKey(spelled.value)], n: NaN, spoken: true, loose: false };
+  const dozens = brokenDozen(atoms, from);
+  if (dozens) return { ...dozens, labelled: false, means: [numberKey(dozens.value)] };
   const read = (hash ? null : spokenSize(atoms, from)) ?? readNumber(atoms, from);
   if (!read) return null;
   const { spoken, loose } = read;
 
-  const chain = read.value.includes("-") ? null : chainAt(atoms, read);
+  const chain = read.value.includes("-") ? null : (chainAt(atoms, read) ?? saidPair(atoms, read, raw));
   const isThread =
     chain !== null &&
     chain.links.length === 2 &&
@@ -276,7 +312,7 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
   }
 
   const inches = pastInches(atoms, next, value);
-  if (inches > next) {
+  if (inches > next || (near(atoms[next]) && ACROSS_IT.test(atoms[next].text) && Number(value) !== n)) {
     const size = sizeValue(value);
     const after = atoms[inches];
     if (near(after) && (after.text === "deep" || (after.text === "d" && after.gap === TOUCHING))) {
@@ -322,13 +358,21 @@ export function namedFactAt(atoms: Atom[], at: number): { next: number; means: M
   return null;
 }
 
-/** Heating and cooling stages: "2H/1C", "3h2c". */
+/** Heating and cooling stages: "2H/1C", "3h2c", "3 heat 2 cool". */
 export function stagesAt(atoms: Atom[], at: number): { next: number; means: Meaning[] } | null {
-  const [heat, h, ...rest] = atoms.slice(at, at + 5);
-  const [cool, c] = rest[0]?.text === "/" ? rest.slice(1) : rest;
-  if (heat.kind !== "number" || h?.text !== "h" || h.gap !== TOUCHING || cool?.kind !== "number" || cool.gap > SPACED) return null;
-  if (c?.text !== "c" || c.gap !== TOUCHING) return null;
-  return { next: atoms.indexOf(c, at) + 1, means: [attribute("stages", `${heat.text}H${cool.text}C`)] };
+  const isStage = (i: number) => atoms[i]?.kind === "number" && /^[1-4]$/.test(atoms[i].text);
+  /** The atom after what is staged, or 0. */
+  const past = (i: number, letter: string, word: RegExp) => {
+    const j = atoms[i]?.text === "-" && atoms[i].gap === TOUCHING ? i + 1 : i;
+    const named = near(atoms[j]) && ((atoms[j].text === letter && atoms[j].gap === TOUCHING) || word.test(atoms[j].text));
+    return named ? j + 1 : 0;
+  };
+  const heated = isStage(at) ? past(at + 1, "h", /^(?:heat|heating)$/) : 0;
+  if (!heated) return null;
+  const cool = near(atoms[heated]) && /^(?:[/,&]|and)$/.test(atoms[heated].text) ? heated + 1 : heated;
+  if (!near(atoms[cool]) || !isStage(cool)) return null;
+  const next = past(cool + 1, "c", /^(?:cool|cooling)$/);
+  return next ? { next, means: [attribute("stages", `${atoms[at].text}H${atoms[cool].text}C`)] } : null;
 }
 
 const PLUG_SHAPES = new Set([1, 2, 5, 6, 7, 10, 14, 15, 18, 21, 22]);

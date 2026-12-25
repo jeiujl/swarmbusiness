@@ -13,6 +13,7 @@ Rough in list for the Nakoma duplex:
 6 rolls 14/2 NM-B
 120 single gang nail on boxes, 20 cu in
 20 two gang nail on boxes
+10 QO120CAFI
 4 QO120DF
 1 QO 42 space 200A panel, plug on neutral
 
@@ -32,6 +33,7 @@ Pellworth Electric
         line("6 rolls 14/2 NM-B", "SWR-NMB-14-2-250", 6),
         line("120 single gang nail on boxes, 20 cu in", "CAR-B120A", 120),
         line("20 two gang nail on boxes", "CAR-B232A", 20),
+        line("10 QO120CAFI", "SQD-QO120CAFI", 10, { traits: ["short-stock"] }),
         line("4 QO120DF", "SQD-QO120DF", 4),
       ],
     },
@@ -164,6 +166,7 @@ SHIP GROUND               JODI K.`,
 1 box AA batteries
 
 2ND SHIFT
+2 SKF 6206-2Z
 2 Gates A48
 10 LPJ-30SP
 1 HBL2711 plug
@@ -180,6 +183,7 @@ Calder Mill Packaging, 608-555-0187`,
         line("2 Gates A48", "GAT-A48", 2),
         line("6 packs sawzall blades 48-00-5184", "MIL-48-00-5184", 6, { traits: ["uom"] }),
         line("1 box AA batteries", "ENR-EN91", 1, { traits: ["uom"] }),
+        line("2 SKF 6206-2Z", "SKF-6206-2Z", 2, { traits: ["short-stock"] }),
         line("2 Gates A48", "GAT-A48", 2),
         line("10 LPJ-30SP", "BUS-LPJ-30SP", 10),
         line("1 HBL2711 plug", "HUB-HBL2711", 1),

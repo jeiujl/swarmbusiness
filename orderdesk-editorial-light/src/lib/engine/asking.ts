@@ -20,7 +20,7 @@ const TALKING = oneOf(
   "ha(?:ve|s) plenty", "still (?:ha(?:ve|s)|waiting)", "(?:we|i) (?:have|had|got) \\d{1,4}", "on hand", "on the truck", "on file", "not needed",
   "(?:ordered|bought|used|installed|purchased|picked up) (?:last|yesterday|on|in|\\d|the|some|from|these|those)",
   "tripp(?:ed|ing|s)", "blew", "burn(?:t|ed)", "fried", "failed", "cooked", "crushed", "damaged", "dented", "broken", "broke", "missing", "defective",
-  "short(?:ed)? (?:on|me|us|by)", "(?:is|are|was|were|went) (?:bad|shot|dead|out|toast|short|junk|leaking|gone)", "work(?:s|ed) (?:great|fine|good|well)",
+  "short(?:ed)? (?:on|me|us|by)", "(?:is|are|was|were|went) (?:bad|shot|dead|down|out|toast|short|junk|leaking|gone)", "work(?:s|ed) (?:great|fine|good|well)",
   "(?:spec|cut|data|safety) ?sheets?", "submittals?", "manuals?", "literature", "warranty", "tracking", "copy of", "ya no",
   "quantities are", "counts? (?:below|above)?(?: ?are)", "(?:listed|shown) (?:in|on)",
 );
@@ -31,7 +31,7 @@ const ASKING = oneOf(
   "looking (?:for|to (?:get|buy|order))", "(?:can|could) (?:you|i|we)", "do you(?: guys)?(?: still)? (?:have|stock|carry|got|sell|keep)",
   "(?:you|ya|y'all)(?: guys)? (?:have|got|carry|stock|sell)(?= (?:an? |any |some |the |\\d))", "(?:have|got) any", "add", "pick(?:ing)? up",
   "requir\\w{1,5}", "request(?:ing)?", "replac\\w{1,5}", "please", "pls", "plz", "(?:we'll|i'll|we will|i will) (?:need|take)", "run (?:me|us)", "how much",
-  "what(?:'s|s| is) (?:the (?:price|cost)|an?)", "due", "necesit\\w{1,4}", "ocup\\w{1,3}", "quiero", "queremos", "mand[ae](?:me|nos)?", "favor",
+  "what(?:'s|s| is| are) (?:(?:the|your|ur) (?:best |current |going )?(?:prices?|pricing|cost|rate)|an?)", "due", "necesit\\w{1,4}", "ocup\\w{1,3}", "quiero", "queremos", "mand[ae](?:me|nos)?", "favor",
   "cotiz\\w{1,5}", "aparta\\w{0,4}", "me (?:puede|das|da|manda)n?",
 );
 const CUES = new RegExp(String.raw`\b(?:(${TALKING})|${ASKING})\b`, "g");
@@ -57,6 +57,8 @@ export interface Evidence {
   noun: boolean;
   /** Something that tells one from another: a size, a color, a brand. */
   detail: boolean;
+  /** One of those that was measured: "30 amp". */
+  figure: boolean;
   /** Words from outside the trade and outside everyday talk. */
   strange: Token[];
 }
@@ -70,6 +72,7 @@ export function evidenceOf({ ask, answer }: Piece): Evidence {
     number: own.some(({ token }) => isOwnNumber(token)),
     noun: own.some(({ role }) => role === "noun") || answer.match?.comparison.called === true,
     detail: own.some(({ role, token }) => DETAILS.has(role) || (role === "number" && (Number.isNaN(token.n) || isSize(token.value)))),
+    figure: own.some(({ role }) => role === "fact"),
     strange: own.flatMap(({ role, token }) => (role === "unknown" && token.value.length > 2 ? [token] : [])),
   };
 }
@@ -79,6 +82,8 @@ export const countedBy = ({ reading }: Piece): number => (reading.qty === null &
 
 /** Sure enough of the item to take a line for one that gives no count. */
 export const TELLING = 70;
+/** Sure enough of it to need no word for the kind of thing. */
+const CERTAIN = 90;
 /** A number this likely to be a count makes a line of anything we know. */
 const COUNTED = 60;
 /** "A disconnect": less than a count, and more than a figure that happens to stand there. */
@@ -90,15 +95,19 @@ const PLAINLY_COUNTED = 78;
 export function asksFor(piece: Piece, { asked, names }: Group, prose: boolean): boolean {
   if (asked === false) return false;
   const { answer, ask } = piece;
-  const { number, noun, detail, strange } = evidenceOf(piece);
+  const { number, noun, detail, figure, strange } = evidenceOf(piece);
   const said = countedBy(piece);
   if (ask.parts.length > 0) return !prose || said >= HINTED || asked === true;
   const known = answer.match !== null && answer.quality >= TELLING;
+  // "a taco 007" has no word in it for what it is, and could be nothing else.
+  const certain = known && answer.match!.confidence >= CERTAIN;
   if (said >= COUNTED) {
     if (noun || detail) return !prose || asked === true || known;
     return (number || strange.length > 0) && said >= PLAINLY_COUNTED && (!prose || asked === true);
   }
   // "a 30 amp disconnect", "do you have any 12/2 romex"
-  if (prose) return asked === true && (noun || names) && (said >= HINTED || detail || known);
-  return ((noun || names) && (known || (detail && strange.length === 0 && answer.match !== null))) || (number && ask.words.length < 5);
+  if (prose) return asked === true && (noun || names || certain) && (said >= HINTED || detail || known);
+  // "30 amp disconnect" could be any of several, and still asks for one of them.
+  const listed = answer.match !== null || (figure && answer.others.length > 0);
+  return ((noun || names || certain) && (known || (detail && strange.length === 0 && listed))) || (number && ask.words.length < 5);
 }

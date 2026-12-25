@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 import { isAdded } from "@/lib/added-lines";
 import { STAGES } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
-import type { EngineResult } from "@/lib/types";
+import type { EngineResult, StageId } from "@/lib/types";
 import { GUTTER } from "./issue-frame";
 
 /** "read in 6 ms". What this browser measured, all five stages together. */
@@ -18,9 +18,16 @@ export function StageStrip({ result, stage }: { result: EngineResult; stage: num
   const { stages: reports, ms } = result;
   const running = stage < STAGES.length;
   const read = result.lines.filter((line) => !isAdded(line));
-  const swapped = read.some((line) => line.substitute);
-  // Said in one breath, "None needed" and "Nothing to match" mean nothing.
-  const worthSaying = reports.filter(({ id }) => id === "read" || (read.length > 0 && (swapped || id !== "substitute")));
+  const matched = read.some((line) => line.match);
+  // Said in one breath, "None needed" and "Nothing to check" mean nothing.
+  const saysSomething: Record<StageId, boolean> = {
+    read: true,
+    match: read.length > 0,
+    stock: matched,
+    substitute: read.some((line) => line.substitute),
+    margin: matched,
+  };
+  const worthSaying = reports.filter(({ id }) => saysSomething[id]);
   const told = `${[...worthSaying.map((r) => r.summary), sentence(readIn(ms))].join(". ")}.`;
   const now = STAGES[Math.min(stage, STAGES.length - 1)];
   return (

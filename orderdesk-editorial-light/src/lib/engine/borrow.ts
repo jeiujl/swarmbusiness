@@ -11,6 +11,8 @@ import { stated } from "@/lib/engine/traits";
 
 /** Good enough to stand without help from its neighbours. */
 const CLEAR = 80;
+/** "Straight connectors" fits one we have, and more likely lacks its size. */
+const CLEAR_WITHOUT_FIGURE = 90;
 /** How much of our certainty is left after taking words from there. Only a heading leaves a line nearly sure. */
 const TRUST = { heading: 0.97, sentence: 0.91, above: 0.88 };
 /** Borrowing has to make this much more sense than going without. */
@@ -80,8 +82,8 @@ const loanFrom = (giver: Piece | null | undefined, taker: Piece, from: string, t
 
 /** Whether a piece has enough of its own to borrow the rest. */
 function mayBorrow(piece: Piece): boolean {
-  if (piece.ask.parts.length > 0 || piece.answer.quality >= CLEAR) return false;
-  const { number, noun, detail, strange } = evidenceOf(piece);
+  const { number, noun, detail, figure, strange } = evidenceOf(piece);
+  if (piece.ask.parts.length > 0 || piece.answer.quality >= (figure ? CLEAR : CLEAR_WITHOUT_FIGURE)) return false;
   if (number) return false;
   return noun ? detail || countedBy(piece) > 0 : detail && strange.length === 0;
 }
@@ -107,6 +109,14 @@ export function completed(piece: Piece, around: Neighbours, weigher: Weigher, pr
   for (const loan of loansFor(piece, around)) {
     const helped = weigher.weigh(piece.ranges, piece.price, { loan, prose });
     if (helped.answer.match && sense(helped) > sense(best) + BETTER) best = helped;
+  }
+  if (piece.ask.hasNoun) return best;
+  // "12 QO120 and 4 two pole 30s": the same breaker in another size.
+  for (const { answer } of [...around.beside, ...around.above.slice(-1)]) {
+    const sister = answer.match && weigher.like(piece, answer.match.item);
+    if (!sister) continue;
+    const lent = { ...sister, loan: { tokens: [], from: "the item before it", trust: TRUST.sentence } };
+    if (sense(lent) > sense(best) + BETTER) best = lent;
   }
   return best;
 }

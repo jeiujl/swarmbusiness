@@ -1,15 +1,15 @@
-import { brokenLines, html, htmlFile, mailLink, unbroken, type Markup } from "@/lib/export/html";
-import { quoteCss, sheetCss } from "@/lib/export/quote-css";
+import { brokenLines, html, htmlFile, mailLink, Markup, unbroken } from "@/lib/export/html";
+import { columnVars, quoteCss, sheetCss } from "@/lib/export/quote-css";
 import {
   layoutQuote,
-  SIGN,
-  TEXT,
+  type Box,
   type LaidQuote,
   type LineRow,
   type QuotePage,
   type SkippedRow,
 } from "@/lib/export/quote-layout";
-import { pageLabel, quoteSheet, type QuoteSheet } from "@/lib/export/quote-sheet";
+import { TEXT } from "@/lib/export/quote-measures";
+import { quoteSheet, type QuoteSheet } from "@/lib/export/quote-sheet";
 import type { Brand, Quote } from "@/lib/types";
 
 /**
@@ -22,24 +22,25 @@ interface Drawn {
   laid: LaidQuote;
 }
 
-const lineBreaks = (lines: string[]): Markup =>
-  html`${lines.map((line, i) => (i === 0 ? html`${line}` : html`<br>${line}`))}`;
-
-const strip = (cells: { label: string; value: Markup; width: number }[], kind: string) => html`
-<dl class="strip ${kind}">${cells.map(
-    ({ label, value, width }) =>
-      html`<div style="width:${width.toFixed(2)}pt"><dt>${label}</dt><dd>${value}</dd></div>`,
+/** The form's boxes. The full text of each stands at the same place in `texts`. */
+const strip = (boxes: Box[], texts: string[], kind: string) => html`
+<dl class="strip ${kind}">${boxes.map(
+    ({ label, value, width }, i) =>
+      html`<div style="width:${width.toFixed(2)}pt"><dt>${label}</dt><dd>${brokenLines(texts[i], value)}</dd></div>`,
   )}</dl>`;
 
-function letterhead({ seller, title, revision, issued, validUntil }: QuoteSheet) {
-  const mail = mailLink(seller.email, title);
+function letterhead({ seller, title, revision, issued, validUntil }: QuoteSheet, laid: LaidQuote["seller"]) {
+  const { name, under, phone, email, logo } = seller;
+  const reach = [phone && html`${phone}`, email && mailLink(email, title)].filter(Boolean);
   return html`
 <header class="head">
 <div class="seller">${
-    seller.logo
-      ? html`<img class="logo" src="${seller.logo}" alt="${seller.name}"><p>${seller.name}, ${seller.address}</p>`
-      : html`<p class="title">${seller.name}</p><p>${seller.tagline}</p><p>${seller.address}</p>`
-  }<p class="reach"><span>${seller.phone}</span> <span>${mail}</span></p></div>
+    logo
+      ? html`<img class="logo" src="${logo}" alt="${name}">`
+      : html`<p class="title">${brokenLines(name, laid.name)}</p>`
+  }${under.map((text, i) => html`<p>${brokenLines(text, laid.under[i])}</p>`)}${
+    reach.length > 0 && html`<p class="reach">${reach.map((way) => html`<span>${way}</span> `)}</p>`
+  }</div>
 <div class="about"><h1 class="title">${title}</h1>${
     revision && html`<p class="strong">${revision}</p>`
   }<p>${issued}</p><p>Good through ${validUntil}</p></div>
@@ -47,20 +48,24 @@ function letterhead({ seller, title, revision, issued, validUntil }: QuoteSheet)
 }
 
 function opening({ sheet, laid }: Drawn) {
-  return html`${letterhead(sheet)}
+  const party = (lines: string[], broken: string[][]) =>
+    lines.map((line, i) => {
+      const shown = brokenLines(line, broken[i]);
+      const text = line === sheet.seller.email ? mailLink(line, sheet.title, shown) : shown;
+      return html`<p${i === 0 && html` class="strong"`}>${text}</p>`;
+    });
+  return html`${letterhead(sheet, laid.seller)}
 <div class="parties">${sheet.parties.map(
-    ({ label, lines: [first, ...rest] }) =>
-      html`<div><p class="label">${label}</p><p class="strong">${first}</p>${rest.map(
-        (line) => html`<p>${line === sheet.seller.email ? mailLink(line, sheet.title) : line}</p>`,
-      )}</div>`,
+    ({ label, lines }, i) => html`<div><p class="label">${label}</p>${party(lines, laid.parties[i])}</div>`,
   )}</div>${strip(
-    laid.facts.map(({ label, value, width }) => ({ label, width, value: lineBreaks(value) })),
+    laid.facts,
+    sheet.facts.map((fact) => fact.value),
     "facts",
   )}`;
 }
 
-const running = ({ seller, title, parties }: QuoteSheet) => html`
-<div class="running"><span>${seller.name}</span><span>${title} for ${parties[0].lines[0]}, continued</span></div>`;
+const running = ({ left, right }: LaidQuote["running"]) => html`
+<div class="running"><span>${left}</span><span>${right}</span></div>`;
 
 function lineRow({ line, ...row }: LineRow) {
   const item = row.mpn.length + (row.brandBeside ? 0 : row.brand.length) + row.description.length;
@@ -93,42 +98,44 @@ const skipped = (rows: SkippedRow[]) => html`
 )}</div>`;
 
 function closing({ sheet, laid }: Drawn) {
-  const boxes = SIGN.boxes.map(({ label, width }) => ({
-    label,
-    width,
-    value: html`${label === "PO number" && sheet.po}`,
-  }));
   return html`
 <div class="closing"><div class="notes"><p class="strong">${unbroken(brokenLines(sheet.toOrder, laid.toOrder), sheet.phone)}</p>${sheet.notes.map(
     (note, i) => html`<p>${brokenLines(note, laid.notes[i])}</p>`,
   )}</div>
 <dl class="totals">${sheet.totals.map(
-    ({ label, value }) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`,
-  )}<div class="total"><dt>Total</dt><dd>${sheet.total}</dd></div></dl></div>
-<div class="spring"></div>${strip(boxes, "sign")}`;
+    ({ label, value }) =>
+      html`<div><dt>${label}</dt><dd${value.startsWith("$") && html` class="amount"`}>${value}</dd></div>`,
+  )}<div class="total"><dt>Total</dt><dd class="amount">${sheet.total}</dd></div></dl></div>
+<div class="spring"></div>${strip(laid.sign, ["", sheet.po ?? "", ""], "sign")}`;
 }
 
 function page(drawn: Drawn, laidPage: QuotePage) {
-  const { sheet } = drawn;
+  const { running: head } = drawn.laid;
   const lines = laidPage.rows.filter((row) => row.kind === "line");
   const asks = laidPage.rows.filter((row) => row.kind === "skipped");
   return html`
 <section class="page${laidPage.closing && " last"}" aria-label="Page ${laidPage.number} of ${laidPage.of}">${
-    laidPage.number === 1 ? opening(drawn) : running(sheet)
+    laidPage.number === 1 ? opening(drawn) : running(head)
   }${lines.length > 0 && table(lines)}${asks.length > 0 && skipped(asks)}${
     laidPage.closing ? closing(drawn) : html`<div class="spring"></div>`
   }
-<footer class="foot"><span>${sheet.seller.name}</span><span>${pageLabel(sheet, laidPage.number, laidPage.of)}</span></footer>
+<footer class="foot"><span>${laidPage.foot.left}</span><span>${laidPage.foot.right}</span></footer>
 </section>`;
+}
+
+function pages(tag: "main" | "div", sheet: QuoteSheet): string {
+  const laid = layoutQuote(sheet);
+  const { text } = html`<${new Markup(tag)} class="quote" style="${columnVars(laid.columns)}">${laid.pages.map(
+    (laidPage) => page({ sheet, laid }, laidPage),
+  )}
+</${new Markup(tag)}>`;
+  return text;
 }
 
 /** The pages with their own styles, for showing inside another page. */
 export function quoteSheetHtml(quote: Quote, brand: Brand): string {
   const sheet = quoteSheet(quote, brand);
-  const laid = layoutQuote(sheet);
-  return `<style>${sheetCss(sheet.seller.inks)}</style><div class="quote">${laid.pages
-    .map((laidPage) => page({ sheet, laid }, laidPage))
-    .join("")}\n</div>`;
+  return `<style>${sheetCss(sheet.seller.inks)}</style>${pages("div", sheet)}`;
 }
 
 /**
@@ -137,10 +144,9 @@ export function quoteSheetHtml(quote: Quote, brand: Brand): string {
  */
 export function quoteHtml(quote: Quote, brand: Brand, fontCss = ""): string {
   const sheet = quoteSheet(quote, brand);
-  const laid = layoutQuote(sheet);
   return htmlFile({
     title: `${sheet.title}, ${sheet.seller.name}`,
     css: fontCss + quoteCss(sheet.seller.inks),
-    body: `<main class="quote">${laid.pages.map((laidPage) => page({ sheet, laid }, laidPage)).join("")}\n</main>`,
+    body: pages("main", sheet),
   });
 }
