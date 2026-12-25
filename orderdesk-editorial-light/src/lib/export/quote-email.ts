@@ -63,8 +63,8 @@ export function quoteMessage(quote: Quote, brand: Brand): string {
     firstName ? `${firstName},` : "Hello,",
     `Your quote is attached: ${plural(quote.lines.length, "line")}, ${sheet.total}${included}, good through ${shortDate(quote.validUntil)}.`,
     ...(notes.length > 0 ? [notes.join("\n")] : []),
-    `To order, reply with ${sheet.po ? "a go-ahead" : "your PO number"} or call me at ${sheet.seller.phone}.`,
-    [quote.approval.by, sheet.seller.name, sheet.seller.phone].join("\n"),
+    `To order, reply with ${sheet.po ? "a go-ahead" : "your PO number"} or call me at ${sheet.phone}.`,
+    [quote.approval.by, sheet.seller.name, sheet.phone].join("\n"),
   ].join("\n\n");
 }
 

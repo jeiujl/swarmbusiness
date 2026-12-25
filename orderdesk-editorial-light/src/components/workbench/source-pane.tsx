@@ -2,11 +2,12 @@
 
 import { ArrowLeft, ArrowRight, Copy, FileText, PencilLine } from "lucide-react";
 import { useState } from "react";
-import { Button, buttonClass, IconButton, toast } from "@/components/ui";
+import { Button, buttonClass, IconButton } from "@/components/ui";
 import { clockTime, daysBetween, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import type { EngineResult, SourceDoc } from "@/lib/types";
+import { copyText } from "./copy";
 import { EditTextDialog } from "./edit-text-dialog";
 import { Sheet, type SheetDoc } from "./sheet";
 
@@ -14,19 +15,6 @@ import { Sheet, type SheetDoc } from "./sheet";
 function receivedAtLabel(at: string, now: Date): string {
   const day = daysBetween(at, now) <= 0 ? "Today" : receivedLabel(at, now);
   return `${day}, ${clockTime(at)}`;
-}
-
-export async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast({ title: "Copied" });
-  } catch {
-    toast({
-      tone: "check",
-      title: "This browser blocked copying",
-      body: "Select the text and copy it by hand.",
-    });
-  }
 }
 
 export function RequestSteps({ docId }: { docId: string | null }) {
@@ -111,7 +99,7 @@ export function SourcePane({
           </Button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4">
+      <div data-pane="source" className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4">
         <Sheet
           doc={sheet}
           received={doc && now ? receivedAtLabel(doc.receivedAt, now) : null}

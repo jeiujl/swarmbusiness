@@ -22,7 +22,11 @@ export interface ListOptions {
   selectable?: boolean;
   /** Brings a row that is not rendered yet into view, for lists that only draw what is visible. */
   reveal?: (index: number) => void;
+  /** A name for this list. Coming back to it, the keyboard carries on from the row it was last on. */
+  remember?: string;
 }
+
+const lastAt = new Map<string, string>();
 
 export interface ListKeys {
   /** The row the keyboard is on. */
@@ -57,8 +61,9 @@ export function useListKeys({
   open,
   selectable = true,
   reveal,
+  remember,
 }: ListOptions): ListKeys {
-  const [at, setAt] = useState<string | null>(null);
+  const [at, setAt] = useState<string | null>(() => (remember && lastAt.get(remember)) || null);
   const [picked, setPicked] = useState(NOTHING);
 
   const selected = useMemo(() => ids.filter((id) => picked.ids.has(id)), [ids, picked]);
@@ -150,6 +155,10 @@ export function useListKeys({
     ];
   }, [ids, here, at, noun, selectable, selected.length, focus, open, toggle, selectAll, clear]);
   useCommands(commands);
+
+  useEffect(() => {
+    if (remember && at !== null) lastAt.set(remember, at);
+  }, [remember, at]);
 
   // When the row the keyboard was on leaves the list, carry on from the one that took its place.
   const lastIndex = useRef(-1);

@@ -40,9 +40,10 @@ function verdict(findings: Finding[]) {
 }
 
 for (const screen of SCREENS) {
-  for (const width of WIDTHS) {
-    test(`${screen.name} at ${width}`, async ({ desk, page }) => {
+  for (const width of WIDTHS.filter((width) => screen.widths?.includes(width) ?? true)) {
+    test(`${screen.name} at ${width}`, async ({ desk, page, problems }) => {
       test.setTimeout(60_000);
+      if (screen.allow) problems.allow(screen.allow);
       const touch = width <= 768;
       await page.setViewportSize({ width, height: HEIGHT[width] ?? 900 });
       await watchShifts(page);

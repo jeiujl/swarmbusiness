@@ -1,0 +1,126 @@
+import {
+  BRAND_WORDS,
+  DESCRIBING_WORDS,
+  EVERYDAY_WORDS,
+  FILLER_WORDS,
+  SPECIAL_WORDS,
+  TRADE_WORDS,
+} from "@/lib/engine/lexicon";
+import { atomize, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+
+/**
+ * What a word or phrase stands for, as a key that both sides of a match can be
+ * compared by: "connector" for a trade word, "@color=black" for an attribute,
+ * "#Square D" for a brand, "n:3/4" for a bare number.
+ */
+export type Meaning = string;
+
+export const attribute = (key: string, value: string | number): Meaning => `@${key}=${value}`;
+export const brandKey = (name: string): Meaning => `#${name}`;
+export const numberKey = (value: string | number): Meaning => `n:${value}`;
+
+interface Phrase {
+  words: string[];
+  /** True where the phrase is written without a space: the "r" of "3r". */
+  tight: boolean[];
+  means: Meaning[];
+}
+
+/** Marks that join the parts of one word: "set-screw", "w/ground", "t.stat". */
+const JOINERS = new Set(["-", "/", ".", "&", "'"]);
+export const isJoiner = (text: string) => JOINERS.has(text);
+
+/** Phrases by their first word, longest first. */
+const phrases = new Map<string, Phrase[]>();
+const words = new Map<string, Meaning[]>();
+
+function learn(written: string, means: Meaning) {
+  const atoms = atomize(plain(written)).filter((atom) => !isJoiner(atom.text));
+  if (atoms.length === 1) {
+    const known = words.get(written);
+    if (known) known.push(means);
+    else words.set(written, [means]);
+    return;
+  }
+  const spelled = atoms.map((atom) => atom.text);
+  const siblings = phrases.get(spelled[0]) ?? [];
+  const same = siblings.find((p) => p.words.join(" ") === spelled.join(" "));
+  if (same) {
+    same.means.push(means);
+    return;
+  }
+  siblings.push({ words: spelled, tight: atoms.map((a, i) => i > 0 && a.gap === TOUCHING), means: [means] });
+  siblings.sort((a, b) => b.words.length - a.words.length);
+  phrases.set(spelled[0], siblings);
+}
+
+function learnTable(table: string, meaning: (name: string) => Meaning, nameToo: boolean) {
+  for (const row of table.trim().split("\n")) {
+    const colon = row.indexOf(": ");
+    const name = row.slice(0, colon);
+    if (nameToo && !name.startsWith("@")) learn(name, meaning(name));
+    for (const written of row.slice(colon + 2).split(", ")) learn(written, meaning(name));
+  }
+}
+
+learnTable(TRADE_WORDS, (name) => name, true);
+learnTable(BRAND_WORDS, brandKey, false);
+
+const listOf = (list: string) => new Set(list.trim().split(/\s+/));
+const filler = listOf(FILLER_WORDS);
+const everyday = listOf(EVERYDAY_WORDS);
+export const isFiller = (word: string) => filler.has(word);
+export const isEveryday = (word: string) => everyday.has(word);
+const describing = listOf(DESCRIBING_WORDS);
+/** Says what an item is like, not what it is. */
+export const isDescribing = (word: string) => describing.has(word);
+/** The features a buyer who wants them would mention. */
+export const SPECIAL = listOf(SPECIAL_WORDS);
+
+/** Words that end in s and are not plurals. */
+const NOT_PLURAL =
+  /(?:ss|us|is|gas|canvas|brass|glass|stainless|wireless|less|yes|this|plus|bus|always|hvac)$/;
+
+/** "couplings" as "coupling", "boxes" as "box", "batteries" as "battery". */
+export function singular(word: string): string {
+  if (word.length < 4 || !word.endsWith("s") || NOT_PLURAL.test(word)) return word;
+  if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (/(?:ch|sh|x|ss|z)es$/.test(word)) return word.slice(0, -2);
+  return word.slice(0, -1);
+}
+
+/** Everything one word can stand for, or null when the trade table does not list it. */
+export const meaningsOf = (word: string): Meaning[] | null =>
+  words.get(word) ?? words.get(singular(word)) ?? null;
+
+/** Every single word the trade table knows, for repairing spelling. */
+export const tradeVocabulary = (): string[] => [...words.keys()];
+
+/** The longest phrase that starts at an atom. */
+export function phraseAt(
+  atoms: Atom[],
+  at: number,
+  to: number,
+): { means: Meaning[]; next: number } | null {
+  const candidates = phrases.get(atoms[at].text);
+  if (!candidates) return null;
+  for (const { words: spelled, tight, means } of candidates) {
+    let j = at + 1;
+    let k = 1;
+    while (k < spelled.length && j < to) {
+      let gap = atoms[j].gap;
+      if (gap <= SPACED && isJoiner(atoms[j].text) && j + 1 < to) {
+        const after = atoms[j + 1].gap;
+        // "set-screw" and "sq. d" are joined. "wire - nut" is not.
+        if (gap !== TOUCHING || (after !== TOUCHING && atoms[j].text !== ".")) break;
+        j++;
+        gap = after;
+      }
+      if (atoms[j].text !== spelled[k] || gap > (tight[k] ? TOUCHING : SPACED)) break;
+      j++;
+      k++;
+    }
+    if (k === spelled.length) return { means, next: j };
+  }
+  return null;
+}

@@ -72,7 +72,7 @@ test("the shortcut sheet lists what works here", async ({ desk }) => {
   await desk.go("/inbox");
   await desk.press("?");
   const sheet = desk.dialog("Keyboard shortcuts");
-  for (const words of ["Command palette", "Inbox", "Quotes"]) await expect(sheet).toContainText(words);
+  for (const words of ["Search or run a command", "New request", "Inbox", "Quotes"]) await expect(sheet).toContainText(words);
   await desk.press("esc");
   await expect(sheet).toBeHidden();
 });

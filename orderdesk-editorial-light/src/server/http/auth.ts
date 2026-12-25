@@ -118,7 +118,7 @@ export function requireScope(caller: Caller | null, scope: Scope): Caller {
 }
 
 /** Price exceptions are answered by a manager, never by an unnamed key. */
-export function requireManager(caller: Caller): Person {
+export function requireManager(caller: Pick<Caller, "person">): Person {
   if (caller.person?.role === "manager") return caller.person;
   throw new ApiProblem(
     "manager-required",

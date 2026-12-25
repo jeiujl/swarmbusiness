@@ -15,7 +15,7 @@ export interface Bench {
   /** The line being edited, and the field that gets the cursor. */
   editing: { lineId: string; field: EditField } | null;
   /** ask: a price under the floor, for a manager. source: a part we do not carry. */
-  dialog: { kind: "ask" | "source"; lineId: string } | null;
+  dialog: { kind: "ask"; lineId: string; price?: number } | { kind: "source"; lineId: string } | null;
   /** The header fact whose words are lit in the document. */
   factId: FactId | null;
   /** Windows too narrow for both sides show one of them. */
@@ -35,9 +35,17 @@ export const editLine = (lineId: string, field: EditField = "qty") => {
 };
 export const closeEditor = () => useBench.setState({ editing: null });
 
-export const openDialog = (kind: "ask" | "source", lineId: string) =>
-  useBench.setState({ dialog: { kind, lineId } });
-export const closeDialog = () => useBench.setState({ dialog: null });
+/** price is what to ask for, when it is not the price the line has now. */
+export const askAbout = (lineId: string, price?: number) =>
+  useBench.setState({ dialog: { kind: "ask", lineId, price } });
+export const findSource = (lineId: string) =>
+  useBench.setState({ dialog: { kind: "source", lineId } });
+/** The button that opened it may be gone by now, so the keyboard goes back to the line itself. */
+export function closeDialog() {
+  const { dialog } = useBench.getState();
+  useBench.setState({ dialog: null });
+  if (dialog) requestAnimationFrame(() => rowOf(dialog.lineId)?.focus({ preventScroll: true }));
+}
 
 /* ------------------------------------------------------------------ */
 /* Finding things on the page                                          */

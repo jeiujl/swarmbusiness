@@ -24,6 +24,7 @@ export async function spendAllowance(
   bucket: string,
   cost: number,
   limit: number,
+  rule = `This key may spend ${limit} units a minute, and this call costs ${cost}.`,
 ): Promise<Allowance> {
   const window = sql`date_trunc('minute', now())`;
   const [row] = await db
@@ -48,11 +49,9 @@ export async function spendAllowance(
     reset: Math.max(1, WINDOW_SECONDS - row.elapsed),
   };
   if (row.used > limit) {
-    throw new ApiProblem(
-      "rate-limited",
-      `This key may spend ${limit} units a minute, and this call costs ${cost}. Try again in ${allowance.reset} seconds.`,
-      { headers: { ...allowanceHeaders(allowance), "Retry-After": String(allowance.reset) } },
-    );
+    throw new ApiProblem("rate-limited", `${rule} Try again in ${allowance.reset} seconds.`, {
+      headers: { ...allowanceHeaders(allowance), "Retry-After": String(allowance.reset) },
+    });
   }
   return allowance;
 }

@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import { RFQS } from "@/data/rfqs";
 import { findRfq } from "@/lib/documents";
-import { daysBetween } from "@/lib/format";
+import { daysBetween, money, percent } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { readinessLabel } from "@/lib/labels";
 import { quotable } from "@/lib/order";
@@ -19,7 +19,7 @@ import {
   type DeskState,
   type OpenOrder,
 } from "@/lib/store";
-import type { SourceDoc } from "@/lib/types";
+import type { IssueCode, SourceDoc, WorkingLine } from "@/lib/types";
 
 /** The inbox as a list: what is in it, where each request stands, and what to do next. */
 
@@ -59,15 +59,65 @@ export const standingLabel = ({ standing, open }: Pick<InboxRow, "standing" | "o
         ? readinessLabel(open.readiness)
         : "To do";
 
+const readyToFix = (lines: WorkingLine[], codes: IssueCode[]) =>
+  quotable(lines).filter((line) =>
+    line.issues.some((issue) => issue.severity === "stop" && codes.includes(issue.code)),
+  );
+
+/** "Line 2", "Lines 2 and 5", "Lines 2, 5 and 3 more" */
+function lineList(lines: WorkingLine[], ids: string[]): string {
+  const at = ids.map((id) => lines.findIndex((line) => line.id === id) + 1);
+  if (at.length === 1) return `Line ${at[0]}`;
+  if (at.length <= 3) return `Lines ${at.slice(0, -1).join(", ")} and ${at.at(-1)}`;
+  return `Lines ${at.slice(0, 2).join(", ")} and ${at.length - 2} more`;
+}
+
+/** What is behind the label: which fixes, which lines, what price, which quote. */
+export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "open">): string | null {
+  if (!open || standing === "aside") return null;
+  if (standing === "approved") return open.work.quoteId;
+  const { lines, totals } = open.order;
+  const { readiness } = open;
+  switch (readiness.kind) {
+    case "ready":
+      return `${percent(totals.marginPct)} margin`;
+    case "fixes": {
+      const short = readyToFix(lines, ["short-stock", "late"]);
+      const under = readyToFix(lines, ["below-floor", "below-cost"]);
+      if (short.length + under.length === 1) {
+        return short.length === 1 ? `${short[0].sku!.mpn} is short` : `${under[0].sku!.mpn} is under the floor`;
+      }
+      return [short.length > 0 && `${short.length} short`, under.length > 0 && `${under.length} under the floor`]
+        .filter(Boolean)
+        .join(", ");
+    }
+    case "look":
+      return lineList(lines, readiness.lineIds);
+    case "waiting": {
+      const line = lines.find((l) => l.id === readiness.lineIds[0])!;
+      return `${money(line.unitPrice)} for ${line.sku!.mpn}`;
+    }
+    case "empty":
+      return null;
+  }
+}
+
 /** Days until it is needed. 0 is today, below 0 is late, null when they did not say. */
 export function daysLeft(open: OpenOrder, now: Date): number | null {
   const needBy = open.result.header.needBy?.value;
   return needBy ? daysBetween(now, needBy) : null;
 }
 
+/** Lines were found in it. False for a thank-you note or an invoice question. */
+export const hasParts = ({ result }: OpenOrder): boolean => result.lines.length > 0;
+
+/** The morning run's address. Without ids it takes everything that is new. */
+export const runHref = (ids: string[] = []): string =>
+  ids.length > 0 ? `/inbox/run?ids=${ids.join(",")}` : "/inbox/run";
+
 /** 0: due today or late, or a rush with no date. 1: due tomorrow, or any other rush. 2: the rest. 3: no parts in it. */
 export function urgency(open: OpenOrder, now: Date): 0 | 1 | 2 | 3 {
-  if (quotable(open.order.lines).length === 0 && open.result.lines.length === 0) return 3;
+  if (!hasParts(open)) return 3;
   const days = daysLeft(open, now);
   const rush = open.result.header.rush != null;
   if (days == null) return rush ? 0 : 2;
@@ -94,7 +144,31 @@ export function byNextToDo(now: Date): (a: InboxRow, b: InboxRow) => number {
   };
 }
 
-/** One row, from what is known without reading the request, and from the order once it has been. */
+export type Group = "now" | "soon" | "later" | "no-parts" | "waiting" | "approved" | "aside" | "unread";
+
+/** The heading a request comes under when the inbox is in its usual order. */
+export function groupOf({ standing, open }: Pick<InboxRow, "standing" | "open">, now: Date): Group {
+  if (standing !== "todo") return standing;
+  return open ? (["now", "soon", "later", "no-parts"] as const)[urgency(open, now)] : "unread";
+}
+
+export const GROUP_LABEL: Record<Group, string> = {
+  now: "Needed today",
+  soon: "Needed tomorrow, or marked rush",
+  later: "No rush",
+  "no-parts": "No parts in these",
+  waiting: "Waiting on a manager",
+  approved: "Approved",
+  aside: "Set aside, not requests",
+  unread: "Not read yet",
+};
+
+const lastRows = new WeakMap<SourceDoc, InboxRow>();
+
+/**
+ * One row, from what is known without reading the request, and from the order once
+ * it has been. The same object until something about it changes.
+ */
 function rowFor(
   { docs, work, personId }: Pick<DeskState, "docs" | "work" | "personId">,
   id: string,
@@ -103,14 +177,22 @@ function rowFor(
   const mark = work[id];
   const rfq = findRfq(id);
   const filed = mark ? mark.approved : rfq?.quoted != null;
-  return {
-    id,
-    doc: docOf({ docs }, id)!,
-    owner: mark?.owner ?? rfq?.owner ?? personId,
-    standing: open ? standingOf(open) : mark?.setAside ? "aside" : filed ? "approved" : "todo",
-    open,
-  };
+  const doc = docOf({ docs }, id)!;
+  const owner = mark?.owner ?? rfq?.owner ?? personId;
+  const standing = open ? standingOf(open) : mark?.setAside ? "aside" : filed ? "approved" : "todo";
+  const last = lastRows.get(doc);
+  if (last && last.owner === owner && last.standing === standing && last.open === open) return last;
+  const row: InboxRow = { id, doc, owner, standing, open };
+  lastRows.set(doc, row);
+  return row;
 }
+
+/** Every document id on the desk. The ones still to be done come first, so they are read first. */
+const everyId = (docs: SourceDoc[]): string[] => [
+  ...docs.map((doc) => doc.id),
+  ...RFQS.filter((rfq) => !rfq.quoted).map((rfq) => rfq.id),
+  ...RFQS.filter((rfq) => rfq.quoted).map((rfq) => rfq.id),
+];
 
 /** Every document on the desk, pasted ones included. Empty until hydrated. */
 export function useInbox(whenIdle = false): InboxRow[] {
@@ -118,10 +200,7 @@ export function useInbox(whenIdle = false): InboxRow[] {
   const work = useDesk((s) => s.work);
   const personId = useDesk((s) => s.personId);
   const now = useNow();
-  const ids = useMemo(
-    () => (now ? [...docs.map((doc) => doc.id), ...RFQS.map((rfq) => rfq.id)] : []),
-    [docs, now],
-  );
+  const ids = useMemo(() => (now ? everyId(docs) : []), [docs, now]);
   const orders = useOpenOrders(ids, whenIdle);
   return useMemo(
     () => ids.map((id, i) => rowFor({ docs, work, personId }, id, orders[i])),
@@ -179,20 +258,31 @@ export function useNeighbours(docId: string | null): Neighbours {
   }, [docId, now, shown, rows, me]);
 }
 
+/** Not quoted and not set aside, as far as can be told without reading it. */
+export function isOpen(state: Pick<DeskState, "work">, docId: string): boolean {
+  const mark = state.work[docId];
+  return mark ? !mark.approved && !mark.setAside : !findRfq(docId)?.quoted;
+}
+
+/** Everything still open for whoever is signed in, longest wait first. Reads nothing, so it costs nothing. */
+export function newIds(state: DeskState): string[] {
+  const me = personOf(state);
+  return everyId(state.docs)
+    .filter((id) => isOpen(state, id))
+    .map((id) => rowFor(state, id, null))
+    .filter((row) => isMine(row, me))
+    .sort((a, b) => a.doc.receivedAt.localeCompare(b.doc.receivedAt))
+    .map((row) => row.id);
+}
+
 /**
  * The requests still to be done, next one first, for whoever is signed in. The same
  * order the inbox opens with. Browser only.
  */
 export function queueIds(state: DeskState, now: Date): string[] {
-  const me = personOf(state);
-  const ids = [...state.docs.map((doc) => doc.id), ...RFQS.map((rfq) => rfq.id)];
-  return ids
-    .filter((id) => {
-      const mark = state.work[id];
-      return mark ? !mark.approved && !mark.setAside : !findRfq(id)?.quoted;
-    })
+  return newIds(state)
     .map((id) => rowFor(state, id, openOrder(state, id)))
-    .filter((row) => row.standing === "todo" && isMine(row, me))
+    .filter((row) => row.standing === "todo")
     .sort(byNextToDo(now))
     .map((row) => row.id);
 }

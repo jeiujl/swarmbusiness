@@ -1,5 +1,5 @@
 import type { Attrs, Sku } from "@/lib/types";
-import { item, type Family, type OnHand, type Own } from "./build";
+import { item, type Family, type OnHand, type Own, type Sub } from "./build";
 
 /** Bought by the reel from Southwire and sold by description, so the numbers here are ours. */
 const WIRE: Family = {
@@ -11,6 +11,29 @@ const reel = (feet: number, name = "reel") =>
 
 const COLORS = { BLK: "black", WHT: "white", RED: "red", BLU: "blue", GRN: "green" } as const;
 type ColorCode = keyof typeof COLORS;
+
+/** Next gauge up, where we stock it in the same colors. */
+const HEAVIER: Record<string, string> = { "14": "12", "12": "10" };
+
+/** What else could be pulled: the other stranding in the same gauge, then one gauge up. */
+const thhnSwaps = (awg: string, stranding: "solid" | "stranded", code: ColorCode): Sub[] => {
+  if (code === "BLU") return [];
+  const subs: Sub[] = [];
+  if (awg === "12") {
+    subs.push(
+      stranding === "solid"
+        ? [`SWR-THHN-12-STR-${code}-500`, "equivalent",
+          "Same gauge, insulation and color, stranded. It pulls easier; the terminals must be listed for stranded wire."]
+        : [`SWR-THHN-12-SOL-${code}-500`, "equivalent",
+          "Same gauge, insulation and color, solid. It is stiffer in the pipe and lands on any device screw."],
+    );
+  }
+  if (stranding === "stranded" && HEAVIER[awg]) {
+    subs.push([`SWR-THHN-${HEAVIER[awg]}-STR-${code}-500`, "upgrade",
+      "One gauge heavier in the same insulation and color. Check the box and conduit fill."]);
+  }
+  return subs;
+};
 
 /** THHN on 500 ft reels. */
 const thhn = (
@@ -28,7 +51,10 @@ const thhn = (
       { awg, stranding, color, material: "copper", volts: "600", lengthFt: 500 },
       cost,
       stock,
-      { aliases: [`#${awg} ${short.toLowerCase()} ${color}`, `${awg} ${short.toLowerCase()} thhn ${color}`] },
+      {
+        aliases: [`#${awg} ${short.toLowerCase()} ${color}`, `${awg} ${short.toLowerCase()} thhn ${color}`],
+        subs: thhnSwaps(awg, stranding, code),
+      },
     );
   });
 
@@ -90,6 +116,14 @@ const STAT: Cable = {
   said: (c) => [`${c} stat wire`, `${c} tstat wire`, `${c} thermostat wire`, `${c} t-stat wire`],
 };
 
+/** The same cable one gauge heavier, or with conductors to spare. */
+const heavier = (id: string): Own => ({
+  subs: [[id, "upgrade", "Same cable one gauge heavier. Check the box fill and the connectors."]],
+});
+const spare = (id: string): Own => ({
+  subs: [[id, "upgrade", "Same 18 gauge solid cable with three more conductors. Leave the extras coiled."]],
+});
+
 /** Portable cord, bare copper and aluminum service cable, all cut to length. */
 const byTheFoot = (
   mpn: string,
@@ -117,7 +151,7 @@ export const WIRE_AND_CABLE: Sku[] = [
   ...thhn("12", "solid", [
     ["BLK", 80.6, [14, 6, 9]],
     ["WHT", 80.6, [12, 5, 7]],
-    ["RED", 80.6, [7, 0, 4]],
+    ["RED", 80.6, [0, 0, 0]],
     ["GRN", 80.6, [8, 4, 6]],
   ]),
   ...thhn("10", "stranded", [
@@ -132,7 +166,7 @@ export const WIRE_AND_CABLE: Sku[] = [
   ]),
   ...thhn("6", "stranded", [
     ["BLK", 334, [4, 3, 1]],
-    ["GRN", 334, [2, 0, 1]],
+    ["GRN", 334, [0, 0, 0]],
   ]),
   cut("4", 1.09, [1140, 620, 385]),
   cut("2", 1.68, [865, 410, 270]),
@@ -141,26 +175,26 @@ export const WIRE_AND_CABLE: Sku[] = [
   cut("4/0", 5.24, [325, 170, 95]),
 
   ...cable(NMB, [
-    ["14/2", 64.5, [38, 27, 19]],
+    ["14/2", 64.5, [38, 27, 19], heavier("SWR-NMB-12-2-250")],
     ["12/2", 95.2, [42, 31, 22]],
     ["10/2", 162, [13, 8, 7]],
-    ["14/3", 98.7, [12, 9, 5]],
+    ["14/3", 98.7, [12, 9, 5], heavier("SWR-NMB-12-3-250")],
     ["12/3", 141.5, [14, 6, 8]],
     ["10/3", 238, [7, 3, 4]],
   ]),
   ...cable(MC, [
-    ["14/2", 98.4, [9, 16, 2]],
+    ["14/2", 98.4, [9, 16, 2], heavier("SWR-MC-12-2-250")],
     ["12/2", 114.6, [24, 37, 5]],
     ["12/3", 163, [6, 11, 0]],
     ["10/2", 194, [4, 7, 1]],
   ]),
   ...cable(UFB, [
     ["12/2", 133.5, [5, 2, 9]],
-    ["10/2", 211, [2, 0, 4]],
+    ["10/2", 211, [0, 0, 0]],
   ]),
   ...cable(STAT, [
-    ["18/2", 29.8, [21, 12, 14]],
-    ["18/5", 55.4, [34, 19, 23]],
+    ["18/2", 29.8, [21, 12, 14], spare("SWR-TSTAT-18-5-250")],
+    ["18/5", 55.4, [34, 19, 23], spare("SWR-TSTAT-18-8-250")],
     ["18/8", 91.6, [11, 8, 6]],
   ]),
 

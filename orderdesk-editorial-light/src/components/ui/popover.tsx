@@ -22,6 +22,7 @@ export function Popover({
   bare = false,
   className,
   panelClassName,
+  tabIndex,
 }: {
   /** Accessible name of the panel. */
   label: string;
@@ -36,6 +37,7 @@ export function Popover({
   bare?: boolean;
   className?: string;
   panelClassName?: string;
+  tabIndex?: number;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -52,6 +54,7 @@ export function Popover({
         aria-haspopup="dialog"
         aria-expanded={open}
         popoverTarget={id}
+        tabIndex={tabIndex}
         className={bare ? className : buttonClass(variant, size, className)}
       >
         {trigger}

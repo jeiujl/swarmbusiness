@@ -20,8 +20,8 @@ switch: switches, swtch, swt, sw, apagador, apagadores
 toggle: tog, tgl
 decora: decorator, rocker
 tamper: tamper resistant, tamper resist, tamper proof, tamperproof, tr
-weatherresistant: weather resistant, weather resist, wr
-weatherproof: weather proof, wp, bell, rainproof
+weatherresistant: weather resistant, weather resist, wr, outdoor
+weatherproof: weather proof, wp, bell, rainproof, outdoor
 raintight: rain tight
 spec: spec grade, specification grade, commercial grade, comm, commercial
 hospital: hospital grade, hosp grade, hosp, hg
@@ -53,7 +53,7 @@ nipple: nipples, nipl
 reducer: reducers, reducing, rdcr
 union: unions
 tee: tees
-conduitbody: conduit body, conduit bodies, condulet, condulets
+conduitbody: conduit body, conduit bodies, condulet, condulets, lb, lbs, ll, lr, l b
 setscrew: set screw, set screws, setscrews, ss
 compression: compr, compress, cmpr, comp
 insulated: insul, ins
@@ -98,7 +98,8 @@ heavyduty: heavy duty, hd, hvy duty
 generalduty: general duty, gd, gen duty
 nema3r: nema 3r, type 3r, 3r, n3r, outdoor, exterior
 nema1: nema 1, type 1, n1, indoor
-nema4x: nema 4x, type 4x, 4x, n4x
+nema4x: nema 4x, type 4x, n4x
+ac: a c, air conditioner, air conditioning
 enclosure: enclosures, encl, gabinete, can
 loadcenter: load center, load centers, load centre, loadcenters, panelboard, breaker panel
 mainbreaker: main breaker, mcb
@@ -180,14 +181,14 @@ bearing: bearings, brg, brgs, brng, brngs, bearng, balero, baleros, rodamiento, 
 sealed: 2rs, 2rs1, 2rsr, 2rsh, ddu, llu, double sealed, rubber seal, rubber seals, rubber sealed
 shielded: zz, 2z, double shield, double shielded, metal shield, metal shields
 pillowblock: pillow block, pillow blocks, pillowblocks, plummer block
-flangebearing: flange bearing, flange bearings, flange block, flanged bearing, flange unit, 4 bolt flange, 2 bolt flange
+flangebearing: flange bearing, flange bearings, flange block, flanged bearing, flange unit
 belt: belts, v belt, v belts, vbelt, vbelts, banda, bandas, correa, correas
 cogged: cog, notched
 sheave: sheaves, pulley, pulleys, polea, poleas
 valve: valves, vlv, vlvs, vavle, valvula, valvulas
 ballvalve: ball valve, ball valves, ballvalves, valvula de bola
 gatevalve: gate valve, gate valves, gatevalves
-checkvalve: check valve, check valves, checkvalves
+checkvalve: check valve, check valves, checkvalves, swing check, swing checks, spring check, spring checks
 threaded: thrd, thd, npt, fnpt, fip, ips, screwed, threads, roscado, fpt
 fullport: full port, full bore, fp
 blackiron: black iron, black malleable, blk iron, black malleable iron, malleable
@@ -245,6 +246,15 @@ socket: sockets
 dpdt: 2pdt
 handle: handles
 kit: kits
+@family=HOM: homeline, home line, hom
+@family=QO: qo
+@family=Q-LINE: q line, qline, thql
+@family=RK5: rk5, rk 5
+@family=RK1: rk1, rk 1
+@family=CC: class cc
+@family=J: class j, j fuse, j fuses, type j
+@family=R: class r, type r, r fuse, r fuses, r block, r blocks
+@family=MIDGET: midget
 @material=copper: copper, cu, cobre
 @material=aluminum: aluminum, aluminium, alum, al, aluminio
 @material=brass: brass, brs, laton, bronce
@@ -291,6 +301,33 @@ kit: kits
 @hp=1/6: sixth horse, sixth hp, one sixth hp, one sixth horse
 `;
 
+/** Nouns people swap freely. An item called one of them also answers to the others. */
+export const LOOSE_NOUNS = `
+wire: cable cord
+cable: wire
+cord: cable wire
+conduit: pipe tube
+disconnect: switch
+plate: cover
+cover: plate
+enclosure: box cabinet
+box: enclosure
+lamp: light tube
+light: fixture lamp
+fixture: light
+adapter: connector fitting
+connector: fitting adapter
+coupling: fitting
+elbow: fitting
+strap: clamp
+clamp: strap
+anchor: bolt
+nut: connector
+tee: fitting
+union: fitting
+bushing: fitting
+`;
+
 /** Brand names, ours and others', with the ways they are shortened. */
 export const BRAND_WORDS = `
 Square D: square d, sq d, sqd, sqare d, squared, square dee
@@ -334,7 +371,7 @@ Fasco: fasco
 US Motors: us motors, us motor, nidec
 Century: century, a o smith, ao smith
 Honeywell: honeywell, resideo, honywell, honeywel
-White-Rodgers: white rodgers, white rogers, whiterodgers, sensi
+White-Rodgers: white rodgers, white rogers, whiterodgers
 ecobee: ecobee, eco bee
 Google Nest: nest, google nest
 Robertshaw: robertshaw
@@ -444,4 +481,40 @@ weekend weeks went were what when where whether which while who whole why will w
 worked working works would wouldn't write wrong year years yesterday yet you you'll you're yours panel unit units
 hola buenos buenas dias tardes senor amigo jefe oye manana hoy tambien ahorita puede pueden tiene tienen esta estan son
 es mas cuando cuanto cuesta precio cotizacion urgente entrega obra trabajo jueves viernes lunes martes miercoles sabado
+`;
+
+/**
+ * Trade words that describe an item and never name it. Any other trade word is
+ * the thing itself, so an item that is not one cannot be what they want.
+ */
+export const DESCRIBING_WORDS = `
+duplex toggle decora tamper weatherresistant weatherproof raintight spec hospital blank square octagon handy deep extension
+oldwork newwork nailon onehole twohole setscrew compression insulated flex liquidtight ground timedelay fastacting lowpeak
+onetime definitepurpose icecube auxiliary pullout fused nonfused heavyduty generalduty nema3r nema1 nema4x ac mainbreaker
+mainlug emergency run start condenserfan blower programmable nonprogrammable wifi heatpump soft hard sweat pleated sealed
+shielded cogged threaded fullport blackiron galvanized selfdrilling hexhead fender wedge male female snapin stainless dpdt
+crankcase arcfault gfci dualfunction tandem flood combo gasket
+`;
+
+/**
+ * What a buyer who wants it would say. An item with one of these that nobody
+ * mentioned is probably not the one they mean.
+ */
+export const SPECIAL_WORDS = `
+arcfault gfci dualfunction tandem usb hospital decora dryer range industrial weatherresistant occupancy extension oldwork
+nailon weatherproof compression raintight liquidtight locking iec icecube overload start rescue ecm wifi heatpump cogged
+sweat fullport solenoid strut glass blade emergency flex deep fender gas winged reclaimed selectable media rigid iron
+`;
+
+/** An attribute that names the thing by itself: "3/4 EMT" is conduit unless they say otherwise. */
+export const NAMED_BY = `
+conduit: @material=EMT @material=PVC @material=RMC flex liquidtight
+breaker: @family=QO @family=HOM @family=BR @family=CH @family=QP @family=Q-LINE
+fuse: @family=RK5 @family=RK1 @family=J @family=CC @family=MIDGET @family=K5
+capacitor: @mfd
+refrigerant: @refrigerant
+filter: @merv pleated
+bearing: sealed shielded
+romex: @cable
+thhn: @awg
 `;

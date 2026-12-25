@@ -1,0 +1,270 @@
+import { z } from "zod";
+import type { LineDecision } from "@/lib/types";
+import { exceptionRow, orderAnswer, quoteAnswer } from "@/server/api/answers";
+import {
+  block,
+  ExceptionInQueue,
+  id,
+  Order,
+  Quantity,
+  QuoteOnFile,
+  SourcedItem,
+  UnitPrice,
+} from "@/server/api/schemas";
+import { EXCEPTION_STATUSES } from "@/server/domain";
+import { json } from "@/server/http/body";
+import { pageFrom, pageOf, pageQuery, readCursor } from "@/server/http/cursor";
+import { operation } from "@/server/http/operation";
+import { listExceptions } from "@/server/services/lists";
+import {
+  acceptLine,
+  answerPrice,
+  approveOrder,
+  askForPrice,
+  changeAccount,
+  decideLine,
+  readOrder,
+  reviseOrder,
+} from "@/server/services/orders";
+
+/** Working on an order. Every call that changes one answers with the order as it stands afterwards. */
+
+const OrderPath = z.strictObject({ orderId: id });
+const LinePath = z.strictObject({
+  orderId: id,
+  lineId: id.meta({ description: "L1, L2 and so on, as in result.lines", example: "L1" }),
+});
+
+const asItStands = { status: 200, description: "The order as it stands now", schema: Order } as const;
+
+export const getOrder = operation({
+  id: "getOrder",
+  method: "GET",
+  path: "/orders/{orderId}",
+  tag: "Orders",
+  summary: "Read an order",
+  description:
+    "The document, what was read from it, what people decided and what it comes to at today's stock and prices. Once approved it stays as it was on that day.",
+  access: "read",
+  params: OrderPath,
+  reply: asItStands,
+  run: async (context) => ({ body: orderAnswer(await readOrder(context, context.params.orderId)) }),
+});
+
+export const patchOrder = operation({
+  id: "changeOrderAccount",
+  method: "PATCH",
+  path: "/orders/{orderId}",
+  tag: "Orders",
+  summary: "Set the account",
+  description: "Prices, floors and substitutes are worked out again for the account. Decisions made on the lines stay.",
+  access: "write",
+  params: OrderPath,
+  body: json(
+    z
+      .strictObject({
+        customerId: id.nullable().optional().meta({ description: "One of your accounts, or null for nobody's" }),
+        detect: z.literal(true).optional().meta({ description: "Go back to what the sender's address says" }),
+      })
+      .refine((change) => (change.customerId === undefined) === (change.detect === true), {
+        error: "Send either customerId or detect",
+      })
+      .meta({ id: "AccountChoice" }),
+  ),
+  work: "whole",
+  reply: asItStands,
+  problems: ["order-approved"],
+  run: async (context) => ({
+    body: orderAnswer(await changeAccount(context, context.params.orderId, context.body.customerId)),
+  }),
+});
+
+const LineChange = z
+  .strictObject({
+    skuId: id.nullable().meta({ description: "The item it means. Drops the price agreed for another item." }),
+    sourced: SourcedItem.nullable().meta({ description: "A part you do not carry, bought in for this order" }),
+    qty: Quantity.nullable().meta({ description: "In the item's own unit" }),
+    price: UnitPrice.nullable().meta({
+      description: "Under the floor it stops the order until a manager allows it: POST /orders/{orderId}/exceptions",
+    }),
+    acceptShort: z
+      .boolean()
+      .nullable()
+      .meta({ description: "Quote the item at its lead time instead of the substitute" }),
+    approved: z.boolean().nullable().meta({ description: "The line is right as it stands" }),
+    removed: z.boolean().nullable().meta({ description: "Leave the line off the quote" }),
+  })
+  .partial()
+  .refine((change) => Object.keys(change).length > 0, { error: "Change at least one field" })
+  .refine((change) => !(change.skuId && change.sourced), {
+    path: ["sourced"],
+    error: "A line is either an item of yours or a part that is bought in. Send one of the two",
+  })
+  .meta({
+    id: "LineChange",
+    description: "Only what you want to change. null takes a decision back, so the line stands as it was read.",
+  });
+
+/** null in a call is undefined on the line: the decision is taken back. */
+const toDecision = (change: z.output<typeof LineChange>): Omit<LineDecision, "exception"> =>
+  Object.fromEntries(Object.entries(change).map(([field, value]) => [field, value ?? undefined]));
+
+export const patchLine = operation({
+  id: "decideLine",
+  method: "PATCH",
+  path: "/orders/{orderId}/lines/{lineId}",
+  tag: "Orders",
+  summary: "Decide on a line",
+  access: "write",
+  params: LinePath,
+  body: json(LineChange),
+  work: "whole",
+  reply: asItStands,
+  problems: ["order-approved"],
+  run: async (context) => {
+    const { params, body } = context;
+    return {
+      body: orderAnswer(await decideLine(context, params.orderId, params.lineId, toDecision(body))),
+    };
+  },
+});
+
+export const postAccept = operation({
+  id: "acceptLine",
+  method: "POST",
+  path: "/orders/{orderId}/lines/{lineId}/accept",
+  tag: "Orders",
+  summary: "Accept what is recommended for a line",
+  description: "Takes the substitute, holds the price at the floor or confirms the match, whichever the line is open for.",
+  access: "write",
+  params: LinePath,
+  work: "whole",
+  reply: asItStands,
+  problems: ["order-approved"],
+  run: async (context) => {
+    const { orderId, lineId } = context.params;
+    return { body: orderAnswer(await acceptLine(context, orderId, lineId)) };
+  },
+});
+
+export const postException = operation({
+  id: "askForPrice",
+  method: "POST",
+  path: "/orders/{orderId}/exceptions",
+  tag: "Orders",
+  summary: "Ask for a price under the floor",
+  description:
+    "The order waits until a manager answers. When a manager asks, it is granted at once. Asking again for the same line replaces the earlier ask.",
+  access: "write",
+  params: OrderPath,
+  body: json(
+    z
+      .strictObject({
+        lineId: id.meta({ example: "L2" }),
+        price: UnitPrice.meta({ description: "Per selling unit, under the floor" }),
+        reason: block(500).refine((text) => text.trim() !== "", { error: "Cannot be empty" }),
+      })
+      .meta({ id: "PriceAsk" }),
+  ),
+  work: "whole",
+  repeatable: true,
+  reply: { ...asItStands, status: 201 },
+  problems: ["order-approved", "exception-not-needed"],
+  run: async (context) => {
+    const { lineId, ...ask } = context.body;
+    const { order } = await askForPrice(context, context.params.orderId, lineId, ask);
+    return { body: orderAnswer(order) };
+  },
+});
+
+export const getExceptions = operation({
+  id: "listExceptions",
+  method: "GET",
+  path: "/exceptions",
+  tag: "Orders",
+  summary: "List prices waiting for a manager",
+  description: "The longest wait first, with the line each one is about.",
+  access: "read",
+  cost: 2,
+  query: z.strictObject({
+    status: z.enum(EXCEPTION_STATUSES).default("waiting"),
+    ...pageQuery(100, 25),
+  }),
+  reply: { status: 200, description: "A page of asks", schema: pageOf(ExceptionInQueue) },
+  run: async (context) => {
+    const { status, limit, cursor } = context.query;
+    const mark = readCursor(cursor, z.tuple([z.iso.datetime(), z.string()]));
+    const rows = await listExceptions(context, { status, mark, limit });
+    return { body: pageFrom(rows, limit, (row) => [row.askedAt, row.id], exceptionRow) };
+  },
+});
+
+export const postAnswer = operation({
+  id: "answerPrice",
+  method: "POST",
+  path: "/exceptions/{exceptionId}/answer",
+  tag: "Orders",
+  summary: "Answer a price exception",
+  description:
+    "For managers only: use a manager's own key, or name the manager in the OrderDesk-Person header. A yes sets the price on the line.",
+  access: "write",
+  params: z.strictObject({ exceptionId: id }),
+  body: json(
+    z
+      .strictObject({
+        approved: z.boolean(),
+        granted: UnitPrice.optional().meta({ description: "Another price than the one asked for" }),
+        note: block(500).optional(),
+      })
+      .refine((answer) => answer.approved || answer.granted === undefined, {
+        path: ["granted"],
+        error: "Only goes with a yes",
+      })
+      .meta({ id: "PriceAnswer" }),
+  ),
+  work: "whole",
+  reply: asItStands,
+  problems: ["manager-required", "exception-answered", "order-approved"],
+  run: async (context) => ({
+    body: orderAnswer(await answerPrice(context, context.params.exceptionId, context.body)),
+  }),
+});
+
+export const postApprove = operation({
+  id: "approveOrder",
+  method: "POST",
+  path: "/orders/{orderId}/approve",
+  tag: "Orders",
+  summary: "Approve an order",
+  description:
+    "Accepts every fix that is still open and files the quote under the next number. Refused while a line still needs a person or a manager: readiness and nextStep in the answer say which. Approving a reopened order files the next revision of its quote.",
+  access: "write",
+  params: OrderPath,
+  work: "whole",
+  repeatable: true,
+  reply: { status: 201, description: "The quote. Its address is in the Location header.", schema: QuoteOnFile },
+  problems: ["order-not-ready", "order-approved"],
+  run: async (context) => {
+    const { quote } = await approveOrder(context, context.params.orderId);
+    return {
+      body: await quoteAnswer(context, quote.id),
+      headers: { Location: `/api/v1/quotes/${quote.id}` },
+    };
+  },
+});
+
+export const postRevise = operation({
+  id: "reviseOrder",
+  method: "POST",
+  path: "/orders/{orderId}/revise",
+  tag: "Orders",
+  summary: "Reopen an approved order",
+  description:
+    "The decisions are kept, and the lines are worked out again at today's stock and prices. The quote on file stands until the order is approved again.",
+  access: "write",
+  params: OrderPath,
+  work: "whole",
+  reply: asItStands,
+  problems: ["order-open"],
+  run: async (context) => ({ body: orderAnswer(await reviseOrder(context, context.params.orderId)) }),
+});

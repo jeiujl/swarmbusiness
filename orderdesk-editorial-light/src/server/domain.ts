@@ -49,6 +49,7 @@ export const ORIGINS = ["rfq", "paste", "file"] as const;
 export const ATTACHMENT_KINDS = ["scan", "digital"] as const;
 export const DELIVERY_METHODS = ["delivery", "will-call"] as const;
 export const EXCEPTION_STATUSES = ["waiting", "approved", "declined"] as const;
+export type ExceptionStatus = (typeof EXCEPTION_STATUSES)[number];
 export const SUBSTITUTION_KINDS = ["stand-in", "cross-reference"] as const;
 
 /** What an API key may do. Each one is asked for separately; admin does not include write. */

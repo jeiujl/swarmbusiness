@@ -13,8 +13,9 @@ const rowOf = (desk: Desk, subject: string) => desk.main.getByRole("checkbox", {
 
 async function showEverything(desk: Desk) {
   await desk.go("/inbox");
-  await desk.main.getByRole("button", { name: startsWith("Everyone") }).or(desk.main.getByRole("radio", { name: startsWith("Everyone") })).click();
-  await desk.main.getByRole("button", { name: startsWith("All") }).or(desk.main.getByRole("radio", { name: startsWith("All") })).click();
+  await desk.tab("State", "All").click();
+  await desk.filter("Owner", "Everyone");
+  await expect(rows(desk)).toHaveCount(RFQS.length);
 }
 
 test("the inbox opens on what I have to do now, and says so in words", async ({ desk, page }) => {
@@ -29,7 +30,6 @@ test("the inbox opens on what I have to do now, and says so in words", async ({ 
 test("search and filters live in the address: reload keeps them, Back returns to them", async ({ desk, page }) => {
   const [target] = MINE;
   await showEverything(desk);
-  await expect(rows(desk)).toHaveCount(RFQS.length);
 
   await desk.press("/");
   await page.keyboard.type(target.from.name);
@@ -51,12 +51,44 @@ test("search and filters live in the address: reload keeps them, Back returns to
 test("a part number finds requests that asked for it in other words", async ({ desk, page }) => {
   const [rfq, line] = RFQS.flatMap((rfq) => rfq.expected.lines.map((line) => [rfq, line] as const)).find(
     ([rfq, line]) =>
-      line.skuId && !line.traits?.includes("ambiguous") && !rfq.body.toLowerCase().includes(item(line.skuId).mpn.toLowerCase()),
+      !rfq.quoted &&
+      line.skuId &&
+      !line.traits?.length &&
+      !rfq.body.toLowerCase().includes(item(line.skuId).mpn.toLowerCase()),
   )!;
   await showEverything(desk);
   await desk.press("/");
   await page.keyboard.type(item(line.skuId!).mpn);
   await expect(rowOf(desk, rfq.subject)).toBeVisible();
+});
+
+test("filters narrow the list one after another, and clear in one go", async ({ desk }) => {
+  await showEverything(desk);
+  await desk.filter("Came as", "PDF");
+  const pdfs = await rows(desk).count();
+  expect(pdfs).toBeGreaterThan(0);
+  expect(pdfs).toBeLessThan(RFQS.length);
+  await desk.filter("Value", "Over $1,000");
+  await expect.poll(() => rows(desk).count()).toBeLessThan(pdfs);
+  await desk.main.getByRole("button", { name: "Clear filters" }).click();
+  await expect.poll(() => rows(desk).count()).toBeGreaterThan(pdfs);
+});
+
+test("a set of filters is saved under a name and comes back with one click", async ({ desk, page }) => {
+  await desk.go("/inbox");
+  await desk.filter("Came as", "Email");
+  const shown = await rows(desk).count();
+  const views = desk.main.getByRole("button", { name: startsWith("Views") });
+  await views.click();
+  await desk.dialog("Views").getByRole("textbox", { name: "Save these filters as" }).fill("Only mail");
+  await desk.press("enter");
+  await expect(desk.dialog("Views")).toBeHidden();
+
+  await desk.go("/inbox");
+  await desk.main.getByRole("button", { name: startsWith("Views") }).click();
+  await desk.dialog("Views").getByRole("button", { name: startsWith("Only mail") }).click();
+  await expect(page).toHaveURL(/channel=email/);
+  await expect(rows(desk)).toHaveCount(shown);
 });
 
 test("the list is worked from the keyboard", async ({ desk, page }) => {
@@ -81,7 +113,7 @@ test("a request is handed to someone else, and taken back", async ({ desk, page 
   await desk.go("/inbox");
   await rowOf(desk, subject).check();
   await page.getByRole("button", { name: startsWith("Assign to") }).click();
-  await page.getByRole("menuitem", { name: /Tomas Reyes/ }).click();
+  await page.getByRole("menuitemradio", { name: startsWith("Tomas Reyes") }).click();
   await expect(rowOf(desk, subject)).toHaveCount(0);
   await desk.toast(/Tomas/).getByRole("button", { name: "Undo" }).click();
   await expect(rowOf(desk, subject)).toBeVisible();

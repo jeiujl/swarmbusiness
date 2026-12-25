@@ -1,0 +1,142 @@
+"use client";
+
+import clsx from "clsx";
+import { Check } from "lucide-react";
+import { useMemo } from "react";
+import { Button, Kbd, Progress, Quoted, Skeleton } from "@/components/ui";
+import { useCommands, type Command } from "@/lib/commands";
+import { count, decimal, plural } from "@/lib/format";
+import { accountName } from "@/lib/inbox-filters";
+import { docOf, useDesk, type OpenOrder } from "@/lib/store";
+import { CHANNEL_ICON } from "../words";
+import { Landing, Step } from "./frame";
+import { unanswered, type RunKind, type RunQuestion } from "./questions";
+import { APPROVE, DECIDE, go } from "./session";
+
+/** Rows land one after the other, so the eye can follow; the reading itself was done long before. */
+const landing = (i: number) => ({ animationDelay: `${Math.min(i, 24) * 40}ms` });
+
+const FOUND: { kinds: RunKind[]; words: string }[] = [
+  { kinds: ["match", "quantity"], words: "to check" },
+  { kinds: ["stock"], words: "short" },
+  { kinds: ["price", "allow"], words: "under the floor" },
+  { kinds: ["no-match"], words: "not in our catalog" },
+];
+
+/** What came out of one request: "2 to check, 1 short". */
+function resultOf(open: OpenOrder, questions: RunQuestion[]): { words: string; settled: boolean } {
+  if (open.result.lines.length === 0) return { words: "No parts in it", settled: false };
+  if (open.readiness.kind === "waiting" && questions.length === 0) return { words: "Waiting on a manager", settled: false };
+  if (questions.length === 0) return { words: "Everything settled", settled: true };
+  const found = FOUND.flatMap(({ kinds, words }) => {
+    const n = questions.filter(({ kind }) => kinds.includes(kind)).length;
+    return n > 0 ? [`${n} ${words}`] : [];
+  });
+  return { words: found.join(", "), settled: false };
+}
+
+/** What the reading came to, one line a request. */
+export function ReadStep({
+  docIds,
+  opens,
+  list,
+}: {
+  docIds: string[];
+  opens: (OpenOrder | null)[];
+  list: RunQuestion[];
+}) {
+  const docs = useDesk((s) => s.docs);
+  const read = opens.filter((open) => open !== null);
+  const reading = read.length < docIds.length;
+  const lines = read.reduce((sum, open) => sum + open.result.lines.length, 0);
+  const ms = read.reduce((sum, open) => sum + open.result.ms, 0);
+  const left = unanswered(list);
+
+  const next = left.length > 0 ? DECIDE : APPROVE;
+  const label = left.length > 0 ? `Answer ${plural(left.length, "question")}` : "Go to approval";
+  useCommands(
+    useMemo(
+      (): Command[] => [
+        {
+          id: "run.next-step",
+          label,
+          group: "Morning run",
+          keys: "enter",
+          disabled: reading ? "Still reading" : undefined,
+          run: () => go(next),
+        },
+      ],
+      [label, next, reading],
+    ),
+  );
+
+  return (
+    <Step
+      status={reading ? null : <Kbd keys="enter" className="touch:hidden" />}
+      actions={
+        <Button variant="primary" disabled={reading} onClick={() => go(next)}>
+          {label}
+        </Button>
+      }
+    >
+      <div className="@container mx-auto w-full max-w-[64rem] px-6 pt-10 pb-12 max-sm:px-4 max-sm:pt-6">
+        <Landing>
+          {reading
+            ? `Reading ${plural(docIds.length, "request")}`
+            : `${plural(docIds.length, "request")} read in ${count(Math.max(1, ms))} ms`}
+        </Landing>
+        {reading ? (
+          <Progress label="Requests read" value={read.length} max={docIds.length} className="mt-4 max-w-md" />
+        ) : (
+          <p className="mt-1.5 max-w-[68ch] text-ink-2">
+            {left.length === 0
+              ? `${plural(lines, "line")} found, and nothing in them needs you.`
+              : `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person, and the rest is settled.`}
+          </p>
+        )}
+        <ul aria-label="Requests in this run" className="mt-8 border-t border-line">
+          {docIds.map((id, i) => {
+            const open = opens[i];
+            const doc = open?.doc ?? docOf({ docs }, id);
+            const Channel = doc ? CHANNEL_ICON[doc.channel] : null;
+            const result = open ? resultOf(open, left.filter(({ docId }) => docId === id)) : null;
+            return (
+              <li
+                key={id}
+                style={open ? landing(i) : undefined}
+                className={clsx(
+                  "grid min-h-12 items-center gap-x-4 gap-y-0.5 border-b border-line py-2",
+                  "grid-cols-[1rem_minmax(0,1fr)_5rem_minmax(0,17rem)_4.5rem]",
+                  "@max-[46rem]:grid-cols-[1rem_minmax(0,1fr)_auto]",
+                  open && "animate-settle",
+                )}
+              >
+                {Channel ? <Channel aria-hidden="true" className="size-4 text-ink-3" /> : <span />}
+                <p className="truncate">
+                  <span className="font-medium">{open ? accountName({ doc: open.doc, open }) : (doc?.from?.name ?? "")}</span>{" "}
+                  <Quoted className="ml-1.5">{doc?.title}</Quoted>
+                </p>
+                <p className="text-right whitespace-nowrap text-ink-2">
+                  {open ? plural(open.result.lines.length, "line") : <Skeleton className="ml-auto h-4 w-12" />}
+                </p>
+                <p className="flex items-center gap-1.5 @max-[46rem]:col-start-2">
+                  {result ? (
+                    <>
+                      {result.settled ? <Check aria-hidden="true" className="size-4 shrink-0 text-good" /> : null}
+                      <span className={clsx("truncate", result.settled && "text-ink-2")}>{result.words}</span>
+                    </>
+                  ) : (
+                    <Skeleton className="h-4 w-28" />
+                  )}
+                </p>
+                <p className="text-right text-small whitespace-nowrap text-ink-3">
+                  {open ? `${decimal(open.result.ms)} ms` : null}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </Step>
+  );
+}

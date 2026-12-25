@@ -5,7 +5,6 @@ import {
   Heading,
   KeyFigures,
   Letterhead,
-  Notes,
   paper,
   PAPER_WIDTH,
   PaperDocument,
@@ -16,6 +15,8 @@ import { printable } from "@/lib/export/text-fit";
 import type { BusinessCase, SwingRow } from "@/lib/roi-case";
 
 /** The business case on paper: the answer and its working, then every assumption. */
+
+type Assumption = BusinessCase["assumptions"][number];
 
 const RULE = { borderBottomWidth: 0.75, borderBottomColor: PDF.line } as const;
 
@@ -72,7 +73,9 @@ function Statement({ parts, foot }: Pick<BusinessCase, "parts" | "foot">) {
   );
 }
 
-const TRACK = 230;
+const TRACK = 186;
+/** The longest label and its range on one line. */
+const NAMES = 222;
 
 /** How far the total moves with each number, around where it stands now. */
 function Swings({ swings, total }: { swings: SwingRow[]; total: number }) {
@@ -83,7 +86,7 @@ function Swings({ swings, total }: { swings: SwingRow[]; total: number }) {
     <View
       style={{
         position: "absolute",
-        top: 7,
+        top: 6,
         height: 7,
         left: Math.min(at(value), at(total)),
         width: Math.max(0.5, Math.abs(at(value) - at(total))),
@@ -94,20 +97,70 @@ function Swings({ swings, total }: { swings: SwingRow[]; total: number }) {
   return (
     <View style={{ marginBottom: 6 }}>
       {swings.map(({ id, label, moved, lower, higher, range }) => (
-        <View key={id} style={[RULE, { flexDirection: "row", alignItems: "center", height: 21 }]} wrap={false}>
-          <Text style={{ width: 178 }}>
+        <View key={id} style={[RULE, { flexDirection: "row", alignItems: "center", height: 19 }]} wrap={false}>
+          <Text style={{ width: NAMES }}>
             {printable(label)}
             <Text style={paper.label}>{`  ${printable(moved)}`}</Text>
           </Text>
-          <View style={{ width: TRACK, height: 21, position: "relative" }}>
+          <View style={{ width: TRACK, height: 19, position: "relative" }}>
             {bar(lower, "#94a3b8")}
             {bar(higher, PDF.carbon)}
-            <View style={{ position: "absolute", left: at(total) - 0.5, top: 3, width: 1, height: 15, backgroundColor: PDF.ink }} />
+            <View style={{ position: "absolute", left: at(total) - 0.5, top: 2, width: 1, height: 15, backgroundColor: PDF.ink }} />
           </View>
-          <Text style={[FIGURES, { width: PAPER_WIDTH - 178 - TRACK, textAlign: "right" }]}>{range}</Text>
+          <Text style={[FIGURES, { width: PAPER_WIDTH - NAMES - TRACK, textAlign: "right" }]}>{range}</Text>
         </View>
       ))}
     </View>
+  );
+}
+
+function LeftOut({ title, items, width }: { title: string; items: string[]; width: number }) {
+  return (
+    <View style={{ width, marginRight: 18 }}>
+      <Text style={paper.label}>{title}</Text>
+      {items.map((item) => (
+        <Text key={item} style={[paper.quiet, { marginTop: 2 }]}>
+          {printable(item)}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function Assumptions({ of }: { of: BusinessCase }) {
+  const priced = of.assumptions.some(({ breaks }) => breaks);
+  return (
+    <>
+      <Heading
+        note={
+          priced
+            ? "Breaks even at: how bad that number alone could be before the year stops paying."
+            : "Change any of these in the calculator and the rest follows."
+        }
+      >
+        What it assumes
+      </Heading>
+      <DataTable
+        columns={[
+          { header: "Number", value: (row) => row.label, flex: 3 },
+          { header: "Used", value: (row) => row.value, flex: 0.9, align: "right", strong: true },
+          ...(priced
+            ? [{ header: "Breaks even at", value: (row: Assumption) => row.breaks ?? "", flex: 1.3, align: "right" as const }]
+            : []),
+          { header: "Where it comes from", value: (row) => `${row.from}. ${row.note}`, flex: priced ? 5.3 : 6.6 },
+        ]}
+        rows={of.assumptions}
+      />
+      {of.sample ? <Text style={paper.quiet}>{printable(of.sample)}</Text> : null}
+      {of.sources.map(({ label, url }) => (
+        <Text key={url} style={paper.quiet}>
+          {`Source: ${printable(label)}. `}
+          <Link src={url} style={{ color: PDF.ink2, textDecoration: "none" }}>
+            {url}
+          </Link>
+        </Text>
+      ))}
+    </>
   );
 }
 
@@ -126,45 +179,23 @@ export function BusinessCasePdf({ of }: { of: BusinessCase }) {
       <Text style={[paper.quiet, { marginTop: 6, maxWidth: 440 }]}>{printable(of.priceWords)}</Text>
       <Text style={[paper.quiet, { marginTop: 4, maxWidth: 440 }]}>{printable(of.check)}</Text>
 
-      <Heading note="Change any of these in the calculator and the rest follows.">What it assumes</Heading>
-      <DataTable
-        columns={[
-          { header: "Number", value: (row) => row.label, flex: 2.1 },
-          { header: "Used", value: (row) => row.value, flex: 0.8, align: "right", strong: true },
-          { header: "From", value: (row) => row.from, flex: 1.4 },
-          { header: "Why", value: (row) => row.note, flex: 4.2 },
-        ]}
-        rows={of.assumptions}
-      />
-
-      <Heading note="Each number a quarter lower, in grey, and a quarter higher, in blue. The upright line is the total above.">
-        Which number matters most
-      </Heading>
-      <Swings swings={of.swings} total={of.total} />
-      {of.breakEvens ? (
-        <>
-          <Heading note="Any one of these alone, with the rest as entered.">How wrong it can be and still pay</Heading>
-          <DataTable
-            columns={[
-              { header: "Number", value: (row) => row.label, flex: 2 },
-              { header: "As entered", value: (row) => row.entered, align: "right" },
-              { header: "Breaks even at", value: (row) => row.at, align: "right", strong: true },
-            ]}
-            rows={of.breakEvens.rows}
-            empty="Any one of them could come to nothing."
-          />
-        </>
-      ) : null}
-
-      <Heading>What was not counted</Heading>
-      <Paragraph quiet>{`Would make it smaller. ${of.notCounted.smaller.join(" ")}`}</Paragraph>
-      <Paragraph quiet>{`Would make it bigger. ${of.notCounted.bigger.join(" ")}`}</Paragraph>
-      {of.sources.length > 0 ? (
-        <Notes items={of.sources.map(({ label, url }) => `Source: ${label}. ${url}`)} />
-      ) : null}
       <Link src={of.link} style={{ color: PDF.carbon, marginTop: 6, textDecoration: "none" }}>
         Open the calculator with these numbers
       </Link>
+
+      {/* The answer and its working on one page, what they rest on overleaf. */}
+      <View break />
+      <Assumptions of={of} />
+      <Heading note="Each number a quarter lower, in grey, and a quarter higher, in blue. The line is the total now.">
+        Which number matters most
+      </Heading>
+      <Swings swings={of.swings} total={of.total} />
+
+      <Heading>What was not counted</Heading>
+      <View style={{ flexDirection: "row" }} wrap={false}>
+        <LeftOut title="Would make it smaller" items={of.notCounted.smaller} width={318} />
+        <LeftOut title="Would make it bigger" items={of.notCounted.bigger} width={PAPER_WIDTH - 318 - 18} />
+      </View>
     </PaperDocument>
   );
 }

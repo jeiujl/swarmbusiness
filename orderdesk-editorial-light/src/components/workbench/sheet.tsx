@@ -1,11 +1,21 @@
 import clsx from "clsx";
 import { Paperclip } from "lucide-react";
 import type { ReactNode } from "react";
-import type { EngineResult, SourceDoc } from "@/lib/types";
+import type { EngineResult, Rfq, SourceDoc } from "@/lib/types";
 import { SourceText } from "./source-text";
 
 /** What can be drawn before the page knows today's date. */
 export type SheetDoc = Omit<SourceDoc, "id" | "receivedAt">;
+
+/** A seed request as paper: everything but the date, which only the browser knows. */
+export const sheetOf = ({ channel, subject, from, body, attachment }: Rfq): SheetDoc => ({
+  origin: "rfq",
+  channel,
+  title: subject,
+  from,
+  text: body,
+  attachment,
+});
 
 interface SheetProps {
   doc: SheetDoc;
@@ -15,7 +25,7 @@ interface SheetProps {
   sweeping?: boolean;
 }
 
-type Look = "email" | "message" | "form" | "scan" | "plain";
+export type Look = "email" | "message" | "form" | "scan" | "plain";
 
 /** A request is shown as the thing it arrived as. */
 export function lookOf(doc: SheetDoc): Look {
@@ -89,7 +99,7 @@ function CoverNote({ doc, received }: Pick<SheetProps, "doc" | "received">) {
 }
 
 /** Toner specks and the dark edge every shop copier leaves. */
-const TONER =
+export const TONER =
   "before:pointer-events-none before:absolute before:inset-0 before:bg-[url('/paper/toner.svg')] before:opacity-60 before:mix-blend-multiply";
 
 const BODY = "font-serif text-[0.9375rem] leading-6";

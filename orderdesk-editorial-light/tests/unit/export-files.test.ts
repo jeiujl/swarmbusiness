@@ -7,6 +7,7 @@ import { contrast, formInks, READABLE } from "@/lib/export/color";
 import { eml } from "@/lib/export/eml";
 import { quoteFileName, safeFileName } from "@/lib/export/filenames";
 import { base64 } from "@/lib/export/html-fonts";
+import { inkedArea } from "@/lib/export/logo";
 import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { plainAscii, printable, textWidth, wrapText } from "@/lib/export/text-fit";
 import { crc32, zip } from "@/lib/export/zip";
@@ -118,7 +119,7 @@ describe("the message with a quote", () => {
   it("answers in the same thread and says what to know before ordering", () => {
     expect(emailSubject(TYPICAL)).toBe("Re: parts for tmrw (quote Q-10432)");
     expect(emailSubject({ ...TYPICAL, sourceTitle: "RE: Fwd: parts" })).toBe("Re: parts (quote Q-10432)");
-    expect(emailSubject({ ...TYPICAL, channel: "phone" })).toBe("Quote Q-10432, Harlem Road school");
+    expect(emailSubject({ ...TYPICAL, channel: "text" })).toBe("Quote Q-10432, Harlem Road school");
     const message = quoteMessage(TYPICAL, BRAND);
     expect(message).toContain("Mike,\n\nYour quote is attached: 6 lines, $2,630.24 with tax, good through Feb 11.");
     expect(message).toContain("Line 3 is a substitute.");
@@ -169,5 +170,29 @@ describe("a company's accent", () => {
       expect(contrast(strong, "#ffffff"), accent).toBeGreaterThanOrEqual(READABLE);
       expect(used).toMatch(/^#[0-9a-f]{6}$/);
     }
+  });
+});
+
+describe("an uploaded logo", () => {
+  /** A picture with one dark block in it, on white or on nothing. */
+  function picture(width: number, height: number, background: number[], block?: [x: number, y: number, w: number, h: number]) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const inside = block && x >= block[0] && x < block[0] + block[2] && y >= block[1] && y < block[1] + block[3];
+        data.set(inside ? [30, 60, 120, 255] : background, (y * width + x) * 4);
+      }
+    }
+    return { data, width, height } as ImageData;
+  }
+
+  it("is cut to what is drawn, whether it stands on white or on nothing", () => {
+    const area = { left: 10, top: 4, width: 20, height: 6 };
+    expect(inkedArea(picture(64, 32, [255, 255, 255, 255], [10, 4, 20, 6]))).toEqual(area);
+    expect(inkedArea(picture(64, 32, [0, 0, 0, 0], [10, 4, 20, 6]))).toEqual(area);
+  });
+
+  it("is refused when there is nothing on it", () => {
+    expect(inkedArea(picture(64, 32, [255, 255, 255, 255]))).toBeNull();
   });
 });

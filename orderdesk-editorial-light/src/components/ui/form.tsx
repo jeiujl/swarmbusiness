@@ -149,6 +149,10 @@ export function NumberInput({
 
   return (
     <TextInput
+      role="spinbutton"
+      aria-valuenow={value ?? undefined}
+      aria-valuemin={Number.isFinite(min) ? min : undefined}
+      aria-valuemax={Number.isFinite(max) ? max : undefined}
       inputMode={decimals > 0 ? "decimal" : "numeric"}
       autoComplete="off"
       {...props}
@@ -387,7 +391,7 @@ export function Switch({
         className={clsx(
           "relative mt-0.5 h-5 w-9 shrink-0 rounded-full border transition-colors duration-150 disabled:opacity-45",
           // The target grows past the track without moving anything.
-          "after:absolute after:-inset-2.5 after:content-['']",
+          "after:absolute after:-inset-3 after:content-['']",
           checked ? "border-ink bg-ink" : "border-edge bg-well hover:border-ink-3",
         )}
       >

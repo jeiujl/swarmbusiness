@@ -10,9 +10,14 @@ import { isErpField } from "@/lib/export/erp-fields";
 interface Layouts {
   saved: ErpLayout[];
   lastUsed: string;
+  /** Changes nobody has saved yet, by the id of the layout they were made to. */
+  drafts: Record<string, ErpLayout>;
+  /** Saves a layout, new or known, and makes it the one in use. Its draft is done with. */
   save: (layout: ErpLayout) => void;
   remove: (id: string) => void;
   use: (id: string) => void;
+  draft: (layout: ErpLayout) => void;
+  discard: (id: string) => void;
 }
 
 /** What is stored may come from an older version. Anything that no longer makes sense is left out. */
@@ -28,36 +33,49 @@ export function readable(layout: unknown): layout is ErpLayout {
   );
 }
 
+const without = (drafts: Layouts["drafts"], id: string): Layouts["drafts"] =>
+  Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== id));
+
+const FRESH = { saved: [], lastUsed: ERP_LAYOUTS[0].id, drafts: {} };
+
 export const useErpLayouts = create<Layouts>()(
   persist(
     (set, get) => ({
-      saved: [],
-      lastUsed: ERP_LAYOUTS[0].id,
+      ...FRESH,
       save: (layout) => {
-        const { saved } = get();
+        const { saved, drafts } = get();
         const known = saved.some((other) => other.id === layout.id);
         set({
           saved: known ? saved.map((other) => (other.id === layout.id ? layout : other)) : [...saved, layout],
           lastUsed: layout.id,
+          drafts: without(drafts, layout.id),
         });
       },
       remove: (id) => {
-        const { saved, lastUsed } = get();
+        const { saved, lastUsed, drafts } = get();
         set({
           saved: saved.filter((layout) => layout.id !== id),
           lastUsed: lastUsed === id ? ERP_LAYOUTS[0].id : lastUsed,
+          drafts: without(drafts, id),
         });
       },
       use: (lastUsed) => set({ lastUsed }),
+      draft: (layout) => set(({ drafts }) => ({ drafts: { ...drafts, [layout.id]: layout } })),
+      discard: (id) => set(({ drafts }) => ({ drafts: without(drafts, id) })),
     }),
     {
       name: "orderdesk-erp-layouts",
       version: 1,
       storage: createJSONStorage(() => window.localStorage),
-      partialize: ({ saved, lastUsed }) => ({ saved, lastUsed }),
+      partialize: ({ saved, lastUsed, drafts }) => ({ saved, lastUsed, drafts }),
       merge: (stored, fresh) => {
-        const { saved = [], lastUsed = fresh.lastUsed } = (stored ?? {}) as Partial<Layouts>;
-        return { ...fresh, saved: saved.filter(readable), lastUsed };
+        const { saved = [], lastUsed = fresh.lastUsed, drafts = {} } = (stored ?? {}) as Partial<Layouts>;
+        return {
+          ...fresh,
+          saved: saved.filter(readable),
+          lastUsed,
+          drafts: Object.fromEntries(Object.entries(drafts).filter(([, layout]) => readable(layout))),
+        };
       },
     },
   ),
@@ -69,3 +87,6 @@ export function erpLayout(id?: string): ErpLayout {
   const all = [...ERP_LAYOUTS, ...saved];
   return all.find((layout) => layout.id === (id ?? lastUsed)) ?? ERP_LAYOUTS[0];
 }
+
+/** Back to the layouts OrderDesk came with, for starting the demo over. */
+export const forgetLayouts = () => useErpLayouts.setState(FRESH);

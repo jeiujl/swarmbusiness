@@ -1,0 +1,332 @@
+import { figureAt, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engine/figures";
+import { isWeakKey, type PartHit, type PartNumbers } from "@/lib/engine/part-numbers";
+import { atomize, bare, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import { unitOf, type Unit } from "@/lib/engine/units";
+import {
+  attribute,
+  isEveryday,
+  isFiller,
+  meaningsOf,
+  phraseAt,
+  singular,
+  type Meaning,
+} from "@/lib/engine/words";
+
+/**
+ * Turns atoms into tokens: a part number, a measured number, a trade word, a
+ * bare number that may be a quantity, a word that says nothing.
+ */
+
+export type TokenKind =
+  | "part"
+  /** Letters and figures that belong together but are no part number of ours: "T8", "F32T8". */
+  | "code"
+  /** Something measured or named: "20 amp", "black", "3/4\"". */
+  | "fact"
+  | "word"
+  | "brand"
+  | "number"
+  | "unit"
+  /** Says nothing about an item. */
+  | "chat"
+  | "unknown"
+  | "sign"
+  /** A phone number, a date, an address on the web. */
+  | "skip";
+
+export interface Token {
+  kind: TokenKind;
+  /** First atom, and the one after the last. */
+  at: number;
+  next: number;
+  /** What it may stand for. An item explains it by answering to any one of these. */
+  means: Meaning[];
+  /** Canonical writing. */
+  value: string;
+  /** What a number counts. NaN when it cannot be a count. */
+  n: number;
+  /** The unit behind a number ("12 ea", "200'"), or the one a word names. */
+  unit: Unit | null;
+  /** The atom after that unit. */
+  unitNext: number;
+  /** Written in words: "two". */
+  spoken: boolean;
+  /** "1 1/4", which may also be one of size 1/4. */
+  loose: boolean;
+  hits: PartHit[];
+  /** How something damaged was read: "breakr" as "breaker". */
+  read: string | null;
+}
+
+/** What the reader has to know about the book it reads for. */
+export interface Knowledge {
+  parts: PartNumbers;
+  /** Whether any item answers to a meaning. */
+  answers: (meaning: Meaning) => boolean;
+  correct: (word: string) => string | null;
+}
+
+export const codeKey = (text: string): Meaning => `c:${bare(text)}`;
+/** All-figure part numbers under five digits are read as numbers that may also be a part. */
+export const shortPartKey = (key: string): Meaning => `p:${key}`;
+
+const PART_SIGNS = new Set(["-", "/", ".", "+", "_"]);
+/** Single letters that carry on from a figure: 10/3 w/g, 12x, 3/4s. */
+const TAILS = new Set(["w", "g", "x", "s"]);
+
+const near = (atom: Atom | undefined, gap: number): atom is Atom => atom !== undefined && atom.gap <= gap;
+
+/** The atom after a run of touching letters, figures and the signs that join them. */
+export function clusterEnd(atoms: Atom[], at: number): number {
+  let j = at + 1;
+  while (near(atoms[j], TOUCHING)) {
+    if (atoms[j].kind !== "sign") j++;
+    else if (PART_SIGNS.has(atoms[j].text) && near(atoms[j + 1], TOUCHING) && atoms[j + 1].kind !== "sign") j += 2;
+    else break;
+  }
+  return j;
+}
+
+const startsCluster = (atoms: Atom[], at: number) =>
+  at === 0 || atoms[at].gap > TOUCHING || (atoms[at - 1].kind === "sign" && !PART_SIGNS.has(atoms[at - 1].text));
+
+/** Letters a scanner or a tired hand puts where a figure belongs. */
+const FIGURE_FOR: Record<string, string> = { o: "0", i: "1", l: "1", s: "5", b: "8", z: "2" };
+
+/** "2oa" as "20a", "l5" as "15". Only letters next to a figure, or to one just put right. */
+export function figuresRestored(text: string): string {
+  const chars = [...text];
+  const isFigure = (i: number) => chars[i] >= "0" && chars[i] <= "9";
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < chars.length; i++) {
+      if (FIGURE_FOR[chars[i]] && (isFigure(i - 1) || isFigure(i + 1))) chars[i] = FIGURE_FOR[chars[i]];
+    }
+  }
+  return chars.join("");
+}
+
+export class Reader {
+  readonly atoms: Atom[];
+  private readonly text: string;
+  private readonly read = new Map<number, Token>();
+
+  constructor(
+    readonly raw: string,
+    private readonly book: Knowledge | null,
+    private readonly skips: Map<number, number> = new Map(),
+    text = plain(raw),
+    atoms = atomize(text),
+  ) {
+    this.text = text;
+    this.atoms = atoms;
+  }
+
+  /** The tokens from one atom up to another. */
+  tokens(from: number, to: number): Token[] {
+    const tokens: Token[] = [];
+    for (let at = from; at < to; ) {
+      const token = this.token(at);
+      tokens.push(token);
+      at = token.next;
+    }
+    return tokens;
+  }
+
+  token(at: number): Token {
+    const known = this.read.get(at);
+    if (known) return known;
+    const token = this.fresh(at);
+    this.read.set(at, token);
+    return token;
+  }
+
+  private make(kind: TokenKind, at: number, next: number, more: Partial<Token> = {}): Token {
+    return {
+      kind, at, next, means: [], value: this.atoms[at].text, n: NaN, unit: null, unitNext: next,
+      spoken: false, loose: false, hits: [], read: null, ...more,
+    };
+  }
+
+  private fresh(at: number): Token {
+    const skip = this.skips.get(at);
+    if (skip) return this.make("skip", at, skip);
+    const { kind, text } = this.atoms[at];
+    if (kind === "sign" && text !== "#") return this.make("sign", at, at + 1);
+    return this.exactPart(at) ?? (startsCluster(this.atoms, at) ? this.cluster(at) : null) ?? this.simple(at);
+  }
+
+  /** Facts, phrases, figures and words, without looking at part numbers. */
+  private simple(at: number): Token {
+    const { atoms, raw } = this;
+    const named = namedFactAt(atoms, at) ?? stagesAt(atoms, at) ?? plugShapeAt(atoms, at);
+    if (named) return this.make("fact", at, named.next, { means: named.means });
+    const phrase = phraseAt(atoms, at, atoms.length);
+    if (phrase) return this.meaningful(at, phrase.next, phrase.means);
+    const figure = figureAt(atoms, at, raw);
+    if (figure) return this.number(at, figure);
+    return atoms[at].kind === "word" ? this.word(at) : this.make("sign", at, at + 1);
+  }
+
+  private meaningful(at: number, next: number, means: Meaning[], more: Partial<Token> = {}): Token {
+    const kind = means.every((m) => m.startsWith("#")) ? "brand" : means.every((m) => m.startsWith("@")) ? "fact" : "word";
+    return this.make(kind, at, next, { means, ...more });
+  }
+
+  private number(at: number, figure: NonNullable<ReturnType<typeof figureAt>>): Token {
+    const { atoms } = this;
+    const { next, value, n, spoken, loose } = figure;
+    if (figure.labelled) return this.make("fact", at, next, { means: figure.means, value, n, spoken, loose });
+    const means = [...figure.means];
+    if (/^\d{2,4}$/.test(value) && this.book?.answers(shortPartKey(value))) means.push(shortPartKey(value));
+    // "1 inch pvc 90": the trade calls an elbow by its bend.
+    if (value === "90" || value === "45") means.push("elbow", attribute("degrees", value));
+
+    const after = atoms[next];
+    const unit = !near(after, SPACED) ? null : after.text === "'" ? "FT" : after.kind === "word" ? unitOf(after.text) : null;
+    // "3/4 lb" is a conduit body. "25 lb" is a weight.
+    if (!unit || Number.isNaN(n) || (unit === "LB" && value.includes("/"))) {
+      return this.make("number", at, next, { means, value, n, spoken, loose });
+    }
+    const measured = unit === "FT" || unit === "LB";
+    if (measured) means.unshift(attribute(unit === "FT" ? "lengthFt" : "weightLb", value));
+    return this.make("number", at, measured ? next + 1 : next, { means, value, n, spoken, loose, unit, unitNext: next + 1 });
+  }
+
+  private word(at: number): Token {
+    const { text } = this.atoms[at];
+    const unit = unitOf(text);
+    const means = meaningsOf(text);
+    if (means) return this.meaningful(at, at + 1, means, { unit });
+    const one = singular(text);
+    if (!this.book) return this.make("word", at, at + 1, { means: [one], unit });
+    if (unit) return this.make("unit", at, at + 1, { unit, means: this.book.answers(one) ? [one] : [] });
+    const family = attribute("family", text.toUpperCase());
+    if (text.length > 1 && this.book.answers(family)) return this.make("fact", at, at + 1, { means: [family, one] });
+    const answered = text.length > 1 && this.book.answers(one);
+    if (text.length === 1 && this.book.answers(family)) return this.make("chat", at, at + 1, { means: [family] });
+    if (isFiller(text) || isEveryday(text) || text.length === 1) {
+      return this.make("chat", at, at + 1, { means: answered ? [one] : [] });
+    }
+    if (answered) return this.make("word", at, at + 1, { means: [one] });
+    const corrected = this.book.correct(text);
+    if (corrected) {
+      return this.meaningful(at, at + 1, meaningsOf(corrected) ?? [corrected], { read: corrected, unit: unitOf(corrected) });
+    }
+    return this.make("unknown", at, at + 1);
+  }
+
+  /** The longest part number that starts here, over dashes and single spaces. */
+  private exactPart(at: number): Token | null {
+    const { atoms, book } = this;
+    if (!book) return null;
+    let key = "";
+    let spaced = false;
+    let best: { key: string; next: number } | null = null;
+    for (let j = at; j < atoms.length && j < at + 30; j++) {
+      const atom = atoms[j];
+      if (j > at && atom.gap > SPACED) break;
+      if (atom.kind === "sign") {
+        if (j === at || !PART_SIGNS.has(atom.text)) break;
+        continue;
+      }
+      if (j > at && atom.gap === SPACED) {
+        spaced = true;
+        if (atom.kind === "number" && atoms[j - 1].kind === "number" && key.length < 6) break;
+        // The article in "a 42 inch" is not the A of an A42 belt.
+        if (j === at + 1 && atoms[at].text === "a" && this.raw[atoms[at].start] === "a") break;
+      }
+      key += bare(atom.text);
+      if (!book.parts.begins(key)) break;
+      if (book.parts.has(key) && this.endsPart(j + 1, spaced)) best = { key, next: j + 1 };
+    }
+    if (!best || isWeakKey(best.key)) return null;
+    const { next } = best;
+    if (next === at + 1 && atoms[at].kind === "word" && (meaningsOf(atoms[at].text) || isEveryday(atoms[at].text))) return null;
+    const plural = near(atoms[next], TOUCHING) && atoms[next].text === "s" ? next + 1 : next;
+    return this.make("part", at, plural, { value: this.written(at, next), hits: book.parts.find(best.key)! });
+  }
+
+  /** Whether a part number may stop before an atom. */
+  private endsPart(at: number, spaced: boolean): boolean {
+    const { atoms } = this;
+    const atom = atoms[at];
+    if (!atom) return true;
+    if (atom.gap > TOUCHING) {
+      // "QO 120 volt": the figure belongs to what follows it.
+      const figure = spaced && atoms[at - 1].kind === "number" ? figureAt(atoms, at - 1, this.raw) : null;
+      return !figure?.labelled;
+    }
+    const after = atoms[at + 1];
+    if (atom.kind === "word") {
+      return atom.text === "s" || (atom.text === "x" && after?.kind === "number") || unitOf(atom.text) === "EA";
+    }
+    if (atom.kind === "number" || !near(after, TOUCHING) || !PART_SIGNS.has(atom.text)) return atom.kind === "sign";
+    // "QO120/QO230" are two. "QO120-12" may be twelve of them. "QO120-CP" is something else.
+    return atom.text === "/" || atom.text === "." || (after.kind === "number" && after.text.length < 5 && !near(atoms[at + 2], TOUCHING));
+  }
+
+  private written(at: number, next: number): string {
+    return this.raw.slice(this.atoms[at].start, this.atoms[next - 1].end);
+  }
+
+  /** Letters and figures run together: a known code, a measured number, a damaged part number. */
+  private cluster(at: number): Token | null {
+    const { atoms, book } = this;
+    const end = clusterEnd(atoms, at);
+    if (!book || end === at + 1) return null;
+    const written = this.written(at, end);
+    const key = bare(written);
+    if (!/\d/.test(key) || !/[A-Z]/.test(key)) return null;
+    if (this.readsCleanly(at, end)) return null;
+    const code = codeKey(written);
+    if (book.answers(code)) return this.make("code", at, end, { value: written, means: [code] });
+    return this.restoredFigure(at, end) ?? this.damagedPart(at, end) ?? this.make("code", at, end, { value: written });
+  }
+
+  /** Whether everything in a cluster is a figure or a word we know, so that it is no code. */
+  readsCleanly(at: number, end: number): boolean {
+    const { atoms } = this;
+    for (let i = at; i < end; ) {
+      const token = this.simple(i);
+      const { kind, text } = atoms[i];
+      if (token.kind === "unknown" || token.read) return false;
+      if (!this.book && token.kind === "word" && token.next === i + 1 && !meaningsOf(text)) return false;
+      // A letter that runs into a figure makes a code: A42, T6.
+      if (kind === "word" && text.length === 1 && token.next === i + 1) {
+        if (!TAILS.has(text) || i === at) return false;
+      }
+      i = token.next;
+    }
+    return true;
+  }
+
+  /** "2OA" is 20 A and "l5" is 15. */
+  private restoredFigure(at: number, end: number): Token | null {
+    const { atoms, text } = this;
+    const from = atoms[at].start;
+    const to = atoms[end - 1].end;
+    const restored = figuresRestored(text.slice(from, to));
+    if (restored === text.slice(from, to)) return null;
+    // Enough of what follows to see a unit: "2O amp".
+    const tail = text.slice(to, to + 12);
+    const mini = atomize(restored + tail);
+    const figure = figureAt(mini, 0, restored + tail);
+    if (!figure || mini[figure.next - 1].end < restored.length) return null;
+    if (!figure.labelled && !/^[\d/.-]+$/.test(restored)) return null;
+    let next = end;
+    while (atoms[next] && atoms[next].end - from <= mini[figure.next - 1].end) next++;
+    return { ...this.number(at, { ...figure, next }), read: restored.toUpperCase() };
+  }
+
+  private damagedPart(at: number, end: number): Token | null {
+    const { atoms, book } = this;
+    // "Q0120x12", "Q0120-12": try the whole first, then without a quantity glued to its end.
+    for (const stop of [end, end - 2]) {
+      if (stop <= at || (stop < end && !(atoms[end - 1].kind === "number" && /^[x-]$/.test(atoms[stop].text)))) continue;
+      const written = this.written(at, stop);
+      const hits = book!.parts.repair(written);
+      if (hits.length > 0) return this.make("part", at, stop, { value: written, hits });
+    }
+    return null;
+  }
+}

@@ -1,31 +1,40 @@
 "use client";
 
 import { useEffect } from "react";
-import { Intake } from "@/components/order/intake";
-import { OrderPane } from "@/components/order/order-pane";
 import { rfqDoc } from "@/lib/desk";
+import { findRfq } from "@/lib/documents";
 import { useNow } from "@/lib/hooks";
-import { docOf, useDesk } from "@/lib/store";
+import { useDesk, useOrder } from "@/lib/store";
+import { DropZone } from "./drop-zone";
+import { Intake } from "./intake";
+import { sheetOf } from "./sheet";
+import { Split } from "./split-view";
+import { useIntake } from "./use-intake";
 
-/** STARTER. Replaced by the workbench agent with the split-screen workbench. */
+/**
+ * One screen, two addresses. A seed request lives at /rfq/<id>; pasted and
+ * dropped ones live at /, which is a blank sheet until there is one.
+ */
 export function Workbench({ rfqId }: { rfqId?: string }) {
+  const rfq = findRfq(rfqId);
   const now = useNow();
-  const docId = useDesk((s) => s.docId);
-  const docs = useDesk((s) => s.docs);
+  const onBench = useOrder();
+  const intake = useIntake();
 
   useEffect(() => {
     if (!rfqId || !now) return;
-    const { docId: onBench, open } = useDesk.getState();
-    if (onBench !== rfqId) open(rfqDoc(rfqId)!);
+    const { docId, open } = useDesk.getState();
+    if (docId !== rfqId) open(rfqDoc(rfqId)!);
   }, [rfqId, now]);
 
-  const doc = docId && now ? docOf({ docs }, docId) : null;
-  const showing = rfqId ? docId === rfqId : doc != null && doc.origin !== "rfq";
-  if (!showing || !doc) return rfqId ? null : <Intake />;
+  // The other kind may still be on the bench for a moment after the address changed.
+  const open = onBench && (rfq ? onBench.doc.id === rfq.id : onBench.doc.origin !== "rfq") ? onBench : null;
+  const sheet = open?.doc ?? (rfq ? sheetOf(rfq) : null);
+
   return (
-    <div className="grid h-full lg:grid-cols-[42fr_58fr]">
-      <pre className="overflow-auto bg-desk p-8 font-serif text-lead whitespace-pre-wrap">{doc.text}</pre>
-      <OrderPane />
-    </div>
+    <>
+      {sheet ? <Split key={rfq?.id ?? open?.doc.id} sheet={sheet} open={open} /> : <Intake intake={intake} />}
+      <DropZone onFile={intake.readFile} />
+    </>
   );
 }

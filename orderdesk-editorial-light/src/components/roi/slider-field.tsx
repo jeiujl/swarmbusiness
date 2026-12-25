@@ -5,7 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { NumberInput } from "@/components/ui";
 import type { FieldId } from "@/lib/roi";
 import { FIELDS } from "@/lib/roi-fields";
-import type { Source } from "@/lib/roi-sources";
+import { SOURCE_LABEL, type Source } from "@/lib/roi-sources";
 
 /** So that a number in the working can take the reader to where it is set. */
 export const fieldDomId = (id: FieldId) => `roi-${id}`;
@@ -78,7 +78,7 @@ export function SliderField({
       <p id={`${domId}-note`} className="text-micro text-pretty text-ink-3">
         {edited ? (
           <>
-            Your number.{" "}
+            <span className="font-medium text-ink-2">Yours.</span>{" "}
             <button
               type="button"
               onClick={onReset}
@@ -89,7 +89,7 @@ export function SliderField({
           </>
         ) : (
           <>
-            {source.note}
+            <span className="font-medium text-ink-2">{SOURCE_LABEL[source.kind]}.</span> {source.note}
             {source.cite ? (
               <>
                 {" "}

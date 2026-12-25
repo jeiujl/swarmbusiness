@@ -1,13 +1,18 @@
 "use client";
 
+import { useEffect, useMemo } from "react";
+import { create } from "zustand";
+import { plural } from "@/lib/format";
+import { useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
+import type { ServerStatus } from "@/server/api/schemas";
 
 /**
- * STUB. The browser's side of the OrderDesk API; the API agent replaces it.
+ * The browser's side of the OrderDesk API, on this same address.
  *
  * Everything on the desk works without a server. These calls add what only a
- * server can do, and they need a key that someone pasted into Connections for
- * this browser. Without one, off() says what to do instead.
+ * server can do, and they need a key that someone saved in Connections. It is
+ * kept in this browser and sent nowhere else.
  */
 
 export type ServerFeature =
@@ -24,25 +29,236 @@ export interface ApiStatus {
   features: Record<ServerFeature, boolean>;
 }
 
-const OFF: ApiStatus = {
-  connected: false,
-  features: { email: false, transcribe: false, erp: false },
+const CONNECTION = {
+  email: "outbound-email",
+  transcribe: "transcription",
+  erp: "erp",
+} as const satisfies Record<ServerFeature, string>;
+
+/** Something the server said no to, in words that can be shown as they are. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null = null,
+    readonly status: number | null = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+const OFF = "This needs a connected server. Set it up in Connections.";
+const SILENT = "The server did not answer. Check the connection and try again.";
+
+/* ------------------------------------------------------------------ */
+/* The key and what it opens                                           */
+/* ------------------------------------------------------------------ */
+
+const STORED_AS = "orderdesk-api-key";
+
+interface ServerLink {
+  key: string | null;
+  checking: boolean;
+  /** What the server last said about itself, and about the key. */
+  status: ServerStatus | null;
+  /** Why there is no status, or why the key was turned down. */
+  problem: string | null;
+}
+
+/** For the Connections page. Other screens ask useApiStatus. */
+export const useServerLink = create<ServerLink>(() => ({
+  key: null,
+  checking: false,
+  status: null,
+  problem: null,
+}));
+
+const { getState, setState } = useServerLink;
+
+let latest = 0;
+
+/** Asks the server what it can do, with the key when there is one. */
+export async function checkServer(): Promise<void> {
+  const turn = (latest += 1);
+  setState({ checking: true });
+  const { key } = getState();
+  try {
+    const status = await call<ServerStatus>("/status", { key });
+    if (turn === latest) setState({ checking: false, status, problem: null });
+  } catch (error) {
+    if (turn !== latest) return;
+    const problem = error instanceof ApiError ? error.message : SILENT;
+    setState({ checking: false, status: null, problem });
+  }
+}
+
+export async function saveKey(key: string): Promise<void> {
+  const wanted = key.trim() || null;
+  try {
+    if (wanted) localStorage.setItem(STORED_AS, wanted);
+    else localStorage.removeItem(STORED_AS);
+  } catch {
+    // Private windows can refuse to store. The key then lasts until the page is closed.
+  }
+  setState({ key: wanted, status: null, problem: null });
+  await checkServer();
+}
+
+export const forgetKey = (): Promise<void> => saveKey("");
+
+const readKey = (): string | null => {
+  try {
+    return localStorage.getItem(STORED_AS);
+  } catch {
+    return null;
+  }
 };
+
+let awake = false;
+
+/** Picks up the saved key, once per page load, and follows changes made in other tabs. */
+export function wakeServerLink(): void {
+  if (awake) return;
+  awake = true;
+  setState({ key: readKey() });
+  if (getState().key) void checkServer();
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORED_AS && event.key !== null) return;
+    setState({ key: readKey(), status: null, problem: null });
+    void checkServer();
+  });
+}
 
 /** What the server can do for this browser right now. */
-export const useApiStatus = (): ApiStatus => OFF;
+export function useApiStatus(): ApiStatus {
+  useEffect(wakeServerLink, []);
+  const status = useServerLink((link) => link.status);
+  return useMemo(() => {
+    const access = status?.access ?? null;
+    const ready = (feature: ServerFeature) =>
+      access?.key.scopes.includes("write") === true &&
+      status?.connections?.some((c) => c.id === CONNECTION[feature] && c.ready) === true;
+    return {
+      connected: access !== null,
+      features: { email: ready("email"), transcribe: ready("transcribe"), erp: ready("erp") },
+    };
+  }, [status]);
+}
 
-export class ApiError extends Error {}
+/* ------------------------------------------------------------------ */
+/* Calling it                                                          */
+/* ------------------------------------------------------------------ */
 
-const off = (): never => {
-  throw new ApiError("This needs a connected server. Set it up in Connections.");
-};
+interface Call {
+  key?: string | null;
+  json?: unknown;
+  form?: FormData;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+}
 
-export const sendQuote = async (
-  _quote: Quote,
-  _message: { to: string[]; subject: string; text: string },
-): Promise<void> => off();
+async function call<T>(path: string, { key, json, form, headers, timeoutMs = 45_000 }: Call = {}): Promise<T> {
+  const sends = json !== undefined || form !== undefined;
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method: sends ? "POST" : "GET",
+      headers: {
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        ...headers,
+      },
+      body: form ?? (json === undefined ? undefined : JSON.stringify(json)),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new ApiError(SILENT);
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok) return body as T;
+  const { detail, code } = (body ?? {}) as { detail?: string; code?: string };
+  throw new ApiError(detail ?? `The server answered ${response.status}.`, code ?? null, response.status);
+}
 
-export const transcribe = async (_file: File): Promise<string> => off();
+/** A call that counts as the work of whoever is signed in on the desk, when the server knows them. */
+async function send<T>(path: string, options: Omit<Call, "key">): Promise<T> {
+  const { key, status } = getState();
+  if (!key || !status?.access) throw new ApiError(OFF);
+  const { person, people } = status.access;
+  const { personId } = useDesk.getState();
+  const named = !person && people.some(({ id }) => id === personId);
+  try {
+    return await call<T>(path, {
+      ...options,
+      key,
+      headers: { ...options.headers, ...(named ? { "OrderDesk-Person": personId } : {}) },
+    });
+  } catch (error) {
+    // Revoked or expired since it was checked. The screens should know as well.
+    if (error instanceof ApiError && error.status === 401) void checkServer();
+    throw error;
+  }
+}
 
-export const releaseToErp = async (_quotes: Quote[]): Promise<void> => off();
+/** Unlike crypto.randomUUID, this also works on a server in the office without https. */
+const newRepeatKey = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** One key per message until it is out, so that trying again never sends it twice. */
+const unsent = new Map<string, string>();
+
+const pathOf = ({ id }: Quote) => `/quotes/${encodeURIComponent(id)}`;
+
+/** Emails a quote from the company's address. The server keeps a copy of the quote first. */
+export async function sendQuote(
+  quote: Quote,
+  { to, subject, text }: { to: string[]; subject: string; text: string },
+): Promise<void> {
+  const mail = {
+    to,
+    revision: quote.revision,
+    ...(subject.trim() ? { subject } : {}),
+    ...(text.trim() ? { message: text } : {}),
+  };
+  const same = JSON.stringify([quote.id, mail]);
+  const key = unsent.get(same) ?? newRepeatKey();
+  unsent.set(same, key);
+  await send("/quotes", { json: quote });
+  await send(`${pathOf(quote)}/send`, { json: mail, headers: { "Idempotency-Key": key } });
+  unsent.delete(same);
+}
+
+/** The words on a photo or a scan, exactly as they stand there. */
+export async function transcribe(file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+  const { text } = await send<{ text: string }>("/transcribe", { form, timeoutMs: 125_000 });
+  return text;
+}
+
+/**
+ * Hands quotes to the ERP. Each revision goes over once, however often this is
+ * called, so after a failure it is safe to try all of them again.
+ */
+export async function releaseToErp(quotes: Quote[]): Promise<void> {
+  const failed: string[] = [];
+  for (const quote of quotes) {
+    try {
+      await send("/quotes", { json: quote });
+      const { erp } = await send<{ erp: { status: string } | null }>(`${pathOf(quote)}/release`, {
+        json: { revision: quote.revision },
+      });
+      if (erp?.status !== "delivered") {
+        failed.push(`${quote.id}: the ERP did not answer. The server keeps trying.`);
+      }
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (quotes.length === 1 || error.status === 401 || error.message === OFF) throw error;
+      failed.push(`${quote.id}: ${error.message}`);
+    }
+  }
+  if (failed.length === 0) return;
+  const through = quotes.length - failed.length;
+  const summary = through > 0 ? [`${plural(through, "quote")} went through.`] : [];
+  throw new ApiError([...summary, ...failed].join(" "));
+}

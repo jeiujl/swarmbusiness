@@ -100,7 +100,8 @@ function RailLink({
         onClick={onLeave}
         aria-current={here ? "page" : undefined}
         className={clsx(
-          "relative z-1 flex h-9 items-center gap-2.5 rounded-l-control border border-r-0 pr-4 pl-2.5 touch:h-11",
+          // The list scrolls, so a ring outside the link would be cut off.
+          "relative z-1 flex h-9 items-center gap-2.5 rounded-l-control border border-r-0 pr-4 pl-2.5 focus-visible:-outline-offset-2 touch:h-11",
           here
             ? "border-line bg-paper font-medium text-ink"
             : "border-transparent text-ink-2 transition-colors hover:text-ink",

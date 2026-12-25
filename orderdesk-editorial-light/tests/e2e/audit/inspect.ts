@@ -34,6 +34,12 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   /* What is on top: an open dialog makes everything behind it inert. */
   const modal = [...document.querySelectorAll<HTMLElement>("dialog[open]")].filter((d) => d.matches(":modal")).at(-1);
   const root: HTMLElement = modal ?? document.body;
+  /** The quote on screen lives in a shadow tree of its own. It is looked at as well. */
+  const sheets = [...root.querySelectorAll("*")].flatMap((el) => el.shadowRoot ?? []);
+  const up = (el: Element): Element | null => {
+    const parent = el.parentNode;
+    return parent instanceof ShadowRoot ? parent.host : (parent as Element | null);
+  };
 
   const squeeze = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
   const short = (text: string, max = 64) => (text.length > max ? `${text.slice(0, max - 1)}\u2026` : text);
@@ -54,12 +60,47 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   const visible = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   /** Hidden from sight on purpose, for screen readers only. */
   const readerOnly = (el: Element) => {
-    for (let at: Element | null = el; at && at !== root; at = at.parentElement) {
+    for (let at: Element | null = el; at && at !== root; at = up(at)) {
       const { clipPath, clip, position } = getComputedStyle(at);
       if (position === "absolute" && (clipPath === "inset(50%)" || clip === "rect(0px, 0px, 0px, 0px)")) return true;
     }
     return false;
   };
+
+  /** The part of the window an element can show in, once everything that scrolls or clips around it has had its say. */
+  const frames = new Map<Element, DOMRect>();
+  function frameOf(el: Element): DOMRect {
+    const known = frames.get(el);
+    if (known) return known;
+    const parent = el === document.documentElement ? null : up(el);
+    const onTop = el.matches(":modal, :popover-open") || getComputedStyle(el).position === "fixed";
+    let frame = new DOMRect(0, 0, innerWidth, innerHeight);
+    if (parent && !onTop) {
+      frame = frameOf(parent);
+      const { overflowX, overflowY } = getComputedStyle(parent);
+      if (overflowX !== "visible" || overflowY !== "visible") {
+        const box = parent.getBoundingClientRect();
+        const left = Math.max(frame.left, box.left);
+        const top = Math.max(frame.top, box.top);
+        frame = new DOMRect(left, top, Math.max(0, Math.min(frame.right, box.right) - left), Math.max(0, Math.min(frame.bottom, box.bottom) - top));
+      }
+    }
+    frames.set(el, frame);
+    return frame;
+  }
+  const inFrame = (el: Element, x: number, y: number) => {
+    const { left, right, top, bottom } = frameOf(el);
+    return x >= left && x <= right && y >= top && y <= bottom;
+  };
+  /** What is left of a box inside its frame, or nothing when it is scrolled away. */
+  function shown(el: Element, rect: DOMRect): DOMRect | null {
+    const frame = frameOf(el);
+    const left = Math.max(rect.left, frame.left);
+    const top = Math.max(rect.top, frame.top);
+    const width = Math.min(rect.right, frame.right) - left;
+    const height = Math.min(rect.bottom, frame.bottom) - top;
+    return width > 1 && height > rect.height / 2 ? new DOMRect(left, top, width, height) : null;
+  }
 
   /* ---------------------------------------------------------------- */
   /* Text                                                              */
@@ -71,16 +112,18 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     rects: DOMRect[];
   }
   const runs: Run[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const el = node.parentElement;
-    const text = squeeze(node.textContent);
-    if (!el || !text || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TITLE)$/.test(el.tagName)) continue;
-    if (!visible(el) || readerOnly(el)) continue;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
-    if (rects.length > 0) runs.push({ el, text, rects });
+  for (const tree of [root, ...sheets]) {
+    const walker = document.createTreeWalker(tree, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      const text = squeeze(node.textContent);
+      if (!el || !text || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|OPTION|TITLE)$/.test(el.tagName)) continue;
+      if (!visible(el) || readerOnly(el)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+      if (rects.length > 0) runs.push({ el, text, rects });
+    }
   }
 
   const canvas = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
@@ -98,7 +141,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   }
   function opacityOf(el: Element): number {
     let opacity = 1;
-    for (let at: Element | null = el; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
+    for (let at: Element | null = el; at instanceof Element; at = up(at)) opacity *= Number(getComputedStyle(at).opacity);
     return opacity;
   }
   const disabled = (el: Element) => el.closest(":disabled, [aria-disabled=true]") != null;
@@ -108,7 +151,10 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     if (disabled(el)) return;
     const [r, g, b, a] = rgba(css);
     const large = size >= 24 || (size >= 18.66 && weight >= 700);
-    for (const { x, y, width, height } of rects) {
+    for (const rect of rects) {
+      const part = shown(el, rect);
+      if (!part) continue;
+      const { x, y, width, height } = part;
       texts.push({ where: where(el), x, y, width, height, color: [r, g, b, a * opacityOf(el)], large });
     }
   }
@@ -117,7 +163,8 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     const style = getComputedStyle(el);
     const scale = el instanceof SVGGraphicsElement ? (el.getScreenCTM()?.a ?? 1) : 1;
     const size = parseFloat(style.fontSize) * scale;
-    if (size < 11.9) report("small-text", `${size.toFixed(1)}px: "${short(text)}"`);
+    // Print is set smaller than a screen.
+    if (size < 11.9 && !(el.getRootNode() instanceof ShadowRoot)) report("small-text", `${size.toFixed(1)}px: "${short(text)}"`);
     addText(el, el instanceof SVGElement ? style.fill : style.color, size, Number(style.fontWeight), rects);
   }
   for (const field of root.querySelectorAll<HTMLInputElement>("input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select")) {
@@ -125,6 +172,15 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     const empty = "placeholder" in field && !field.value && field.placeholder;
     const style = getComputedStyle(field, empty ? "::placeholder" : null);
     if (field.value || empty) addText(field, style.color, parseFloat(style.fontSize), Number(style.fontWeight), [field.getBoundingClientRect()]);
+    if (empty && field.tagName === "INPUT") {
+      const { fontWeight, fontSize, fontFamily, letterSpacing, paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } =
+        getComputedStyle(field);
+      canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      canvas.letterSpacing = letterSpacing === "normal" ? "0px" : letterSpacing;
+      const around = [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth].reduce((sum, side) => sum + parseFloat(side), 0);
+      const missing = canvas.measureText(empty).width - (field.getBoundingClientRect().width - around);
+      if (missing > 1) report("cut-off", `the hint "${short(empty, 90)}" is ${Math.ceil(missing)}px too long for its field`);
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -149,7 +205,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     return false;
   };
   for (const { el, text, rects } of runs) {
-    for (let at: HTMLElement | null = el; at && at !== root; at = at.parentElement) {
+    for (let at: Element | null = el; at && at !== root; at = up(at)) {
       const { overflowX, overflowY } = getComputedStyle(at);
       if (overflowX === "visible" && overflowY === "visible") continue;
       const box = at.getBoundingClientRect();
@@ -165,8 +221,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
 
   /* Two pieces of text printed over each other. */
   const boxes = runs
-    .flatMap(({ el, text, rects }) => rects.map((rect) => ({ el, text, rect })))
-    .filter(({ rect }) => rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
+    .flatMap(({ el, text, rects }) => rects.flatMap((rect) => shown(el, rect) ?? []).map((rect) => ({ el, text, rect })))
     .sort((a, b) => a.rect.top - b.rect.top);
   const opaque = (el: Element) => {
     const { backgroundColor, backgroundImage } = getComputedStyle(el);
@@ -182,7 +237,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
       const top = Math.max(a.rect.top, b.rect.top);
       const bottom = Math.min(a.rect.bottom, b.rect.bottom);
       if (right - left < 3 || bottom - top < 4) continue;
-      const stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+      const stack = (a.el.getRootNode() as Document | ShadowRoot).elementsFromPoint((left + right) / 2, (top + bottom) / 2);
       const [first, second] = [stack.indexOf(a.el), stack.indexOf(b.el)].sort((x, y) => x - y);
       if (first < 0 || stack.slice(first, second).some(opaque)) continue;
       report("overlap", `"${short(a.text, 40)}" and "${short(b.text, 40)}" are printed over each other`);
@@ -198,8 +253,16 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)].filter(
     (el) => visible(el) && !readerOnly(el) && !disabled(el) && !el.closest("[inert]"),
   );
+  /** A link or a number in the middle of a sentence. It cannot be taller than its line. */
   const inline = (el: HTMLElement) =>
-    getComputedStyle(el).display === "inline" && squeeze(el.parentElement?.textContent).length > squeeze(el.textContent).length + 12;
+    getComputedStyle(el).display.startsWith("inline") &&
+    !/flex|grid/.test(getComputedStyle(el.parentElement!).display) &&
+    [...el.parentElement!.childNodes].some(
+      (node) =>
+        node !== el &&
+        (node instanceof Text || (node instanceof HTMLElement && !node.matches(CONTROLS) && !node.querySelector(CONTROLS))) &&
+        squeeze(node.textContent).length > 6,
+    );
   const hits = (el: HTMLElement, x: number, y: number) => {
     const at = document.elementFromPoint(x, y);
     if (!at) return false;
@@ -212,7 +275,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
     if (box.width < 1 || box.height < 1) continue;
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
-    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+    if (!inFrame(el, x, y)) continue;
     const top = document.elementFromPoint(x, y);
     if (!hits(el, x, y) && !el.contains(top) && !top?.contains(el)) {
       report("covered", `${where(el)} is covered by ${top ? where(top) : "nothing we can see"}`);
@@ -238,7 +301,7 @@ export function inspect({ touch }: { touch: boolean }): PageReport {
   };
   function behind(el: Element): number[] {
     const layers: number[][] = [];
-    for (let at = el.parentElement; at; at = at.parentElement) {
+    for (let at = up(el); at instanceof Element; at = up(at)) {
       const color = rgba(getComputedStyle(at).backgroundColor);
       if (color[3] > 0) layers.push(color);
       if (color[3] === 1) break;

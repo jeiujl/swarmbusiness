@@ -54,7 +54,7 @@ const EMT = { material: "EMT" } as const;
 const PVC = { material: "PVC" } as const;
 
 /** Boxes of 100, because that is how straps leave the shelf. */
-const strap = (holes: 1 | 2, size: string, cost: number, stock: OnHand): Sku => {
+const strap = (holes: 1 | 2, size: string, cost: number, stock: OnHand, own?: Own): Sku => {
   const word = holes === 1 ? "one" : "two";
   return item(
     { ...PIPE, code: "MIN", brand: "Minerallac", kind: `${word} hole strap`, uom: "BX", pack: BOX, listAt: 2.05 },
@@ -63,9 +63,14 @@ const strap = (holes: 1 | 2, size: string, cost: number, stock: OnHand): Sku => 
     { size, ...EMT },
     cost,
     stock,
-    { aliases: [`${size} ${word} hole strap`, `${size} ${holes} hole emt strap`, `${size} emt strap`] },
+    { aliases: [`${size} ${word} hole strap`, `${size} ${holes} hole emt strap`, `${size} emt strap`], ...own },
   );
 };
+
+/** Compression fits the same pipe and knockout and is raintight, so it can always stand in for set screw. */
+const compression = (mpn: string): Own => ({
+  subs: [[`RAC-${mpn}`, "upgrade", "Same trade size for the same pipe. Compression instead of set screw, and raintight."]],
+});
 
 export const CONDUIT: Sku[] = [
   ...sticks(ALLIED, "EMT", "EMT", "EMT GALV",
@@ -82,8 +87,8 @@ export const CONDUIT: Sku[] = [
   ...fittings({ ...RACO, kind: "set screw connector" }, EMT,
     (s) => `CONNECTOR EMT ${s}" SET SCREW STEEL INSULATED THROAT`,
     (s) => [`${s} emt connector`, `${s} set screw connector`, `${s} ss conn`], [
-      ["2122", "1/2", 0.49, [1870, 1124, 596]],
-      ["2123", "3/4", 0.78, [1312, 845, 433]],
+      ["2122", "1/2", 0.49, [1870, 1124, 596], compression("2902")],
+      ["2123", "3/4", 0.78, [1312, 845, 433], compression("2903")],
       ["2124", "1", 1.36, [488, 291, 167]],
       ["2125", "1-1/4", 2.71, [86, 53, 31]],
       ["2128", "2", 5.62, [74, 42, 18]],
@@ -91,10 +96,10 @@ export const CONDUIT: Sku[] = [
   ...fittings({ ...RACO, kind: "set screw coupling" }, EMT,
     (s) => `COUPLING EMT ${s}" SET SCREW STEEL`,
     (s) => [`${s} emt coupling`, `${s} set screw coupling`, `${s} ss coup`], [
-      ["2022", "1/2", 0.44, [2215, 1390, 712]],
-      ["2023", "3/4", 0.71, [1586, 973, 508]],
+      ["2022", "1/2", 0.44, [2215, 1390, 712], compression("2922")],
+      ["2023", "3/4", 0.71, [1586, 973, 508], compression("2923")],
       ["2024", "1", 1.21, [534, 318, 172]],
-      ["2025", "1-1/4", 2.38, [91, 47, 0]],
+      ["2025", "1-1/4", 2.38, [0, 0, 0]],
       ["2028", "2", 4.94, [83, 51, 22]],
     ]),
   ...fittings({ ...RACO, kind: "compression connector" }, EMT,
@@ -116,7 +121,9 @@ export const CONDUIT: Sku[] = [
       ["EL90-EMT-200", "2", 16.4, [21, 14, 6]],
     ]),
   strap(1, "1/2", 7.35, [44, 27, 19]),
-  strap(1, "3/4", 9.9, [38, 21, 14]),
+  strap(1, "3/4", 9.9, [38, 21, 14], {
+    subs: [["MIN-STR2H-075", "upgrade", "Same pipe size and box count with two screw holes instead of one."]],
+  }),
   strap(1, "1", 15.8, [16, 11, 7]),
   strap(2, "3/4", 12.6, [9, 0, 5]),
 
@@ -174,7 +181,7 @@ export const CONDUIT: Sku[] = [
     (s) => `CONDUIT BODY LB FORM 7 ${s}" IRON THREADED`,
     (s) => [`${s} rigid lb`, `${s} threaded lb`, `${s} iron lb`], [
       ["LB27", "3/4", 11.85, [22, 15, 4]],
-      ["LB37", "1", 17.3, [13, 8, 0]],
+      ["LB37", "1", 17.3, [0, 0, 0]],
     ]),
 
   ...fittings(
@@ -192,14 +199,14 @@ export const CONDUIT: Sku[] = [
     (s) => [`${s} sealtite`, `${s} liquidtight`, `${s} liquid tight flex`, `${s} lfmc`], [
       ["LFMC-050-100", "1/2", 92.4, [14, 8, 5]],
       ["LFMC-075-100", "3/4", 131, [8, 5, 2]],
-      ["LFMC-100-100", "1", 204, [3, 0, 1]],
+      ["LFMC-100-100", "1", 204, [0, 0, 0]],
     ]),
   ...fittings({ ...ARLINGTON, kind: "liquidtight connector" }, {},
     (s) => `CONNECTOR LIQUIDTIGHT ${s}" STRAIGHT ZINC DIECAST`,
     (s) => [`${s} straight sealtite connector`, `${s} liquidtight connector`, `${s} lt straight`], [
       ["LT50", "1/2", 1.86, [216, 124, 73]],
       ["LT75", "3/4", 2.74, [137, 82, 41]],
-      ["LT100", "1", 4.65, [48, 27, 0]],
+      ["LT100", "1", 4.65, [0, 0, 0]],
     ]),
   ...fittings({ ...ARLINGTON, kind: "liquidtight 90 connector" }, {},
     (s) => `CONNECTOR LIQUIDTIGHT ${s}" 90 DEG ZINC DIECAST`,

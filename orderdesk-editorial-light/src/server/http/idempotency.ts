@@ -16,7 +16,8 @@ export const IDEMPOTENCY_HEADER = "Idempotency-Key";
 /** What is kept of an answer. */
 export interface Remembered {
   status: number;
-  body: unknown;
+  /** JSON, letter for letter. */
+  body: string;
   headers: Record<string, string>;
 }
 
@@ -71,7 +72,7 @@ export async function claim(db: Db, wanted: Claim): Promise<Remembered | null> {
       `This ${IDEMPOTENCY_HEADER} was sent before with a different request.`,
     );
   }
-  if (first.status === null) {
+  if (first.status === null || first.body === null) {
     throw new ApiProblem("idempotency-key-busy", "The first call with this key has not finished yet.", {
       headers: { "Retry-After": "2" },
     });

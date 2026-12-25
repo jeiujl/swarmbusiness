@@ -223,7 +223,8 @@ export const items = pgTable(
     check("items_category", oneOf(t.category, CATEGORY_IDS)),
     check("items_uom", oneOf(t.uom, UOMS)),
     check("items_compliance", oneOf(t.compliance, COMPLIANCE)),
-    check("items_amounts", sql`${t.cost} >= 0 and ${t.list} >= 0 and ${t.leadDays} >= 0`),
+    // Every price is worked out from the cost, so an item without one cannot be sold.
+    check("items_amounts", sql`${t.cost} > 0 and ${t.list} >= 0 and ${t.leadDays} >= 0`),
     check("items_pack_unit", oneOf(t.packUnit, PACK_UNITS)),
     check(
       "items_pack_complete",
@@ -252,7 +253,7 @@ export const itemStock = pgTable(
   ],
 );
 
-/** Items we stock that can stand in for another. */
+/** Items that can take the place of another. */
 export const itemSubstitutes = pgTable(
   "item_substitutes",
   {
@@ -454,6 +455,8 @@ export const inboundMessages = pgTable(
     /** The mail service's own id. A message delivered to us twice is stored once. */
     providerId: text("provider_id").notNull(),
     fromAddress: text("from_address").notNull(),
+    /** Whether the sender's domain vouches for the message. Null when the mail service cannot say. */
+    senderVerified: boolean("sender_verified"),
     subject: text("subject").notNull(),
     /** Attachments nobody could read, by name, with the reason. */
     unread: jsonb("unread").$type<{ filename: string; reason: string }[]>().notNull().default([]),
@@ -515,6 +518,9 @@ export interface OrderSnapshot {
  * The engine's answer to a document and what people decided about it. Prices,
  * stock and totals are not here: they are worked out from these two and the
  * current catalog, or from the snapshot once the order is approved.
+ *
+ * While an order is open it follows the catalog, so the result is read again
+ * when desk_version has moved on. Approving it freezes the last one.
  */
 export const orders = pgTable(
   "orders",
@@ -527,6 +533,8 @@ export const orders = pgTable(
     /** A person picked the account, or said there is none. Otherwise it is the engine's answer. */
     customerChosen: boolean("customer_chosen").notNull().default(false),
     result: jsonb("result").$type<EngineResult>().notNull(),
+    /** The organization's desk_version the result was read against. */
+    deskVersion: integer("desk_version").notNull().default(1),
     /** Price exceptions are left out: they live in price_exceptions. */
     decisions: jsonb("decisions").$type<Record<string, Omit<LineDecision, "exception">>>().notNull().default({}),
     snapshot: jsonb("snapshot").$type<OrderSnapshot>(),
@@ -875,7 +883,8 @@ export const idempotencyKeys = pgTable(
     fingerprint: text("fingerprint").notNull(),
     /** Null while the first call is still running. */
     status: integer("status"),
-    body: jsonb("body").$type<unknown>(),
+    /** The JSON as it was sent, so that a repeat gets the very same answer. */
+    body: text("body"),
     headers: jsonb("headers").$type<Record<string, string>>(),
     createdAt: moment("created_at").notNull().default(now),
     expiresAt: moment("expires_at").notNull(),

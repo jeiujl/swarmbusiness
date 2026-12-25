@@ -101,6 +101,7 @@ export function IconButton({
   label,
   icon,
   keys,
+  size = "md",
   className,
   type = "button",
   ...props
@@ -109,6 +110,8 @@ export function IconButton({
   icon: ReactNode;
   /** Shortcut shown beside the label: "mod+k". */
   keys?: string;
+  /** sm fits the rows of a dense list. Fingers get the full size either way. */
+  size?: "sm" | "md";
 }) {
   return (
     <Tooltip text={label} keys={keys}>
@@ -116,7 +119,8 @@ export function IconButton({
         type={type}
         aria-label={label}
         className={clsx(
-          "inline-flex size-8 shrink-0 items-center justify-center rounded-control text-ink-2 touch:size-10",
+          "inline-flex shrink-0 items-center justify-center rounded-control text-ink-2 touch:size-10",
+          size === "sm" ? "size-7" : "size-8",
           "transition-colors duration-150 hover:bg-well hover:text-ink active:bg-line",
           OFF,
           className,

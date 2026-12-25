@@ -59,7 +59,9 @@ export async function prepareSandbox(db: Db): Promise<void> {
 }
 
 /** A fresh copy of the demo. The address is where a signed inbound email would find it. */
-export async function openSandboxCopy(tx: Db): Promise<{ id: string; inboundAddress: string }> {
+export async function openSandboxCopy(
+  tx: Db,
+): Promise<{ id: string; name: string; inboundAddress: string }> {
   const id = newId("org").replace("org_", COPY_PREFIX);
 
   const others = await tx
@@ -88,5 +90,9 @@ export async function openSandboxCopy(tx: Db): Promise<{ id: string; inboundAddr
 
   const inboundAddress = `rfq@${id.slice(COPY_PREFIX.length)}.example`;
   await addInboundAddress(tx, id, inboundAddress);
-  return { id, inboundAddress };
+  const [{ name }] = await tx
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, id));
+  return { id, name, inboundAddress };
 }

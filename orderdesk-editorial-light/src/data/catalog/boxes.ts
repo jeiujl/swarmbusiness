@@ -1,32 +1,11 @@
-import type { Attrs, Sku } from "@/lib/types";
-import { item, type Family, type OnHand, type Own } from "./build";
+import type { Sku } from "@/lib/types";
+import { shelf, type Family, type Row } from "./build";
 
-type Row = [
-  mpn: string,
-  kind: string,
-  description: string,
-  attrs: Attrs,
-  cost: number,
-  stock: OnHand,
-  aliases: string[],
-  own?: Own,
-];
-
-const rows = (family: Omit<Family, "kind" | "category">, shared: Attrs, table: Row[]): Sku[] =>
-  table.map(([mpn, kind, description, attrs, cost, stock, aliases, own]) =>
-    item(
-      { ...family, category: "boxes", kind },
-      mpn,
-      description,
-      { ...shared, ...attrs },
-      cost,
-      stock,
-      { aliases, ...own },
-    ),
-  );
+const boxes = (maker: Pick<Family, "code" | "brand" | "leadDays" | "listAt">, shared: object, rows: Row[]): Sku[] =>
+  shelf({ ...maker, category: "boxes" }, rows, shared);
 
 export const BOXES: Sku[] = [
-  ...rows({ code: "RAC", brand: "RACO", leadDays: 3, listAt: 2.12 }, { material: "steel" }, [
+  ...boxes({ code: "RAC", brand: "RACO", leadDays: 3, listAt: 2.12 }, { material: "steel" }, [
     ["192", "square box", `BOX 4" SQ 1-1/2" DEEP 1/2" KO STEEL`, { size: "4" }, 1.66, [386, 412, 173],
       ["1900 box", "4 square box", "4sq box", "4 square shallow"], {
         subs: [["RAC-232", "upgrade", "Same 4 in square face, so covers and rings fit. It is 2-1/8 in deep, so check the wall."]],
@@ -61,7 +40,7 @@ export const BOXES: Sku[] = [
       ["deep octagon box", "4 octagon deep"]],
     ["722", "box cover", `COVER 4" OCTAGON FLAT BLANK STEEL`, { size: "4" }, 0.77, [146, 112, 58],
       ["octagon blank cover", "round blank cover 4"]],
-    ["660", "handy box", `BOX HANDY 4X2 1-7/8" DEEP 1/2" KO STEEL`, { gang: 1 }, 1.84, [167, 94, 72],
+    ["660", "handy box", `BOX HANDY 4X2 1-7/8" DEEP 1/2" KO STEEL`, { gang: 1 }, 1.84, [0, 0, 0],
       ["handy box", "utility box", "handy box 1-7/8"], {
         subs: [["RAC-670", "upgrade", "Same handy box face and covers, 2-1/8 in deep instead of 1-7/8."]],
       }],
@@ -73,7 +52,7 @@ export const BOXES: Sku[] = [
       ["handy box switch cover", "handy toggle cover"]],
   ]),
 
-  ...rows({ code: "CAR", brand: "Carlon", leadDays: 4, listAt: 2.2 }, { material: "PVC" }, [
+  ...boxes({ code: "CAR", brand: "Carlon", leadDays: 4, listAt: 2.2 }, { material: "PVC" }, [
     ["B118A", "nail-on box", "BOX PVC 1G 18 CU IN NAIL-ON NEW WORK BLUE", { gang: 1, color: "blue" }, 0.79, [612, 354, 287],
       ["single gang nail on", "1 gang blue box", "18 cube nail on"], {
         subs: [["CAR-B120A", "upgrade", "Same one gang nail-on box with 20 cu in instead of 18."]],
@@ -94,7 +73,7 @@ export const BOXES: Sku[] = [
       ["6x6x4 pvc jbox", "6x6x4 plastic junction box"]],
   ]),
 
-  ...rows({ code: "HUB", brand: "Hubbell", leadDays: 4, listAt: 2.05 }, { color: "gray" }, [
+  ...boxes({ code: "HUB", brand: "Hubbell", leadDays: 4, listAt: 2.05 }, { color: "gray" }, [
     ["5320-0", "weatherproof box", `BOX WEATHERPROOF 1G (3) 1/2" HUBS GRAY DIE CAST`, { gang: 1, size: "1/2" }, 4.46, [124, 71, 68],
       ["bell box", "1/2 bell box", "single gang bell box", "1 gang wp box 1/2"]],
     ["5324-0", "weatherproof box", `BOX WEATHERPROOF 1G (3) 3/4" HUBS GRAY DIE CAST`, { gang: 1, size: "3/4" }, 5.12, [73, 38, 44],
@@ -102,18 +81,24 @@ export const BOXES: Sku[] = [
     ["5173-0", "weatherproof cover", "COVER WEATHERPROOF 1G BLANK GRAY", { gang: 1 }, 1.71, [96, 52, 47],
       ["bell box blank", "1 gang wp blank", "weatherproof blank"]],
   ]),
-  ...rows({ code: "TAY", brand: "TayMac", leadDays: 5, listAt: 1.98 }, {}, [
+  ...boxes({ code: "TAY", brand: "TayMac", leadDays: 5, listAt: 1.98 }, {}, [
     ["MM420C", "in-use cover", `COVER WEATHERPROOF IN-USE 1G EXTRA DUTY 2-3/4" DEEP CLEAR`, { gang: 1, color: "clear" }, 8.65, [58, 33, 21],
       ["bubble cover", "in use cover", "while in use cover", "1 gang bubble cover"]],
   ]),
-  ...rows({ code: "HOF", brand: "nVent Hoffman", leadDays: 7, listAt: 1.94 }, { material: "steel", color: "gray" }, [
+  ...boxes({ code: "HOF", brand: "nVent Hoffman", leadDays: 7, listAt: 1.94 }, { material: "steel", color: "gray" }, [
     ["ASE6X6X4", "pull box", "ENCLOSURE SCREW COVER N1 6X6X4 W/KO STEEL GRAY", { dims: "6x6x4" }, 13.2, [27, 14, 9],
-      ["6x6x4 screw cover", "6x6x4 can", "6x6x4 pull box"]],
+      ["6x6x4 screw cover", "6x6x4 can", "6x6x4 pull box"], {
+        subs: [["HOF-ASE8X8X4", "upgrade", "Same type 1 screw cover box, 2 in larger each way and just as deep. Check the wall space."]],
+      }],
     ["ASE8X8X4", "pull box", "ENCLOSURE SCREW COVER N1 8X8X4 W/KO STEEL GRAY", { dims: "8x8x4" }, 17.6, [22, 17, 6],
-      ["8x8x4 screw cover", "8x8x4 can", "8x8x4 pull box"]],
+      ["8x8x4 screw cover", "8x8x4 can", "8x8x4 pull box"], {
+        subs: [["HOF-ASE12X12X4", "upgrade", "Same type 1 screw cover box, 4 in larger each way and just as deep. Check the wall space."]],
+      }],
     ["ASE12X12X4", "pull box", "ENCLOSURE SCREW COVER N1 12X12X4 W/KO STEEL GRAY", { dims: "12x12x4" }, 29.3, [11, 8, 0],
-      ["12x12x4 screw cover", "12x12x4 can", "12x12x4 pull box"]],
-    ["A12R126", "pull box", "ENCLOSURE SCREW COVER N3R 12X12X6 W/KO STEEL GRAY", { dims: "12x12x6" }, 58.4, [5, 3, 2],
+      ["12x12x4 screw cover", "12x12x4 can", "12x12x4 pull box"], {
+        subs: [["HOF-A12R126", "upgrade", "Same 12 x 12 face in a rainproof 3R box, 2 in deeper. Fine indoors."]],
+      }],
+    ["A12R126", "pull box", "ENCLOSURE SCREW COVER N3R 12X12X6 W/KO STEEL GRAY", { dims: "12x12x6" }, 58.4, [3, 0, 2],
       ["12x12x6 3r can", "12x12x6 rainproof box", "12x12x6 outdoor jbox"]],
   ]),
 ];

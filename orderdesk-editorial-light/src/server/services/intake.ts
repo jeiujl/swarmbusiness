@@ -1,0 +1,78 @@
+import { readDocument } from "@/lib/intake";
+import type { SourceDoc } from "@/lib/types";
+import { storable } from "@/server/api/schemas";
+import { missingFor } from "@/server/env";
+import { ApiProblem } from "@/server/http/problem";
+import { newId } from "@/server/ids";
+import { pictureType, transcribe } from "@/server/outbound/transcribe";
+
+/** Turning what comes in into a document. src/lib/intake does the reading, the same as in the browser. */
+
+/** Longer than any request a person would write, and short enough to answer quickly. */
+export const MOST_CHARACTERS = 500_000;
+
+/** Ready to store: with an id of ours, and without the characters a database refuses. */
+export function filed(doc: SourceDoc, change: Partial<SourceDoc> = {}): SourceDoc {
+  const { from, attachment, title, text, ...rest } = { ...doc, ...change };
+  const clean = storable(text);
+  if (!clean.trim()) throw new ApiProblem("document-unreadable", "There is no text in it.");
+  if (clean.length > MOST_CHARACTERS) {
+    const most = MOST_CHARACTERS.toLocaleString("en-US");
+    throw new ApiProblem("too-large", `The text is longer than ${most} characters.`);
+  }
+  return {
+    ...rest,
+    id: newId("doc"),
+    title: storable(title).slice(0, 400) || "Untitled",
+    text: clean,
+    from: from && {
+      name: storable(from.name),
+      ...(from.email ? { email: storable(from.email) } : {}),
+    },
+    ...(attachment
+      ? {
+          attachment: {
+            filename: storable(attachment.filename),
+            kind: attachment.kind,
+            ...(attachment.cover ? { cover: storable(attachment.cover) } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+export type ReadFile =
+  | { ok: true; doc: SourceDoc; scan: boolean }
+  | { ok: false; reason: string; scan: boolean };
+
+/** Reads a file. A picture of text goes to the transcription service, when one is connected. */
+export async function readFile(file: File, receivedAt: Date): Promise<ReadFile> {
+  const intake = await readDocument(file, receivedAt);
+  if (intake.ok) return { ok: true, doc: intake.doc, scan: false };
+  const { title, help, scan } = intake;
+  if (!scan || missingFor("transcription").length > 0) return { ok: false, reason: `${title} ${help}`, scan };
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = pictureType(bytes);
+  if (!type) return { ok: false, reason: `${title} ${help}`, scan };
+  try {
+    const text = await transcribe(bytes, type);
+    return {
+      ok: true,
+      scan: true,
+      doc: {
+        id: "",
+        origin: "file",
+        channel: "pdf",
+        title: file.name,
+        from: null,
+        receivedAt: receivedAt.toISOString(),
+        text,
+        attachment: { filename: file.name, kind: "scan" },
+      },
+    };
+  } catch (error) {
+    if (error instanceof ApiProblem) return { ok: false, reason: error.detail, scan };
+    throw error;
+  }
+}

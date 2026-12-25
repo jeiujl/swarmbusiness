@@ -18,32 +18,33 @@ export interface BodyReader<T> {
   /** An absent body is fine. */
   optional: boolean;
   /** By media type, for the OpenAPI document. */
-  content: Record<string, { schema: z.ZodType }>;
-  parse(bytes: Uint8Array<ArrayBuffer>, mediaType: string, header: string): Promise<Parsed<T>>;
+  content: Record<string, { schema: z.ZodType; example?: unknown }>;
+  parse(
+    bytes: Uint8Array<ArrayBuffer>,
+    mediaType: string,
+    contentType: string,
+    headers: Headers,
+  ): Promise<Parsed<T>>;
 }
 
-const sizeLabel = (bytes: number) => (bytes >= MB ? `${bytes / MB} MB` : `${Math.round(bytes / KB)} KB`);
+export const sizeLabel = (bytes: number) => (bytes >= MB ? `${bytes / MB} MB` : `${Math.round(bytes / KB)} KB`);
 
-/** Reads the body, and stops as soon as it is longer than it may be. */
-export async function readBytes(
-  request: Request,
+/** Everything in the stream, or null as soon as it turns out to be longer than it may be. */
+export async function collect(
+  stream: ReadableStream<Uint8Array> | null,
   maxBytes: number,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const tooLarge = () =>
-    new ApiProblem("too-large", `This call accepts up to ${sizeLabel(maxBytes)}.`);
-  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) throw tooLarge();
-  if (!request.body) return new Uint8Array(0);
-
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!stream) return new Uint8Array(0);
   const chunks: Uint8Array[] = [];
   let length = 0;
-  const reader = request.body.getReader();
+  const reader = stream.getReader();
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
     if (length > maxBytes) {
       await reader.cancel().catch(() => {});
-      throw tooLarge();
+      return null;
     }
     chunks.push(value);
   }
@@ -56,6 +57,13 @@ export async function readBytes(
   return bytes;
 }
 
+async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  const announced = Number(request.headers.get("content-length") ?? 0);
+  const bytes = announced > maxBytes ? null : await collect(request.body, maxBytes);
+  if (bytes) return bytes;
+  throw new ApiProblem("too-large", `This call accepts up to ${sizeLabel(maxBytes)}.`);
+}
+
 /** ["lines", 0, "qty"] as "lines[0].qty" */
 const pathLabel = (path: PropertyKey[]): string =>
   path.reduce<string>(
@@ -63,6 +71,49 @@ const pathLabel = (path: PropertyKey[]): string =>
       typeof part === "number" ? `${label}[${part}]` : label ? `${label}.${String(part)}` : String(part),
     "",
   );
+
+const KINDS: Record<string, string> = {
+  string: "text",
+  number: "a number",
+  int: "a whole number",
+  boolean: "true or false",
+  array: "a list",
+  object: "an object",
+  record: "an object",
+  file: "a file",
+};
+
+/** What is wrong with a value, in words. Used wherever the schema has nothing better to say. */
+function plainMessage(issue: z.core.$ZodRawIssue): string | undefined {
+  switch (issue.code) {
+    case "invalid_type":
+      return issue.input === undefined
+        ? "Is missing"
+        : `Has to be ${KINDS[issue.expected] ?? issue.expected}`;
+    case "invalid_value":
+      return issue.values.length === 1
+        ? `Has to be ${String(issue.values[0])}`
+        : `Has to be one of ${issue.values.join(", ")}`;
+    case "too_small": {
+      const least = String(issue.minimum);
+      if (issue.origin === "string") return `Needs at least ${least} characters`;
+      if (issue.origin === "array") return least === "1" ? "Cannot be empty" : `Needs at least ${least}`;
+      return issue.inclusive ? `Cannot be less than ${least}` : `Has to be more than ${least}`;
+    }
+    case "too_big": {
+      const most = Number(issue.maximum).toLocaleString("en-US");
+      if (issue.origin === "string") return `Cannot be longer than ${most} characters`;
+      if (issue.origin === "array") return `Cannot be more than ${most}`;
+      return issue.inclusive ? `Cannot be more than ${most}` : `Has to be less than ${most}`;
+    }
+    case "invalid_format":
+      if (issue.format === "datetime") return "Has to look like 2027-01-12T07:42:00-06:00";
+      if (issue.format === "date") return "Has to look like 2027-01-12";
+      return "Is not in the right form";
+    default:
+      return undefined;
+  }
+}
 
 export function fieldErrors(error: z.ZodError): FieldError[] {
   return error.issues.slice(0, 50).flatMap((issue): FieldError[] => {
@@ -82,13 +133,23 @@ export async function check<S extends z.ZodType>(
   value: unknown,
   what: string,
 ): Promise<z.output<S>> {
-  const read = await schema.safeParseAsync(value);
+  const read = await schema.safeParseAsync(value, { error: plainMessage });
   if (read.success) return read.data;
-  const errors = fieldErrors(read.error);
+  throw invalid(what, fieldErrors(read.error), read.error.issues.length);
+}
+
+/** The problem document for a list of things that are wrong. The first one goes into the detail. */
+export function invalid(what: string, errors: FieldError[], all = errors.length): ApiProblem {
   const [first] = errors;
   const where = first.path ? `${first.path}: ${first.message}` : first.message;
-  const more = errors.length > 1 ? ` There are ${errors.length} problems in all.` : "";
-  throw new ApiProblem("validation-failed", `Check the ${what}. ${where}.${more}`, { errors });
+  const more = all > 1 ? ` There are ${all} problems in all.` : "";
+  return new ApiProblem("validation-failed", `Check the ${what}. ${where}.${more}`, { errors });
+}
+
+/** The same for one value of many, for callers that decide themselves what to do about it. */
+export function problemsWith(schema: z.ZodType, value: unknown): FieldError[] {
+  const read = schema.safeParse(value, { error: plainMessage });
+  return read.success ? [] : fieldErrors(read.error);
 }
 
 function decode(bytes: Uint8Array): string {
@@ -108,23 +169,41 @@ function parseJson(bytes: Uint8Array): unknown {
   }
 }
 
-interface Limits {
+interface JsonOptions<S extends z.ZodType> {
   maxBytes?: number;
   optional?: boolean;
+  /** Shown in the reference and filled in on the Connections page. */
+  example?: z.input<S>;
 }
 
 /** A JSON body. */
 export function json<S extends z.ZodType>(
   schema: S,
-  { maxBytes = MB, optional = false }: Limits = {},
+  { maxBytes = MB, optional = false, example }: JsonOptions<S> = {},
 ): BodyReader<z.output<S>> {
   return {
     maxBytes,
     optional,
-    content: { "application/json": { schema } },
+    content: { "application/json": { schema, example } },
     async parse(bytes) {
       const value = bytes.length === 0 && optional ? {} : parseJson(bytes);
       return { value: await check(schema, value, "body"), fingerprint: sha256(bytes) };
+    },
+  };
+}
+
+/** A JSON body that proves where it comes from. It is not looked at until verify has passed it. */
+export function signedJson<S extends z.ZodType>(
+  schema: S,
+  { maxBytes, verify }: { maxBytes: number; verify: (headers: Headers, body: string) => void },
+): BodyReader<z.output<S>> {
+  return {
+    maxBytes,
+    optional: false,
+    content: { "application/json": { schema } },
+    async parse(bytes, _mediaType, _contentType, headers) {
+      verify(headers, decode(bytes));
+      return { value: await check(schema, parseJson(bytes), "body"), fingerprint: sha256(bytes) };
     },
   };
 }
@@ -144,10 +223,10 @@ export function upload<S extends z.ZodObject>(
     maxBytes,
     optional: false,
     content: { "multipart/form-data": { schema: z.strictObject({ file, ...fields.shape }) } },
-    async parse(bytes, _mediaType, header) {
+    async parse(bytes, _mediaType, contentType) {
       let form: FormData;
       try {
-        form = await new Response(bytes, { headers: { "Content-Type": header } }).formData();
+        form = await new Response(bytes, { headers: { "Content-Type": contentType } }).formData();
       } catch {
         throw new ApiProblem("malformed-request", "The form could not be read.");
       }
@@ -171,11 +250,14 @@ export function upload<S extends z.ZodObject>(
 }
 
 /** Plain text of one kind, such as a CSV file. */
-export function plainText(mediaType: string, { maxBytes }: { maxBytes: number }): BodyReader<string> {
+export function plainText(
+  mediaType: string,
+  { maxBytes, example }: { maxBytes: number; example?: string },
+): BodyReader<string> {
   return {
     maxBytes,
     optional: false,
-    content: { [mediaType]: { schema: z.string() } },
+    content: { [mediaType]: { schema: z.string(), example } },
     async parse(bytes) {
       return { value: decode(bytes), fingerprint: sha256(bytes) };
     },
@@ -194,9 +276,9 @@ export function oneOf<K extends Kinds>(kinds: K): BodyReader<OneOf<K>> {
     maxBytes: Math.max(...readers.map(([, reader]) => reader.maxBytes)),
     optional: false,
     content: Object.assign({}, ...readers.map(([, reader]) => reader.content)),
-    async parse(bytes, mediaType, header) {
+    async parse(bytes, mediaType, contentType, headers) {
       const [kind, reader] = readers.find(([, r]) => mediaType in r.content)!;
-      const { value, fingerprint } = await reader.parse(bytes, mediaType, header);
+      const { value, fingerprint } = await reader.parse(bytes, mediaType, contentType, headers);
       return { value: { kind, value } as OneOf<K>, fingerprint };
     },
   };
@@ -204,8 +286,8 @@ export function oneOf<K extends Kinds>(kinds: K): BodyReader<OneOf<K>> {
 
 /** Reads and validates a body with the reader that goes with the call. */
 export async function readBody<T>(request: Request, reader: BodyReader<T>): Promise<Parsed<T>> {
-  const header = request.headers.get("content-type") ?? "";
-  const mediaType = header.split(";")[0].trim().toLowerCase();
+  const contentType = request.headers.get("content-type") ?? "";
+  const mediaType = contentType.split(";")[0].trim().toLowerCase();
   const accepted = Object.keys(reader.content);
   const bytes = await readBytes(request, reader.maxBytes);
   if (bytes.length === 0 && !reader.optional) {
@@ -218,5 +300,5 @@ export async function readBody<T>(request: Request, reader: BodyReader<T>): Prom
       { headers: { Accept: accepted.join(", ") } },
     );
   }
-  return reader.parse(bytes, mediaType, header);
+  return reader.parse(bytes, mediaType, contentType, request.headers);
 }

@@ -164,7 +164,7 @@ function Palette() {
           }}
           onPaste={onPaste}
           placeholder={
-            page ? `What to do with ${page.title}` : pasted ? "Pasted text" : "Search parts, requests, quotes, or type a command"
+            page ? `What to do with ${page.title}` : pasted ? "Pasted text" : "Search or type a command"
           }
           className="h-full min-w-0 flex-1 bg-transparent px-1 text-lead text-ellipsis outline-none"
         />

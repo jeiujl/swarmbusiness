@@ -1,0 +1,83 @@
+import type { Atom } from "@/lib/engine/text";
+import type { Span } from "@/lib/types";
+
+/**
+ * Finds what is never part of an item: mail and web addresses, file names,
+ * phone numbers, dates with a year, clock times. Their digits would otherwise
+ * look like quantities.
+ *
+ * Every pattern starts at a fixed character and has bounded repeats, so a long
+ * run of anything cannot make it slow.
+ */
+const PATTERNS = [
+  /(?:https?:\/\/|www\.)[^\s<>"]{1,300}/g,
+  // 815-555-0113, (815) 555-0113 x204, +1 815.555.0113
+  /(?:\+?1[ .-])?\(?(?<!\d)\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4}(?!\d)(?: ?(?:x|ext\.?|#) ?\d{1,5}(?!\d))?/g,
+  /\b555-\d{4}(?!\d)/g,
+  // 01/14/2027, 1-14-27, 2027-01-14
+  /(?<![\d/.-])(?:\d{1,2}([/-])\d{1,2}\1(?:20)?\d{2}|20\d{2}-\d{2}-\d{2})(?![\d/-])/g,
+  /(?<![a-z])(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)(?:uary|ruary|ch|il|ust|ember|tember|ober)?\.? \d{1,2}(?:st|nd|rd|th)?(?!\d)(?:,? 20\d{2}(?!\d))?/g,
+  /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]\.?m\b\.?)?/g,
+  /(?<![\d/.])\d{1,2} ?(?:am|pm|a\.m\.|p\.m\.)(?![a-z])/g,
+  /(?<![\d/.])\d{1,3}(?:st|nd|rd|th)(?![a-z])/g,
+];
+
+const ADDRESS_CHARACTER = /[\w.+-]/;
+const FILE_ENDING = /\.(?:pdf|jpe?g|png|gif|heic|docx?|xlsx?|csv|eml|msg|zip)(?![a-z\d])/g;
+
+/** Walks outward from a landmark, at most 80 characters each way. */
+function spread(text: string, from: number, to: number, belongs: (ch: string) => boolean): Span {
+  let start = from;
+  let end = to;
+  while (start > 0 && from - start < 80 && belongs(text[start - 1])) start--;
+  while (end < text.length && end - to < 80 && belongs(text[end])) end++;
+  return { start, end };
+}
+
+/** Mail addresses in plain text, found from their @ sign. */
+export function mailAddresses(text: string): Span[] {
+  const found: Span[] = [];
+  for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
+    const span = spread(text, at, at + 1, (ch) => ADDRESS_CHARACTER.test(ch));
+    while (span.end > at && /[.\-+]/.test(text[span.end - 1])) span.end--;
+    if (span.start < at && text.slice(at + 1, span.end).includes(".")) found.push(span);
+    at = Math.max(at, span.end - 1);
+  }
+  return found;
+}
+
+function fileNames(text: string): Span[] {
+  const found: Span[] = [];
+  for (const { index, 0: ending } of text.matchAll(FILE_ENDING)) {
+    if (found.length > 0 && index < found[found.length - 1].end) continue;
+    found.push(spread(text, index, index + ending.length, (ch) => /[\w.()-]/.test(ch)));
+  }
+  return found;
+}
+
+/** Everything to skip, by the position it starts at. */
+export function skipSpans(text: string): Span[] {
+  const spans = [...mailAddresses(text), ...fileNames(text)];
+  for (const pattern of PATTERNS) {
+    for (const { index, 0: words } of text.matchAll(pattern)) {
+      spans.push({ start: index, end: index + words.length });
+    }
+  }
+  return spans.sort((a, b) => a.start - b.start || b.end - a.end);
+}
+
+/** For each atom that starts something to skip, the atom after it. */
+export function skippedAtoms(text: string, atoms: Atom[]): Map<number, number> {
+  const skips = new Map<number, number>();
+  let i = 0;
+  let covered = -1;
+  for (const { start, end } of skipSpans(text)) {
+    if (start < covered) continue;
+    while (i < atoms.length && atoms[i].start < start) i++;
+    const first = i;
+    while (i < atoms.length && atoms[i].start < end) i++;
+    if (i > first) skips.set(first, i);
+    covered = end;
+  }
+  return skips;
+}

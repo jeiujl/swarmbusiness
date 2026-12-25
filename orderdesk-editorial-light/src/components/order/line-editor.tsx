@@ -1,0 +1,193 @@
+"use client";
+
+import clsx from "clsx";
+import { PencilLine } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { announce, Button, Field, NumberInput } from "@/components/ui";
+import { askAbout, closeEditor, editLine, rowOf, type EditField } from "@/components/workbench/bench";
+import { money, percent } from "@/lib/format";
+import { useDesk, useMe } from "@/lib/store";
+import type { LineDecision } from "@/lib/types";
+import { leaveOff, resetLine } from "./actions";
+import { GUTTER, Unfold } from "./issue-frame";
+import { ItemName } from "./item-name";
+import { ItemSearch } from "./item-search";
+import { whatIf, type LineView } from "./line-view";
+import { MarginScale } from "./margin-scale";
+
+/** Quantity, price and item of one line, changed in place under the line itself. */
+export function LineEditor({ view, field }: { view: LineView; field: EditField }) {
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const input = box.current?.querySelector<HTMLInputElement>("[data-autofocus]");
+    input?.focus({ preventScroll: true });
+    input?.select();
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, [field]);
+
+  const done = () => {
+    closeEditor();
+    rowOf(view.line.id)?.focus({ preventScroll: true });
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    done();
+  };
+
+  return (
+    <Unfold>
+      <div
+        ref={box}
+        role="group"
+        aria-label={`Edit line ${view.n}`}
+        onKeyDown={onKeyDown}
+        className={clsx("line-indent border-t border-line bg-desk py-4", GUTTER)}
+      >
+        <PencilLine aria-hidden="true" className="mt-0.5 size-4 justify-self-end text-ink-2" />
+        {field === "item" || !view.line.sku ? (
+          <div className="min-w-0">
+            <ItemSearch view={view} onDone={done} />
+            <Button size="sm" variant="quiet" className="mt-2 -ml-2.5" onClick={done}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <Figures view={view} field={field} onDone={done} />
+        )}
+      </div>
+    </Unfold>
+  );
+}
+
+function Figures({ view, field, onDone }: { view: LineView; field: EditField; onDone: () => void }) {
+  const { line, docId, n } = view;
+  const me = useMe();
+  const decide = useDesk((s) => s.decide);
+  const [qty, setQty] = useState<number | null>(line.qty);
+  // Undefined until someone types a price, so it can go on following the quantity.
+  const [typed, setTyped] = useState<number | null>();
+
+  const ofQty = whatIf(view, { qty: qty ?? line.qty });
+  const unitPrice = typed === undefined ? ofQty.unitPrice : typed;
+  const check = ofQty.price!;
+  const under = unitPrice !== null && unitPrice < check.floorPrice;
+  const total = unitPrice === null ? null : unitPrice * (qty ?? 0);
+  const margin = unitPrice ? (unitPrice - check.cost) / unitPrice : null;
+
+  const change: LineDecision = {};
+  if (qty !== null && qty !== line.qty) change.qty = qty;
+  if (typed != null && typed !== line.unitPrice && !under) {
+    change.price = typed;
+    change.exception = undefined;
+  }
+  const changed = Object.keys(change).length > 0;
+  const asks = under && typed != null && typed !== line.unitPrice;
+
+  const save = () => {
+    if (qty === null || unitPrice === null) return;
+    if (changed) {
+      decide(docId, line.id, change);
+      announce(`Line ${n} changed`);
+    }
+    onDone();
+    if (asks) askAbout(line.id, unitPrice);
+  };
+
+  return (
+    <form
+      className="min-w-0"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <Field label="Quantity" className="w-28">
+          {(id, aria) => (
+            <NumberInput
+              id={id}
+              {...aria}
+              data-autofocus={field === "qty" || undefined}
+              value={qty}
+              onChange={setQty}
+              min={1}
+              max={99_999}
+              after={line.sku!.uom}
+            />
+          )}
+        </Field>
+        <Field label="Unit price" className="w-32">
+          {(id, aria) => (
+            <NumberInput
+              id={id}
+              {...aria}
+              data-autofocus={field === "price" || undefined}
+              value={unitPrice}
+              onChange={setTyped}
+              min={0.01}
+              max={999_999}
+              step={0.05}
+              decimals={2}
+              before="$"
+            />
+          )}
+        </Field>
+        <MarginScale price={check} at={unitPrice ?? check.offered} className="mt-6 min-w-56 flex-1 @max-lg/order:w-full @max-lg/order:flex-none" />
+      </div>
+      <p className="mt-2 text-small text-ink-2" aria-live="polite">
+        {margin === null || total === null ? (
+          "Enter a price."
+        ) : (
+          <>
+            <span className={clsx("font-medium", under ? "text-check" : "text-ink")}>
+              {percent(margin)} margin
+            </span>
+            {under ? `, under the ${percent(check.floorPct)} floor. ` : `, floor ${percent(check.floorPct)}. `}
+            Line total {money(total)}.
+            {asks ? (me.role === "manager" ? " You can approve it." : " A manager has to allow it.") : null}
+          </>
+        )}
+      </p>
+      <div className="mt-3 flex min-w-0 items-baseline gap-3 border-t border-line pt-3">
+        <ItemName item={line.sku!} wrap className="flex-1" />
+        <Button size="sm" variant="quiet" className="-my-1" onClick={() => editLine(line.id, "item")}>
+          Change item
+        </Button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" disabled={qty === null || unitPrice === null || (!changed && !asks)}>
+          {asks ? (me.role === "manager" ? "Approve this price" : "Ask for approval") : "Save"}
+        </Button>
+        <Button size="sm" variant="quiet" onClick={onDone}>
+          Cancel
+        </Button>
+        <span className="ml-auto flex gap-1">
+          {Object.keys(view.decision).length > 0 ? (
+            <Button
+              size="sm"
+              variant="quiet"
+              onClick={() => {
+                resetLine(view);
+                onDone();
+              }}
+            >
+              Reset line
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() => {
+              leaveOff(view);
+              onDone();
+            }}
+          >
+            Leave off
+          </Button>
+        </span>
+      </div>
+    </form>
+  );
+}

@@ -1,5 +1,6 @@
 import { BRANCH_BY_ID } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
+import { orderPo } from "@/lib/export/acceptance";
 import { roundCents } from "@/lib/pricing";
 import type { AccountFlag, Quote, QuoteLine } from "@/lib/types";
 
@@ -66,7 +67,7 @@ export const ERP_FIELDS = {
   orderDate: order("Date approved", "date", (q) => q.createdAt),
   validUntil: order("Good through", "date", (q) => q.validUntil),
   neededBy: order("Needed by", "date", (q) => q.needBy),
-  customerPo: order("Customer PO", "text", (q) => q.po),
+  customerPo: order("Customer PO", "text", orderPo),
   job: order("Job", "text", (q) => q.job),
   contact: order("Contact", "text", (q) => q.contact),
   rush: order("Rush, Y or N", "text", (q) => yesNo(q.rush)),

@@ -1,0 +1,130 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "@/components/ui";
+import { ApiError, transcribe } from "@/lib/api-client";
+import { readDocument, readText } from "@/lib/intake";
+import { useDesk } from "@/lib/store";
+import type { SourceDoc } from "@/lib/types";
+
+export type IntakeState =
+  | { kind: "idle" }
+  /** what: "the text", or the name of the file. */
+  | { kind: "reading"; what: string }
+  | {
+      kind: "said";
+      tone: "check" | "neutral";
+      title: string;
+      help: string;
+      /** A picture of text, kept in case a connected server can read it. */
+      photo: File | null;
+    };
+
+const IDLE: IntakeState = { kind: "idle" };
+
+const trouble = (title: string, help: string, photo: File | null = null): IntakeState => ({
+  kind: "said",
+  tone: "check",
+  title,
+  help,
+  photo,
+});
+
+/** What was typed and not read yet, so a look at something else does not cost it. */
+let draft = "";
+export const typedSoFar = () => draft;
+export const keepTyped = (text: string) => {
+  draft = text;
+};
+
+/** Lets the browser show that it is reading before a long text keeps it busy. */
+const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+
+/**
+ * Turns whatever someone brings into a document on the bench. Only the last
+ * thing they brought counts, so a slow file never opens over a newer one.
+ */
+export function useIntake() {
+  const [state, setState] = useState<IntakeState>(IDLE);
+  const router = useRouter();
+  const atHome = usePathname() === "/";
+  const job = useRef<AbortController | null>(null);
+  useEffect(() => () => job.current?.abort(), []);
+
+  const actions = useMemo(() => {
+    const begin = (what: string): AbortSignal => {
+      job.current?.abort();
+      job.current = new AbortController();
+      setState({ kind: "reading", what });
+      return job.current.signal;
+    };
+
+    const open = (doc: SourceDoc) => {
+      setState(IDLE);
+      useDesk.getState().open(doc);
+      if (!atHome) router.push("/");
+    };
+
+    return {
+      /** Stops reading, or takes away what was said. */
+      clear: () => {
+        job.current?.abort();
+        setState(IDLE);
+      },
+
+      /** Reads what was typed. False when there is nothing to read. */
+      readTyped: (): boolean => {
+        const text = draft;
+        if (!text.trim()) {
+          setState(trouble("There is nothing to read yet", "Paste or type a request, or choose a file."));
+          return false;
+        }
+        const signal = begin("the text");
+        void painted().then(() => {
+          if (signal.aborted) return;
+          keepTyped("");
+          open(readText(text, new Date()));
+        });
+        return true;
+      },
+
+      readFile: async (file: File) => {
+        const signal = begin(file.name);
+        const answer = await readDocument(file, new Date());
+        if (signal.aborted) return;
+        if (answer.ok) return open(answer.doc);
+        const { title, help, scan } = answer;
+        if (atHome) return setState(trouble(title, help, scan ? file : null));
+        // An order is on screen. It stays there, and so does whatever was done to it.
+        setState(IDLE);
+        toast({ tone: "check", title, body: help });
+      },
+
+      /** Has a connected server read a picture. The words go to the person first, not to the engine. */
+      readPhoto: async (photo: File, onText: (text: string) => void) => {
+        const signal = begin(photo.name);
+        try {
+          const text = await transcribe(photo);
+          if (signal.aborted) return;
+          onText(text);
+          setState({
+            kind: "said",
+            tone: "neutral",
+            title: "Check this against the photo",
+            help: "Handwriting is easy to misread. Put right what is wrong, then read the request.",
+            photo: null,
+          });
+        } catch (error) {
+          if (signal.aborted) return;
+          const help = error instanceof ApiError ? error.message : "Type or paste what it says instead.";
+          setState(trouble("The photo could not be read", help, photo));
+        }
+      },
+    };
+  }, [atHome, router]);
+
+  return { state, ...actions };
+}
+
+export type Intake = ReturnType<typeof useIntake>;

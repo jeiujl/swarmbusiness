@@ -1,0 +1,109 @@
+import { collect, sizeLabel } from "@/server/http/body";
+import { ApiProblem } from "@/server/http/problem";
+
+/** Calls to other services: always with a time limit, and never reading more than was asked for. */
+
+export interface Outgoing {
+  /** As it starts a sentence: "The email service". */
+  service: string;
+  url: string;
+  method?: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+  /** Tries after the first, when there was no answer, a 429 or a 5xx. Only for calls that are safe to repeat. */
+  retries?: number;
+  maxBytes: number;
+  /** Off by default, so that a signed body or a key is never passed on to another address. */
+  followRedirects?: boolean;
+}
+
+export interface Answer {
+  status: number;
+  headers: Headers;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Statuses that say "not now" rather than "no". */
+export const isPassing = (status: number): boolean =>
+  status === 408 || status === 425 || status === 429 || status >= 500;
+
+/** How long the service asks us to stay away, within reason. */
+function waitFor(answer: Answer | null, attempt: number): number {
+  const asked = Number(answer?.headers.get("retry-after"));
+  return Math.min(asked > 0 ? asked * 1000 : 300 * 4 ** attempt, 4000);
+}
+
+async function once({
+  service,
+  url,
+  method = "GET",
+  headers,
+  body,
+  timeoutMs,
+  maxBytes,
+  followRedirects = false,
+}: Outgoing): Promise<Answer> {
+  let bytes: Uint8Array<ArrayBuffer> | null;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      body,
+      redirect: followRedirects ? "follow" : "manual",
+      cache: "no-store",
+      // Covers reading the answer as well as waiting for it.
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    bytes = await collect(response.body, maxBytes);
+  } catch (error) {
+    const late = error instanceof Error && error.name === "TimeoutError";
+    throw new ApiProblem(
+      "service-unreachable",
+      late
+        ? `${service} did not answer within ${timeoutMs / 1000} seconds.`
+        : `${service} could not be reached.`,
+    );
+  }
+  if (!bytes) {
+    throw new ApiProblem("service-refused", `${service} sent more than ${sizeLabel(maxBytes)}.`);
+  }
+  return { status: response.status, headers: response.headers, bytes };
+}
+
+/** One call, tried again where that is allowed. Whatever status comes back is the caller's to judge. */
+export async function call(outgoing: Outgoing): Promise<Answer> {
+  const { retries = 0 } = outgoing;
+  for (let attempt = 0; ; attempt++) {
+    let answer: Answer | null = null;
+    try {
+      answer = await once(outgoing);
+      if (!isPassing(answer.status) || attempt >= retries) return answer;
+    } catch (error) {
+      const unanswered = error instanceof ApiProblem && error.code === "service-unreachable";
+      if (!unanswered || attempt >= retries) throw error;
+    }
+    await pause(waitFor(answer, attempt));
+  }
+}
+
+export const textOf = (answer: Answer): string => new TextDecoder().decode(answer.bytes);
+
+/** The answer as JSON, or null when it is something else. */
+export function jsonOf(answer: Answer): unknown {
+  try {
+    return JSON.parse(textOf(answer));
+  } catch {
+    return null;
+  }
+}
+
+/** Another service's words, cut down to one plain line that is fit to repeat. */
+export const quoted = (text: string, max = 300): string =>
+  text
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, " ")
+    .trim()
+    .slice(0, max);

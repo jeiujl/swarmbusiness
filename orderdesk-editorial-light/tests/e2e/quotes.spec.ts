@@ -1,27 +1,56 @@
 import { expect, startsWith, test, type Desk } from "./support/app";
-import { csvRows } from "./support/files";
+import { csvRows, pdfText, unzip } from "./support/files";
 import { ACCOUNT, emailFrom, PLENTY } from "./support/world";
 
 /** The ledger, and the life of a quote after it is filed. */
 
-const rows = (desk: Desk) => desk.main.getByRole("checkbox", { name: /^Select Q-/ });
+const rows = (desk: Desk) => desk.main.getByRole("checkbox", { name: /^Select quote / });
+
+async function fileQuote(desk: Desk) {
+  await desk.paste(emailFrom(ACCOUNT, `12 ${PLENTY[0].mpn}`));
+  await desk.approve();
+}
 
 test("search and filters live in the address, and the CSV matches the view", async ({ desk, page }) => {
   await desk.go("/quotes");
   await expect(rows(desk).first()).toBeVisible();
   const all = await rows(desk).count();
 
-  await desk.main.getByRole("button", { name: startsWith("Won") }).or(desk.main.getByRole("radio", { name: startsWith("Won") })).first().click();
+  await desk.tab("Status", "Won").click();
+  await desk.filter("Rep", "Renee Kowalczyk");
   await expect.poll(() => rows(desk).count()).toBeLessThan(all);
-  const won = await rows(desk).count();
-  expect(won).toBeGreaterThan(0);
+  const shown = await rows(desk).count();
+  expect(shown).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/status=won/);
 
   await page.reload();
   await desk.ready();
-  await expect(rows(desk)).toHaveCount(won);
+  await expect(rows(desk)).toHaveCount(shown);
 
-  const { text } = await desk.save(() => page.getByRole("button", { name: /CSV/ }).first().click());
-  expect(csvRows(text)).toHaveLength(won);
+  const { text } = await desk.save(() => page.getByRole("button", { name: "Save as CSV" }).click());
+  expect(csvRows(text)).toHaveLength(shown);
+
+  await desk.main.getByRole("button", { name: "Clear filters" }).click();
+  await desk.tab("Status", "All").click();
+  await expect(rows(desk)).toHaveCount(all);
+});
+
+test("several quotes go out at once: as PDFs in one file, and as one ERP file", async ({ desk, page }) => {
+  await desk.go("/quotes");
+  await expect(rows(desk).first()).toBeVisible();
+  const ids = (await desk.main.getByRole("link", { name: /^Q-10\d{3}$/ }).allInnerTexts()).slice(0, 3).sort();
+  for (const id of ids) await desk.main.getByRole("checkbox", { name: `Select quote ${id}` }).check();
+  const bar = page.getByRole("group", { name: "Selected quotes" });
+  await expect(bar).toContainText("3 selected");
+
+  const zip = await desk.save(() => bar.getByRole("button", { name: "PDFs" }).click());
+  const files = unzip(zip.bytes);
+  expect(files.map((file) => file.name.split(" ")[0]).sort()).toEqual(ids);
+  for (const { name, bytes } of files) expect((await pdfText(bytes)).text).toContain(name.split(" ")[0]);
+
+  await bar.getByRole("button", { name: "ERP file" }).click();
+  const erp = await desk.save(() => page.getByRole("menuitemradio", { name: "Generic CSV" }).click());
+  expect([...new Set(csvRows(erp.text).map((row) => row.Quote))].sort()).toEqual(ids);
 });
 
 test("a quote opens from the ledger, and Back returns to the same view", async ({ desk, page }) => {
@@ -30,38 +59,67 @@ test("a quote opens from the ledger, and Back returns to the same view", async (
   const [id] = (await first.innerText()).match(/Q-10\d{3}/) ?? [];
   await first.click();
   await expect(page).toHaveURL(new RegExp(`/quotes/${id}$`));
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(id!);
+  await expect(page.getByRole("heading", { level: 1 }).first()).toContainText(id!);
   await page.goBack();
   await expect(rows(desk).first()).toBeVisible();
 });
 
-test("a filed quote is marked as sent, then won, and keeps its history after a reload", async ({ desk, page }) => {
-  await desk.paste(emailFrom(ACCOUNT, `12 ${PLENTY[0].mpn}`));
-  await desk.approve();
-  await page.getByRole("button", { name: startsWith("Mark as sent") }).click();
-  await expect(desk.main).toContainText("Sent");
-  await page.getByRole("button", { name: /won/i }).first().click();
-  await expect(desk.main).toContainText("Won");
+test("a quote goes from filed to sent to won, and its history survives a reload", async ({ desk, page }) => {
+  await fileQuote(desk);
+  await expect(desk.main).toContainText("The customer has not seen it yet");
+  await page.getByRole("button", { name: "Mark as sent" }).click();
+  await expect(desk.main).toContainText("by Renee Kowalczyk");
+
+  await page.getByRole("button", { name: "Mark as won" }).click();
+  const dialog = desk.dialog(`${ACCOUNT.name} said yes`);
+  await dialog.getByRole("textbox", { name: "PO number" }).fill("PO-8841");
+  await dialog.getByRole("button", { name: "Mark as won" }).click();
+  await expect(desk.main).toContainText("on PO PO-8841");
+
   await page.reload();
   await desk.ready();
-  await expect(desk.main).toContainText("Won");
-  await expect(desk.main).toContainText("Renee Kowalczyk");
+  await expect(desk.main).toContainText("on PO PO-8841");
+  await expect(desk.main).toContainText("Sent to the customer");
+
+  const { text } = await desk.save(async () => {
+    await page.getByRole("button", { name: startsWith("ERP file") }).click();
+    await page.getByRole("menuitemradio", { name: "Generic CSV" }).click();
+  });
+  expect(text, "The PO they gave afterwards goes to the ERP").toContain("PO-8841");
+});
+
+test("what was marked by mistake is undone from the notice", async ({ desk, page }) => {
+  await fileQuote(desk);
+  await page.getByRole("button", { name: "Mark as sent" }).click();
+  await desk.toast("marked as sent").getByRole("button", { name: "Undo" }).click();
+  await expect(desk.main).toContainText("The customer has not seen it yet");
 });
 
 test("a lost quote asks why, and the reason stays with it", async ({ desk, page }) => {
-  await desk.paste(emailFrom(ACCOUNT, `12 ${PLENTY[0].mpn}`));
-  await desk.approve();
-  await page.getByRole("button", { name: startsWith("Mark as sent") }).click();
-  await page.getByRole("button", { name: /lost/i }).first().click();
-  const reason = page.getByRole("textbox", { name: /reason|why/i });
-  await reason.fill("Bought it off the truck of a competitor");
-  await page.getByRole("button", { name: /lost/i }).last().click();
-  await expect(desk.main).toContainText("Bought it off the truck of a competitor");
+  await fileQuote(desk);
+  await page.getByRole("button", { name: "Mark as sent" }).click();
+  await page.getByRole("button", { name: "Mark as lost" }).click();
+  const dialog = desk.dialog("Why did we lose Q-10432?");
+  await dialog.getByRole("radio", { name: startsWith("Too slow") }).check();
+  await dialog.getByRole("textbox", { name: "In their words" }).fill("Bought it off a truck");
+  await dialog.getByRole("button", { name: "Mark as lost" }).click();
+  await expect(desk.main).toContainText("Too slow: Bought it off a truck");
+});
+
+test("new branding shows on the quote at once, and can be undone", async ({ desk, page }) => {
+  await fileQuote(desk);
+  await page.getByRole("button", { name: "Change the branding" }).click();
+  const dialog = desk.dialog("Branding");
+  await dialog.getByRole("textbox", { name: "Company name" }).fill("Baumgartner & Sons <Supply>");
+  await dialog.getByRole("button", { name: "Save branding" }).click();
+  await expect(desk.sheet).toContainText("Baumgartner & Sons <Supply>");
+  await desk.toast("Branding saved").getByRole("button", { name: "Undo" }).click();
+  await expect(desk.sheet).not.toContainText("Baumgartner");
 });
 
 test("a quote number that does not exist gets a helpful page", async ({ desk, page }) => {
   await desk.go("/quotes/Q-99999");
-  await expect(desk.main).toContainText("Q-99999");
-  await expect(desk.main.getByRole("link", { name: /quotes/i }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Download PDF" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("There is no quote Q-99999 here");
+  await desk.main.getByRole("link", { name: "See all quotes" }).click();
+  await expect(page).toHaveURL("/quotes");
 });

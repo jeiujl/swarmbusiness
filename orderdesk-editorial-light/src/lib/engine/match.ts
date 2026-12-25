@@ -1,0 +1,146 @@
+import type { Ask, Role } from "@/lib/engine/ask";
+import type { CatalogIndex, Item } from "@/lib/engine/book-index";
+import { compare, type Comparison } from "@/lib/engine/compare";
+import type { MatchMethod } from "@/lib/types";
+
+/**
+ * Finds the items an ask could mean and says how sure we are of the best one.
+ * The confidence has two halves: how much of the ask the item answers, and how
+ * far ahead it is of the next best. Two items that fit equally well are a coin
+ * toss, however well they fit.
+ */
+
+export interface Found {
+  item: Item;
+  confidence: number;
+  method: MatchMethod;
+  comparison: Comparison;
+}
+
+export interface Answer {
+  /** Null when nothing we stock is what they describe. */
+  match: Found | null;
+  /** Next best, best first. */
+  others: Found[];
+  /** Others that fit as well as the match does, so that only the asker can tell. */
+  rivals: Found[];
+  /** 0 to 100: how well this reading of the words makes sense, whichever item it is. */
+  quality: number;
+}
+
+const NOTHING: Answer = { match: null, others: [], rivals: [], quality: 0 };
+
+/** Rough points for picking candidates, before the real comparison. */
+const ROUGH: Record<Role, number> = {
+  part: 40, code: 8, noun: 5, feature: 2, fact: 4, brand: 2, number: 3, unknown: 0, support: 0.5,
+};
+const COMPARED = 36;
+const RIVALS_COUNTED = 8;
+/** Below this share of the ask answered, it is something else. */
+const TOO_LITTLE = 0.43;
+
+export class Matcher {
+  private readonly points: Float32Array;
+  /** The last word that gave an item points, so that no word counts twice. */
+  private readonly given: Int32Array;
+  private words = 0;
+  private readonly answers = new Map<string, Answer>();
+
+  constructor(
+    private readonly index: CatalogIndex,
+    /** Items this account has bought before. */
+    private readonly bought: ReadonlySet<string> = new Set(),
+  ) {
+    this.points = new Float32Array(index.items.length);
+    this.given = new Int32Array(index.items.length);
+  }
+
+  answer(ask: Ask): Answer {
+    if (ask.words.every((word) => word.role === "support" || word.role === "unknown")) return NOTHING;
+    const known = this.answers.get(ask.key);
+    if (known) return known;
+    const answer = this.fresh(ask);
+    this.answers.set(ask.key, answer);
+    return answer;
+  }
+
+  /** Items that share the most with the ask, by position. */
+  private candidates(ask: Ask): number[] {
+    const { points, given, index } = this;
+    const touched: number[] = [];
+    let top = 0;
+    const give = (item: number, worth: number) => {
+      if (given[item] === this.words) return;
+      given[item] = this.words;
+      if (points[item] === 0) touched.push(item);
+      points[item] += worth;
+      if (points[item] > top) top = points[item];
+    };
+    for (const { token, role } of ask.words) {
+      this.words++;
+      const worth = ROUGH[role];
+      if (worth === 0) continue;
+      for (const { item, sure } of token.hits) give(item, (worth * sure) / 100);
+      for (const key of token.means) for (const item of index.postings.get(key) ?? []) give(item, worth);
+    }
+    const near = touched.filter((item) => points[item] >= top - 14);
+    if (near.length > COMPARED) near.sort((a, b) => points[b] - points[a] || a - b);
+    for (const item of touched) points[item] = 0;
+    return near.slice(0, COMPARED);
+  }
+
+  private fresh(ask: Ask): Answer {
+    const { items } = this.index;
+    const compared = this.candidates(ask).map((position) => {
+      const comparison = compare(items[position], position, ask);
+      if (this.bought.has(items[position].sku.id)) comparison.score += 1.5;
+      return comparison;
+    });
+    if (compared.length === 0) return NOTHING;
+    compared.sort((a, b) => b.score - a.score || a.item - b.item);
+    const [best, ...rest] = compared;
+
+    const found = (comparison: Comparison, share: number): Found => ({
+      item: items[comparison.item],
+      confidence: confidenceOf(comparison, share),
+      method: methodOf(comparison),
+      comparison,
+    });
+    const weight = (c: Comparison) => Math.exp(c.score - best.score);
+    const total = 1 + rest.slice(0, RIVALS_COUNTED).reduce((sum, c) => sum + weight(c), 0);
+
+    // What is left over still has to have something to do with the ask.
+    const others = rest
+      .filter((c) => c.score > best.score - 9 && c.score > 0 && c.fit > 0.2)
+      .slice(0, 4)
+      .map((c) => found(c, weight(c) / total));
+    const crowd = rest.filter((c) => c.score > best.score - 1.2).length + 1;
+    const share = crowd > RIVALS_COUNTED ? 1 / crowd : 1 / total;
+    const match = found(best, share);
+    const hopeless = best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0;
+    if (hopeless) return { match: null, others: [match, ...others].slice(0, 4), rivals: [], quality: 100 * best.fit * 0.5 };
+    return {
+      match,
+      others,
+      rivals: others.filter((o) => o.comparison.score > best.score - 2),
+      quality: best.hit ? match.confidence : 100 * best.fit * (0.5 + 0.5 * share),
+    };
+  }
+}
+
+function methodOf({ hit, alias }: Comparison): MatchMethod {
+  if (!hit) return alias ? "alias" : "description";
+  if (hit.kind === "cross") return "cross-reference";
+  if (hit.how === "repaired") return "corrected";
+  if (hit.how !== "exact") return "partial";
+  return hit.kind === "house" ? "house-number" : hit.kind === "alias" ? "alias" : "part-number";
+}
+
+function confidenceOf(comparison: Comparison, share: number): number {
+  const { hit, fit, verdicts } = comparison;
+  if (!hit) return Math.round(97 * fit * share);
+  // Words that agree make a damaged number surer. Two are as good as knowing.
+  const agreeing = verdicts.filter((verdict) => verdict === "matches").length - 1;
+  const sure = hit.sure < 97 ? hit.sure + (97 - hit.sure) * Math.min(0.7, agreeing * 0.35) : hit.sure;
+  return Math.round(sure * fit * share);
+}

@@ -129,24 +129,34 @@ async function unnamed(page: Page): Promise<Finding[]> {
 export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Finding[]; stops: string[] }> {
   await page.evaluate(() => {
     const scrolled = [...document.querySelectorAll("*")].map((el) => ({ el, top: el.scrollTop, left: el.scrollLeft }));
+    /** How a control looks, with the row or field around it, which may be what lights up. */
     const look = (el: Element) => {
-      const s = getComputedStyle(el);
-      return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor].join("|");
+      const looks: string[] = [];
+      for (let at: Element | null = el, up = 0; at && up < 5; at = at.parentElement, up++) {
+        const s = getComputedStyle(at);
+        looks.push(s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor);
+      }
+      return looks.join("|");
+    };
+    const active = () => {
+      let el = document.activeElement;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return el;
     };
     const label = (el: Element) =>
       `<${el.tagName.toLowerCase()}> "${(el.getAttribute("aria-label") || el.textContent || (el as HTMLInputElement).placeholder || "").replace(/\s+/g, " ").trim().slice(0, 60)}"`;
     const walk: { el: Element; focused: string; label: string }[] = [];
     Object.assign(window, {
       auditFocus: () => {
-        const el = document.activeElement;
+        const el = active();
         if (!el || el === document.body || el === document.documentElement) return null;
         if (walk.some((stop) => stop.el === el)) return { again: true, label: label(el), bad: null };
         const s = getComputedStyle(el);
-        walk.push({ el, focused: look(el) + look(el.parentElement!), label: label(el) });
+        walk.push({ el, focused: look(el), label: label(el) });
         const box = el.getBoundingClientRect();
         const x = Math.min(innerWidth - 1, Math.max(0, box.left + box.width / 2));
         const y = Math.min(innerHeight - 1, Math.max(0, box.top + Math.min(box.height / 2, 20)));
-        const top = document.elementFromPoint(x, y);
+        const top = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
         const off = box.bottom < 0 || box.top > innerHeight || box.right < 0 || box.left > innerWidth;
         const covered = !off && box.width > 1 && top != null && !el.contains(top) && !top.contains(el) && !top.closest("label");
         // A ring drawn outside the element is lost when a parent cuts it off.
@@ -167,11 +177,11 @@ export async function walkFocus(page: Page, limit = 160): Promise<{ findings: Fi
       },
       /** Puts everything back where it was before the walk. */
       auditRest: () => {
-        (document.activeElement as HTMLElement | null)?.blur();
+        (active() as HTMLElement | null)?.blur();
         for (const { el, top, left } of scrolled) Object.assign(el, { scrollTop: top, scrollLeft: left });
       },
       auditUnlit: () =>
-        walk.filter((stop) => stop.el.isConnected && stop.el !== document.activeElement && look(stop.el) + look(stop.el.parentElement!) === stop.focused).map((stop) => stop.label),
+        walk.filter((stop) => stop.el.isConnected && stop.el !== active() && look(stop.el) === stop.focused).map((stop) => stop.label),
     });
   });
 

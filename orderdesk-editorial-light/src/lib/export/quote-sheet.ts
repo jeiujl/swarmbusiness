@@ -1,4 +1,4 @@
-import { BRANCH_BY_ID, FREIGHT, SALES_TAX_RATE } from "@/data/company";
+import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT, SALES_TAX_RATE } from "@/data/company";
 import { count, longDate, money, weekdayDate } from "@/lib/format";
 import { formInks, type FormInks } from "@/lib/export/color";
 import { printable } from "@/lib/export/text-fit";
@@ -37,6 +37,8 @@ export interface QuoteSheet {
   total: string;
   /** How to say yes. */
   toOrder: string;
+  /** Who to call with a question. The letterhead may have another number. */
+  phone: string;
   notes: string[];
   po: string | null;
 }
@@ -124,6 +126,13 @@ const LEFT_OFF = "Not included. Call us if you still need it.";
 const addressLines = (text: string): string[] =>
   text.split(/\s*(?:\n|,(?!\s*[A-Z]{2}\b))\s*/).filter(Boolean);
 
+/**
+ * The number to call about this quote. A branch has its own, until someone puts
+ * another company's number on the paper.
+ */
+const deskPhone = (quote: Quote, brand: Brand): string =>
+  brand.phone === DEFAULT_BRAND.phone ? BRANCH_BY_ID[quote.branch].phone : brand.phone;
+
 function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
   const { name, address } = quote.customer;
   const street = address.filter((line) => line !== name);
@@ -149,7 +158,7 @@ function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
     destination,
     {
       label: "Your contact",
-      lines: [quote.approval.by, `${branch.city} branch`, brand.phone, brand.email],
+      lines: [quote.approval.by, `${branch.city} branch`, deskPhone(quote, brand), brand.email],
     },
   ].map(({ label, lines }) => ({ label, lines: lines.map(printable).filter(Boolean) }));
 }
@@ -160,6 +169,7 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
   const validUntil = longDate(quote.validUntil);
   const issued = longDate(quote.createdAt);
   const po = quote.po ? printable(quote.po) : null;
+  const phone = printable(deskPhone(quote, brand));
 
   const facts = [
     { label: "Your PO", value: po ?? "Not given yet" },
@@ -208,7 +218,8 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
       taxRow(totals),
     ],
     total: money(totals.total),
-    toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${printable(brand.phone)} and ask for ${firstName}, or sign below and send this page back.`,
+    toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${phone} and ask for ${firstName}, or sign below and send this page back.`,
+    phone,
     notes: [
       `Prices are good through ${validUntil} for the quantities shown.`,
       `Stock is as of ${issued}. We set it aside once you order.`,

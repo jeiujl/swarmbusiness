@@ -1,0 +1,211 @@
+import { bare } from "@/lib/engine/text";
+import type { Sku } from "@/lib/types";
+
+/**
+ * Every number an item can be asked for by, compared without dashes, spaces or
+ * capitals, and the ways a number gets damaged on its way to us: a scan that
+ * reads O as 0, a doubled key, a dropped letter.
+ */
+
+export interface PartEntry {
+  /** Position of the item in the book. */
+  item: number;
+  kind: "mpn" | "house" | "cross" | "alias";
+  brand: string;
+  /** The number as its maker prints it. */
+  printed: string;
+}
+
+/** Exact, one slip away, or only a piece of the number. */
+export type PartReading = "exact" | "repaired" | "longer" | "piece";
+
+export interface PartHit extends PartEntry {
+  how: PartReading;
+  /** How sure the number alone makes us, 0 to 100. */
+  sure: number;
+}
+
+const EXACT_SURE = { mpn: 98, house: 99, cross: 95, alias: 95 } as const;
+
+const LOOK_ALIKES: Record<string, string> = { O: "0", Q: "0", D: "0", I: "1", L: "1", S: "5", B: "8", Z: "2", G: "6" };
+const skeleton = (key: string) => key.replace(/[OQDILSBZG]/g, (ch) => LOOK_ALIKES[ch]);
+/** FLNR030 and FLNR30 are the same fuse. */
+const unpadded = (key: string) => key.replace(/(^|\D)0+(?=\d)/g, "$1");
+
+const hasDigit = (key: string) => /\d/.test(key);
+const hasLetter = (key: string) => /[A-Z]/.test(key);
+const isDigit = (ch: string | undefined) => ch !== undefined && ch >= "0" && ch <= "9";
+
+/** Numbers of up to four figures are also quantities, years and house numbers. */
+export const isWeakKey = (key: string) => (hasDigit(key) ? !hasLetter(key) && key.length < 5 : key.length < 5);
+
+const SLIP_MIN = 5;
+const SLIP_MAX = 26;
+/** Beyond this many items, a piece of a number says too little. */
+const MANY = 12;
+
+function addTo<T>(map: Map<string, T[]>, key: string, value: T) {
+  const list = map.get(key);
+  if (!list) map.set(key, [value]);
+  else if (!list.includes(value)) list.push(value);
+}
+
+const without = (key: string, i: number) => key.slice(0, i) + key.slice(i + 1);
+
+/**
+ * How sure we are that `written` is `key` with one slip, or 0. A different digit
+ * is a different part. Two digits the wrong way round, or one too many, are only
+ * believable in a long number.
+ */
+function slipSure(written: string, key: string): number {
+  let i = 0;
+  while (i < written.length && i < key.length && written[i] === key[i]) i++;
+  const long = key.length >= 8;
+  if (written.length === key.length) {
+    const swapped = written[i] === key[i + 1] && written[i + 1] === key[i] && written.slice(i + 2) === key.slice(i + 2);
+    if (swapped) return isDigit(key[i]) && isDigit(key[i + 1]) ? (long || /\d{4}/.test(key) ? 74 : 45) : 86;
+    return written.slice(i + 1) !== key.slice(i + 1) || isDigit(written[i]) || isDigit(key[i]) ? 0 : 72;
+  }
+  const [more, less] = written.length > key.length ? [written, key] : [key, written];
+  // A number that stops one short is handled as the start of one.
+  if (without(more, i) !== less || (more === key && i === less.length)) return 0;
+  const doubled = more[i] === more[i - 1] || more[i] === more[i + 1];
+  if (isDigit(more[i])) return doubled ? (long ? 82 : 74) : long ? 60 : 0;
+  return doubled ? 88 : more === key ? 82 : 80;
+}
+
+export class PartNumbers {
+  private readonly exact = new Map<string, PartEntry[]>();
+  private readonly byPadding = new Map<string, string[]>();
+  private readonly byLook = new Map<string, string[]>();
+  /** Numbers by what is left when one character is taken out. */
+  private readonly near = new Map<string, string[]>();
+  private readonly sorted: string[];
+
+  constructor(skus: Sku[]) {
+    skus.forEach((sku, item) => {
+      this.add(sku.mpn, { item, kind: "mpn", brand: sku.brand, printed: sku.mpn });
+      this.add(sku.id, { item, kind: "house", brand: sku.brand, printed: sku.id });
+      for (const { brand, mpn } of sku.replaces) this.add(mpn, { item, kind: "cross", brand, printed: mpn });
+      for (const alias of sku.aliases) {
+        if (/^[a-z]+[\d/.-]*\d[\w/.-]*$/i.test(alias) && alias.length > 3) {
+          this.add(alias, { item, kind: "alias", brand: sku.brand, printed: alias });
+        }
+      }
+    });
+    this.sorted = [...this.exact.keys()].sort();
+    for (const key of this.sorted) this.learnSlips(key);
+  }
+
+  private add(number: string, entry: PartEntry) {
+    const key = bare(number);
+    if (key.length < 2) return;
+    const known = this.exact.get(key);
+    if (!known) this.exact.set(key, [entry]);
+    else if (!known.some((e) => e.item === entry.item)) known.push(entry);
+  }
+
+  private learnSlips(key: string) {
+    if (!hasDigit(key)) return;
+    addTo(this.byPadding, unpadded(key), key);
+    if (!hasLetter(key)) return;
+    addTo(this.byLook, skeleton(key), key);
+    // Our own item numbers repeat the maker's, and nobody types them from memory.
+    if (key.length < SLIP_MIN || key.length > SLIP_MAX || this.exact.get(key)!.every((e) => e.kind === "house")) return;
+    addTo(this.near, key, key);
+    for (let i = 0; i < key.length; i++) if (key[i] !== key[i - 1]) addTo(this.near, without(key, i), key);
+  }
+
+  /** The items that go by exactly this number. */
+  find(key: string): PartHit[] | null {
+    const entries = this.exact.get(key);
+    return entries ? entries.map((entry) => ({ ...entry, how: "exact", sure: EXACT_SURE[entry.kind] })) : null;
+  }
+
+  has(key: string): boolean {
+    return this.exact.has(key);
+  }
+
+  /** Index of the first number at or after a string. */
+  private seek(key: string): number {
+    let low = 0;
+    let high = this.sorted.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.sorted[middle] < key) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  /** Whether any number begins like this. */
+  begins(start: string): boolean {
+    return this.sorted[this.seek(start)]?.startsWith(start) ?? false;
+  }
+
+  /**
+   * The items a number could stand for once one slip is undone, best first, each
+   * item once. The surest kind of slip is looked for first and the others still
+   * count, so a person can see what else it might have been.
+   */
+  repair(written: string): PartHit[] {
+    const key = bare(written);
+    if (key.length < 4 || key.length > 40 || !hasDigit(key)) return [];
+    const hits = new Map<number, PartHit>();
+    const add = (keys: Iterable<string>, how: PartReading, sure: number) => {
+      for (const known of keys) {
+        for (const entry of this.exact.get(known)!) {
+          const before = hits.get(entry.item);
+          if (!before || before.sure < sure) hits.set(entry.item, { ...entry, how, sure });
+        }
+      }
+    };
+    if (hasLetter(key) || key.length > 4) add(this.byLook.get(skeleton(key)) ?? [], "repaired", 94);
+    add(this.byPadding.get(unpadded(key)) ?? [], "repaired", hits.size > 0 ? 60 : 95);
+    if (hits.size === 0) {
+      for (const [known, sure] of this.oneSlip(key)) add([known], "repaired", sure);
+      add(this.within(key), "longer", 80);
+      const { starts, middles } = this.around(key);
+      add(starts, "piece", 86);
+      add(middles, "piece", key.length >= 8 ? 78 : 66);
+    }
+    return [...hits.values()].sort((a, b) => b.sure - a.sure);
+  }
+
+  private oneSlip(key: string): Map<string, number> {
+    const found = new Map<string, number>();
+    if (key.length < SLIP_MIN || key.length > SLIP_MAX || !hasLetter(key)) return found;
+    for (let i = -1; i < key.length; i++) {
+      for (const known of this.near.get(i < 0 ? key : without(key, i)) ?? []) {
+        const sure = found.has(known) ? 0 : slipSure(key, known);
+        if (sure > 0) found.set(known, sure);
+      }
+    }
+    return found;
+  }
+
+  /** QO120CP: one of ours with a packing or colour code behind it. */
+  private within(key: string): string[] {
+    for (let end = key.length - 1; end >= Math.max(5, key.length - 4); end--) {
+      // One figure more makes it a different number.
+      if (isDigit(key[end - 1]) && isDigit(key[end])) continue;
+      const start = key.slice(0, end);
+      if (this.exact.has(start)) return [start];
+    }
+    return [];
+  }
+
+  /** Numbers that begin with, or contain, what was written: LC1D18, 4110U. */
+  private around(key: string): { starts: string[]; middles: string[] } {
+    const none = { starts: [], middles: [] };
+    if (!hasLetter(key) && key.length < 5) return none;
+    const starts: string[] = [];
+    for (let i = this.seek(key); this.sorted[i]?.startsWith(key); i++) {
+      if (starts.length > MANY) return none;
+      starts.push(this.sorted[i]);
+    }
+    if (starts.length > 0 || key.length < 5) return { starts, middles: [] };
+    const middles = this.sorted.filter((known) => known.includes(key));
+    return middles.length > MANY ? none : { starts, middles };
+  }
+}

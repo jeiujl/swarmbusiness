@@ -45,7 +45,8 @@ const kept = new Map<string, { version: string; desk: Promise<DeskBook> }>();
 /**
  * deskVersion comes with the API key on every request, so a change made through
  * another process is seen at once. Never call this after changing the catalog in
- * the same transaction: a rollback would leave the change in memory.
+ * the same transaction: a rollback would leave the change in memory. changeDesk
+ * in desk.ts keeps to that.
  */
 export function loadBook(
   db: Db,
@@ -63,14 +64,6 @@ export function loadBook(
     if (kept.get(organization.id)?.desk === desk) kept.delete(organization.id);
   });
   return desk;
-}
-
-/** Call in the transaction that changes items, accounts or rules. Later requests load a new book. */
-export async function raiseDeskVersion(tx: Db, organizationId: string): Promise<void> {
-  await tx
-    .update(organizations)
-    .set({ deskVersion: sql`${organizations.deskVersion} + 1` })
-    .where(eq(organizations.id, organizationId));
 }
 
 function groupBy<T>(rows: T[], key: (row: T) => string): (id: string) => T[] {

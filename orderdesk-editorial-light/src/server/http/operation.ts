@@ -1,16 +1,16 @@
 import { z } from "zod";
 import { connect, inTransaction, type Db } from "@/server/db/client";
+import { sameSecret } from "@/server/crypto";
 import { SCOPES, type Scope } from "@/server/domain";
-import { env, EnvironmentError } from "@/server/env";
-import { authenticate, requireScope, type Caller } from "@/server/http/auth";
+import { env, EnvironmentError, missingFor, type ConnectionId } from "@/server/env";
+import { authenticate, bearerToken, requireScope, type Caller } from "@/server/http/auth";
 import { check, readBody, type BodyReader, type Parsed } from "@/server/http/body";
 import { claim, idempotencyKey, letGo, remember, type Remembered } from "@/server/http/idempotency";
 import { ApiProblem, type ProblemCode } from "@/server/http/problem";
 import { allowanceHeaders, spendAllowance } from "@/server/http/rate-limit";
 import { newId } from "@/server/ids";
 import { databaseError, errorFields, log, type LogFields } from "@/server/log";
-import { recordChange, type AuditEntry } from "@/server/services/audit";
-import { loadBook, type DeskBook } from "@/server/services/book";
+import { deskOn, type Desk } from "@/server/services/desk";
 
 /**
  * One definition per call. The route handlers, the validation and the OpenAPI
@@ -24,12 +24,16 @@ export type Access =
   | Scope
   /** Says more to a caller with a key. */
   | "optional"
-  /** Needs no key. Some of these check a signature or a secret of their own. */
-  | "open";
+  /** Anyone. */
+  | "open"
+  /** No key, but the body has to carry a valid signature. */
+  | "signed"
+  /** Whoever knows CRON_SECRET. */
+  | "scheduler";
 
 export type Tag = "Requests" | "Orders" | "Quotes" | "Catalog" | "Setup";
 
-export interface Context<A extends Access, P, Q, B> {
+interface Call<P, Q, B> {
   request: Request;
   requestId: string;
   /** One clock for the whole call. */
@@ -37,22 +41,16 @@ export interface Context<A extends Access, P, Q, B> {
   params: P;
   query: Q;
   body: B;
-  caller: A extends Scope ? Caller : Caller | null;
   /** The transaction of this call, or the plain database when work is "steps". */
   db: Db;
-  /** The caller's catalog, accounts and margin rules. */
-  desk: () => Promise<DeskBook>;
-  /** Adds to the audit log, in the transaction given or this call's own. */
-  audit: (
-    action: AuditEntry["action"],
-    targetId: string,
-    detail?: Record<string, unknown>,
-    tx?: Db,
-  ) => Promise<void>;
 }
 
+/** With a key there is a desk to work at. Without one there may be nobody. */
+export type Context<A extends Access, P, Q, B> = Call<P, Q, B> &
+  (A extends Scope ? Desk & { caller: Caller } : { caller: Caller | null });
+
 export interface Reply<T> {
-  status?: number;
+  status?: Success;
   body?: T;
   headers?: Record<string, string>;
   /** Answers with a file instead of JSON. */
@@ -61,9 +59,13 @@ export interface Reply<T> {
   repeat?: T;
 }
 
+type Success = 200 | 201 | 202 | 204;
+
 interface Described<R extends z.ZodType> {
-  status: 200 | 201 | 202 | 204;
+  status: Success;
   description: string;
+  /** Another way it can go well, with an answer of the same shape. */
+  also?: { status: Success; description: string };
   schema?: R;
   /** For files. */
   mediaTypes?: string[];
@@ -87,6 +89,8 @@ export interface Definition<
   access: A;
   /** Units of the key's allowance per minute. */
   cost?: number;
+  /** Answers 501, and says what to set, until this is connected. */
+  needs?: ConnectionId;
   params?: P;
   query?: Q;
   body?: BodyReader<B>;
@@ -100,6 +104,8 @@ export interface Definition<
   work?: "whole" | "steps";
   /** Accepts an Idempotency-Key. Usual for calls that create something. */
   repeatable?: boolean;
+  /** Not worth a line in the log when it goes well. */
+  quiet?: boolean;
   run: (context: Context<A, z.output<P>, z.output<Q>, B>) => Promise<Reply<z.input<R>>>;
 }
 
@@ -113,6 +119,7 @@ export interface Operation {
   description?: string;
   access: Access;
   cost: number;
+  needs: ConnectionId | null;
   params: z.ZodObject | null;
   query: z.ZodObject | null;
   body: BodyReader<unknown> | null;
@@ -142,6 +149,7 @@ export function operation<
     description,
     access,
     cost: definition.cost ?? 1,
+    needs: definition.needs ?? null,
     params: definition.params ?? null,
     query: definition.query ?? null,
     body: definition.body ?? null,
@@ -153,6 +161,18 @@ export function operation<
 }
 
 const isScope = (access: Access): access is Scope => (SCOPES as readonly string[]).includes(access);
+
+function requireConnected(id: ConnectionId): void {
+  const missing = missingFor(id);
+  if (missing.length === 0) return;
+  const names = new Intl.ListFormat("en-US").format(missing);
+  throw new ApiProblem("not-configured", `Set ${names} on the server to switch this on.`, { missing });
+}
+
+function requireScheduler(request: Request): void {
+  if (sameSecret(bearerToken(request) ?? "", env().CRON_SECRET!)) return;
+  throw new ApiProblem("key-invalid", "This call is for the scheduler. It needs CRON_SECRET as its bearer token.");
+}
 
 async function answer<
   A extends Access,
@@ -179,7 +199,8 @@ async function answer<
   try {
     const settings = env();
     const { db } = await connect();
-    const caller = definition.access === "open" ? null : await authenticate(db, request);
+    const known = definition.access === "optional" || isScope(definition.access);
+    const caller = known ? await authenticate(db, request) : null;
     if (caller) {
       line.organization = caller.organization.id;
       line.key = caller.key.id;
@@ -193,6 +214,8 @@ async function answer<
       );
     }
     if (isScope(definition.access)) requireScope(caller, definition.access);
+    if (definition.needs) requireConnected(definition.needs);
+    if (definition.access === "scheduler") requireScheduler(request);
 
     const params = await readParams(definition.params ?? (Nothing as unknown as P), rawParams);
     const { pathname, search, searchParams } = new URL(request.url);
@@ -209,26 +232,9 @@ async function answer<
     const now = new Date();
     const run = (on: Db) =>
       definition.run({
-        request,
-        requestId,
-        now,
-        params,
-        query,
-        body,
-        caller: caller as Context<A, unknown, unknown, unknown>["caller"],
-        db: on,
-        desk: () => loadBook(on, caller!.organization, now),
-        audit: (action, targetId, detail, tx = on) =>
-          recordChange(tx, {
-            organizationId: caller!.organization.id,
-            action,
-            targetId,
-            by: caller!.by,
-            keyId: caller!.key.id,
-            requestId,
-            detail,
-          }),
-      });
+        ...(caller && deskOn(on, { caller, requestId, now })),
+        ...{ request, requestId, now, params, query, body, caller, db: on },
+      } as Context<A, z.output<P>, z.output<Q>, B>);
     const finish = (reply: Reply<z.input<R>>) => toResponse(definition.reply, reply);
 
     if (!repeatKey) {
@@ -255,7 +261,10 @@ async function answer<
   } catch (error) {
     const problem = toProblem(error);
     line.code = problem.code;
-    if (problem.status >= 500 && problem.status !== 501) Object.assign(line, errorFields(error));
+    // One of ours explains itself. Its detail can hold an address, so it stays out of the log.
+    if (!(error instanceof ApiProblem)) Object.assign(line, errorFields(error));
+    const { serviceStatus } = problem.more.extra ?? {};
+    if (typeof serviceStatus === "number") line.serviceStatus = serviceStatus;
     response = problem.toResponse(requestId);
   }
 
@@ -267,7 +276,8 @@ async function answer<
 
   line.status = response.status;
   line.ms = Math.round(performance.now() - started);
-  log(response.status >= 500 && response.status !== 501 ? "error" : "info", "request", line);
+  const failed = response.status >= 500 && response.status !== 501;
+  if (failed || !definition.quiet) log(failed ? "error" : "info", "request", line);
   return response;
 }
 
@@ -314,7 +324,7 @@ async function readParams<P extends z.ZodObject>(
 function toRemember<T>(described: Described<z.ZodType>, reply: Reply<T>): Remembered {
   return {
     status: reply.status ?? described.status,
-    body: reply.repeat ?? reply.body ?? null,
+    body: JSON.stringify(reply.repeat ?? reply.body ?? null),
     headers: reply.headers ?? {},
   };
 }
@@ -333,7 +343,10 @@ function toResponse<T>(described: Described<z.ZodType>, reply: Reply<T>): Respon
 }
 
 const repeated = ({ status, body, headers }: Remembered): Response =>
-  Response.json(body, { status, headers: { ...headers, "Idempotent-Replayed": "true" } });
+  new Response(body, {
+    status,
+    headers: { ...headers, "Content-Type": "application/json", "Idempotent-Replayed": "true" },
+  });
 
 /** While developing and testing: the OpenAPI document has to tell the truth about every answer. */
 function assertDescribed({ schema }: Described<z.ZodType>, body: unknown): void {

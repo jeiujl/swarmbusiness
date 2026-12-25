@@ -1,0 +1,266 @@
+import { coolantValues, voltValues } from "@/lib/engine/figures";
+import { LOOSE_NOUNS, NAMED_BY } from "@/lib/engine/lexicon";
+import { asFraction } from "@/lib/engine/numbers";
+import { isWeakKey, PartNumbers } from "@/lib/engine/part-numbers";
+import { Speller } from "@/lib/engine/speller";
+import { atomize, bare, plain, type Atom } from "@/lib/engine/text";
+import { clusterEnd, codeKey, Reader, shortPartKey, type Knowledge, type Token } from "@/lib/engine/tokens";
+import {
+  attribute,
+  isDescribing,
+  isEveryday,
+  isFiller,
+  numberKey,
+  singular,
+  SPECIAL,
+  tradeVocabulary,
+  type Meaning,
+} from "@/lib/engine/words";
+import type { Attrs, Book, Sku } from "@/lib/types";
+
+/**
+ * The catalog, read once by the same rules as a request, so that both sides of
+ * a match speak the same language. Built on first use and kept for as long as
+ * the book itself.
+ */
+
+/** How plainly an item states something: in its attributes, its description, or only in what people call it. */
+export const STATED = 3;
+export const DESCRIBED = 2;
+export const CALLED = 1;
+
+export interface Alias {
+  text: string;
+  /** What each word of it stands for. */
+  tokens: Meaning[][];
+  /** The words themselves, spaced and in lower case. */
+  literal: string;
+}
+
+export interface Item {
+  sku: Sku;
+  /** Everything it answers to, and how plainly it says so. */
+  keys: Map<Meaning, number>;
+  /** Attributes with every value that is right for it. Anything else contradicts it. */
+  facts: Map<string, Set<string>>;
+  /** What it is: the nouns of its kind. */
+  nouns: Set<Meaning>;
+  /** Its nouns, the ones people swap for them, and what its slang calls it. */
+  names: Set<Meaning>;
+  /** Words that name it without the noun: "3/4 EMT" is conduit, "45/5" is a capacitor. */
+  namedBy: Meaning[];
+  /** What the description says beyond the noun: "insulated", "steel". */
+  features: Meaning[];
+  /** The features a buyer who wants them would mention: "gfci", "compression". */
+  special: Meaning[];
+  aliases: Alias[];
+  /** 0 to 1: how much of it we keep, which says how often it is asked for. */
+  usual: number;
+}
+
+export interface CatalogIndex extends Knowledge {
+  items: Item[];
+  /** Items by what they answer to. */
+  postings: Map<Meaning, number[]>;
+  /** Every noun some item goes by. */
+  nouns: Set<Meaning>;
+}
+
+const loose = new Map<string, string[]>(
+  LOOSE_NOUNS.trim().split("\n").map((row) => {
+    const [noun, others] = row.split(": ");
+    return [noun, others.split(" ")];
+  }),
+);
+
+/** For each noun, what names it by itself. */
+const namedBy = new Map<string, Meaning[]>(
+  NAMED_BY.trim().split("\n").map((row) => {
+    const [noun, means] = row.split(": ");
+    return [noun, means.split(" ")];
+  }),
+);
+
+/** Values an attribute answers to, the printed one first. */
+function valuesOf(key: string, value: string | number): string[] {
+  const text = String(value);
+  switch (key) {
+    case "volts":
+    case "coil":
+      return voltValues(text);
+    case "refrigerant":
+      return coolantValues(text);
+    case "dims": {
+      const [a, b, ...rest] = text.split("x");
+      return [text, [b, a, ...rest].join("x")];
+    }
+    case "mfd":
+      return [...new Set([text, text.replace("-", "/")])];
+    case "family":
+      // RK1 and RK5 fuses are both class R and fit the same holder.
+      return /^RK\d$/.test(text) ? [text, "R"] : [text];
+    default:
+      return [text];
+  }
+}
+
+/** "3500/4000/5000K" lists three temperatures. Written out, each is read on its own. */
+const spelledOut = (description: string): string =>
+  description
+    .replace(/\d+(?:\/\d+)+(?=(?:K|LM|W)\b)|\d+(?:\/\d+){2,}(?=V\b)/g, (list) => list.replace(/\//g, "\u0000"))
+    .replace(/\d+(?:\u0000\d+)+(K|LM|W|V)/g, (list, unit) => list.slice(0, -unit.length).split("\u0000").map((n: string) => n + unit).join(" "));
+
+/** Words with one space between them, so that slang can be recognised as written. */
+export const literalOf = (atoms: Atom[]): string =>
+  atoms.filter((atom) => atom.kind !== "sign" || atom.text === "#").map((atom) => singular(atom.text)).join(" ");
+
+/** A word that says something about an item, as against an attribute, a brand, a number or padding. */
+const isTelling = (key: Meaning) => key.length > 1 && !/^(?:@|#|n:|c:|p:)/.test(key) && !isFiller(key) && !isEveryday(key);
+
+class ItemReader {
+  private readonly keys = new Map<Meaning, number>();
+  private readonly facts = new Map<string, Set<string>>();
+
+  constructor(private readonly sku: Sku) {}
+
+  private answer(key: Meaning, how: number) {
+    if ((this.keys.get(key) ?? 0) < how) this.keys.set(key, how);
+  }
+
+  private fact(key: string, value: string) {
+    const values = this.facts.get(key);
+    if (values) values.add(value);
+    else this.facts.set(key, new Set([value]));
+  }
+
+  private attributes(attrs: Attrs) {
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value == null) continue;
+      for (const v of valuesOf(key, value)) {
+        this.answer(attribute(key, v), STATED);
+        this.fact(key, v);
+        if (/^\d/.test(v)) this.answer(numberKey(v), STATED);
+        const fraction = asFraction(v);
+        if (fraction) this.answer(numberKey(fraction), STATED);
+      }
+      if (key === "family" || key === "code") this.answer(String(value).toLowerCase(), STATED);
+      if (key === "code") this.answer(codeKey(String(value)), STATED);
+      // Each side of a dimension is also a size somebody may name on its own.
+      for (const side of key === "dims" ? String(value).split("x") : []) {
+        this.answer(numberKey(side), STATED);
+        this.fact("size", side);
+      }
+    }
+  }
+
+  /** What a stretch of catalog text says. Attributes on file outrank what the description repeats. */
+  private describe(text: string, how: number, stated: ReadonlySet<string>): Token[] {
+    const reader = new Reader(text, null);
+    const { atoms } = reader;
+    for (let at = 0, end = 0; at < atoms.length; at = end) {
+      end = clusterEnd(atoms, at);
+      if (end === at + 1) continue;
+      const code = bare(text.slice(atoms[at].start, atoms[end - 1].end));
+      if (/[A-Z]/.test(code) && /\d/.test(code) && code.length < 24 && !reader.readsCleanly(at, end)) this.answer(codeKey(code), how);
+    }
+    const tokens = reader.tokens(0, atoms.length);
+    for (const token of tokens) {
+      if (token.kind === "word" && !token.means.some(isTelling)) continue;
+      for (const key of token.means) this.answer(key, how);
+      // A word with two meanings states neither for sure.
+      const sure = new Set(token.means.filter((m) => m.startsWith("@")).map((m) => m.slice(1, m.indexOf("="))));
+      if (token.kind !== "fact" || how < DESCRIBED || (sure.size > 1 && !sure.has("volts"))) continue;
+      for (const key of token.means) {
+        const eq = key.indexOf("=");
+        const name = key.slice(1, eq);
+        if (!key.startsWith("@") || name === "coil" || stated.has(name)) continue;
+        // "24VAC COIL" is no line voltage.
+        if (name === "volts" && stated.has("coil")) continue;
+        this.fact(name, key.slice(eq + 1));
+      }
+    }
+    return tokens;
+  }
+
+  read(): Item {
+    const { sku } = this;
+    this.attributes(sku.attrs);
+    const stated = new Set(this.facts.keys());
+    const described = this.describe(spelledOut(sku.description), DESCRIBED, stated);
+    const kind = this.describe(sku.kind, DESCRIBED, stated);
+    this.describe(sku.brand, DESCRIBED, stated);
+    for (const { brand } of sku.replaces) this.describe(brand, CALLED, stated);
+    for (const mpn of [sku.mpn, ...sku.replaces.map((r) => r.mpn)]) {
+      const key = bare(mpn);
+      if (/^\d+$/.test(key) && isWeakKey(key)) this.answer(shortPartKey(key), STATED);
+      for (const run of mpn.match(/\d{3,}/g) ?? []) this.answer(numberKey(run), CALLED);
+    }
+
+    const aliases = sku.aliases.map((text) => ({
+      text,
+      tokens: this.describe(text, CALLED, stated)
+        .filter((token) => token.means.length > 0 && token.kind !== "sign")
+        .map((token) => token.means),
+      literal: literalOf(atomize(plain(text))),
+    }));
+
+    const nouns = new Set((kind.filter((t) => t.means.some(isTelling)).at(-1)?.means ?? []).filter(isTelling));
+    const names = new Set(nouns);
+    for (const noun of nouns) for (const other of loose.get(noun) ?? []) names.add(other);
+    for (const { tokens } of aliases) {
+      const name = tokens.flat().filter((key) => isTelling(key) && !isDescribing(key)).at(-1);
+      if (name) names.add(name);
+    }
+    for (const name of names) this.answer(name, CALLED);
+    const words = [...described, ...kind].filter((t) => t.kind === "word").flatMap((t) => t.means);
+    const features = [...new Set(words)].filter((key) => isTelling(key) && !nouns.has(key));
+    const onHand = Object.values(sku.stock).reduce((sum, n) => sum + n, 0);
+    return {
+      sku,
+      keys: this.keys,
+      facts: this.facts,
+      nouns,
+      names,
+      namedBy: [...nouns].flatMap((noun) => namedBy.get(noun) ?? []),
+      features: features.filter((key) => !SPECIAL.has(key)),
+      special: features.filter((key) => SPECIAL.has(key)),
+      aliases,
+      usual: Math.min(1, Math.log(1 + Math.max(0, onHand)) / Math.log(500)),
+    };
+  }
+}
+
+function build(skus: Sku[]): CatalogIndex {
+  const items = skus.map((sku) => new ItemReader(sku).read());
+  const postings = new Map<Meaning, number[]>();
+  const nouns = new Set<Meaning>();
+  items.forEach((item, i) => {
+    for (const key of item.keys.keys()) {
+      const posted = postings.get(key);
+      if (posted) posted.push(i);
+      else postings.set(key, [i]);
+    }
+    for (const noun of item.nouns) nouns.add(noun);
+  });
+  const words = [...postings.keys()].filter((key) => /^[a-z]{4,}$/.test(key));
+  const speller = new Speller(new Set([...tradeVocabulary(), ...words]));
+  return {
+    items,
+    postings,
+    nouns,
+    parts: new PartNumbers(skus),
+    answers: (meaning) => postings.has(meaning),
+    correct: (word) => speller.correct(word),
+  };
+}
+
+const built = new WeakMap<Sku[], CatalogIndex>();
+
+/** The index for a book, built the first time it is asked for. */
+export function indexCatalog(book: Book): CatalogIndex {
+  const known = built.get(book.skus);
+  if (known) return known;
+  const index = build(book.skus);
+  built.set(book.skus, index);
+  return index;
+}

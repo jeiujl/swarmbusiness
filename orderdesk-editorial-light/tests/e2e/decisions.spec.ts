@@ -18,19 +18,29 @@ test("a short item is swapped for its substitute, and the quote says what it rep
   await desk.paste(emailFrom(ACCOUNT, `4 ${SHORT.mpn}`));
   await onLine(desk, 1, "Use the substitute").click();
   await expect(desk.row(1)).toContainText(SUBSTITUTE.mpn);
-  await expect(desk.nextStep).toHaveText("Approve order");
+  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
   await desk.approve();
-  await expect(desk.main).toContainText(SUBSTITUTE.mpn);
-  await expect(desk.main).toContainText(SHORT.mpn);
+  await expect(desk.sheet).toContainText(SUBSTITUTE.mpn);
+  await expect(desk.sheet).toContainText(SHORT.mpn);
+});
+
+test("a short item can go out late instead, and the quote gives the wait", async ({ desk }) => {
+  await desk.paste(emailFrom(ACCOUNT, `4 ${SHORT.mpn}`));
+  await onLine(desk, 1, "Ship late").click();
+  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
+  await desk.approve();
+  await expect(desk.sheet).toContainText(SHORT.mpn);
+  await expect(desk.sheet).not.toContainText(SUBSTITUTE.mpn);
+  await expect(desk.sheet).toContainText(new RegExp(`${SHORT.leadDays} days?`));
 });
 
 test("a price under the floor is held at the floor", async ({ desk }) => {
   await desk.paste(pushyBuyer);
   await onLine(desk, 1, `Hold at ${money(HELD)}`).click();
   await expect(desk.row(1)).toContainText(money(HELD * 10));
-  await expect(desk.nextStep).toHaveText("Approve order");
+  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
   await desk.approve();
-  await expect(desk.main).toContainText(money(HELD * 10));
+  await expect(desk.sheet).toContainText((HELD * 10).toFixed(2));
 });
 
 test("a rep asks for a price under the floor, a manager allows it, and the quote carries it", async ({ desk, page }) => {
@@ -38,18 +48,21 @@ test("a rep asks for a price under the floor, a manager allows it, and the quote
 
   await test.step("Renee asks", async () => {
     await onLine(desk, 1, "Ask for approval").click();
-    const dialog = desk.dialog(/approval/i);
-    await dialog.getByRole("textbox", { name: /reason|why/i }).fill("Matching the bid they showed us");
-    await dialog.getByRole("button", { name: startsWith("Ask") }).click();
+    const dialog = desk.dialog("Ask for a price on line 1");
+    await expect(dialog.getByRole("spinbutton", { name: "Unit price" })).toHaveValue(ASKED.toFixed(2));
+    await dialog.getByRole("radio", { name: "Matching a competitor's written quote" }).check();
+    await dialog.getByRole("textbox", { name: "Anything to add" }).fill("Good through Friday");
+    await dialog.getByRole("button", { name: "Ask Dale Brandt" }).click();
     await expect(dialog).toBeHidden();
     await expect(desk.nextStep).toHaveText(startsWith("Waiting on a manager"));
+    await expect(desk.nextStep).toBeDisabled();
   });
 
   await test.step("Dale says yes", async () => {
     await desk.switchTo("Dale Brandt");
     await desk.press("g a");
     await expect(page).toHaveURL("/approvals");
-    await expect(desk.main).toContainText("Matching the bid they showed us");
+    await expect(desk.main).toContainText("Matching a competitor's written quote. Good through Friday");
     await page.getByRole("button", { name: `Approve ${money(ASKED)}` }).first().click();
   });
 
@@ -58,54 +71,94 @@ test("a rep asks for a price under the floor, a manager allows it, and the quote
     await desk.press("g w");
     await expect(desk.row(1)).toContainText(money(ASKED * 10));
     await desk.approve();
-    await expect(desk.main).toContainText(money(ASKED * 10));
+    await expect(desk.sheet).toContainText((ASKED * 10).toFixed(2));
+    await expect(desk.main).toContainText("Dale Brandt allowed it");
   });
 });
 
-test("a manager who asks for a price has already allowed it", async ({ desk }) => {
+test("an ask can be withdrawn, and the line is open again", async ({ desk }) => {
+  await desk.paste(pushyBuyer);
+  await onLine(desk, 1, "Ask for approval").click();
+  await desk.dialog("Ask for a price on line 1").getByRole("button", { name: "Ask Dale Brandt" }).click();
+  await onLine(desk, 1, "Withdraw").click();
+  await expect(onLine(desk, 1, `Hold at ${money(HELD)}`)).toBeVisible();
+});
+
+test("a manager who allows a price does not have to ask anyone", async ({ desk }) => {
   await desk.paste(pushyBuyer);
   await desk.switchTo("Dale Brandt");
   await onLine(desk, 1, "Approve this price").click();
-  const dialog = desk.dialog(/price|approv/i);
-  await dialog.getByRole("textbox", { name: /reason|why/i }).fill("Good customer, one time");
-  await dialog.getByRole("button", { name: startsWith("Approve") }).click();
+  await desk.dialog("Approve a price on line 1").getByRole("button", { name: "Approve this price" }).click();
   await expect(desk.row(1)).toContainText(money(ASKED * 10));
-  await expect(desk.nextStep).toHaveText("Approve order");
+  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
+});
+
+test("a rep who types a price under the floor is led to the question, not to a dead end", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}`));
+  await desk.row(1).getByRole("button", { name: startsWith("Unit price") }).click();
+  await page.getByRole("spinbutton", { name: "Unit price" }).fill(ASKED.toFixed(2));
+  await desk.row(1).getByRole("button", { name: "Ask for approval" }).click();
+  const dialog = desk.dialog("Ask for a price on line 1");
+  await expect(dialog.getByRole("spinbutton", { name: "Unit price" })).toHaveValue(ASKED.toFixed(2));
 });
 
 test("an unclear line offers candidates, and a number key picks one", async ({ desk }) => {
   await desk.paste(emailFrom(ACCOUNT, "need 6 of the 20 amp single pole breakers"));
   await desk.press("j");
-  const candidates = desk.row(1).getByRole("button", { name: /\b(QO120|HOM120|BR120|CH120|Q120|THQL1120)\b/ });
+  const candidates = desk.row(1).getByRole("button", { name: /^Use .+% match$/ });
   await expect(candidates.nth(1)).toBeVisible();
+  const [, second] = (await candidates.nth(1).getAttribute("aria-label"))!.match(/^Use (.+), \d+% match$/)!;
   await desk.press("2");
-  await expect(desk.nextStep).toHaveText("Approve order");
+  await expect(desk.row(1)).toContainText(second);
+  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
+});
+
+test("another item is found by searching the catalog from the line", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `6 ${ITEM.mpn}`));
+  await desk.row(1).getByRole("button", { name: startsWith("Quantity") }).click();
+  await desk.row(1).getByRole("button", { name: "Change item" }).click();
+  await page.keyboard.type(OTHER.mpn);
+  await desk.row(1).getByRole("option", { name: new RegExp(OTHER.mpn) }).first().click();
+  await expect(desk.row(1)).toContainText(OTHER.mpn);
+  await expect(desk.row(1)).toContainText(money(priceFor(OTHER, 6).offered * 6));
 });
 
 test("a part we do not carry is priced from a vendor's answer and quoted as a special order", async ({ desk }) => {
   await desk.paste(emailFrom(ACCOUNT, `3 ${ITEM.mpn}\n2 Zorbex ZX-9917 flow sensor`));
   await onLine(desk, 2, "Find a source").click();
-  const dialog = desk.dialog(/source/i);
-  await dialog.getByRole("button", { name: /answer|next|continue/i }).first().click();
-  await dialog.getByRole("textbox", { name: /part number/i }).fill("ZX-9917");
-  await dialog.getByRole("textbox", { name: /maker|brand/i }).fill("Zorbex");
-  await dialog.getByRole("textbox", { name: /description/i }).fill("FLOW SENSOR 1IN 24VDC");
-  await dialog.getByRole("textbox", { name: /vendor/i }).fill("Quad Cities Controls");
-  await dialog.getByRole("spinbutton", { name: /cost/i }).or(dialog.getByRole("textbox", { name: /cost/i })).fill("64.00");
-  await dialog.getByRole("button", { name: startsWith("Add") }).click();
+  const dialog = desk.dialog("Find a source for line 2");
+  await expect(dialog.getByRole("textbox", { name: "Message to a vendor" })).toHaveValue(/Quantity: 2[\s\S]*ZX-9917/);
+  await dialog.getByRole("button", { name: "Enter the answer" }).last().click();
+  for (const [label, words] of [
+    ["Part number", "ZX-9917"],
+    ["Maker", "Zorbex"],
+    ["Description", "flow sensor 1in 24vdc"],
+    ["Vendor", "Quad Cities Controls"],
+  ]) {
+    await dialog.getByRole("textbox", { name: label }).fill(words);
+  }
+  await dialog.getByRole("combobox", { name: "Category" }).selectOption({ index: 1 });
+  await dialog.getByRole("spinbutton", { name: "Our cost" }).fill("64.00");
+  await dialog.getByRole("spinbutton", { name: "Lead time" }).fill("9");
+  await dialog.getByRole("button", { name: "Add to the order" }).click();
   await expect(desk.row(2)).toContainText("ZX-9917");
+
   await desk.approve();
-  await expect(desk.main).toContainText("FLOW SENSOR 1IN 24VDC");
-  await expect(desk.page.locator('[data-quote-sheet]')).not.toContainText("Quad Cities Controls");
+  await expect(desk.sheet).toContainText("FLOW SENSOR 1IN 24VDC");
+  await expect(desk.sheet).toContainText(/9 days/);
+  await expect(desk.sheet).not.toContainText("Quad Cities Controls");
+  await expect(desk.main).toContainText("Quad Cities Controls");
 });
 
 test("a line left off is not charged, and the quote lists it honestly", async ({ desk }) => {
   await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}\n5 ${OTHER.mpn}`));
   await desk.row(2).hover();
   await onLine(desk, 2, "Leave off line 2").click();
+  await expect(desk.row(2)).toContainText("Left off");
   await desk.approve();
-  await expect(desk.main).toContainText(money(priceFor(ITEM, 10).offered * 10));
-  await expect(desk.main).toContainText(/not quoted/i);
+  await expect(desk.sheet).toContainText(`Subtotal${money(priceFor(ITEM, 10).offered * 10)}`);
+  await expect(desk.sheet).toContainText(/not quoted/i);
+  await expect(desk.sheet).toContainText(OTHER.mpn);
 });
 
 test("every answer on a line can be taken back", async ({ desk }) => {
@@ -120,15 +173,14 @@ test("a filed quote is revised: same number, second revision, new price", async 
   await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}`));
   await desk.approve();
   const quote = page.url();
+  await page.goBack();
   await page.getByRole("button", { name: "Revise" }).click();
-  await desk.reviewed();
   await desk.press("j");
   await desk.press("e");
-  const quantity = page.getByRole("spinbutton", { name: /quantity/i });
-  await quantity.fill("25");
+  await page.getByRole("spinbutton", { name: "Quantity" }).fill("25");
   await desk.press("enter");
-  await expect(desk.row(1)).toContainText("25");
+  await expect(desk.row(1)).toContainText(money(priceFor(ITEM, 25).offered * 25));
   await desk.approve();
   expect(page.url()).toBe(quote);
-  await expect(desk.main).toContainText(/revision 2/i);
+  await expect(desk.sheet).toContainText("Revision 2");
 });

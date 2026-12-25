@@ -1,0 +1,126 @@
+"use client";
+
+import { useState } from "react";
+import { ItemName } from "@/components/order/item-name";
+import { Button, Checkbox, Dialog, Quoted, toast } from "@/components/ui";
+import { money, plural } from "@/lib/format";
+import { accountName } from "@/lib/inbox-filters";
+import { useMe } from "@/lib/store";
+import {
+  choicesFor,
+  GROUP_LABEL,
+  needsALook,
+  unanswered,
+  wordsOf,
+  type Choice,
+  type RunGroup,
+  type RunQuestion,
+} from "./questions";
+import { acceptAll } from "./session";
+
+interface Pick {
+  question: RunQuestion;
+  choice: Choice;
+  /** Why it is better looked at by itself. */
+  doubt: string | null;
+}
+
+/** Takes our suggestion for a whole group, after a look at what that means. */
+export function AcceptAllDialog({
+  group,
+  list,
+  onClose,
+}: {
+  group: RunGroup | null;
+  list: RunQuestion[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={group !== null}
+      onClose={onClose}
+      width="lg"
+      title={group ? GROUP_LABEL[group] : ""}
+      description="Our suggestion for each. Untick the ones you want to look at yourself."
+    >
+      {group ? <Picks list={unanswered(list).filter((question) => question.group === group)} onClose={onClose} /> : null}
+    </Dialog>
+  );
+}
+
+function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) {
+  const me = useMe();
+  const [picks] = useState(() =>
+    list.flatMap((question): Pick[] => {
+      const [choice] = choicesFor(question, me);
+      const usable = choice && ["decide", "answer", "aside", "keep"].includes(choice.act.do);
+      return usable ? [{ question, choice, doubt: needsALook(question) }] : [];
+    }),
+  );
+  const [ticked, setTicked] = useState(() => new Set(picks.filter(({ doubt }) => !doubt).map(({ question }) => question.id)));
+  const taken = picks.filter(({ question }) => ticked.has(question.id));
+  const keeps = taken.reduce((sum, { choice }) => sum + (choice.keeps ?? 0), 0);
+
+  const toggle = (id: string) => {
+    const next = new Set(ticked);
+    if (!next.delete(id)) next.add(id);
+    setTicked(next);
+  };
+
+  return (
+    <>
+      <ul className="-mt-1 divide-y divide-line border-y border-line">
+        {picks.map(({ question, choice, doubt }) => {
+          const { open, view, id } = question;
+          return (
+            <li key={id} className="py-2.5">
+              <Checkbox
+                checked={ticked.has(id)}
+                onChange={() => toggle(id)}
+                className="items-start!"
+                label={
+                  <span className="grid flex-1 grid-cols-2 gap-x-6 gap-y-1 max-sm:grid-cols-1">
+                    <span className="min-w-0">
+                      <Quoted className="block truncate text-ink!">{wordsOf(question)}</Quoted>
+                      <span className="block truncate text-small text-ink-3">
+                        {accountName({ doc: open.doc, open })}
+                        {view ? `, line ${view.n}` : null}
+                      </span>
+                    </span>
+                    <span className="min-w-0">
+                      {choice.item ? <ItemName item={choice.item} wrap /> : <span className="block font-medium">{choice.label}</span>}
+                      <span className="block text-small text-ink-2">
+                        {doubt ? (
+                          <span className="text-check">{doubt}</span>
+                        ) : choice.keeps ? (
+                          <span className="text-good">Keeps {money(choice.keeps)}</span>
+                        ) : (
+                          choice.why
+                        )}
+                      </span>
+                    </span>
+                  </span>
+                }
+              />
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+        {keeps > 0 ? <p className="mr-auto font-medium text-good">Keeps {money(keeps)} of margin</p> : null}
+        <Button onClick={onClose}>Cancel</Button>
+        <Button
+          variant="primary"
+          disabled={taken.length === 0}
+          onClick={() => {
+            const undo = acceptAll(taken);
+            onClose();
+            toast({ title: `${plural(taken.length, "question")} answered`, action: { label: "Undo", run: undo } });
+          }}
+        >
+          Accept {taken.length}
+        </Button>
+      </div>
+    </>
+  );
+}

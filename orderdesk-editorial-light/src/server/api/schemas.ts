@@ -6,20 +6,25 @@ import {
   CHANNELS,
   COMPLIANCE,
   DELIVERY_METHODS,
+  DELIVERY_STATUSES,
   EVENT_KINDS,
   EXCEPTION_STATUSES,
   FLAG_KINDS,
   GRADES,
+  MESSAGE_STATUSES,
+  ORDER_STATUSES,
   ORIGINS,
   PACK_UNITS,
   PRICE_BASES,
   QUOTE_STATUSES,
   ROLES,
+  SCOPES,
   SUBSTITUTION_KINDS,
   TIER_IDS,
   UOMS,
 } from "@/server/domain";
 import type * as T from "@/lib/types";
+import { CONNECTIONS } from "@/server/env";
 
 /**
  * The shapes in types.ts, as something that can check a request and describe
@@ -116,7 +121,7 @@ const CrossReference = z
 
 const SubstituteLink = z
   .strictObject({ skuId: id, grade: z.enum(GRADES), note: line(300) })
-  .meta({ id: "SubstituteLink", description: "An item in stock that can stand in for this one." });
+  .meta({ id: "SubstituteLink", description: "Another item of yours that will do the same job." });
 
 export const Item = z
   .strictObject({
@@ -132,7 +137,7 @@ export const Item = z
       .strictObject({ qty: z.number().positive(), unit: z.enum(PACK_UNITS), label: line(60) })
       .optional()
       .meta({ description: "What one selling unit holds, when people order by the contents" }),
-    cost: Amount.meta({ description: "Landed cost per selling unit, in dollars" }),
+    cost: Amount.positive().meta({ description: "Landed cost per selling unit, in dollars" }),
     list: Amount.meta({ description: "List price per selling unit, in dollars" }),
     stock: z.strictObject(
       Object.fromEntries(BRANCH_IDS.map((b) => [b, Count])) as Record<T.BranchId, typeof Count>,
@@ -178,6 +183,71 @@ export const Account = z
     flags: z.array(AccountFlag).max(FLAG_KINDS.length).optional(),
   })
   .meta({ id: "Account" });
+
+/* What a call sends to change them. Whatever it leaves out stays as it is. */
+
+const { id: itemId, pack, compliance, stock, ...itemFields } = Item.shape;
+export const ItemChange = z
+  .strictObject({
+    id: itemId,
+    ...z.strictObject(itemFields).partial().shape,
+    stock: stock.partial().optional().meta({ description: "Only the branches you name are changed" }),
+    pack: pack.unwrap().nullish(),
+    compliance: compliance.unwrap().nullish(),
+  })
+  .meta({
+    id: "ItemChange",
+    description:
+      "An item to add, or what is different about one you have. Lists such as aliases replace the old list. A new item needs mpn, brand, description, category, uom and cost.",
+  });
+export type ItemChange = z.output<typeof ItemChange>;
+
+const { id: accountId, lastPaid, ...accountFields } = Account.shape;
+export const AccountChange = z
+  .strictObject({
+    id: accountId,
+    ...z.strictObject(accountFields).partial().shape,
+    lastPaid: z
+      .record(
+        lastPaid.keyType,
+        z.union([LastPaid, z.strictObject({ price: Amount, invoicedOn: Day })]).nullable(),
+      )
+      .optional()
+      .meta({ description: "Added to the prices on file, by item id. null forgets one." }),
+  })
+  .meta({
+    id: "AccountChange",
+    description:
+      "An account to add, or what is different about one you have. Lists such as contacts replace the old list. A new account needs name, tier, branch and terms.",
+  });
+export type AccountChange = z.output<typeof AccountChange>;
+
+export const ItemsReceipt = z
+  .strictObject({
+    dryRun: z.boolean().meta({ description: "true when nothing was changed" }),
+    added: Count,
+    changed: Count,
+    unchanged: Count,
+    leftOut: Count.meta({ description: "Rows of a price file with a problem" }),
+    columns: z
+      .array(z.strictObject({ field: z.string(), heading: z.string() }))
+      .meta({ description: "Which column of a price file was taken for what" }),
+    rows: z
+      .array(
+        z.strictObject({
+          row: Count.meta({ description: "As a spreadsheet numbers it" }),
+          part: z.string(),
+          itemId: z.string().nullable(),
+          outcome: z.enum(["added", "changed", "left-out"]),
+          costBefore: z.number().nullable(),
+          costAfter: z.number().nullable(),
+          notes: z.array(z.string()),
+        }),
+      )
+      .meta({ description: "The rows of a price file that change something or have a problem, up to 1,000" }),
+  })
+  .meta({ id: "ItemsReceipt" });
+export type ItemsReceipt = z.output<typeof ItemsReceipt>;
 
 const Margins = z.strictObject(
   Object.fromEntries(TIER_IDS.map((t) => [t, z.number().min(0).max(0.9)])) as Record<
@@ -307,7 +377,7 @@ const ReadLine = z
         blocked: z.boolean(),
       })
       .nullable()
-      .meta({ description: "A stand-in to offer, because the match is short or late" }),
+      .meta({ description: "What to offer instead, because the match is short or late" }),
     issues: z.array(Issue),
   })
   .meta({ id: "ReadLine", description: "One line as the engine read it" });
@@ -384,7 +454,7 @@ export const LineDecision = z
     qty: Quantity,
     price: UnitPrice,
     exception: PriceException,
-    acceptShort: z.boolean().meta({ description: "Quote the item at its lead time instead of taking the stand-in" }),
+    acceptShort: z.boolean().meta({ description: "Quote the item at its lead time instead of taking the substitute" }),
     approved: z.boolean(),
     removed: z.boolean().meta({ description: "Left off the quote" }),
   })
@@ -593,6 +663,245 @@ export const Brand = z
       .nullable(),
   })
   .meta({ id: "Brand", description: "What is printed on quotes" });
+
+/* ------------------------------------------------------------------ */
+/* What calls answer with                                              */
+/* ------------------------------------------------------------------ */
+
+export const Order = z
+  .strictObject({
+    id: id.meta({ example: "ord_7k2m9x4qd0vfw3h8c1tn" }),
+    status: z.enum(ORDER_STATUSES),
+    document: Document,
+    customer: z.strictObject({
+      id: z.string().nullable(),
+      chosen: z.boolean().meta({ description: "A person picked the account, or said there is none" }),
+    }),
+    result: EngineResult,
+    decisions: z.record(z.string(), LineDecision).meta({ description: "By line id" }),
+    order: WorkingOrder,
+    exceptions: z
+      .array(z.strictObject({ id, lineId: z.string(), ...PriceException.shape }))
+      .meta({ description: "Prices under the floor that were asked for, one per line at the most" }),
+    readiness: Readiness,
+    label: z.string().meta({ description: 'Where it stands in a few words: "3 fixes"' }),
+    nextStep: z.string().meta({ description: 'What moves it forward: "Accept 3 fixes and approve"' }),
+    quoteId: z.string().nullable().meta({ description: "Set once the order has been approved" }),
+    seconds: z.number().meta({ description: "Attention it took so far, not counting breaks" }),
+    touches: Count.meta({ description: "Changes made by people" }),
+    createdAt: Moment,
+    updatedAt: Moment,
+  })
+  .meta({ id: "Order", description: "A document, what was read from it, what people decided and what that comes to" });
+
+const AccountRef = z.strictObject({ id: z.string().nullable(), name: z.string() }).nullable();
+
+export const DocumentSummary = z
+  .strictObject({
+    id,
+    title: z.string(),
+    from: z.string().nullable(),
+    channel: z.enum(CHANNELS),
+    origin: z.enum(ORIGINS),
+    attachment: z.string().nullable().meta({ description: "File name" }),
+    receivedAt: Moment,
+    orderId: z.string(),
+    status: z.enum(ORDER_STATUSES),
+    label: z.string(),
+    nextStep: z.string(),
+    customer: AccountRef,
+    lines: Count,
+    total: z.number(),
+    quoteId: z.string().nullable(),
+  })
+  .meta({ id: "DocumentSummary", description: "One request, as a row in a list" });
+
+export const DocumentOnFile = z
+  .strictObject({
+    document: Document,
+    orderId: z.string(),
+    status: z.enum(ORDER_STATUSES),
+    message: z
+      .strictObject({
+        id,
+        subject: z.string(),
+        senderVerified: z.boolean().nullable().meta({
+          description: "false when the sender's domain says it did not send this. null when it cannot be told.",
+        }),
+        unread: z
+          .array(z.strictObject({ filename: z.string(), reason: z.string() }))
+          .meta({ description: "Attachments that could not be read" }),
+      })
+      .nullable()
+      .meta({ description: "Only for requests that came in by email" }),
+  })
+  .meta({ id: "DocumentOnFile" });
+
+export const Reading = z
+  .strictObject({
+    document: Document,
+    result: EngineResult,
+    order: WorkingOrder,
+    readiness: Readiness,
+    label: z.string(),
+    nextStep: z.string(),
+  })
+  .meta({ id: "Reading", description: "What an order would look like. Nothing is stored." });
+
+export const ExceptionInQueue = z
+  .strictObject({
+    id,
+    orderId: z.string(),
+    lineId: z.string(),
+    title: z.string().meta({ description: "The subject of the request" }),
+    customer: AccountRef,
+    line: OrderLine,
+    ...PriceException.shape,
+  })
+  .meta({ id: "ExceptionInQueue", description: "A price somebody asked for, with the line it is about" });
+
+const ErpDelivery = z
+  .strictObject({
+    id,
+    revision: Count,
+    status: z.enum(DELIVERY_STATUSES).meta({
+      description: "pending is tried again by itself, failed waits for a person to release it again",
+    }),
+    attempts: Count,
+    nextAttemptAt: Moment.nullable(),
+    lastStatus: z.number().nullable().meta({ description: "The HTTP status the ERP answered with" }),
+    lastError: z.string().nullable(),
+    reference: z.string().nullable().meta({ description: "The order number the ERP gave it" }),
+    releasedBy: z.string(),
+    createdAt: Moment,
+    deliveredAt: Moment.nullable(),
+  })
+  .meta({ id: "ErpDelivery" });
+
+const SentEmail = z
+  .strictObject({
+    id,
+    revision: Count,
+    status: z.enum(MESSAGE_STATUSES),
+    to: z.array(z.string()),
+    subject: z.string(),
+    sentBy: z.string(),
+    createdAt: Moment,
+    sentAt: Moment.nullable(),
+  })
+  .meta({ id: "SentEmail" });
+
+export const QuoteOnFile = z
+  .strictObject({
+    status: QuoteStatus.meta({ description: "Where it stands today" }),
+    orderId: z.string().nullable().meta({ description: "null for a quote approved in a browser" }),
+    revisions: Count.meta({ description: "How many revisions there are. They can be read with ?revision=" }),
+    quote: Quote,
+    erp: ErpDelivery.nullable().meta({ description: "The hand-off of this revision, once it is released" }),
+    emails: z.array(SentEmail).meta({ description: "The last first" }),
+  })
+  .meta({ id: "QuoteOnFile" });
+
+export const QuoteSummary = z
+  .strictObject({
+    id: QuoteId,
+    revision: Count,
+    status: QuoteStatus,
+    orderId: z.string().nullable(),
+    customer: z.strictObject({ id: z.string().nullable(), name: z.string() }),
+    po: z.string().nullable(),
+    job: z.string().nullable(),
+    lines: Count,
+    subtotal: z.number(),
+    marginPct: Share,
+    recovered: z.number(),
+    total: z.number(),
+    approvedBy: z.string(),
+    createdAt: Moment,
+    validUntil: Moment,
+  })
+  .meta({ id: "QuoteSummary", description: "The current revision of a quote, as a row in a list" });
+
+export const FoundItem = z
+  .strictObject({
+    ...Item.shape,
+    via: z.string().optional().meta({ description: 'What a search found it by: "Littelfuse FLNR030"' }),
+  })
+  .meta({ id: "FoundItem" });
+
+const Scopes = z
+  .array(z.enum(SCOPES))
+  .min(1)
+  .max(SCOPES.length)
+  .meta({
+    description:
+      "read looks things up, write files and changes requests, quotes, items and accounts, admin sets floors, people and keys. None includes another.",
+  });
+
+export const ApiKey = z
+  .strictObject({
+    id,
+    name: z.string(),
+    prefix: z.string().meta({ description: "How the key starts, to tell one from another" }),
+    scopes: Scopes,
+    personId: z.string().nullable(),
+    createdBy: z.string(),
+    createdAt: Moment,
+    lastUsedAt: Moment.nullable().meta({ description: "To the minute" }),
+    expiresAt: Moment.nullable(),
+    revokedAt: Moment.nullable(),
+  })
+  .meta({ id: "ApiKey", description: "What is known about a key. Never the key itself." });
+
+export const NewApiKey = z
+  .strictObject({
+    name: line(80).meta({ description: "Where it is used: ERP nightly sync" }),
+    scopes: Scopes,
+    personId: id.optional().meta({ description: "Makes everything done with the key this person's work" }),
+    expiresAt: Moment.optional(),
+  })
+  .meta({ id: "NewApiKey" });
+
+export const ServerStatus = z
+  .strictObject({
+    mode: z.enum(["sandbox", "live"]).meta({ description: "sandbox until DATABASE_URL is set" }),
+    time: Moment,
+    connections: z
+      .array(
+        z.strictObject({
+          id: z.enum(CONNECTIONS),
+          ready: z.boolean(),
+          missing: z.array(z.string()).meta({ description: "Variables that still have to be set" }),
+        }),
+      )
+      .nullable()
+      .meta({ description: "null on a live server until the call has a key" }),
+    access: z
+      .strictObject({
+        organization: z.strictObject({ id, name: z.string() }),
+        key: z.strictObject({ id, name: z.string(), scopes: Scopes }),
+        person: Person.nullable().meta({ description: "Whose work a call with these headers is" }),
+        people: z.array(Person),
+        inboundAddresses: z.array(z.string()),
+      })
+      .nullable()
+      .meta({ description: "What the key opens. null without one." }),
+  })
+  .meta({ id: "ServerStatus" });
+export type ServerStatus = z.output<typeof ServerStatus>;
+
+export const LoggedChange = z
+  .strictObject({
+    id: Count,
+    at: Moment,
+    action: z.string().meta({ description: '"order.approved"' }),
+    targetId: z.string(),
+    by: z.string(),
+    keyId: z.string().nullable(),
+    requestId: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()),
+  })
+  .meta({ id: "LoggedChange" });
 
 /* ------------------------------------------------------------------ */
 /* The two sides agree                                                 */

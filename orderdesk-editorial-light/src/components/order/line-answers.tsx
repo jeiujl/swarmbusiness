@@ -1,0 +1,69 @@
+import { useDesk } from "@/lib/store";
+import { QuietLine, TextButton } from "./issue-frame";
+import { notesOn, questionsOn, settledOn, type LineView, type OpenQuestion, type Settled } from "./line-view";
+import { MatchQuestion, NoMatchQuestion, QuantityQuestion } from "./question-match";
+import { PriceQuestion, WaitingQuestion } from "./question-price";
+import { StockQuestion } from "./question-stock";
+
+function Question({ view, question: { kind, issue } }: { view: LineView; question: OpenQuestion }) {
+  switch (kind) {
+    case "no-match":
+      return <NoMatchQuestion view={view} issue={issue} />;
+    case "match":
+      return <MatchQuestion view={view} issue={issue} />;
+    case "quantity":
+      return <QuantityQuestion view={view} issue={issue} />;
+    case "stock":
+      return <StockQuestion view={view} issue={issue} />;
+    case "price":
+      return <PriceQuestion view={view} issue={issue} />;
+    case "waiting":
+      return <WaitingQuestion view={view} />;
+  }
+}
+
+const UNDO: Record<Settled["id"], string> = {
+  item: "the item",
+  quantity: "the quantity",
+  stock: "late delivery",
+  price: "the price",
+};
+
+/** Under a line: what was settled, what to know, and what still needs an answer. */
+export function LineAnswers({ view, stage, locked }: { view: LineView; stage: number; locked: boolean }) {
+  const { docId, line, n } = view;
+  // Stock questions open while the stand-ins are being found, the others with the prices.
+  const questions = locked ? [] : questionsOn(view).filter(({ kind }) => stage >= (kind === "stock" ? 3 : 4));
+  return (
+    <>
+      {settledOn(view).map(({ id, text, undo }) => (
+        <QuietLine
+          key={id}
+          kind="settled"
+          action={
+            locked ? null : (
+              <TextButton
+                label={`Undo ${UNDO[id]} on line ${n}`}
+                onClick={() => useDesk.getState().decide(docId, line.id, undo)}
+              >
+                Undo
+              </TextButton>
+            )
+          }
+        >
+          {text}
+        </QuietLine>
+      ))}
+      {stage >= 1
+        ? notesOn(view).map((issue) => (
+            <QuietLine key={issue.code} kind="note">
+              {issue.message}
+            </QuietLine>
+          ))
+        : null}
+      {questions.map((question) => (
+        <Question key={question.kind} view={view} question={question} />
+      ))}
+    </>
+  );
+}

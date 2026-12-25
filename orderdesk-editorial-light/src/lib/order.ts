@@ -326,7 +326,9 @@ export function recommendedDecision(
 
   if (current.stock && needsStandIn(current.stock) && !next.acceptShort && !next.sourced) {
     const offer = line.substitute;
-    if (offer && !offer.blocked && next.skuId == null) next.skuId = offer.skuId;
+    // The offer is for the item we matched, whether or not someone confirmed that match.
+    const asMatched = next.skuId == null || next.skuId === line.match?.skuId;
+    if (offer && !offer.blocked && asMatched) next.skuId = offer.skuId;
     else next.acceptShort = true;
     current = workingLine(line, next, ctx);
     // A stand-in that is itself short is quoted at its lead time.
@@ -394,7 +396,9 @@ function toQuoteLine(
 ): QuoteLine {
   const sku = line.sku!;
   const original = ctx.book.sku(source.match?.skuId);
-  const crossed = decision.skuId == null && !line.sourced ? source.crossedFrom : null;
+  // Confirming our match by hand does not change that they named another maker's number.
+  const asMatched = decision.skuId == null || decision.skuId === original?.id;
+  const crossed = asMatched && !line.sourced ? source.crossedFrom : null;
   const allowed = covered(decision.exception, line.unitPrice) ? decision.exception! : null;
   const substitution: QuoteLine["substitution"] = line.substituted
     ? {

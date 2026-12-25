@@ -2,6 +2,7 @@
 
 import { Link2, RotateCcw } from "lucide-react";
 import { Button, Field, NumberInput, Notice, Panel, Segmented, Switch, toast } from "@/components/ui";
+import { copyText } from "@/lib/download";
 import { moneyWhole } from "@/lib/format";
 import { calculate, rounded, type FieldId } from "@/lib/roi";
 import { FIELD_GROUPS, MAX_PRICE, toParams, type FieldGroup } from "@/lib/roi-fields";
@@ -16,6 +17,7 @@ import {
   undoLink,
   type Roi,
 } from "./roi-state";
+import { SCROLL_ROW } from "./section";
 import { SliderField } from "./slider-field";
 
 /** The address of this page with every number in it. */
@@ -24,14 +26,17 @@ export const linkTo = ({ inputs, company }: Pick<Roi, "inputs" | "company">) =>
 
 export async function copyLink(roi: Roi) {
   const link = linkTo(roi);
-  try {
-    await navigator.clipboard.writeText(link);
+  if (await copyText(link)) {
     toast({ title: "Link copied", body: "It opens this page with your numbers filled in." });
-  } catch {
-    // Clipboard access is off. The address bar has the same link in it.
-    window.history.replaceState(null, "", link);
-    toast({ tone: "check", title: "Copy the address instead", body: "Your browser did not allow copying. The address bar now has the link." });
+    return;
   }
+  // The browser said no, but it can still be copied by hand.
+  window.history.replaceState(null, "", link);
+  toast({
+    tone: "check",
+    title: "Copy the address instead",
+    body: "Your browser did not allow copying. The address bar now has the link.",
+  });
 }
 
 function FieldSet({ group, roi }: { group: FieldGroup; roi: Roi }) {
@@ -130,13 +135,14 @@ export function Calculator({ roi }: { roi: Roi }) {
         </p>
         <div className="flex flex-col gap-4 border-b border-line px-5 py-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Segmented
-              label="Start from"
-              value={start}
-              options={STARTS.map(({ id, label }) => ({ value: id, label }))}
-              onChange={chooseStart}
-              className="max-w-full overflow-x-auto"
-            />
+            <div className={SCROLL_ROW}>
+              <Segmented
+                label="Start from"
+                value={start}
+                options={STARTS.map(({ id, label }) => ({ value: id, label }))}
+                onChange={chooseStart}
+              />
+            </div>
             <p className="min-w-52 flex-1 text-small text-pretty text-ink-2">{startOf(start).about}</p>
           </div>
           <Switch

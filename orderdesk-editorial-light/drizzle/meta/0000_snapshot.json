@@ -1,5 +1,5 @@
 {
-  "id": "a8bfe34a-89fd-4286-b42a-87bd183a2fdd",
+  "id": "1e3a2b75-72f6-4a9c-9004-62bf23f809bf",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1146,7 +1146,7 @@
         },
         "body": {
           "name": "body",
-          "type": "jsonb",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -1310,6 +1310,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "sender_verified": {
+          "name": "sender_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
         },
         "subject": {
           "name": "subject",
@@ -1822,7 +1828,7 @@
         },
         "items_amounts": {
           "name": "items_amounts",
-          "value": "\"items\".\"cost\" >= 0 and \"items\".\"list\" >= 0 and \"items\".\"lead_days\" >= 0"
+          "value": "\"items\".\"cost\" > 0 and \"items\".\"list\" >= 0 and \"items\".\"lead_days\" >= 0"
         },
         "items_pack_unit": {
           "name": "items_pack_unit",
@@ -1961,6 +1967,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "desk_version": {
+          "name": "desk_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         },
         "decisions": {
           "name": "decisions",

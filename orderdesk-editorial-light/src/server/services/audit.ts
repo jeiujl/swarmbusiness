@@ -1,4 +1,4 @@
-import type { Db } from "@/server/db/client";
+import { inSlices, type Db } from "@/server/db/client";
 import { auditLog } from "@/server/db/schema";
 
 /**
@@ -17,30 +17,43 @@ export type AuditTarget =
   | "people"
   | "quote";
 
-export interface AuditEntry {
+/** Who made a change, and through what. */
+export interface AuditSource {
   organizationId: string;
-  /** "order.approved" */
-  action: `${AuditTarget}.${string}`;
-  targetId: string;
   by: string;
   keyId?: string | null;
   requestId?: string | null;
+}
+
+export interface Change {
+  /** "order.approved" */
+  action: `${AuditTarget}.${string}`;
+  targetId: string;
   /** What changed, in ids and numbers. Never the text of a message or an address. */
   detail?: Record<string, unknown>;
 }
 
-export async function recordChange(
-  tx: Db,
-  { organizationId, action, targetId, by, keyId, requestId, detail = {} }: AuditEntry,
-): Promise<void> {
-  await tx.insert(auditLog).values({
-    organizationId,
-    action,
-    targetType: action.slice(0, action.indexOf(".")),
-    targetId,
-    by,
-    keyId,
-    requestId,
-    detail,
-  });
+export async function recordChanges(tx: Db, source: AuditSource, changes: Change[]): Promise<void> {
+  await inSlices(changes, 2000, (slice) =>
+    tx.insert(auditLog).values(
+      slice.map(({ action, targetId, detail = {} }) => ({
+        ...source,
+        action,
+        targetType: action.slice(0, action.indexOf(".")),
+        targetId,
+        detail,
+      })),
+    ),
+  );
 }
+
+export interface Auditor {
+  audit: (action: Change["action"], targetId: string, detail?: Change["detail"]) => Promise<void>;
+  /** Many at once, for calls that change a whole list. */
+  auditEach: (changes: Change[]) => Promise<void>;
+}
+
+export const auditor = (tx: Db, source: AuditSource): Auditor => ({
+  audit: (action, targetId, detail) => recordChanges(tx, source, [{ action, targetId, detail }]),
+  auditEach: (changes) => recordChanges(tx, source, changes),
+});

@@ -155,6 +155,53 @@
   }
 }
 
+@layer components {
+  /*
+   * One order line: what it is and what it comes to, and under that what they
+   * wrote and what we call it. The line number and the confidence stand in a
+   * gutter of their own, so everything that is read down the page starts on the
+   * same edge. A narrow pane gives the figures a row to themselves. The order
+   * pane is the container.
+   */
+  .line-grid {
+    display: grid;
+    align-items: center;
+    column-gap: 0.625rem;
+    row-gap: 0.125rem;
+    grid-template:
+      "no item item amount" auto
+      "sure words words margin" auto
+      "qty stock price actions" auto
+      / 3.625rem minmax(0, 1fr) 4.5rem 5.25rem;
+  }
+  /* Lines words up with the item, for whatever hangs under a line. */
+  .line-indent {
+    display: grid;
+    column-gap: 0.625rem;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+  }
+  /* The headings over those columns. A narrow pane has no columns to head. */
+  .line-head {
+    display: none;
+  }
+  @container order (width >= 37rem) {
+    .line-grid {
+      grid-template:
+        "no item item item item amount actions" 1.25rem
+        "sure words qty stock price margin actions" 1.375rem
+        / 3.625rem minmax(0, 1fr) 3.25rem 6.25rem 4.25rem 5rem 3.75rem;
+    }
+    .line-indent {
+      grid-template-columns: 3.625rem minmax(0, 1fr);
+    }
+    .line-head {
+      display: grid;
+      column-gap: 0.625rem;
+      grid-template: "no words qty stock price amount actions" / 3.625rem minmax(0, 1fr) 3.25rem 6.25rem 4.25rem 5rem 3.75rem;
+    }
+  }
+}
+
 @layer base {
   html {
     color-scheme: light;

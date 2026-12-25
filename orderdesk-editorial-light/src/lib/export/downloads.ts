@@ -61,6 +61,13 @@ export const downloadQuoteHtml = (quote: Quote, brand: Brand): Promise<boolean> 
     toast({ title: "HTML file saved", body: filename });
   });
 
+/** Sends the quote to the printer, exactly as it is in the file. */
+export const printQuote = (quote: Quote, brand: Brand): Promise<boolean> =>
+  attempt("The print-out", async () => {
+    const { printHtml } = await import("@/lib/export/print");
+    await printHtml(await quoteHtmlFile(quote, brand));
+  });
+
 /**
  * Puts the quote on the clipboard twice: as a formatted table for a mail or a
  * document, and as plain text for everything else.

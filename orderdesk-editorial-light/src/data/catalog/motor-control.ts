@@ -1,5 +1,5 @@
-import type { Attrs, Sku } from "@/lib/types";
-import { item, type Cross, type Family, type OnHand, type Own } from "./build";
+import type { Sku } from "@/lib/types";
+import { item, shelf, type Cross, type Family, type OnHand, type Own } from "./build";
 
 const SHARED = { category: "motor-control" } as const;
 
@@ -86,26 +86,13 @@ const heater = (code: string, cost: number, stock: OnHand): Sku =>
     { aliases: [`${code.toLowerCase()} heater`, `${code.toLowerCase()} heater element`, `${code.toLowerCase()} thermal unit`] },
   );
 
-type Row = [
-  mpn: string,
-  kind: string,
-  description: string,
-  attrs: Attrs,
-  cost: number,
-  stock: OnHand,
-  aliases: string[],
-  own?: Own,
-];
-
-const rows = (maker: Pick<Family, "code" | "brand" | "leadDays" | "listAt">, table: Row[]): Sku[] =>
-  table.map(([mpn, kind, description, attrs, cost, stock, aliases, own]) =>
-    item({ ...SHARED, ...maker, kind }, mpn, description, attrs, cost, stock, { aliases, ...own }),
-  );
-
 const SAME_FRAME = "Same mounting base, poles and coil voltage, with 40 A contacts instead of 30.";
 
 export const MOTOR_CONTROL: Sku[] = [
-  contactor("C140A", 1, 40, "24", 9.35, [46, 31, 24], [["Eaton", "C25ANF140T"], ["MARS", "17415"]]),
+  contactor("C140A", 1, 40, "24", 9.35, [46, 31, 24], [["Eaton", "C25ANF140T"], ["MARS", "17415"]], {
+    subs: [["PKD-C240A", "equivalent",
+      "Same 40 A and 24 V coil, but it opens both legs. If the unit warms its crankcase through the shunt, add a jumper."]],
+  }),
   contactor("C230A", 2, 30, "24", 10.9, [62, 44, 29], [
     ["Eaton", "C25BNB230T"], ["MARS", "17325"], ["Square D", "8910DPA32V14"],
   ], { subs: [["PKD-C240A", "upgrade", SAME_FRAME]] }),
@@ -124,7 +111,7 @@ export const MOTOR_CONTROL: Sku[] = [
   ], { subs: [["PKD-C340C", "upgrade", SAME_FRAME]] }),
   contactor("C340A", 3, 40, "24", 27.4, [16, 12, 7], [
     ["Eaton", "C25DND340T"], ["MARS", "17435"], ["Square D", "8910DPA43V14"],
-  ]),
+  ], { subs: [["PKD-C360A", "upgrade", "Same poles and coil with 60 A contacts. The frame is larger, so check the mounting holes."]] }),
   contactor("C340C", 3, 40, "208/240", 27.95, [5, 3, 0], [["Eaton", "C25DND340B"], ["Square D", "8910DPA43V09"]]),
   contactor("C360A", 3, 60, "24", 58.6, [3, 2, 1], [["MARS", "17635"], ["Square D", "8910DPA63V14"]]),
 
@@ -140,7 +127,9 @@ export const MOTOR_CONTROL: Sku[] = [
   }),
   iec(18, "G7", 57.2, [7, 9, 0], [
     ["Allen-Bradley", "100-C16D10"], ["Eaton", "XTCE018C10A"], ["Siemens", "3RT2025-1AK60"],
-  ]),
+  ], {
+    subs: [["SCH-LC1D25G7", "upgrade", "Same width, coil and overload relay fit, rated 25 A instead of 18."]],
+  }),
   iec(25, "G7", 74.8, [6, 8, 2], [
     ["Allen-Bradley", "100-C23D10"], ["Eaton", "XTCE025C10A"], ["Siemens", "3RT2026-1AK60"],
   ], {
@@ -149,23 +138,27 @@ export const MOTOR_CONTROL: Sku[] = [
   iec(32, "G7", 96.5, [3, 5, 0], [
     ["Allen-Bradley", "100-C30D10"], ["Eaton", "XTCE032C10A"], ["Siemens", "3RT2027-1AK60"],
   ]),
-  iec(25, "B7", 75.6, [2, 3, 0], [["Eaton", "XTCE025C10T"]]),
+  iec(25, "B7", 75.6, [0, 0, 0], [["Eaton", "XTCE025C10T"]]),
 
   overload("LRD08", 2.5, 4, 36.2, [5, 7, 2]),
   overload("LRD10", 4, 6, 36.2, [6, 8, 3]),
-  overload("LRD12", 5.5, 8, 36.2, [4, 9, 0]),
+  overload("LRD12", 5.5, 8, 36.2, [0, 0, 0]),
   overload("LRD14", 7, 10, 36.4, [7, 6, 2]),
   overload("LRD16", 9, 13, 36.4, [3, 5, 1]),
   overload("LRD21", 12, 18, 41.5, [4, 4, 0]),
   overload("LRD32", 23, 32, 54.8, [2, 3, 0]),
 
-  ...rows({ code: "SQD", brand: "Square D", leadDays: 7, listAt: 1.88 }, [
+  ...shelf({ ...SHARED, code: "SQD", brand: "Square D", leadDays: 7, listAt: 1.88 }, [
     ["8536SBG2V02S", "motor starter", "STARTER NEMA SIZE 0 3P 18A 120V COIL N1 ENCL MELTING ALLOY",
-      { size: "0", amps: 18, poles: 3, phase: 3, coil: "120" }, 286, [2, 1, 0],
-      ["size 0 starter 120v coil", "size 0 mag starter"], { replaces: [["Allen-Bradley", "509-AAD"]] }],
+      { size: "0", amps: 18, poles: 3, phase: 3, coil: "120" }, 286, [0, 0, 0],
+      ["size 0 starter 120v coil", "size 0 mag starter"], {
+        subs: [["SQD-8536SCG3V02S", "upgrade", "Same type 1 enclosure and coil, one NEMA size larger. Pick the thermal units from the size 1 table."]],
+        replaces: [["Allen-Bradley", "509-AAD"]],
+      }],
     ["8536SCO3V02S", "motor starter", "STARTER NEMA SIZE 1 3P 27A 120V COIL OPEN MELTING ALLOY",
       { size: "1", amps: 27, poles: 3, phase: 3, coil: "120" }, 268, [3, 1, 1],
       ["size 1 starter open 120v coil", "open size 1 starter"], {
+        subs: [["SQD-8536SCG3V02S", "upgrade", "Same size 1 starter and coil, already in a type 1 enclosure. It takes more room than the open one."]],
         replaces: [["Allen-Bradley", "509-BOD"], ["Eaton", "AN16DN0AB"]],
       }],
     ["8536SCG3V02S", "motor starter", "STARTER NEMA SIZE 1 3P 27A 120V COIL N1 ENCL MELTING ALLOY",
@@ -175,13 +168,13 @@ export const MOTOR_CONTROL: Sku[] = [
   heater("B9.10", 21.4, [9, 6, 3]),
   heater("B19.5", 21.4, [12, 0, 6]),
 
-  ...rows({ code: "WRO", brand: "White-Rodgers", leadDays: 4, listAt: 2.02 }, [
+  ...shelf({ ...SHARED, code: "WRO", brand: "White-Rodgers", leadDays: 4, listAt: 2.02 }, [
     ["90-340", "relay", "RELAY FAN DPDT 24VAC COIL SEMI-ENCLOSED", { poles: 2, coil: "24" }, 15.2, [24, 15, 13],
       ["24v fan relay", "24 volt dpdt fan relay", "fan center relay 24v"]],
     ["90-341", "relay", "RELAY FAN DPDT 120VAC COIL SEMI-ENCLOSED", { poles: 2, coil: "120" }, 15.9, [11, 6, 4],
       ["120v fan relay", "120 volt dpdt fan relay"]],
   ]),
-  ...rows({ code: "IDC", brand: "IDEC", leadDays: 6, listAt: 1.94 }, [
+  ...shelf({ ...SHARED, code: "IDC", brand: "IDEC", leadDays: 6, listAt: 1.94 }, [
     ["RH2B-UAC120V", "relay", "RELAY PLUG-IN DPDT 10A 120VAC COIL BLADE", { amps: 10, poles: 2, coil: "120" }, 7.65, [28, 34, 9],
       ["120v ice cube relay", "8 blade ice cube relay 120v", "dpdt cube relay 120v"]],
     ["RH2B-UAC24V", "relay", "RELAY PLUG-IN DPDT 10A 24VAC COIL BLADE", { amps: 10, poles: 2, coil: "24" }, 7.65, [22, 29, 0],
@@ -190,7 +183,7 @@ export const MOTOR_CONTROL: Sku[] = [
       ["ice cube relay base", "8 blade relay socket", "cube relay socket"]],
   ]),
 
-  ...rows({ code: "SCH", brand: "Schneider Electric", leadDays: 5, listAt: 1.96 }, [
+  ...shelf({ ...SHARED, code: "SCH", brand: "Schneider Electric", leadDays: 5, listAt: 1.96 }, [
     ["XB4BA31", "pushbutton", "PUSHBUTTON 22MM FLUSH GREEN 1NO METAL", { color: "green" }, 14.8, [13, 17, 4],
       ["22mm green push button", "green start button"]],
     ["XB4BA42", "pushbutton", "PUSHBUTTON 22MM FLUSH RED 1NC METAL", { color: "red" }, 14.8, [12, 15, 3],
@@ -198,7 +191,7 @@ export const MOTOR_CONTROL: Sku[] = [
     ["XB4BS8442", "emergency stop", "PUSHBUTTON 22MM E-STOP RED 40MM MUSHROOM TURN RELEASE 1NC", { color: "red" }, 31.6, [6, 9, 2],
       ["22mm e-stop", "red mushroom button", "estop twist release"]],
   ]),
-  ...rows({ code: "SQD", brand: "Square D", leadDays: 6, listAt: 1.92 }, [
+  ...shelf({ ...SHARED, code: "SQD", brand: "Square D", leadDays: 6, listAt: 1.92 }, [
     ["9070T50D1", "control transformer", "TRANSFORMER CONTROL 50VA 240/480V PRI 120V SEC", { volts: "240/480" }, 62.4, [5, 6, 1],
       ["50va control transformer", "50 va 480 to 120 transformer"], {
         subs: [["SQD-9070T100D1", "upgrade", "Same voltages with 100 VA instead of 50. Larger footprint and primary fuse."]],
@@ -206,8 +199,12 @@ export const MOTOR_CONTROL: Sku[] = [
     ["9070T100D1", "control transformer", "TRANSFORMER CONTROL 100VA 240/480V PRI 120V SEC", { volts: "240/480" }, 84.7, [4, 5, 0],
       ["100va control transformer", "100 va 480 to 120 transformer"]],
     ["9013FSG2J24", "pressure switch", "SWITCH PRESSURE PUMP 40-60 PSI DPST 1/4 FNPT N1", { poles: 2 }, 23.9, [19, 8, 27],
-      ["40/60 pressure switch", "40-60 well pressure switch", "pump pressure switch 40/60"]],
+      ["40/60 pressure switch", "40-60 well pressure switch", "pump pressure switch 40/60"], {
+        subs: [["SQD-9013FSG2J21", "equivalent", "Same switch, set to 30-50 at the factory. The range nut brings it up to 40-60."]],
+      }],
     ["9013FSG2J21", "pressure switch", "SWITCH PRESSURE PUMP 30-50 PSI DPST 1/4 FNPT N1", { poles: 2 }, 23.9, [14, 5, 21],
-      ["30/50 pressure switch", "30-50 well pressure switch", "pump pressure switch 30/50"]],
+      ["30/50 pressure switch", "30-50 well pressure switch", "pump pressure switch 30/50"], {
+        subs: [["SQD-9013FSG2J24", "equivalent", "Same switch, set to 40-60 at the factory. The range nut brings it down to 30-50."]],
+      }],
   ]),
 ];

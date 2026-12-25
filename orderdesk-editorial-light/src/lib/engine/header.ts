@@ -1,0 +1,213 @@
+import { datesIn, isoOf, type DateWords } from "@/lib/engine/dates";
+import type { TextRow } from "@/lib/engine/rows";
+import { trimSpan } from "@/lib/engine/text";
+import type { Extracted, Span } from "@/lib/types";
+
+/**
+ * What a request says about the whole order: PO, job, when, where, how, and
+ * whether it has to be exactly these parts. Whatever is read here is claimed, so
+ * that a PO number or a street number is never taken for a quantity.
+ */
+
+export interface HeaderRead {
+  po: Extracted<string> | null;
+  job: Extracted<string> | null;
+  needBy: Extracted<string> | null;
+  rush: Extracted<string> | null;
+  shipTo: Extracted<string> | null;
+  delivery: "delivery" | "will-call";
+  /** Words that belong to the header and to no line. */
+  claims: Span[];
+}
+
+interface Page {
+  raw: string;
+  /** The same text in plain lower case. */
+  text: string;
+  today: Date;
+}
+
+/** Runs a pattern over one row and hands back positions in the document. */
+function* inRow(row: TextRow, pattern: RegExp): Generator<RegExpMatchArray & { start: number }> {
+  for (const found of row.text.matchAll(pattern)) yield Object.assign(found, { start: row.start + found.index });
+}
+
+/** Where a captured group sits, given that it ends the match. */
+const tailSpan = (found: RegExpMatchArray & { start: number }, group: string): Span => {
+  const end = found.start + found[0].length;
+  return { start: end - group.length, end };
+};
+
+const PO = /(?<![a-z\d])(?:p\.?\s?\/?\s?o\.?|purchase order|orden de compra)(?![a-z])(?!\s?box)\s{0,2}(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)?\s{0,2}(?:is|will be|[:=#-])?\s{0,3}(?:#\s?)?([a-z\d][a-z\d/_.-]{1,24})/g;
+const NO_PO = /^(?:tbd|n\/?a|none|pending|to|will|is|needed|required|attached|follows?|coming|later|and|for|no|with|when|once|if|asap|soon|on|please)$/;
+
+function readPo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+  for (const row of rows) {
+    for (const found of inRow(row, PO)) {
+      const written = found[1].replace(/[._/-]{1,5}$/, "");
+      if (NO_PO.test(written)) continue;
+      const start = found.start + found[0].length - found[1].length;
+      const span = { start, end: start + written.length };
+      const value = raw.slice(span.start, span.end);
+      const labelled = /[:#=]/.test(found[0]);
+      // "PO: VERBAL" is a PO. "PO coming tomorrow" is not.
+      if (!/\d/.test(written) && !(labelled && value === value.toUpperCase() && value.length > 3)) continue;
+      return { value: { value, span }, claim: { start: found.start, end: span.end } };
+    }
+  }
+  return null;
+}
+
+const JOB_LABEL = /^(?:job|project|jobsite|job site|site|proj)(?: (?:name|#|no\.?|number|ref))?\s?(?:[:=]|#|-(?= )| is\b)\s{0,4}(.{2,80})$/g;
+const JOB_INLINE = /\b(?:job|project)(?: name)?(?: is|:) (?:called )?(?:the )?([a-z\d][a-z\d .'&-]{2,48}?)(?=[,.;!?(]|$| - | and | need| po\b)/g;
+const FOR_THE_JOB = /\b(?:for|on|at) (?:the |our |my )?((?:[a-z\d][a-z\d'.&-]{0,20} ){1,5})(?:job|project|jobsite|site|remodel|build)\b/g;
+const NOT_A_JOB = /^(?:this|that|a|an|same|next|new|big|small|current|other|another|one|each|every|whole|rest|the|small|quick|any|different|upcoming|job|my|our|your)(?: (?:this|that|big|small|new|same|next|other|little|upcoming))?\s?$/;
+
+const tidy = (value: string) => value.replace(/\s{1,40}/g, " ").replace(/[\s,.;:-]{1,10}$/, "").trim();
+
+function readJob({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+  for (const [pattern, whole] of [[JOB_LABEL, true], [JOB_INLINE, false], [FOR_THE_JOB, false]] as const) {
+    for (const row of rows) {
+      for (const found of inRow(row, pattern)) {
+        const at = found.start + found[0].indexOf(found[1]);
+        const span = trimSpan(raw, { start: at, end: at + found[1].length });
+        const value = tidy(raw.slice(span.start, span.end));
+        if (value.length < 3 || NOT_A_JOB.test(value.toLowerCase()) || !/[a-z]{3}/i.test(value)) continue;
+        const kept = { start: span.start, end: span.start + raw.slice(span.start, span.end).trimEnd().length };
+        return { value: { value, span: kept }, claim: whole ? row : { start: found.start, end: found.start + found[0].length } };
+      }
+    }
+  }
+  return null;
+}
+
+const WANTED = /(?:need(?:s|ed|ing)?|want(?:ed)?|requir(?:e|ed|es)|ha(?:ve|s) to (?:have|be)|must (?:have|be)|gotta have|deliver(?:y|ed)?|ship(?:ped|ping)?|arrive|in hand|on ?site|here|there|get (?:it|them|these)|pick(?:ing)? (?:it |them |this )?up|due|ready|start(?:ing)?|eta|para|antes)\b/;
+const BEFORE_IT = /\b(?:by|before|no later than|not later than|until|for|on|due|para|antes del?)(?: (?:the|el|la|this))?[ :]{0,3}$/;
+/** Another date on the page: when an answer is due, when something happened. */
+const OTHER_DATE = /\b(?:quotes?|bids?|proposals?|pricing|prices|respon(?:d|se|ses)|repl(?:y|ies)|answer|submit(?:ted)?|submittals?|close[sd]?|opening|valid|expires?|dated?|invoice[ds]?|ordered|received|shipped|sent|last|since|was|were|yesterday|picked up|called|talked|spoke|meeting|issued|revised|rev|good thru|good through)\b[^.;]{0,40}$/;
+
+function scoreOf(text: string, row: TextRow, date: DateWords): number {
+  const before = text.slice(Math.max(row.start, date.start - 70), date.start);
+  const after = text.slice(date.end, Math.min(row.end, date.end + 40));
+  const wanted = WANTED.test(before) || WANTED.test(after);
+  if (OTHER_DATE.test(before) && !/\b(?:need|deliver|requir|on ?site)[a-z]{0,3}\b[^.;]{0,30}$/.test(before)) return 0;
+  if (/^(?:'s)? (?:order|invoice|quote|delivery was|shipment|call|meeting)\b/.test(after)) return 0;
+  if (/^[^.;]{0,20}(?:needed|required|delivery|due|ship)[^.;]{0,14}[:\t]\s{0,20}$/.test(before)) return 4;
+  if (BEFORE_IT.test(before)) return wanted ? 3 : 2;
+  if (date.exact) return wanted ? 2 : 0;
+  return wanted ? 2 : 1;
+}
+
+function readNeedBy({ raw, text, today }: Page, rows: TextRow[]): { value: Extracted<string>; claims: Span[] } | null {
+  let best: { score: number; date: DateWords } | null = null;
+  const claims: Span[] = [];
+  for (const row of rows) {
+    for (const date of datesIn(row.text, today)) {
+      const placed = { ...date, start: row.start + date.start, end: row.start + date.end };
+      const score = scoreOf(text, row, placed);
+      if (score === 0 && date.exact && !/\/|-/.test(raw.slice(placed.start, placed.end))) continue;
+      claims.push({ start: placed.start, end: placed.end });
+      if (score === 0) continue;
+      // The first delivery is the one that has to be met.
+      if (!best || score > best.score || (score === best.score && date.day < best.date.day)) best = { score, date: placed };
+    }
+  }
+  if (!best) return null;
+  return { value: { value: isoOf(best.date.day), span: { start: best.date.start, end: best.date.end } }, claims };
+}
+
+const RUSH = /\b(?:asap|a\.s\.a\.p|rush(?: order| job)?|urgent(?:ly|e)?|emergency(?= (?:order|call|service|job|repair)|[.!,]|$)|right away|immediately|(?:unit|line|system|machine|plant|we|store|cooler|freezer|building|furnace|boiler|rtu|compressor|conveyor)(?:'re|'s| is| are) (?:all )?(?:down|dead)|(?:unit|line|system|machine|freezer|cooler|furnace) down|down unit|no (?:heat|cooling|a\/?c|hot water)(?= (?:call|situation|at|in|and|since|right)|[.!,]|$)|needed (?:it |them )?yesterday|dead in the water|soon as (?:possible|you can|humanly)|quick as you can|(?:super |really |this is |red )hot(?= (?:one|job|order|item)|[.!,]|$)|hot (?:job|order|item|shot)|expedited?|overnight(?: it| them)?|next day air|critical(?= (?:order|down|need)|[.!,]|$)|lo antes posible|lo mas pronto posible|para ayer|drop everything)/g;
+const NOT_RUSH = /\b(?:no|not|isn't|not a|nothing|without a|don't)(?: (?:real|big|super|that|an?|need to))?\s?$/;
+
+function readRush({ raw, text }: Page, rows: TextRow[]): Extracted<string> | null {
+  for (const row of rows) {
+    for (const found of inRow(row, RUSH)) {
+      const end = found.start + found[0].length;
+      if (NOT_RUSH.test(text.slice(Math.max(row.start, found.start - 20), found.start))) continue;
+      if (/^ (?:st|street|ave|rd|university|hospital|medical|creek|lighting|lights?|exit)\b/.test(text.slice(end, end + 12))) continue;
+      return { value: raw.slice(found.start, end), span: { start: found.start, end } };
+    }
+  }
+  return null;
+}
+
+const STREET = /\b\d{1,5} (?:[nsew]\.? |north |south |east |west )?(?:[a-z\d][a-z\d.']{0,20} ){1,4}?(?:st|street|ave?|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|hwy|highway|pkwy|parkway|pl|place|cir|circle|trl|trail|pike|route|sq|square|ter|terrace)\b\.?(?:,? (?:suite|ste|unit|bldg|building|floor|fl|#) ?[a-z\d-]{1,6})?/;
+const CITY_ZIP = /\b[a-z][a-z .'-]{1,30},? [a-z]{2}\.? \d{5}(?:-\d{4})?\b/;
+const PLACE = /\b(?:shop|jobsite|job site|site|office|warehouse|yard|store|plant|dock|address on file|usual address|building|bldg|school|hospital|church|trailer)\b/;
+const SHIP_LABEL = /^(?:ship(?:ping)?(?: to)?(?: address)?|deliver(?:y)?(?: to)?(?: address)?|job ?site address|site address|enviar a|entregar en)\s?[:=-]\s{0,4}(.{0,160})$/g;
+const SHIP_IT = /\b(?:ship|deliver|send|drop|bring|run|entregar|enviar)(?:ed|ped)?(?: (?:it|them|this|these|everything|all|that|the order|this order|the stuff|order))?(?: (?:out|off|over))? (?:to|at|en|a)\b(?: the)? ?(.{3,90}?)(?=[.;!?](?: |$)|$| by | before | asap| po\b| - |, (?:need|po|attn|by|and|thanks))/g;
+
+function readShipTo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+  for (let i = 0; i < rows.length; i++) {
+    for (const found of inRow(rows[i], SHIP_LABEL)) {
+      const written: TextRow[] = [];
+      let j = i + 1;
+      // The address goes on below: a name, a street, a town.
+      while (j < rows.length && j <= i + 4 && !rows[j].opens && (STREET.test(rows[j].text) || CITY_ZIP.test(rows[j].text) || (j === i + 1 && !found[1]) || (STREET.test(rows[j + 1]?.text ?? "") && !rows[j + 1].opens))) written.push(rows[j++]);
+      const first = tailSpan(found, found[1]);
+      const pieces = [...(found[1] ? [first] : []), ...written];
+      const value = pieces.map((piece) => tidy(raw.slice(piece.start, piece.end))).filter(Boolean).join(", ");
+      if (value.length < 3 || /^(?:asap|tbd|today|tomorrow|will call|pick ?up)\b/i.test(value) || datesIn(value.toLowerCase(), new Date(2000, 0, 1)).length > 0) continue;
+      const span = { start: pieces[0].start, end: pieces[pieces.length - 1].end };
+      return { value: { value, span }, claim: { start: found.start, end: span.end } };
+    }
+  }
+  for (const row of rows) {
+    for (const found of inRow(row, SHIP_IT)) {
+      if (!STREET.test(found[1]) && !PLACE.test(found[1])) continue;
+      const span = trimSpan(raw, tailSpan(found, found[1]));
+      return { value: { value: tidy(raw.slice(span.start, span.end)), span }, claim: { start: found.start, end: span.end } };
+    }
+  }
+  return null;
+}
+
+const WILL_CALL = /\b(?:will[ -]?call|(?:i'll|we'll|i will|we will|i can|we can|gonna|going to|can|to|he'll|guys will|driver will|someone will|i'm|we're) (?:just |come |be )?(?:pick(?:ing)? (?:it |them |this |these |everything |the order )?up|grab|swing by|stop by|come (?:by|get))|pick(?:ing)? (?:it|them|this|these|everything) up|for pick ?up|pick ?up (?:at|from|today|tomorrow|order|in the)|customer pick ?up|hold (?:it |them |this |these )?at (?:the |your )?counter|swing(?:ing)? by|paso por|pasar por|recoger|recojo)\b/;
+const FOR_DELIVERY = /\b(?:ship(?:ped)? (?:to|it|them)|deliver(?:ed|y)?(?: to)?|drop ?ship|put (?:it|them) on (?:the|your) truck|send (?:it|them) (?:out|to)|entregar|entrega)\b/;
+
+function readDelivery(rows: TextRow[]): "delivery" | "will-call" {
+  const willCall = rows.some((row) => WILL_CALL.test(row.text) || /^(?:ship )?(?:via|method|delivery)[:\s]{1,6}(?:pick ?up|will ?call|counter)/.test(row.text));
+  // Both words in one message usually ask us which is quicker.
+  return willCall && !rows.some((row) => FOR_DELIVERY.test(row.text.replace(/\bdelivery\s?:.{0,20}(?:pick ?up|will ?call)/, ""))) ? "will-call" : "delivery";
+}
+
+/** Rows with a label and a value that say nothing about parts. */
+const LABELLED =
+  /^\W{0,3}(?:attn|attention|contact|phone|tel|fax|cell|e-?mail|terms|account|acct|customer|cust|company|vendor|supplier|buyer|requested by|requestor|requester|ordered by|quote(?: (?:due|by|no|number|to))?|rfq|rfp|bid|proposal|page|date|address|bill to|sold to|tax|freight|fob|f\.o\.b|payment|deliver(?:y|ies)?|required|needed|need by|location|building|salesperson|sales rep|rep|ship via|shipping|reference|ref|po|p\.o\.|purchase order|job|project|site|subject|re|due|closing|cc|from|to|prepared by|approved by|department|dept|cost code|valid|subtotal|total|notes?)\b[^:\t\d]{0,24}(?::|#|\t)/;
+
+const PLACES = [STREET, CITY_ZIP, /\bpage \d{1,3} of \d{1,3}\b/, /\bnet \d{2}\b/];
+
+/** Reads the header out of the rows of the messages that count. */
+export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
+  const po = readPo(page, rows);
+  const job = readJob(page, rows);
+  const needBy = readNeedBy(page, rows);
+  const shipTo = readShipTo(page, rows);
+  const claims: Span[] = [po?.claim, job?.claim, shipTo?.claim, ...(needBy?.claims ?? [])].filter((span) => span != null);
+  for (const row of rows) {
+    if (LABELLED.test(row.text)) claims.push({ start: row.start, end: row.end });
+    for (const pattern of PLACES) {
+      const found = pattern.exec(row.text);
+      if (found) claims.push({ start: row.start + found.index, end: row.start + found.index + found[0].length });
+    }
+  }
+  return {
+    po: po?.value ?? null,
+    job: job?.value ?? null,
+    needBy: needBy?.value ?? null,
+    rush: readRush(page, rows),
+    shipTo: shipTo?.value ?? null,
+    delivery: readDelivery(rows),
+    claims: claims.sort((a, b) => a.start - b.start),
+  };
+}
+
+const NO_SUBS = /\b(?:no|sin|zero) (?:subs?|substitut(?:es?|ions?)|alternates?|alternatives?|equals?|equivalents?|sustitutos?|cambios)\b|\b(?:do not|don't|dont|please don't|cannot|can't) (?:sub|substitute|swap|switch out|accept (?:subs|alternates|equals))\b|\b(?:exact (?:match|part|parts|item|items|brand|model|number)s? only|must be exact(?:ly)?|exactly as (?:listed|specified|written)|as specified only|only the exact)\b/;
+const SUBS_FINE = /\b(?:or (?:approved )?equal|equal(?:s)? (?:ok|okay|fine|accepted)|subs? (?:is |are )?(?:ok|okay|fine|welcome|accepted)|no subs unless|no substitutions unless)\b/;
+
+/** Where a row says it has to be exactly this part, or null. */
+export function noSubsIn(row: TextRow): Span | null {
+  const found = NO_SUBS.exec(row.text);
+  if (!found || SUBS_FINE.test(row.text)) return null;
+  return { start: row.start + found.index, end: row.start + found.index + found[0].length };
+}

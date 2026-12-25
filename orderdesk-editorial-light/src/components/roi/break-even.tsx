@@ -5,6 +5,7 @@ import { Button } from "@/components/ui";
 import { moneyWhole } from "@/lib/format";
 import { calculate, rounded, type RoiInputs } from "@/lib/roi";
 import { breakEvens, swingRows } from "@/lib/roi-case";
+import { FIELDS } from "@/lib/roi-fields";
 import { NOT_COUNTED } from "@/lib/roi-workings";
 import { Section, SPLIT } from "./section";
 
@@ -75,7 +76,7 @@ function HowWrong({ inputs }: { inputs: RoiInputs }) {
       ) : null}
       {spare.never.length > 0 ? (
         <p className="pt-3 text-small text-pretty text-ink-2">
-          It would still pay if any one of these came to nothing: {spare.never.join(", ")}.
+          It would still pay if any one of these came to nothing: {spare.never.map((id) => FIELDS[id].label.toLowerCase()).join(", ")}.
         </p>
       ) : null}
     </div>

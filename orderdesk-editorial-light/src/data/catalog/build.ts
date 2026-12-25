@@ -37,9 +37,9 @@ export interface Own extends Partial<Family> {
   replaces?: Cross[];
 }
 
-/** Vendor code and part number. Sizes lose their slash so the number is safe in an address. */
+/** Vendor code and part number, without the slashes and plus signs that do not survive in an address. */
 export const houseNumber = (code: string, mpn: string): string =>
-  `${code}-${mpn}`.replace(/[\s/]+/g, "-");
+  `${code}-${mpn}`.replace(/\+/g, "").replace(/[\s/]+/g, "-");
 
 export function item(
   family: Family,
@@ -71,6 +71,24 @@ export function item(
     compliance: all.compliance,
   };
 }
+
+/** One row of a mixed shelf, where every item names its own kind. */
+export type Row = readonly [
+  mpn: string,
+  kind: string,
+  description: string,
+  attrs: Attrs,
+  cost: number,
+  stock: OnHand,
+  aliases: string[],
+  own?: Own,
+];
+
+/** Items alike in maker and price level but not in what they are. */
+export const shelf = (family: Omit<Family, "kind">, rows: Row[], shared: Attrs = {}): Sku[] =>
+  rows.map(([mpn, kind, description, attrs, cost, stock, aliases, own]) =>
+    item({ ...family, kind }, mpn, description, { ...shared, ...attrs }, cost, stock, { aliases, ...own }),
+  );
 
 /** "3" as "003", the way fuse makers print ampere ratings. */
 export const pad3 = (n: number): string => String(n).padStart(3, "0");

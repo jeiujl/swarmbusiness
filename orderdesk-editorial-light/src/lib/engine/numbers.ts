@@ -42,6 +42,7 @@ const DECIMALS: Record<string, string> = {
 
 /** A decimal as the fraction it stands for: "1.25" is "1-1/4". Null when it is not one. */
 export function asFraction(value: string): string | null {
+  if (!/^\d*\.\d+$/.test(value)) return null;
   const [whole, decimals] = value.split(".");
   const part = decimals ? DECIMALS[decimals] : undefined;
   if (!part) return null;
@@ -113,10 +114,7 @@ const SPOKEN_PARTS: Record<string, string> = {
   half: "1/2", quarter: "1/4", quarters: "1/4", eighth: "1/8", eighths: "1/8", sixteenths: "1/16", medio: "1/2", media: "1/2",
 };
 
-const reduced = (over: number, part: string) => {
-  const under = Number(part.slice(2));
-  return `${over}/${under}`;
-};
+const isInchWord = (word: string) => word === "inch" || word === "in" || word === "inches" || word === '"';
 
 /**
  * A size said in words: "half inch", "three quarter", "inch and a quarter",
@@ -125,27 +123,29 @@ const reduced = (over: number, part: string) => {
 export function spokenSize(atoms: Atom[], at: number): NumberRead | null {
   const word = (i: number) => (atoms[i] && (i === at || atoms[i].gap <= SPACED) ? atoms[i].text : "");
   const size = (value: string, next: number): NumberRead => ({ value, n: worth(value), next, spoken: true, loose: false });
-  const isInch = (w: string) => w === "inch" || w === "in" || w === "inches" || w === '"';
+  const article = (i: number) => (word(i) === "a" || word(i) === "an" ? i + 1 : i);
 
-  // "inch and a quarter", "inch and a half", "inch and 1/4"
-  const wholeInch = word(at) === "inch" ? 1 : isUnit(word(at)) && isInch(word(at + 1)) ? UNITS[word(at)] : 0;
+  // "inch and a quarter", "two inch and a half"
+  const wholeInch = word(at) === "inch" ? 1 : isUnit(word(at)) && isInchWord(word(at + 1)) ? UNITS[word(at)] : 0;
   const afterInch = word(at) === "inch" ? at + 1 : at + 2;
   if (wholeInch && word(afterInch) === "and") {
-    const i = word(afterInch + 1) === "a" || word(afterInch + 1) === "an" ? afterInch + 2 : afterInch + 1;
+    const i = article(afterInch + 1);
     const part = SPOKEN_PARTS[word(i)];
     if (part && part !== "1/16") return size(`${wholeInch}-${part}`, i + 1);
   }
-  // "one and a half", "two and a half", "1 and 1/2"
+
   const lead = isUnit(word(at)) ? UNITS[word(at)] : /^\d$/.test(word(at)) ? Number(word(at)) : 0;
-  if (lead > 0 && lead < 7) {
-    const over = SPOKEN_PARTS[word(at + 1)];
-    if (over && over !== "1/2" && lead > 1) return size(reduced(lead, over), at + 2);
-    if (word(at + 1) === "-" && SPOKEN_PARTS[word(at + 2)] && lead > 1) return size(reduced(lead, SPOKEN_PARTS[word(at + 2)]), at + 3);
-    if (word(at + 1) === "and") {
-      const i = word(at + 2) === "a" || word(at + 2) === "an" ? at + 3 : at + 2;
-      const part = SPOKEN_PARTS[word(i)];
-      if (part && part !== "1/16") return size(`${lead}-${part}`, i + 1);
-      if (isProperFraction(word(i))) return size(`${lead}-${word(i)}`, i + 1);
+  if (lead > 0 && lead < 16) {
+    // "three quarter", "three-eighths", "one half"
+    const i = word(at + 1) === "-" ? at + 2 : at + 1;
+    const part = SPOKEN_PARTS[word(i)];
+    const under = part ? Number(part.slice(2)) : 0;
+    if (part && lead % 2 === 1 && lead < under && (lead > 1 || word(at) === "one")) return size(`${lead}/${under}`, i + 1);
+    // "one and a half", "1 and 1/2"
+    if (word(at + 1) === "and" && lead < 7) {
+      const j = article(at + 2);
+      const rest = SPOKEN_PARTS[word(j)] ?? (isProperFraction(word(j)) ? word(j) : null);
+      if (rest && rest !== "1/16") return size(`${lead}-${rest}`, j + 1);
     }
   }
   const alone = SPOKEN_PARTS[word(at)];

@@ -23,6 +23,8 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     baseURL: external ?? `http://localhost:${PORT}`,
     trace: "off",
+    // A control that is not there should fail its test, not use up all of its time.
+    actionTimeout: 10_000,
     locale: "en-US",
     timezoneId: "America/Chicago",
     // The reveal is instant for people who ask for less motion, and for most tests.

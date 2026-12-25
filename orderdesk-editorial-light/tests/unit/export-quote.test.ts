@@ -201,6 +201,13 @@ describe("the quote on paper", () => {
     expect(pages[0]).toContain("Pick up at Rockford branch");
   });
 
+  it("gives the number of the branch until the company sets its own", () => {
+    const madison = quoteOf([line(1)], { branch: "MSN" });
+    const phones = (brand = BRAND) => JSON.stringify(quoteSheet(madison, brand)).match(/\d{3}-555-01\d\d/g) ?? [];
+    expect(phones()).toContain("608-555-0172");
+    expect(new Set(phones({ ...BRAND, phone: "414-555-0123" }))).toEqual(new Set(["414-555-0123"]));
+  });
+
   it("ships to the address on the request when it is not the account's own", () => {
     const sheet = quoteSheet({ ...ONE_LINE, shipTo: "Harlem Road school, 4400 Harlem Road, Loves Park, IL 61111" }, BRAND);
     expect(sheet.parties[1]).toEqual({

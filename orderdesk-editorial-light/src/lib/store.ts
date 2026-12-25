@@ -86,6 +86,8 @@ export interface SavedView {
 /** Several requests worked through together. They share one clock. */
 export interface Run extends Clock {
   docIds: string[];
+  /** The ones something was decided on since its clock last started. */
+  worked: string[];
 }
 
 interface Saved {
@@ -140,8 +142,8 @@ interface Actions {
    * back. Changing the item drops the price that was agreed for the old one.
    */
   decide: (docId: string, lineId: string, change: LineDecision) => void;
-  /** Drops every decision on one line. */
-  resetLine: (docId: string, lineId: string) => void;
+  /** Drops every decision on one line, or puts it back to exactly what it was before. */
+  resetLine: (docId: string, lineId: string, to?: LineDecision) => void;
   /** One click on one line: takes the recommended fix, if any, and signs it off. */
   approveLine: (docId: string, lineId: string) => void;
   /** Picks the account by hand. undefined goes back to the engine's answer. */
@@ -177,6 +179,7 @@ interface Actions {
   tickRun: () => number;
   /** Files orders from the run and starts its clock again from zero. */
   approveRun: (docIds: string[]) => Quote[];
+  /** Leaves the run. The time on its clock goes to the orders it was spent on. */
   endRun: () => void;
 
   /* Setup */
@@ -274,7 +277,9 @@ export const useDesk = create<DeskState>()(
         const { work } = open;
         const inRun = run?.docIds.includes(docId);
         set({
-          ...(inRun ? { run: { ...run!, ...spend(run!) } } : {}),
+          ...(inRun
+            ? { run: { ...run!, ...spend(run!), worked: [...new Set([...run!.worked, docId])] } }
+            : {}),
           work: {
             ...all,
             [docId]: {
@@ -394,10 +399,11 @@ export const useDesk = create<DeskState>()(
 
         decide: decideLine,
 
-        resetLine: (docId, lineId) =>
+        resetLine: (docId, lineId, to) =>
           change(docId, ({ work }) => {
             const decisions = { ...work.decisions };
-            delete decisions[lineId];
+            if (to) decisions[lineId] = to;
+            else delete decisions[lineId];
             return { decisions };
           }),
 
@@ -452,7 +458,10 @@ export const useDesk = create<DeskState>()(
           });
         },
 
-        startRun: (docIds) => set({ run: { docIds, seconds: 0, activeAt: Date.now() } }),
+        startRun: (docIds) => {
+          get().endRun();
+          set({ run: { docIds, worked: [], seconds: 0, activeAt: Date.now() } });
+        },
         tickRun: () => {
           const { run } = get();
           if (!run) return 0;
@@ -463,10 +472,18 @@ export const useDesk = create<DeskState>()(
         approveRun: (docIds) => {
           const quotes = get().approveMany(docIds, get().tickRun());
           const { run } = get();
-          if (run && quotes.length > 0) set({ run: { ...run, seconds: 0 } });
+          if (run && quotes.length > 0) set({ run: { ...run, seconds: 0, worked: [] } });
           return quotes;
         },
-        endRun: () => set({ run: null }),
+        endRun: () => {
+          const { run, work } = get();
+          if (!run) return;
+          const next = { ...work };
+          const open = run.worked.filter((id) => work[id] && !work[id].approved);
+          const share = spend(run).seconds / open.length;
+          for (const id of open) next[id] = { ...work[id], seconds: work[id].seconds + share };
+          set({ run: null, work: next });
+        },
 
         logQuote: (quoteId, kind, note) => {
           const { events } = get();

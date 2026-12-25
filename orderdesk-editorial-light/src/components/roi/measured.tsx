@@ -12,7 +12,7 @@ import { byRep, byWeek, type DeskMeasure, type Group } from "@/lib/roi-measure";
 import { useDesk, useQuotes } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 import { setHoursToday, type Roi } from "./roi-state";
-import { FigureRow, Section, SPLIT } from "./section";
+import { FigureRow, SCROLL_ROW, Section, SPLIT } from "./section";
 
 const everyMinute = (tick: () => void) => {
   const timer = window.setInterval(tick, 20_000);
@@ -93,7 +93,7 @@ function Figures({ desk, roi }: { desk: DeskMeasure; roi: Pick<Roi, "hoursToday"
       <FigureRow label="Let through under the floor" value={plural(exceptions.lines, "line")}>
         {exceptions.lines === 0
           ? "No manager has approved one."
-          : `Each approved by a manager, with a reason. Together they gave up ${moneyWhole(exceptions.value)}.`}
+          : `Each approved by a manager, with a reason${exceptions.value >= 1 ? `. Together they gave up ${moneyWhole(exceptions.value)}` : ""}.`}
       </FigureRow>
       <FigureRow label="Short items replaced from stock" value={plural(standIns.lines, "line")}>
         {standIns.lines === 0
@@ -108,13 +108,13 @@ type Metric = "turnaround" | "time" | "held";
 const METRICS: Record<Metric, { label: string; note: string; of: (m: DeskMeasure) => number; format: (v: number) => string }> = {
   turnaround: {
     label: "Request to quote",
-    note: "Middle value, in minutes.",
+    note: "The middle quote.",
     of: (m) => m.turnaround,
     format: span,
   },
   time: {
     label: "Time per request",
-    note: "Average time a person spent, in minutes.",
+    note: "The average time a person spent.",
     of: (m) => m.secondsAverage / 60,
     format: (v) => `${Number(v.toFixed(1))} min`,
   },
@@ -140,18 +140,23 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
     long: `Week of ${longDate(new Date(Number(id)))}`,
   }));
   const chart = `${label} by ${by}`;
+  const values = weeks.map(({ measure }) => (measure ? of(measure) : null));
+  // Past two hours the axis counts in hours, so that its lines fall on round ones.
+  const inHours = metric === "turnaround" && Math.max(0, ...values.map((value) => value ?? 0)) > 120;
+  const scale = inHours ? 60 : 1;
   const count = (group: Group) => plural(group.measure?.quotes ?? 0, "quote");
 
   return (
     <div className="min-w-0">
       <div className="mb-5 flex flex-wrap gap-3">
-        <Segmented
-          label="Measure"
-          value={metric}
-          options={METRIC_IDS.map((id) => ({ value: id, label: METRICS[id].label }))}
-          onChange={setMetric}
-          className="max-w-full overflow-x-auto"
-        />
+        <div className={SCROLL_ROW}>
+          <Segmented
+            label="Measure"
+            value={metric}
+            options={METRIC_IDS.map((id) => ({ value: id, label: METRICS[id].label }))}
+            onChange={setMetric}
+          />
+        </div>
         <Segmented
           label="Group by"
           value={by}
@@ -190,7 +195,7 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
             label={chart}
             name="held"
             x={x}
-            values={weeks.map(({ measure }) => (measure ? of(measure) : 0))}
+            values={values.map((value) => value ?? 0)}
             format={format}
             height={236}
             quiet={(at) => at === weeks.length - 1}
@@ -200,8 +205,14 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
           <LineChart
             label={chart}
             x={x}
-            series={[{ name: `over ${metric === "time" ? "all quotes" : "half the quotes"}`, values: weeks.map(({ measure }) => (measure ? of(measure) : null)) }]}
-            format={format}
+            series={[
+              {
+                name: metric === "time" ? "on average" : "for the middle quote",
+                values: values.map((value) => (value == null ? null : value / scale)),
+              },
+            ]}
+            format={(value) => format(value * scale)}
+            tick={(value) => (inHours ? `${value} h` : `${value} min`)}
             height={236}
           />
         )}

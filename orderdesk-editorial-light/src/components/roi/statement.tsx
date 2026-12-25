@@ -28,7 +28,7 @@ function Words({ tokens }: { tokens: Token[] }) {
         type="button"
         aria-label={`${token.text}, change ${FIELDS[token.field].label.toLowerCase()}`}
         onClick={() => goToField(token.field)}
-        className="rounded-tag font-medium text-ink underline decoration-edge decoration-dotted underline-offset-3 hover:text-carbon hover:decoration-carbon"
+        className="rounded-tag font-medium text-ink underline decoration-edge decoration-dotted underline-offset-3 touch:-my-2 touch:py-2 hover:text-carbon hover:decoration-carbon"
       >
         {token.text}
       </button>

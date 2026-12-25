@@ -133,7 +133,7 @@ CREATE TABLE "idempotency_keys" (
 	"key" text NOT NULL,
 	"fingerprint" text NOT NULL,
 	"status" integer,
-	"body" jsonb,
+	"body" text,
 	"headers" jsonb,
 	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	"expires_at" timestamp (3) with time zone NOT NULL,
@@ -152,6 +152,7 @@ CREATE TABLE "inbound_messages" (
 	"id" text NOT NULL,
 	"provider_id" text NOT NULL,
 	"from_address" text NOT NULL,
+	"sender_verified" boolean,
 	"subject" text NOT NULL,
 	"unread" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"received_at" timestamp (3) with time zone NOT NULL,
@@ -214,7 +215,7 @@ CREATE TABLE "items" (
 	CONSTRAINT "items_category" CHECK ("items"."category" in ('breakers', 'wire', 'conduit', 'boxes', 'devices', 'fuses', 'motor-control', 'lighting', 'disconnects', 'capacitors', 'hvac-motors', 'thermostats', 'refrigerant', 'copper', 'filters', 'hvac-parts', 'bearings', 'belts', 'valves', 'fasteners', 'mro')),
 	CONSTRAINT "items_uom" CHECK ("items"."uom" in ('EA', 'FT', 'RL', 'BX', 'PK', 'CS', 'CYL', 'BG', 'PR', 'LB')),
 	CONSTRAINT "items_compliance" CHECK ("items"."compliance" in ('epa-608', 'hazmat-ground')),
-	CONSTRAINT "items_amounts" CHECK ("items"."cost" >= 0 and "items"."list" >= 0 and "items"."lead_days" >= 0),
+	CONSTRAINT "items_amounts" CHECK ("items"."cost" > 0 and "items"."list" >= 0 and "items"."lead_days" >= 0),
 	CONSTRAINT "items_pack_unit" CHECK ("items"."pack_unit" in ('FT', 'EA')),
 	CONSTRAINT "items_pack_complete" CHECK (("items"."pack_qty" is null) = ("items"."pack_unit" is null) and ("items"."pack_qty" is null) = ("items"."pack_label" is null) and coalesce("items"."pack_qty", 1) > 0)
 );
@@ -239,6 +240,7 @@ CREATE TABLE "orders" (
 	"customer_id" text,
 	"customer_chosen" boolean DEFAULT false NOT NULL,
 	"result" jsonb NOT NULL,
+	"desk_version" integer DEFAULT 1 NOT NULL,
 	"decisions" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"snapshot" jsonb,
 	"seconds" double precision DEFAULT 0 NOT NULL,

@@ -1,4 +1,4 @@
-import { brokenLines, html, mailLink, type Markup } from "@/lib/export/html";
+import { brokenLines, html, mailLink, unbroken, type Markup } from "@/lib/export/html";
 import { quoteCss, sheetCss } from "@/lib/export/quote-css";
 import {
   layoutQuote,
@@ -99,7 +99,7 @@ function closing({ sheet, laid }: Drawn) {
     value: html`${label === "PO number" && sheet.po}`,
   }));
   return html`
-<div class="closing"><div class="notes"><p class="strong">${brokenLines(sheet.toOrder, laid.toOrder)}</p>${sheet.notes.map(
+<div class="closing"><div class="notes"><p class="strong">${unbroken(brokenLines(sheet.toOrder, laid.toOrder), sheet.phone)}</p>${sheet.notes.map(
     (note, i) => html`<p>${brokenLines(note, laid.notes[i])}</p>`,
   )}</div>
 <dl class="totals">${sheet.totals.map(

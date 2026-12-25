@@ -82,6 +82,8 @@ export function PageFooter({ left, title }: { left: string; title: string }) {
         flexDirection: "row",
         justifyContent: "space-between",
         color: PDF.ink3,
+        // Text with a render prop is styled twice, and the page's 12pt would be multiplied by the size the second time.
+        lineHeight: 0,
       }}
     >
       <Text>{printable(left)}</Text>

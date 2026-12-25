@@ -46,6 +46,10 @@ export function brokenLines(source: string, lines: string[]): Markup {
   return new Markup(pieces.join(""));
 }
 
+/** Keeps some words, such as a phone number, on one line wherever they stand. */
+export const unbroken = (markup: Markup, words: string): Markup =>
+  words ? new Markup(markup.text.replaceAll(escapeHtml(words), `<span class="whole">${escapeHtml(words)}</span>`)) : markup;
+
 /** An address people can click, when it is one. */
 export const mailLink = (email: string, subject: string): Markup =>
   /^[\w.+-]+@[\w.-]+$/.test(email)

@@ -89,6 +89,16 @@ export const PROBLEMS = {
     title: "The quote was lost",
     fix: "Revise the order to put it back in play, then try again.",
   },
+  "quote-expired": {
+    status: 409,
+    title: "The quote has expired",
+    fix: "Revise the order. Approving it again gives it today's prices and a new date.",
+  },
+  "quote-revised": {
+    status: 409,
+    title: "The quote has a newer revision",
+    fix: "Read it with GET /quotes/{quoteId}, and use the revision you find there.",
+  },
   "address-taken": {
     status: 409,
     title: "That is already in use",

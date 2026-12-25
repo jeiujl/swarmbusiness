@@ -1,0 +1,155 @@
+"use client";
+
+import clsx from "clsx";
+import { Ellipsis, EyeOff, RotateCcw, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
+import { Button, Fact, Facts, Menu, toast } from "@/components/ui";
+import { selectFact, turnTo, useBench } from "@/components/workbench/bench";
+import type { FactId } from "@/components/workbench/marks";
+import { BRANCH_BY_ID } from "@/data/company";
+import { TIER_LABEL } from "@/data/categories";
+import { daysBetween, plural, weekdayDate } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
+import { undoable, useDesk, type OpenOrder } from "@/lib/store";
+import { AccountPicker } from "./account-picker";
+import { GUTTER, KeyHint } from "./issue-frame";
+
+/** A value with its words in the document. Pressing it lights them up. */
+function Found({ factId, children }: { factId: FactId; children: ReactNode }) {
+  const lit = useBench((s) => s.factId === factId);
+  return (
+    <button
+      type="button"
+      data-fact={factId}
+      aria-pressed={lit}
+      onClick={() => {
+        turnTo("document");
+        selectFact(factId);
+      }}
+      className={clsx(
+        "relative -mx-1 rounded-tag px-1 text-left underline decoration-line-2 underline-offset-4 transition-colors hover:decoration-ink",
+        "touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5",
+        lit && "bg-carbon-wash decoration-carbon",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** "Tue, Dec 29, in 4 days" */
+function whenLabel(date: string, now: Date): string {
+  const days = daysBetween(now, date);
+  const when =
+    days === 0 ? "today" : days === 1 ? "tomorrow" : days > 1 ? `in ${plural(days, "day")}` : `${plural(-days, "day")} ago`;
+  return `${weekdayDate(date)}, ${when}`;
+}
+
+function HeaderFacts({ open: { doc, result } }: { open: OpenOrder }) {
+  const now = useNow();
+  const { contact, po, job, needBy, rush, shipTo, delivery } = result.header;
+  const show = (factId: FactId, found: { value: string; span: unknown } | null, text = found?.value) =>
+    found ? found.span ? <Found factId={factId}>{text}</Found> : text : null;
+  return (
+    <Facts className="mt-4">
+      <Fact label="Contact">{contact ?? doc.from?.name}</Fact>
+      <Fact label="PO">{show("po", po)}</Fact>
+      {job ? <Fact label="Job">{show("job", job)}</Fact> : null}
+      <Fact label="Need by">
+        {show("needBy", needBy, needBy && now ? whenLabel(needBy.value, now) : undefined) ?? "Not said"}
+      </Fact>
+      {rush ? <Fact label="Rush">{show("rush", rush)}</Fact> : null}
+      <Fact label="Delivery">{delivery === "will-call" ? "Will call" : "Our truck"}</Fact>
+      {shipTo ? <Fact label="Ship to">{show("shipTo", shipTo)}</Fact> : null}
+    </Facts>
+  );
+}
+
+export function setAsideWithUndo(docId: string) {
+  const undo = undoable([docId], () => useDesk.getState().setAside([docId], true));
+  toast({
+    title: "Set aside as not a request",
+    body: "It is out of the queue. You can still find it in the inbox.",
+    action: { label: "Undo", run: undo },
+  });
+}
+
+/** Whose order it is, on what terms, and what the request said about the whole of it. */
+export function OrderHeader({
+  open,
+  revealing,
+  locked,
+}: {
+  open: OpenOrder;
+  /** The engine's work is still being shown. */
+  revealing: boolean;
+  /** The quote is filed. */
+  locked: boolean;
+}) {
+  const { doc, result, order, work } = open;
+  const { customer, tier, branch, notices } = order;
+  const city = BRANCH_BY_ID[branch].city;
+  const by = result.header.customerMatchedBy;
+  const how =
+    work.customerId !== undefined ? "Chosen by hand" : by ? `Found by ${by[0].toLowerCase()}${by.slice(1)}` : null;
+
+  return (
+    <header className={clsx("pt-4 pb-4", GUTTER)}>
+      <div className="flex items-start justify-between gap-4 max-sm:flex-wrap max-sm:gap-y-1">
+        <div className="min-w-0">
+          <h2 className="text-heading font-semibold text-balance">{customer?.name ?? "No account"}</h2>
+          <p className="text-pretty text-ink-2">
+            {customer ? `${TIER_LABEL[tier]} pricing, ${customer.terms}` : "Counter price, due on receipt"}, from{" "}
+            {city}.{customer && how ? <span className="text-ink-3"> {how}.</span> : null}
+          </p>
+        </div>
+        {revealing ? (
+          <Button size="sm" onClick={() => useDesk.getState().skip()}>
+            Skip
+            <KeyHint keys="." />
+          </Button>
+        ) : locked ? null : (
+          <div className="flex shrink-0 items-center gap-1 max-sm:-ml-2.5">
+            <AccountPicker docId={doc.id} customer={customer} />
+            <Menu
+              label="More for this order"
+              icon={<Ellipsis className="size-4" />}
+              items={[
+                {
+                  label: "Start over",
+                  hint: "Drops every choice and reads it again",
+                  icon: <RotateCcw className="size-4" />,
+                  onSelect: () => useDesk.getState().restart(doc.id),
+                },
+                {
+                  label: "Not a request",
+                  hint: "Takes it out of the queue",
+                  icon: <EyeOff className="size-4" />,
+                  disabled: work.setAside,
+                  onSelect: () => setAsideWithUndo(doc.id),
+                },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+      <HeaderFacts open={open} />
+      {notices.length > 0 || work.setAside ? (
+        <ul className="mt-4 flex flex-col gap-1.5">
+          {work.setAside ? (
+            <li className="flex gap-2 text-ink-2">
+              <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              Set aside as not a request.
+            </li>
+          ) : null}
+          {notices.map(({ kind, note }) => (
+            <li key={kind} className="flex gap-2">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-check" />
+              <span className="min-w-0 text-pretty">{note}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </header>
+  );
+}

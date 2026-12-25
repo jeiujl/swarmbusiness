@@ -1,0 +1,285 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  choicesFor,
+  needsALook,
+  nextOpen,
+  questionList,
+  sortOut,
+  typedChoice,
+  unanswered,
+  wordingOf,
+  type RunQuestion,
+} from "@/components/inbox/run/questions";
+import type { OpenOrder } from "@/lib/store";
+import { DALE, makeOrder, RENEE, type OrderSpec } from "./make-orders";
+
+const WAITING = {
+  price: 11,
+  exception: { price: 11, reason: "Match a quote", askedBy: "Renee", askedAt: "", status: "waiting" as const },
+};
+const STAND_IN = { skuId: "TST-PLAIN1", grade: "direct" as const, note: "Same frame.", reason: "Short", blocked: false };
+
+const orders = (...specs: OrderSpec[]): OpenOrder[] => specs.map((spec, i) => makeOrder(`RFQ-${i + 1}`, spec));
+const brief = (list: RunQuestion[]) => list.map(({ docId, view, kind }) => `${docId} ${view?.line.id ?? "-"} ${kind}`);
+const labels = (question: RunQuestion, me = RENEE) => choicesFor(question, me).map(({ label }) => label);
+
+const busy = orders(
+  { lines: [{ asked: 11, qty: 5 }, { mpn: null, text: "2 widgets" }, { mpn: "SHORT1", qty: 10, substitute: STAND_IN }] },
+  { lines: [{ mpn: "PLAIN2", band: "low", alternatives: ["PLAIN1"] }, { qty: 3 }] },
+  { text: "Thanks for the quick turnaround\n\nMike" },
+  { lines: [{ asked: 11 }], work: { decisions: { L1: WAITING } } },
+);
+
+describe("the questions of a run", () => {
+  it("are grouped: which item, then stock, price, what we do not carry, and messages without parts", () => {
+    expect(brief(questionList(busy, [], RENEE))).toEqual([
+      "RFQ-2 L1 match",
+      "RFQ-1 L3 stock",
+      "RFQ-1 L1 price",
+      "RFQ-1 L2 no-match",
+      "RFQ-3 - empty",
+    ]);
+  });
+
+  it("leave a rep's own ask alone, and put it to a manager", () => {
+    expect(brief(questionList(busy, [], DALE))).toContain("RFQ-4 L1 allow");
+  });
+
+  it("do not ask about stock or price of an item that may be the wrong one", () => {
+    const [open] = orders({ lines: [{ mpn: "SHORT1", qty: 10, asked: 5, band: "low" }] });
+    expect(brief(questionList([open], [], RENEE))).toEqual(["RFQ-1 L1 match"]);
+  });
+
+  it("are none for orders that are filed or set aside", () => {
+    const lines = [{ asked: 11 }];
+    expect(questionList(orders({ lines, work: { approved: true } }, { lines, work: { setAside: true } }), [], RENEE)).toEqual([]);
+  });
+
+  it("go on with the next open one and start over at the top", () => {
+    const list = questionList(busy, [], RENEE);
+    expect(nextOpen(list, list[0].id)).toBe(list[1]);
+    expect(nextOpen(list, list.at(-1)!.id)).toBe(list[0]);
+    expect(nextOpen(list, null)).toBe(list[0]);
+    expect(nextOpen([list[0]], list[0].id)).toBe(list[0]);
+    expect(nextOpen([], null)).toBeNull();
+  });
+});
+
+describe("the answers on offer", () => {
+  const find = (kind: string, me = RENEE, from = busy) => questionList(from, [], me).find((q) => q.kind === kind)!;
+
+  it("name the items a line could be, with what tells them apart and what each would cost", () => {
+    const [first, second] = choicesFor(find("match"), RENEE);
+    expect(first).toMatchObject({ item: { mpn: "PLAIN2" }, confidence: 50, said: "PLAIN2" });
+    expect(first.after!.unitPrice).toBeGreaterThan(second.after!.unitPrice);
+  });
+
+  it("start with the stand-in when we are short, and with the wait when they want no substitutes", () => {
+    expect(wordingOf(find("stock"))).toEqual({
+      title: "SHORT1 is 8 short",
+      detail: "All branches together have 2 of the 10. The vendor takes 4 days for the rest.",
+    });
+    expect(choicesFor(find("stock"), RENEE).map(({ id }) => id)).toEqual(["sub:TST-PLAIN1", "late"]);
+    expect(labels(find("stock"))[1]).toBe("Send 2 now and 8 in 4 days");
+
+    const refused = orders({ lines: [{ mpn: "SHORT1", qty: 10, substitute: { ...STAND_IN, blocked: true } }] });
+    expect(choicesFor(find("stock", RENEE, refused), RENEE).map(({ id }) => id)).toEqual(["late", "sub:TST-PLAIN1"]);
+  });
+
+  it("hold the price at the floor first, and say what that keeps", () => {
+    const question = find("price");
+    expect(wordingOf(question)).toEqual({
+      title: "They want PLAIN1 at $11.00",
+      detail: "Our floor is $12.35, 19.0% margin.",
+    });
+    const [hold] = choicesFor(question, RENEE);
+    expect(hold.label).toBe("Hold at $12.35");
+    expect(hold.keeps).toBeCloseTo(6.75, 5);
+    expect(labels(question)).toEqual([
+      "Hold at $12.35",
+      "Hold at $13.52",
+      "Ask Dale Brandt to approve $11.00",
+      "Another price",
+    ]);
+    expect(labels(question, DALE)[2]).toBe("Approve $11.00");
+  });
+
+  it("do not offer to ask again for a price that was declined", () => {
+    const declined = { ...WAITING, exception: { ...WAITING.exception, status: "declined" as const, decidedBy: "Dale Brandt", note: "Not at this volume." } };
+    const question = find("price", RENEE, orders({ lines: [{ asked: 11 }], work: { decisions: { L1: declined } } }));
+    expect(wordingOf(question)).toEqual({
+      title: "Dale Brandt declined $11.00",
+      detail: '"Not at this volume." Our floor is $12.35, 19.0% margin.',
+    });
+    expect(choicesFor(question, RENEE).map(({ id }) => id)).toEqual(["floor", "usual", "type"]);
+  });
+
+  it("let a manager approve, decline, or approve another price", () => {
+    const question = find("allow", DALE);
+    expect(wordingOf(question).title).toBe("Renee asks to sell PLAIN1 at $11.00");
+    expect(labels(question, DALE)).toEqual(["Approve $11.00", "Decline, and hold at $12.35", "Approve another price"]);
+  });
+
+  it("turn a typed price into the right thing: a price, an ask or a manager's yes", () => {
+    const price = find("price");
+    expect(typedChoice(price, 12.5, RENEE)).toMatchObject({ label: "Use $12.50", act: { do: "decide" } });
+    expect(typedChoice(price, 11.8, RENEE)).toMatchObject({ label: "Ask for $11.80", act: { do: "ask", price: 11.8 } });
+    expect(typedChoice(price, 11.8, DALE)).toMatchObject({ label: "Approve $11.80" });
+    const allow = find("allow", DALE);
+    expect(typedChoice(allow, 11.8, DALE)).toMatchObject({ act: { do: "answer", answer: { approved: true, granted: 11.8 } } });
+    expect(typedChoice(allow, 13, DALE)).toMatchObject({ act: { do: "answer", answer: { approved: false }, hold: 13 } });
+    expect(typedChoice(price, null, RENEE)).toBeNull();
+    expect(typedChoice(price, 0, RENEE)).toBeNull();
+  });
+
+  it("tick a whole group only where the first choice is clear", () => {
+    expect(needsALook(find("match"))).toBe("Two items fit about as well");
+    expect(needsALook(find("price"))).toBeNull();
+    expect(needsALook(find("allow", DALE))).toBe("Someone asked for this price");
+  });
+});
+
+describe("where the orders of a run stand", () => {
+  it("sorts them by who has the next move", () => {
+    const { ready, waiting, open, nothing, aside, filed } = sortOut([
+      ...busy,
+      ...orders({ lines: [{}] }, { lines: [{ mpn: null }] }, { work: { setAside: true } }, { lines: [{}], work: { approved: true } }),
+    ]);
+    expect([ready, waiting, open, nothing, aside, filed].map((each) => each.length)).toEqual([1, 1, 2, 2, 1, 1]);
+  });
+});
+
+/* The session works on the real store, so these use documents pasted into it. */
+describe("answering", async () => {
+  const { useDesk } = await import("@/lib/store");
+  const session = await import("@/components/inbox/run/session");
+  const { indexBook } = await import("@/lib/book");
+  const { pastedDoc } = await import("@/lib/documents");
+  const { BOOK } = await import("./make-orders");
+
+  const desk = () => useDesk.getState();
+  let count = 0;
+  /** An order for test parts from an account with a 19% floor on them. */
+  function put(text: string, decisions: Record<string, object> = {}) {
+    const doc = { ...pastedDoc(text, new Date()), id: `run-${count++}` };
+    desk().open(doc);
+    desk().setCustomer(doc.id, "C-1");
+    for (const [lineId, change] of Object.entries(decisions)) desk().decide(doc.id, lineId, change);
+    return doc.id;
+  }
+  const list = () => questionList(
+    session.useSession.getState().docIds.map((id) => openOf(id)),
+    session.useSession.getState().answers,
+    desk().personId === "dale" ? DALE : RENEE,
+  );
+  const { openOrder } = await import("@/lib/store");
+  const openOf = (id: string) => openOrder(desk(), id)!;
+  const take = (question: RunQuestion, id: string, reason?: string) =>
+    session.answer(question, choicesFor(question, RENEE).find((choice) => choice.id === id)!, reason);
+
+  beforeEach(() => {
+    vi.useRealTimers();
+    desk().resetDemo();
+    desk().setBook(indexBook(BOOK));
+    desk().setPerson("renee");
+    session.useSession.setState({ key: "", docIds: [], answers: [], quoteIds: [], leftOut: [], spent: 0, step: 0, at: null, seen: {} });
+  });
+
+  it("records the answer on the order and moves to the next question", () => {
+    const id = put("5 PLAIN1\n600 SHORT1", { L1: { price: 11 } });
+    session.begin([id]);
+    const [stock, price] = list();
+    expect([stock.kind, price.kind]).toEqual(["stock", "price"]);
+
+    expect(take(stock, "late")).toBe(true);
+    expect(session.useSession.getState().at).toBe(price.id);
+    expect(take(price, "floor")).toBe(true);
+    expect(openOf(id).readiness.kind).toBe("ready");
+    expect(session.useSession.getState().at).toBeNull();
+    expect(list().map((q) => q.answer?.said)).toEqual(["598 ship later", "Held at $12.35"]);
+  });
+
+  it("changes an answer without leaving a trace of the first one", () => {
+    const id = put("5 PLAIN1", { L1: { price: 11 } });
+    session.begin([id]);
+    take(list()[0], "floor");
+    take(list()[0], "ask", "Large job");
+    expect(openOf(id).work.decisions.L1).toMatchObject({ price: 11, exception: { status: "waiting", reason: "Large job" } });
+    expect(list().map((q) => q.answer?.choiceId)).toEqual(["ask"]);
+  });
+
+  it("takes back what followed from an answer that is changed", () => {
+    const id = put("600 SHORT1", { L1: { price: 5 } });
+    session.begin([id]);
+    take(list()[0], "late");
+    take(unanswered(list())[0], "floor");
+    expect(list()).toHaveLength(2);
+    session.answer(list()[0], { id: "off", label: "", act: { do: "decide", change: { removed: true } }, said: "Left off" });
+    expect(list().map((q) => q.answer?.said)).toEqual(["Left off"]);
+    expect(openOf(id).work.decisions.L1).toEqual({ price: 5, removed: true });
+  });
+
+  it("undoes one answer at a time, and a whole group in one go", () => {
+    const [a, b] = [put("5 PLAIN1", { L1: { price: 11 } }), put("8 PLAIN1", { L1: { price: 11 } })];
+    session.begin([a, b]);
+    const picks = list().map((question) => ({ question, choice: choicesFor(question, RENEE)[0] }));
+    const undo = session.acceptAll(picks);
+    expect(unanswered(list())).toHaveLength(0);
+    undo();
+    expect(unanswered(list())).toHaveLength(2);
+    expect(openOf(a).work.decisions.L1).toEqual({ price: 11 });
+
+    take(list()[0], "floor");
+    take(list()[1], "usual");
+    expect(session.undoLast()).toBe("Held at $13.52");
+    expect(session.undoLast()).toBe("Held at $12.35");
+    expect(session.undoLast()).toBeNull();
+    expect(unanswered(list())).toHaveLength(2);
+  });
+
+  it("keeps the answers when someone leaves and comes back", () => {
+    const [a, b] = [put("5 PLAIN1", { L1: { price: 11 } }), put("8 PLAIN1", { L1: { price: 11 } })];
+    session.begin([a, b]);
+    session.go(session.DECIDE);
+    take(list()[0], "floor");
+    session.pause();
+    expect(desk().run).toBeNull();
+    session.begin([a, b]);
+    expect(session.useSession.getState().step).toBe(session.DECIDE);
+    expect(list().map((q) => q.answer?.said ?? null)).toEqual(["Held at $12.35", null]);
+
+    // An order that was worked on elsewhere is taken as it is.
+    session.pause();
+    desk().decide(a, "L1", { price: 10.5 });
+    session.begin([a, b]);
+    expect(unanswered(list())).toHaveLength(2);
+  });
+
+  it("files the orders together and shares out the time", () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 12, 9) });
+    const [a, b, c] = [put("5 PLAIN1", { L1: { price: 11 } }), put("8 PLAIN1"), put("8 PLAIN1", { L1: { price: 11 } })];
+    session.begin([a, b, c]);
+    session.go(session.DECIDE);
+    vi.advanceTimersByTime(20_000);
+    take(list()[0], "floor");
+    vi.advanceTimersByTime(10_000);
+    session.go(session.APPROVE);
+    const { ready, open } = sortOut([a, b, c].map(openOf));
+    expect([ready.length, open.length]).toEqual([2, 1]);
+
+    vi.advanceTimersByTime(10_000);
+    expect(session.approve(ready.map((order) => order.doc.id))).toBe(2);
+    const { step, spent, quoteIds, answers } = session.useSession.getState();
+    expect([step, spent, quoteIds.length, answers.length]).toEqual([session.DONE, 40, 2, 0]);
+    expect(desk().quotes.map((quote) => quote.approval.seconds)).toEqual([20, 20]);
+  });
+
+  it("sets a message aside, and puts it back", () => {
+    const id = put("Thanks again for last week");
+    session.begin([id]);
+    take(list()[0], "aside");
+    expect(openOf(id).work.setAside).toBe(true);
+    session.undoLast();
+    expect(openOf(id).work.setAside).toBe(false);
+  });
+});

@@ -16,6 +16,8 @@ const PAGE = `<!doctype html><html lang="en"><title>Flaws</title><style>
   .stack { position: relative; height: 24px }
   .stack span { position: absolute; left: 0; top: 0 }
   .lid { position: absolute; inset: 0; background: white }
+  .row a { outline: none; display: inline-block }
+  .row:has(a:focus-visible) { outline: 2px solid #1d4ed8 }
 </style><main>
   <h1>Flaws</h1>
   <h2>Fine</h2>
@@ -33,8 +35,17 @@ const PAGE = `<!doctype html><html lang="en"><title>Flaws</title><style>
   <button class="big"><svg width="16" height="16"></svg></button>
   <button class="big" style="outline: none">No ring</button>
   <label>Faint <input class="big" style="appearance: none; border: 1px solid #dde3ea" value="Outline"></label>
+  <label>Narrow <input class="big" style="width: 130px" placeholder="Search for a hint that does not fit"></label>
+  <label>Wide <input class="big" style="width: 400px" placeholder="Search for a hint with room"></label>
+  <div style="height: 40px; overflow: auto"><p style="height: 40px; margin: 0">In view</p><p style="color: #a8b3c4">Scrolled away</p></div>
   <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="20" height="20">
   <i id="twice"></i><i id="twice"></i>
+  <p class="row"><a class="big" href="#row">The row around it lights up</a></p>
+  <div><template shadowrootmode="open">
+    <p style="color: #a8b3c4">Pale on the sheet</p>
+    <p style="width: 120px; overflow: hidden; white-space: nowrap">Cut off on the sheet, for good</p>
+    <p style="font-size: 10px">Print may be small</p>
+  </template></div>
   <p>Total: $NaN</p><p>1 lines</p><p>Price \u00b7 Stock</p><p>Wait \u2014 what</p><p>Done!</p>
   <p>A seamless flow</p><p>New RFQ</p><p>RFQ-2041 is an id</p><p style="text-transform: uppercase">Shouting</p>
   <button class="big">Next \u2192</button>
@@ -54,12 +65,15 @@ test("the audit notices one of every flaw, and leaves the good ones alone", asyn
   const caught: [string, string][] = [
     ["overflow", "too wide"],
     ["cut-off", "no way to read it"],
+    ["cut-off", "a hint that does not fit"],
     ["overlap", "Two lines printed"],
     ["covered", "Under a lid"],
     ["tap-target", '"S" is 24 by 24px'],
     ["small-text", "Eleven is too small"],
     ["contrast", "Pale words on white"],
     ["contrast", "Dark on dark"],
+    ["contrast", "Pale on the sheet"],
+    ["cut-off", "Cut off on the sheet"],
     ["field-outline", "outline of 1."],
     ["no-name", "button"],
     ["duplicate-id", "twice"],
@@ -78,7 +92,10 @@ test("the audit notices one of every flaw, and leaves the good ones alone", asyn
   ];
   expect(caught.filter(([rule, words]) => !has(findings, rule, words))).toEqual([]);
 
-  const fine = ["Dark enough", "read on hover", "Big enough", "RFQ-2041", '"Fine"'];
+  const fine = [
+    "Dark enough", "read on hover", "Big enough", "RFQ-2041", '"Fine"', "with room", "In view", "Scrolled away",
+    "lights up", "may be small",
+  ];
   expect(findings.filter((f) => fine.some((words) => f.detail.includes(words)))).toEqual([]);
   expect(stops.length).toBeGreaterThan(6);
 });

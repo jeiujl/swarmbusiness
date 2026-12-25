@@ -68,3 +68,11 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   pdf: "PDF",
   text: "Text",
 };
+
+/** The usual reasons to sell under the floor, for picking instead of typing. */
+export const ASK_REASONS = [
+  "Matching another supplier's quote",
+  "Large job, more to follow",
+  "Keeping the account",
+  "Old stock we want to move",
+];

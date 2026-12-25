@@ -18,9 +18,10 @@ export interface DeskMeasure {
   secondsMiddle: number;
   secondsAverage: number;
   linesPerQuote: number;
-  /** Before tax and freight. */
+  /** Before tax and freight: the middle quote, the average, and all of them together. */
   valueMiddle: number;
   valueAverage: number;
+  sales: number;
   /** Fraction of the selling price. */
   marginPct: number;
   won: number;
@@ -33,7 +34,8 @@ export interface DeskMeasure {
     lastPaid: Held;
     /** The part on quotes that have been won. The rest is not money yet. */
     onWon: number;
-    /** value as a fraction of what those lines sold for. */
+    /** What those lines were quoted at, and value as a fraction of it. */
+    sales: number;
     pct: number;
   };
   /** Lines let out under the floor by a manager, and what that gave up. */
@@ -76,6 +78,7 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
   const from = (basis: QuoteLine["recoveredFrom"]) =>
     tally(held.filter((line) => line.recoveredFrom === basis), (line) => line.recovered);
   const heldValue = sum(held.map((line) => line.recovered));
+  const heldSales = sum(held.map((line) => line.extended));
 
   return {
     quotes: quotes.length,
@@ -86,6 +89,7 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
     linesPerQuote: average(quotes.map((quote) => quote.lines.length)),
     valueMiddle: median(values),
     valueAverage: average(values),
+    sales: sum(values),
     marginPct: marginPct(sum(values), sum(quotes.map((quote) => quote.totals.cost))),
     won: quotes.filter(isWon).length,
     lost: quotes.filter((quote) => outcome(quote) === "lost").length,
@@ -95,7 +99,8 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
       requested: from("requested"),
       lastPaid: from("last-paid"),
       onWon: sum(quotes.filter(isWon).map((quote) => quote.totals.recovered)),
-      pct: heldValue / (sum(held.map((line) => line.extended)) || 1),
+      sales: heldSales,
+      pct: heldValue / (heldSales || 1),
     },
     exceptions: tally(lines.filter((line) => line.exception), givenUp),
     standIns: tally(

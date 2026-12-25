@@ -22,15 +22,15 @@ async function fileQuote(desk: Desk) {
   await desk.approve();
 }
 
-/** The total as the page shows it, to compare every file with. */
-async function totalOnPage(desk: Desk): Promise<string> {
-  const text = (await desk.main.innerText()).replace(/\s+/g, " ");
-  return text.match(/\bTotal (\$[\d,]+\.\d\d)/)![1];
+/** The total on the sheet, to compare every file with. */
+async function totalOnSheet(desk: Desk): Promise<string> {
+  const lastPage = desk.sheet.getByRole("region", { name: /^Page \d+ of \d+$/ }).last();
+  return (await lastPage.innerText()).match(/\bTotal\s+(\$[\d,]+\.\d\d)/)![1];
 }
 
 test("the PDF is a real quote: every line, the same total, and nothing internal", async ({ desk, page }) => {
   await fileQuote(desk);
-  const total = await totalOnPage(desk);
+  const total = await totalOnSheet(desk);
   const { name, bytes } = await desk.save(() => page.getByRole("button", { name: "Download PDF" }).click());
   expect(name).toMatch(/^Q-10432 .*\.pdf$/);
   const { text, pages } = await pdfText(bytes);
@@ -43,7 +43,7 @@ test("the PDF is a real quote: every line, the same total, and nothing internal"
 
 test("the HTML file stands on its own and says the same", async ({ desk, page, context }) => {
   await fileQuote(desk);
-  const total = await totalOnPage(desk);
+  const total = await totalOnSheet(desk);
   const { name, text } = await desk.save(() => page.getByRole("button", { name: "Download HTML" }).click());
   expect(name).toMatch(/^Q-10432 .*\.html$/);
   expect(text).not.toMatch(INTERNAL);
@@ -57,9 +57,9 @@ test("the HTML file stands on its own and says the same", async ({ desk, page, c
 test("Copy for email puts a table and plain text on the clipboard", async ({ desk, page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await fileQuote(desk);
-  const total = await totalOnPage(desk);
+  const total = await totalOnSheet(desk);
   await page.getByRole("button", { name: "Copy for email" }).click();
-  await expect(desk.toast(/cop/i)).toBeVisible();
+  await expect(desk.toast("Quote Q-10432 copied")).toBeVisible();
   const copied = await page.evaluate(async () => {
     const [entry] = await navigator.clipboard.read();
     const read = async (type: string) => (await entry.getType(type)).text();
@@ -76,9 +76,7 @@ for (const layout of ERP_LAYOUTS) {
   test(`the ERP file for ${layout.label} has a row per line and adds up`, async ({ desk, page }) => {
     await fileQuote(desk);
     await page.getByRole("button", { name: startsWith("ERP file") }).click();
-    const { name, text } = await desk.save(() =>
-      page.getByRole("menuitem", { name: startsWith(layout.label) }).click(),
-    );
+    const { name, text } = await desk.save(() => page.getByRole("menuitemradio", { name: layout.label }).click());
     expect(name).toContain("Q-10432");
     const rows = csvRows(text);
     const column = (field: string) => layout.columns.find((c) => c.field === field)!.header;
@@ -94,16 +92,51 @@ for (const layout of ERP_LAYOUTS) {
   });
 }
 
-test("Email saves an unsent draft with the quote in it and attached to it", async ({ desk, page }) => {
+test("the ERP columns are renamed to what an import expects, and that layout is there for every quote", async ({ desk, page }) => {
   await fileQuote(desk);
-  const { name, text } = await desk.save(() => page.getByRole("button", { name: startsWith("Email") }).first().click());
-  expect(name).toMatch(/\.eml$/);
+  await page.getByRole("button", { name: startsWith("ERP file") }).click();
+  await page.getByRole("menuitem", { name: "Change the columns" }).click();
+  await expect(page).toHaveURL(/\/quotes\/erp-file\?quote=Q-10432/);
+
+  await desk.main.getByRole("textbox", { name: "Name of column 1", exact: true }).fill("ORDER_NO");
+  await desk.main.getByRole("button", { name: "Add a column" }).first().click();
+  await page.getByRole("combobox", { name: "What to add" }).fill("same text");
+  await desk.press("enter");
+  const added = ERP_LAYOUTS[0].columns.length + 1;
+  await desk.main.getByRole("textbox", { name: `Name of column ${added}` }).fill("COMPANY");
+  await desk.main.getByRole("textbox", { name: `Text in column ${added}` }).fill("01");
+  await desk.main.getByRole("button", { name: "Save as your own" }).click();
+  const naming = desk.dialog("Save as your own layout");
+  await naming.getByRole("textbox", { name: "Name" }).fill("Our import");
+  await naming.getByRole("button", { name: "Save" }).click();
+  await expect(desk.main.getByRole("radio", { name: "Our import" })).toBeChecked();
+
+  await page.reload();
+  await desk.go("/quotes/Q-10432");
+  await page.getByRole("button", { name: startsWith("ERP file") }).click();
+  const { text } = await desk.save(() => page.getByRole("menuitemradio", { name: "Our import" }).click());
+  const rows = csvRows(text);
+  expect(rows.length).toBeGreaterThanOrEqual(3);
+  for (const row of rows) expect([row.ORDER_NO, row.COMPANY]).toEqual(["Q-10432", "01"]);
+});
+
+test("an email is written, saved as an unsent draft, and has the quote in it and attached to it", async ({ desk, page }) => {
+  await fileQuote(desk);
+  await page.getByRole("button", { name: "Email it" }).click();
+  const dialog = desk.dialog("Email quote Q-10432");
+  await expect(dialog.getByRole("textbox", { name: "To" })).toHaveValue(ACCOUNT.contacts[0].email);
+  await dialog.getByRole("textbox", { name: "Message" }).fill("Here it is, José. Call me with questions.");
+  const { name, text } = await desk.save(() => dialog.getByRole("button", { name: "Save the draft" }).click());
+  expect(name).toMatch(/^Q-10432 .*\.eml$/);
   const [head] = text.split(/\r?\n\r?\n/);
   expect(head).toMatch(/^X-Unsent: 1$/im);
   expect(head).toMatch(new RegExp(`^To: .*${ACCOUNT.contacts[0].email}`, "im"));
   expect(head).toMatch(/^Subject: .*Q-10432/im);
   expect(text).toMatch(/Content-Type: application\/pdf/i);
   expect(text).toMatch(/Content-Type: text\/html/i);
+
+  await desk.toast("Draft saved").getByRole("button", { name: "Mark as sent" }).click();
+  await expect(desk.main).toContainText("by Renee Kowalczyk");
 });
 
 test("a 38-line quote runs over pages with its totals and page numbers intact", async ({ desk, page }) => {
@@ -111,7 +144,7 @@ test("a 38-line quote runs over pages with its totals and page numbers intact", 
   await desk.paste(emailFrom(ACCOUNT, lines.map((sku, i) => `${i + 2} ${sku.mpn}`).join("\n")));
   await expect(desk.rows).toHaveCount(lines.length);
   await desk.approve();
-  const total = await totalOnPage(desk);
+  const total = await totalOnSheet(desk);
   const { bytes } = await desk.save(() => page.getByRole("button", { name: "Download PDF" }).click());
   const { text, pages } = await pdfText(bytes);
   expect(pages).toBeGreaterThan(1);

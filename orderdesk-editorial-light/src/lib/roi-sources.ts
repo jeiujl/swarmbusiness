@@ -1,4 +1,4 @@
-import { count, moneyWhole, percent, plural } from "@/lib/format";
+import { count, moneyWhole, plural } from "@/lib/format";
 import type { FieldId, RoiInputs } from "@/lib/roi";
 import { FIELD_IDS, fitted } from "@/lib/roi-fields";
 import type { DeskMeasure } from "@/lib/roi-measure";
@@ -96,55 +96,48 @@ const BASE: Record<FieldId, number> = {
   workingDays: 250,
 };
 
+/** Read after the label, so none of them repeats that it is an assumption. */
 const ASSUMED: Record<FieldId, string> = {
-  requestsPerDay: "Count yesterday's: emails, PDFs and voicemails asking for a price.",
-  linesPerRequest: "A round number. Open five requests and count.",
+  requestsPerDay: "Count yesterday's emails and voicemails.",
+  linesPerRequest: "Open five requests and count.",
   minutesPerLine: "Finding the item, checking stock and price, typing it in. Time one of your own.",
-  minutesPerRequest: "A round number until this desk has quotes to measure.",
+  minutesPerRequest: "Measured once this desk has quotes.",
   hourlyCost: "",
-  averageOrder: "A round number for a house this size, before tax and freight.",
-  grossMargin: "A round number for a house this size.",
-  winRate: "A round number for a house this size.",
-  lostToFaster:
-    "We found no study we would trust. Ask your reps: of the last ten you lost, how many had already bought?",
-  linesUnderFloor: "A round number. Pull last month's invoices and count the lines under your floor.",
-  pointsLost: "A round number. The same invoices will tell you.",
+  averageOrder: "For a house this size, before tax and freight.",
+  grossMargin: "For a house this size.",
+  winRate: "For a house this size.",
+  lostToFaster: "We found no study we would trust. Of the last ten you lost, how many had already bought?",
+  linesUnderFloor: "Last month's invoices will tell you.",
+  pointsLost: "The same invoices will tell you.",
   workingDays: "52 weeks of five days, less ten holidays.",
 };
 
-/** What the desk can answer by itself, and how it knows. */
+/** What the desk can answer by itself, and how it knows. Where there is a choice, the careful one. */
 function measured(desk: DeskMeasure): Partial<Record<FieldId, { value: number; note: string }>> {
-  const decided = desk.won + desk.lost;
   const onFile = plural(desk.quotes, "quote");
   return {
-    linesPerRequest: { value: desk.linesPerQuote, note: `The average of ${onFile} on this desk.` },
-    minutesPerRequest: {
-      value: desk.secondsAverage / 60,
-      note: `The average of ${onFile}, from opening a request to approving it.`,
-    },
+    linesPerRequest: { value: desk.linesPerQuote, note: `The average of ${onFile}.` },
+    minutesPerRequest: { value: desk.secondsAverage / 60, note: "The average, opening to approving." },
     averageOrder: {
       value: desk.valueMiddle,
-      note: `The middle quote on this desk. The average is ${moneyWhole(desk.valueAverage)}, pulled ${desk.valueAverage >= desk.valueMiddle ? "up by a few big jobs" : "down by small ones"}.`,
+      note: `The middle quote; average ${moneyWhole(desk.valueAverage)}.`,
     },
-    grossMargin: { value: desk.marginPct * 100, note: `Across ${onFile} on this desk.` },
-    ...(decided >= ENOUGH_QUOTES
+    grossMargin: { value: desk.marginPct * 100, note: `Across ${onFile}.` },
+    ...(desk.won + desk.lost >= ENOUGH_QUOTES
       ? {
           winRate: {
-            value: (desk.won / decided) * 100,
-            note: `${count(desk.won)} won of ${count(decided)} decided on this desk.`,
+            value: (desk.won / desk.quotes) * 100,
+            note: `${count(desk.won)} won of ${count(desk.quotes)}, open ones included.`,
           },
         }
       : {}),
     ...(desk.held.lines > 0
       ? {
           linesUnderFloor: {
-            value: (desk.held.lines / desk.lines) * 100,
-            note: `${count(desk.held.lines)} of ${plural(desk.lines, "line")} here came in under the floor, by the price they named or paid last time.`,
+            value: (desk.held.sales / desk.sales) * 100,
+            note: `By value: ${moneyWhole(desk.held.sales)} of ${moneyWhole(desk.sales)}.`,
           },
-          pointsLost: {
-            value: desk.held.pct * 100,
-            note: `Those lines would have gone out ${percent(desk.held.pct)} lower.`,
-          },
+          pointsLost: { value: desk.held.pct * 100, note: "How far under they would have gone." },
         }
       : {}),
   };
@@ -168,7 +161,7 @@ export function defaultsFor(start: StartId, desk: DeskMeasure | null): Defaults 
       inputs[id] = BASE[id];
       sources[id] = {
         kind: "public",
-        note: "Wages and benefits for office staff in wholesale trade averaged $36.71 an hour. A senior inside salesperson costs more.",
+        note: "Office staff in wholesale trade cost $36.71 an hour with benefits. Senior inside sales costs more.",
         cite: CITED.pay,
       };
     } else if (size === undefined && own) {

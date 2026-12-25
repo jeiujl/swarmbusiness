@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Page } from "@/components/ui";
+import { Button, Page } from "@/components/ui";
 import { useHydrated } from "@/lib/hooks";
 import { fromParams, toParams } from "@/lib/roi-fields";
 import { BeforeAfter } from "./before-after";
@@ -9,7 +9,9 @@ import { BreakEven } from "./break-even";
 import { Calculator } from "./calculator";
 import { Measured } from "./measured";
 import { openLink, useRoi } from "./roi-state";
+import { SPLIT } from "./section";
 import { Statement } from "./statement";
+import { TAKE_AWAY_ID, TakeAway } from "./take-away";
 
 /** Reads numbers from the address once, then keeps the address in step with every change. */
 function useAddress(roi: ReturnType<typeof useRoi>, ready: boolean) {
@@ -45,9 +47,20 @@ export function RoiView() {
   return (
     <Page
       title="ROI"
-      description="Every figure here is either measured from quotes on this desk or worked out from a number you can change. Nothing is hidden in a footnote."
+      description="Every figure here is either measured from quotes on this desk or worked out from a number you can change."
+      actions={
+        <Button
+          onClick={() => {
+            const section = document.getElementById(TAKE_AWAY_ID);
+            section?.scrollIntoView();
+            section?.querySelector("input")?.focus({ preventScroll: true });
+          }}
+        >
+          Get the business case
+        </Button>
+      }
     >
-      <div className="grid items-start gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className={SPLIT}>
         <div className="lg:sticky lg:top-8">
           <Statement inputs={inputs} company={roi.company} ready={ready} />
         </div>
@@ -56,6 +69,7 @@ export function RoiView() {
       <Measured roi={roi} />
       <BeforeAfter />
       <BreakEven inputs={inputs} />
+      <TakeAway roi={roi} />
     </Page>
   );
 }

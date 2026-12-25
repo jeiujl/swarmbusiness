@@ -1,0 +1,604 @@
+import { candidatesOn } from "@/components/order/actions";
+import { differences } from "@/components/order/attributes";
+import { asWritten, linesOf, questionsOn, whatIf, type LineView, type Question } from "@/components/order/line-view";
+import { PEOPLE } from "@/data/company";
+import type { Answer } from "@/lib/decisions";
+import { count, money, percent, plural } from "@/lib/format";
+import { GRADE_LABEL } from "@/lib/labels";
+import { workingLine } from "@/lib/order";
+import { needsStandIn } from "@/lib/stock";
+import type { OpenOrder } from "@/lib/store";
+import type { Issue, LineDecision, Person, Sku, WorkingLine } from "@/lib/types";
+
+/**
+ * Everything a set of orders needs from a person, gathered and put in the order
+ * it makes sense to settle: which item, then whether we have it, then the price.
+ * Pure: session.ts records the answers.
+ */
+
+export type RunKind =
+  | "match"
+  | "quantity"
+  | "stock"
+  | "price"
+  /** A rep asked for a price under the floor, and the person here can allow it. */
+  | "allow"
+  | "no-match"
+  /** Nothing in the message to sell. */
+  | "empty";
+
+export type RunGroup = "items" | "stock" | "price" | "sourcing" | "no-parts";
+
+const KINDS: RunKind[] = ["match", "quantity", "stock", "price", "allow", "no-match", "empty"];
+
+const GROUP_OF: Record<RunKind, RunGroup> = {
+  match: "items",
+  quantity: "items",
+  stock: "stock",
+  price: "price",
+  allow: "price",
+  "no-match": "sourcing",
+  empty: "no-parts",
+};
+
+export const GROUPS: RunGroup[] = ["items", "stock", "price", "sourcing", "no-parts"];
+
+export const GROUP_LABEL: Record<RunGroup, string> = {
+  items: "Which item, how many",
+  stock: "Short or late",
+  price: "Under the floor",
+  sourcing: "Not in our catalog",
+  "no-parts": "No parts in the message",
+};
+
+export interface RunQuestion {
+  /** Stays the same while the same thing is being asked. */
+  id: string;
+  kind: RunKind;
+  group: RunGroup;
+  docId: string;
+  open: OpenOrder;
+  /** The line as it stood when the question came up. Null when the message has no lines. */
+  view: LineView | null;
+  issue: Issue | null;
+  /** What was answered, or null while it is open. */
+  answer: RunAnswer | null;
+}
+
+/** One answer given in the run, with what it takes to go back on it. */
+export interface RunAnswer {
+  questionId: string;
+  kind: RunKind;
+  docId: string;
+  /** Null for a question about the whole message. */
+  lineId: string | null;
+  choiceId: string;
+  /** The answer in a few words: "Held at $12.35". */
+  said: string;
+  /** Every decision on the line before this answer. */
+  before: LineDecision | undefined;
+  /** Answers given in one go are taken back in one go. */
+  batch: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Finding the questions                                               */
+/* ------------------------------------------------------------------ */
+
+const KIND_OF: Record<Question, RunKind> = {
+  match: "match",
+  "no-match": "no-match",
+  quantity: "quantity",
+  stock: "stock",
+  price: "price",
+  waiting: "allow",
+};
+
+const isManager = (me: Pick<Person, "role">) => me.role === "manager";
+
+/** The item is part of it: a stand-in that is short as well is a new question. */
+const idFor = (docId: string, view: LineView | null, kind: RunKind) =>
+  [docId, view?.line.id ?? "all", kind, view?.line.sku?.id ?? ""].join(":");
+
+function ask(open: OpenOrder, view: LineView | null, kind: RunKind, issue: Issue | null): RunQuestion {
+  const docId = open.doc.id;
+  return { id: idFor(docId, view, kind), kind, group: GROUP_OF[kind], docId, open, view, issue, answer: null };
+}
+
+/** What is open on one order: at most one question a line, because the next depends on the answer. */
+export function openQuestions(open: OpenOrder, me: Pick<Person, "role">): RunQuestion[] {
+  if (open.work.approved || open.work.setAside) return [];
+  if (open.result.lines.length === 0) return [ask(open, null, "empty", null)];
+  return linesOf(open).flatMap((view) => {
+    const next = questionsOn(view).find(({ kind }) => kind !== "waiting" || isManager(me));
+    return next ? [ask(open, view, KIND_OF[next.kind], next.issue)] : [];
+  });
+}
+
+/** The line as it stood before an answer. */
+export function viewBefore(open: OpenOrder, lineId: string, before: LineDecision = {}): LineView | null {
+  const at = open.result.lines.findIndex((line) => line.id === lineId);
+  if (at < 0) return null;
+  const read = open.result.lines[at];
+  const line = workingLine(read, before, open.ctx);
+  return { n: at + 1, docId: open.doc.id, read, line, decision: before, ctx: open.ctx };
+}
+
+function answered(open: OpenOrder, answer: RunAnswer): RunQuestion[] {
+  const { kind, docId, lineId, questionId } = answer;
+  const base = { id: questionId, kind, group: GROUP_OF[kind], docId, open, answer };
+  if (lineId === null) return [{ ...base, view: null, issue: null }];
+  const view = viewBefore(open, lineId, answer.before);
+  if (!view) return [];
+  const issue = questionsOn(view).find((question) => KIND_OF[question.kind] === kind)?.issue ?? null;
+  return [{ ...base, view, issue }];
+}
+
+/** Every question of the run, answered ones included, in the order they are gone through. */
+export function questionList(
+  orders: OpenOrder[],
+  answers: RunAnswer[],
+  me: Pick<Person, "role">,
+): RunQuestion[] {
+  const place = new Map(orders.map((open, i) => [open.doc.id, i]));
+  const byDoc = new Map(orders.map((open) => [open.doc.id, open]));
+  const done = answers.flatMap((answer) => {
+    const open = byDoc.get(answer.docId);
+    return open ? answered(open, answer) : [];
+  });
+  const known = new Set(done.map(({ id }) => id));
+  const still = orders.flatMap((open) => openQuestions(open, me)).filter(({ id }) => !known.has(id));
+  return [...done, ...still].sort(
+    (a, b) =>
+      GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) ||
+      place.get(a.docId)! - place.get(b.docId)! ||
+      (a.view?.n ?? 0) - (b.view?.n ?? 0) ||
+      KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
+      // The same thing asked twice about one line: the answered one came first.
+      Number(a.answer === null) - Number(b.answer === null),
+  );
+}
+
+export const unanswered = (list: RunQuestion[]): RunQuestion[] => list.filter(({ answer }) => answer === null);
+
+/** The next open question after this one, starting over from the top when there is none below. */
+export function nextOpen(list: RunQuestion[], after: string | null): RunQuestion | null {
+  const at = list.findIndex(({ id }) => id === after);
+  return unanswered([...list.slice(at + 1), ...list.slice(0, at + 1)])[0] ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Saying what it is about                                             */
+/* ------------------------------------------------------------------ */
+
+const MANAGER = PEOPLE.find((person) => person.role === "manager")!;
+
+export interface Wording {
+  title: string;
+  detail: string | null;
+}
+
+/** Lines of text with something on them, for saying how much was read. */
+const linesOfText = (text: string) => text.split("\n").filter((line) => line.trim() !== "").length;
+
+function priceWording({ line, decision, ctx }: LineView): Wording {
+  const { price, unitPrice, sku } = line;
+  const { exception } = decision;
+  const { cost, floorPrice, floorPct, basis } = price!;
+  const limit = `Our floor is ${money(floorPrice)}, ${percent(floorPct)} margin.`;
+  const detail = unitPrice < cost ? `It costs us ${money(cost)}. ${limit}` : limit;
+  if (exception?.status === "declined") {
+    return {
+      title: `${exception.decidedBy} declined ${money(exception.price)}`,
+      detail: exception.note ? `"${exception.note}" ${limit}` : limit,
+    };
+  }
+  if (decision.price != null) return { title: `It was priced at ${money(unitPrice)}`, detail };
+  if (basis === "requested") return { title: `They want ${sku!.mpn} at ${money(unitPrice)}`, detail };
+  const paid = ctx.customer?.lastPaid[sku!.id];
+  const ago = paid ? `, ${plural(paid.daysAgo, "day")} ago` : "";
+  return { title: `${sku!.mpn} would go out at ${money(unitPrice)}`, detail: `That is what they last paid${ago}. ${detail}` };
+}
+
+/** The question in words: what is the matter, and what there is to know about it. */
+export function wordingOf({ kind, view, issue, open }: RunQuestion): Wording {
+  const line = view?.line;
+  switch (kind) {
+    case "match":
+      return {
+        title: candidatesOn(view!).length > 1 ? "Which of these is it?" : "Is it this one?",
+        detail: issue?.message ?? null,
+      };
+    case "quantity":
+      return { title: "How many do they want?", detail: issue?.message ?? null };
+    case "stock": {
+      const { short, network, etaDays } = line!.stock!;
+      const { mpn } = line!.sku!;
+      const wait = plural(etaDays, "day");
+      if (short === 0) {
+        return { title: `${mpn} would come too late`, detail: `It is ready in ${wait}, after the date they need it.` };
+      }
+      if (network === 0) {
+        return { title: `${mpn} is out`, detail: `No branch has any. The vendor takes ${wait}.` };
+      }
+      return {
+        title: `${mpn} is ${count(short)} short`,
+        detail: `All branches together have ${count(network)} of the ${count(line!.qty)}. The vendor takes ${wait} for the rest.`,
+      };
+    }
+    case "price":
+      return priceWording(view!);
+    case "allow": {
+      const { askedBy, reason } = view!.decision.exception!;
+      return {
+        title: `${askedBy} asks to sell ${line!.sku!.mpn} at ${money(line!.unitPrice)}`,
+        detail: `"${reason}" Our floor is ${money(line!.price!.floorPrice)}, ${percent(line!.price!.floorPct)} margin.`,
+      };
+    }
+    case "no-match":
+      return { title: "We do not carry this", detail: issue?.message ?? null };
+    case "empty":
+      return {
+        title: "Nothing here to quote",
+        detail: `We read ${plural(linesOfText(open.doc.text), "line")} and found no quantities, part numbers or descriptions of parts.`,
+      };
+  }
+}
+
+/** What is open about it in a few words, for a list. */
+export function briefOf({ kind, view }: RunQuestion): string {
+  const line = view?.line;
+  switch (kind) {
+    case "match": {
+      const known = candidatesOn(view!);
+      return known.length > 1 ? `${known.length} could fit` : `Perhaps ${line!.sku?.mpn}`;
+    }
+    case "quantity":
+      return "How many";
+    case "stock":
+      return line!.stock!.short > 0 ? `${line!.sku!.mpn}, ${count(line!.stock!.short)} short` : `${line!.sku!.mpn} is late`;
+    case "price":
+    case "allow":
+      return `${money(line!.unitPrice)}, floor ${money(line!.price!.floorPrice)}`;
+    case "no-match":
+      return "No match";
+    case "empty":
+      return "No parts in it";
+  }
+}
+
+/** Their words, short enough for a list. */
+export const wordsOf = ({ view, open }: RunQuestion): string => (view ? asWritten(view.read) : open.doc.title);
+
+/* ------------------------------------------------------------------ */
+/* What can be answered                                                */
+/* ------------------------------------------------------------------ */
+
+export type Act =
+  | { do: "decide"; change: LineDecision }
+  /** Goes to a manager with a reason. A manager's own is granted at once. */
+  | { do: "ask"; price: number }
+  /** A manager's answer to a rep, and the price to quote after a no. */
+  | { do: "answer"; answer: Answer; hold?: number }
+  /** Not a request: out of the queue. */
+  | { do: "aside" }
+  /** Leaves everything as it is. */
+  | { do: "keep" }
+  /** Needs a figure first. */
+  | { do: "type"; what: "qty" | "price" }
+  /** Asks a vendor for it. */
+  | { do: "source" };
+
+export interface Choice {
+  id: string;
+  label: string;
+  /** Shown by part number, maker and description instead of the label. */
+  item?: Sku;
+  /** What sets the item apart from the other choices: "30 A", "2-pole". */
+  apart?: string[];
+  confidence?: number;
+  why?: string;
+  /** The line as this choice would leave it. */
+  after?: WorkingLine;
+  /** Money kept against letting the price stand. */
+  keeps?: number;
+  act: Act;
+  /** The answer in a few words, for the list. */
+  said: string;
+}
+
+function itemChoices(view: LineView, limit = 4): Choice[] {
+  const known = candidatesOn(view).flatMap((candidate) => {
+    const sku = view.ctx.book.sku(candidate.skuId);
+    return sku ? [{ candidate, sku }] : [];
+  });
+  const apart = differences(known.map(({ sku }) => sku));
+  return known.slice(0, limit).map(({ candidate, sku }, i) => ({
+    ...pick(view, sku),
+    apart: apart[i],
+    confidence: candidate.confidence,
+    why: candidate.evidence.join(". "),
+  }));
+}
+
+/** Taking an item, whether it was suggested or searched for. */
+export const pick = (view: LineView, sku: Sku): Choice => ({
+  id: `item:${sku.id}`,
+  label: `Use ${sku.mpn}`,
+  item: sku,
+  after: whatIf(view, { skuId: sku.id, sourced: undefined }),
+  act: { do: "decide", change: { skuId: sku.id, sourced: undefined } },
+  said: sku.mpn,
+});
+
+export const leaveItOff: Choice = {
+  id: "off",
+  label: "Leave it off",
+  act: { do: "decide", change: { removed: true, approved: undefined } },
+  said: "Left off",
+};
+
+function quantityChoices({ line, read }: LineView): Choice[] {
+  const unit = line.sku?.uom ?? "";
+  const set = (qty: number, why: string): Choice => ({
+    id: `qty:${qty}`,
+    label: `${count(qty)} ${unit}`.trim(),
+    why,
+    act: { do: "decide", change: { qty } },
+    said: `${count(qty)} ${unit}`.trim(),
+  });
+  const { written } = read;
+  return [
+    ...(line.qty > 0 ? [set(line.qty, read.conversion ?? "As we read it.")] : []),
+    ...(written.qty && written.qty !== line.qty
+      ? [set(written.qty, `Exactly the figure they wrote, in our selling unit.`)]
+      : []),
+    { id: "type", label: "Another quantity", act: { do: "type", what: "qty" }, said: "" },
+  ];
+}
+
+function lateChoice(view: LineView): Choice {
+  const { stock, qty } = view.line;
+  const { short, network, etaDays } = stock!;
+  const wait = plural(etaDays, "day");
+  return {
+    id: "late",
+    label:
+      short === 0
+        ? `Send it in ${wait}`
+        : network > 0
+          ? `Send ${count(network)} now and ${count(short)} in ${wait}`
+          : `Send all ${count(qty)} in ${wait}`,
+    why: "The quote says when it ships.",
+    after: whatIf(view, { acceptShort: true }),
+    act: { do: "decide", change: { acceptShort: true } },
+    said: short === 0 ? `Ships in ${wait}` : network > 0 ? `${count(short)} ship later` : `Ships in ${wait}`,
+  };
+}
+
+function stockChoices(view: LineView): Choice[] {
+  const { read, line, ctx } = view;
+  const offered = read.substitute?.skuId;
+  const refused = read.noSubs || (read.substitute?.blocked ?? false);
+  const standIns = line
+    .sku!.subs.flatMap((link) => {
+      const sku = ctx.book.sku(link.skuId);
+      return sku ? [{ link, choice: pick(view, sku) }] : [];
+    })
+    // One that is short as well is only worth showing when it is the best there is.
+    .filter(({ link, choice }) => link.skuId === offered || !needsStandIn(choice.after!.stock!))
+    .sort((a, b) => Number(b.link.skuId === offered) - Number(a.link.skuId === offered))
+    .slice(0, 3)
+    .map(({ link, choice }): Choice => ({
+      ...choice,
+      id: `sub:${link.skuId}`,
+      why: refused ? `They wrote no substitutions, so ask them first. ${link.note}` : `${GRADE_LABEL[link.grade]}. ${link.note}`,
+      said: `${choice.item!.mpn} instead`,
+    }));
+  return refused ? [lateChoice(view), ...standIns] : [...standIns, lateChoice(view)];
+}
+
+/** A price that clears the floor again, and what that keeps. */
+function hold(view: LineView, price: number): Choice {
+  const { floorPrice, floorPct, targetPct } = view.line.price!;
+  const after = whatIf(view, { price, exception: undefined });
+  return {
+    id: price === floorPrice ? "floor" : "usual",
+    label: `Hold at ${money(price)}`,
+    why:
+      price === floorPrice
+        ? `Our floor, ${percent(floorPct)} margin.`
+        : `Our price for this account today, ${percent(targetPct)} margin.`,
+    after,
+    keeps: after.extended - view.line.extended,
+    act: { do: "decide", change: { price, exception: undefined } },
+    said: `Held at ${money(price)}`,
+  };
+}
+
+function priceChoices(view: LineView, me: Pick<Person, "role">): Choice[] {
+  const { line, decision } = view;
+  const { tierPrice, floorPrice, recommended } = line.price!;
+  const other = recommended === floorPrice ? tierPrice : floorPrice;
+  const asked = money(line.unitPrice);
+  const manager = isManager(me);
+  return [
+    hold(view, recommended),
+    ...(other === recommended ? [] : [hold(view, other)]),
+    ...(decision.exception?.status === "declined"
+      ? []
+      : [
+          {
+            id: "ask",
+            label: manager ? `Approve ${asked}` : `Ask ${MANAGER.name} to approve ${asked}`,
+            why: manager ? "Your name and the reason go on the record." : "The order waits until there is an answer.",
+            after: line,
+            act: { do: "ask", price: line.unitPrice },
+            said: manager ? `Approved ${asked}` : `Asked for ${asked}`,
+          } satisfies Choice,
+        ]),
+    { id: "type", label: "Another price", act: { do: "type", what: "price" }, said: "" },
+  ];
+}
+
+function allowChoices(view: LineView): Choice[] {
+  const { line } = view;
+  const { recommended } = line.price!;
+  const asked = money(line.unitPrice);
+  return [
+    {
+      id: "allow",
+      label: `Approve ${asked}`,
+      why: "Your name and the reason go on the record.",
+      after: line,
+      act: { do: "answer", answer: { approved: true } },
+      said: `Approved ${asked}`,
+    },
+    {
+      ...hold(view, recommended),
+      id: "decline",
+      label: `Decline, and hold at ${money(recommended)}`,
+      act: { do: "answer", answer: { approved: false }, hold: recommended },
+      said: `Declined, held at ${money(recommended)}`,
+    },
+    { id: "type", label: "Approve another price", act: { do: "type", what: "price" }, said: "" },
+  ];
+}
+
+/** Every way to answer, the one we would take first. */
+export function choicesFor({ kind, view }: RunQuestion, me: Pick<Person, "role">): Choice[] {
+  switch (kind) {
+    case "match":
+      return itemChoices(view!);
+    case "quantity":
+      return quantityChoices(view!);
+    case "stock":
+      return stockChoices(view!);
+    case "price":
+      return priceChoices(view!, me);
+    case "allow":
+      return allowChoices(view!);
+    case "no-match":
+      return [
+        {
+          id: "open",
+          label: "Say we are sourcing it",
+          why: "The quote goes out for the rest and lists this line as being sourced.",
+          act: { do: "decide", change: { approved: true } },
+          said: "Being sourced",
+        },
+        ...itemChoices(view!, 2),
+        {
+          id: "source",
+          label: "Order it in",
+          why: "Ask a vendor for a price, then sell it as a special order.",
+          act: { do: "source" },
+          said: "Special order",
+        },
+      ];
+    case "empty":
+      return [
+        {
+          id: "aside",
+          label: "It is not a request",
+          why: "Takes it out of the queue. It stays under Set aside.",
+          act: { do: "aside" },
+          said: "Set aside",
+        },
+        {
+          id: "keep",
+          label: "Keep it in the inbox",
+          why: "Someone answers it by hand.",
+          act: { do: "keep" },
+          said: "Kept in the inbox",
+        },
+      ];
+  }
+}
+
+/** The choice for a figure someone typed, or null while it is not usable. */
+export function typedChoice({ kind, view }: RunQuestion, value: number | null, me: Pick<Person, "role">): Choice | null {
+  if (!view || value === null || value <= 0) return null;
+  if (kind === "quantity") {
+    return {
+      id: "type",
+      label: `Set ${count(value)}`,
+      act: { do: "decide", change: { qty: value } },
+      said: `${count(value)} ${view.line.sku?.uom ?? ""}`.trim(),
+    };
+  }
+  const price = view.line.price!;
+  const after = whatIf(view, { price: value, exception: undefined });
+  const base = { id: "type", after, keeps: Math.max(0, after.extended - view.line.extended) };
+  if (kind === "allow" && value < price.floorPrice) {
+    return {
+      ...base,
+      label: `Approve ${money(value)}`,
+      act: { do: "answer", answer: { approved: true, granted: value } },
+      said: `Approved ${money(value)}`,
+    };
+  }
+  if (value >= price.floorPrice) {
+    return {
+      ...base,
+      label: `Use ${money(value)}`,
+      act:
+        kind === "allow"
+          ? { do: "answer", answer: { approved: false }, hold: value }
+          : { do: "decide", change: { price: value, exception: undefined } },
+      said: `Priced at ${money(value)}`,
+    };
+  }
+  return {
+    ...base,
+    label: isManager(me) ? `Approve ${money(value)}` : `Ask for ${money(value)}`,
+    act: { do: "ask", price: value },
+    said: isManager(me) ? `Approved ${money(value)}` : `Asked for ${money(value)}`,
+  };
+}
+
+/** Lead of the best candidate over the next one that makes it fair to take unseen. */
+const CLEAR_LEAD = 15;
+
+/**
+ * Whether the first choice can be ticked for someone who accepts a whole group.
+ * Null when it can; otherwise why this one is better looked at by itself.
+ */
+export function needsALook({ kind, view }: RunQuestion): string | null {
+  if (kind === "allow") return "Someone asked for this price";
+  if (kind === "quantity" && view!.line.qty <= 0) return "No quantity to go on";
+  if (kind !== "match") return null;
+  const [first, second] = candidatesOn(view!);
+  return first && second && first.confidence - second.confidence < CLEAR_LEAD ? "Two items fit about as well" : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Where the orders stand                                              */
+/* ------------------------------------------------------------------ */
+
+export interface Sorted {
+  /** Nothing left to settle. */
+  ready: OpenOrder[];
+  /** A manager has the next move. */
+  waiting: OpenOrder[];
+  /** Questions were left open. */
+  open: OpenOrder[];
+  /** We carry none of it. */
+  nothing: OpenOrder[];
+  aside: OpenOrder[];
+  filed: OpenOrder[];
+}
+
+export function sortOut(orders: OpenOrder[]): Sorted {
+  const sorted: Sorted = { ready: [], waiting: [], open: [], nothing: [], aside: [], filed: [] };
+  for (const open of orders) {
+    const { work, readiness } = open;
+    if (work.approved) sorted.filed.push(open);
+    else if (work.setAside) sorted.aside.push(open);
+    else if (readiness.kind === "ready") sorted.ready.push(open);
+    else if (readiness.kind === "waiting") sorted.waiting.push(open);
+    else if (readiness.kind === "empty") sorted.nothing.push(open);
+    else sorted.open.push(open);
+  }
+  return sorted;
+}

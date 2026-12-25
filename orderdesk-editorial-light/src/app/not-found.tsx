@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Not found" };
 export default function NotFound() {
   return (
     <Page
-      title="There is nothing at this address"
+      title="Nothing at this address"
       description="The link may be old, or the request or quote may belong to another browser."
     >
       <div className="flex flex-wrap gap-2">

@@ -86,6 +86,7 @@ ${columns}
 .totals dt{color:${INK2}}
 .totals .total{height:${CLOSING.totalLine}pt;margin-top:${CLOSING.totalGap}pt;padding-top:5pt;border-top:${LETTERHEAD.rule}pt solid ${inks.accent};color:${inks.strong};font-size:12pt;line-height:15pt;font-weight:600}
 .total dt{color:inherit}
+.whole{white-space:nowrap}
 .spring{flex:1 1 auto;min-height:${SIGN.gap}pt}
 .foot{display:flex;justify-content:space-between;height:${FOOTER}pt;padding-top:${FOOTER - TEXT.line}pt;color:${INK3}}
 `;

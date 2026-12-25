@@ -53,3 +53,6 @@ export function FigureRow({
     </div>
   );
 }
+
+/** A row of controls that may scroll sideways on a phone, with room for the focus ring at its edges. */
+export const SCROLL_ROW = "-m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto p-1";

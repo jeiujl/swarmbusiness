@@ -1,0 +1,70 @@
+import clsx from "clsx";
+import {
+  CircleCheck,
+  CircleDashed,
+  Eye,
+  FileText,
+  Hourglass,
+  Mail,
+  MailX,
+  MessageSquareText,
+  ReceiptText,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import { Skeleton } from "@/components/ui";
+import { weekdayDate } from "@/lib/format";
+import { daysLeft, hasParts, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
+import type { OpenOrder } from "@/lib/store";
+import type { Channel } from "@/lib/types";
+
+/** How a request's channel, date and state are written, the same in the list, the run and the palette. */
+
+export const CHANNEL_ICON: Record<Channel, LucideIcon> = {
+  email: Mail,
+  pdf: FileText,
+  text: MessageSquareText,
+};
+
+const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
+  ready: { icon: CircleCheck, tone: "text-good" },
+  fixes: { icon: Wrench, tone: "text-check" },
+  look: { icon: Eye, tone: "text-check" },
+  waiting: { icon: Hourglass, tone: "text-ink-3" },
+  empty: { icon: CircleDashed, tone: "text-ink-3" },
+  approved: { icon: ReceiptText, tone: "text-ink-3" },
+  aside: { icon: MailX, tone: "text-ink-3" },
+};
+
+/** Where it stands, as an icon and a word, with what is behind it on a second line. */
+export function StandingMark({ row }: { row: InboxRow }) {
+  const { standing, open } = row;
+  if (standing === "todo" && !open) return <Skeleton className="h-4 w-20" />;
+  const { icon: Icon, tone } =
+    LOOK[standing === "todo" || standing === "waiting" ? open!.readiness.kind : standing];
+  const words = open && standing === "todo" && !hasParts(open) ? "No parts in it" : standingLabel(row);
+  const detail = standingDetail(row);
+  return (
+    <span className="flex items-start gap-1.5">
+      <Icon aria-hidden="true" className={clsx("mt-0.5 size-4 shrink-0", tone)} />
+      <span className="min-w-0">
+        <span className="block whitespace-nowrap">{words}</span>
+        {detail ? <span className="block truncate text-small text-ink-3 @max-[60rem]:hidden">{detail}</span> : null}
+      </span>
+    </span>
+  );
+}
+
+/** "Today", "Tomorrow", "2 days late", "Fri, Jan 15". Null when they gave no date. */
+export function needLabel(open: OpenOrder, now: Date): { words: string; late: boolean } | null {
+  const days = daysLeft(open, now);
+  if (days === null) return null;
+  if (days === 0) return { words: "Today", late: false };
+  if (days === 1) return { words: "Tomorrow", late: false };
+  if (days === -1) return { words: "Yesterday", late: true };
+  if (days < 0) return { words: `${-days} days late`, late: true };
+  return { words: weekdayDate(open.result.header.needBy!.value), late: false };
+}
+
+/** The first words of a request on one line. */
+export const firstWords = (text: string): string => text.slice(0, 240).trim().replace(/\s+/g, " ");

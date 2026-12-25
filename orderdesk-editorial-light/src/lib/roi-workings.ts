@@ -190,19 +190,19 @@ export function booksCheck(inputs: RoiInputs): string {
 /** Costs and gains left out on purpose, and which way each would push the total. */
 export const NOT_COUNTED: { text: string; effect: "up" | "down" }[] = [
   {
-    text: "Hours are only money if you use them: less overtime, a hire you put off, more quotes. If nobody's day changes, count that part as zero.",
+    text: "Hours are only money if you use them. If you would not, count that part as zero.",
     effect: "down",
   },
   {
-    text: "Picking, delivering and collecting on the extra orders. They come out of the margin shown.",
+    text: "Picking, delivering and collecting on the extra orders.",
     effect: "down",
   },
   {
-    text: "Setting up: loading your catalog, prices and floors, and a few slow days while people get used to it.",
+    text: "Setting up, and a few slow days while people get used to it.",
     effect: "down",
   },
   {
-    text: "A customer who walks when a price is held at your floor. The desk shows those to a manager, who can let one through.",
+    text: "A customer who walks away when a price is held at your floor.",
     effect: "down",
   },
   { text: "Wrong parts shipped, credits and return trips avoided. We have no number we would stand behind.", effect: "up" },

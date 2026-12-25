@@ -12,10 +12,10 @@ export type RouteHandler = (
   context: { params: Promise<Params> },
 ) => Promise<Response>;
 
-/** Next hands over path parameters as they stand in the address, still encoded. */
-function decoded(params: Params): Record<string, string> {
+/** Next hands over path parameters still encoded, and nothing at all when the path has none. */
+function decoded(params: Params | undefined): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(params).map(([name, value]) => {
+    Object.entries(params ?? {}).map(([name, value]) => {
       const text = Array.isArray(value) ? value.join("/") : (value ?? "");
       try {
         return [name, decodeURIComponent(text)];

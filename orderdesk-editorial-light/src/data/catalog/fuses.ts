@@ -101,6 +101,9 @@ const LPJ: Series = {
   said: (a) => [`lpj${a}`, `lpj ${a}`, `${a} amp class j`, `${a}a j fuse`],
 };
 
+/** Ratings of LP-CC on the shelf that a KTK-R can move up to. */
+const LP_CC = new Set([10, 20, 30]);
+
 const KTK: Series = {
   mpn: (a) => `KTK-R-${a}`,
   family: "CC",
@@ -108,6 +111,14 @@ const KTK: Series = {
   printed: "FAST ACTING LIMITRON",
   crosses: (a) => [["Littelfuse", `KLKR${pad3(a)}`], ["Mersen", `ATMR${a}`]],
   said: (a) => [`ktkr${a}`, `ktk ${a}`, `${a} amp fast class cc`],
+  better: (a) =>
+    LP_CC.has(a)
+      ? [[
+          `BUS-LP-CC-${a}`,
+          "equivalent",
+          "Also Class CC and 600 V, with time delay. Keep the fast one if it protects a drive or electronics.",
+        ]]
+      : [],
 };
 
 const FNQ: Series = {
@@ -236,12 +247,12 @@ export const FUSES: Sku[] = [
     [30, 13.4, [36, 41, 9]],
     [60, 22.9, [15, 18, 2]],
     [100, 45.3, [6, 9, 0]],
-    [200, 88.6, [2, 3, 0]],
+    [200, 88.6, [0, 0, 0]],
   ]),
   ...series(KTK, [
     [5, 7.3, [21, 7, 4]],
     [10, 7.3, [33, 19, 11]],
-    [20, 7.45, [14, 0, 6]],
+    [20, 7.45, [0, 0, 0]],
     [30, 7.6, [26, 12, 8]],
   ]),
   ...series(FNQ, [

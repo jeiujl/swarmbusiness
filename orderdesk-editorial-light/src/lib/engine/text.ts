@@ -42,7 +42,6 @@ const PLAIN: Record<string, string> = Object.fromEntries(
 );
 
 /** Matches everything PLAIN might change. */
-// eslint-disable-next-line no-control-regex
 const UNUSUAL = /[^\t\n\v\f\r -_a-~]/g;
 
 const lowerOne = (ch: string) => {

@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { defaultsFor } from "@/lib/roi-sources";
+import { byRep, byWeek, measureDesk, median, mondayOf } from "@/lib/roi-measure";
+import type { Quote, QuoteEventKind, QuoteLine } from "@/lib/types";
+import { line, quoteOf } from "./export-fixtures";
+
+const NOW = new Date(2027, 0, 14, 11, 0);
+const at = (day: number, hour = 9) => new Date(2027, 0, day, hour).toISOString();
+
+/** A quote approved in January 2027, minutes after it arrived. */
+function quote({
+  day = 12,
+  waited = 30,
+  seconds = 120,
+  by = "Renee Kowalczyk",
+  lines = [line(1, { qty: 10, unitPrice: 10, cost: 7 })],
+  then = [],
+}: {
+  day?: number;
+  waited?: number;
+  seconds?: number;
+  by?: string;
+  lines?: QuoteLine[];
+  then?: QuoteEventKind[];
+}): Quote {
+  const created = at(day);
+  return quoteOf(lines, {
+    createdAt: created,
+    receivedAt: new Date(Date.parse(created) - waited * 60_000).toISOString(),
+    approval: { by, seconds, touches: 1 },
+    events: (["approved", ...then] as const).map((kind, i) => ({ kind, by, at: at(day, 9 + i) })),
+  });
+}
+
+const heldLine = (recovered: number, recoveredFrom: QuoteLine["recoveredFrom"]) =>
+  line(1, { qty: 10, unitPrice: 10, cost: 7, recovered, recoveredFrom });
+
+describe("median", () => {
+  it("takes the middle one, or halfway between the middle two", () => {
+    expect(median([9, 1, 5])).toBe(5);
+    expect(median([1, 2, 3, 100])).toBe(2.5);
+    expect(median([])).toBe(0);
+  });
+});
+
+describe("measureDesk", () => {
+  it("has nothing to say about an empty desk", () => {
+    expect(measureDesk([])).toBeNull();
+  });
+
+  it("is not moved by one request that waited all weekend", () => {
+    const desk = measureDesk([quote({ waited: 10 }), quote({ waited: 20 }), quote({ waited: 4000 })])!;
+    expect(desk.turnaround).toBe(20);
+  });
+
+  it("gives the time a person spent as an average, because a year is made of all of them", () => {
+    const desk = measureDesk([quote({ seconds: 60 }), quote({ seconds: 60 }), quote({ seconds: 300 })])!;
+    expect(desk.secondsAverage).toBe(140);
+    expect(desk.secondsMiddle).toBe(60);
+  });
+
+  it("splits margin held by the price it was held against, and by what has been won", () => {
+    const desk = measureDesk([
+      quote({ lines: [heldLine(12, "requested")], then: ["sent", "won"] }),
+      quote({ lines: [heldLine(5, "last-paid")] }),
+      quote({ lines: [heldLine(3, "requested")], then: ["lost"] }),
+    ])!;
+    expect(desk.held).toMatchObject({
+      lines: 3,
+      value: 20,
+      requested: { lines: 2, value: 15 },
+      lastPaid: { lines: 1, value: 5 },
+      onWon: 12,
+      sales: 300,
+    });
+    expect(desk.held.requested.value + desk.held.lastPaid.value).toBe(desk.held.value);
+  });
+
+  it("does not call a revised quote won", () => {
+    expect(measureDesk([quote({ then: ["won", "revised"] })])).toMatchObject({ won: 0, held: { onWon: 0 } });
+  });
+
+  it("counts what a manager let through under the floor, and nothing for lines at the floor", () => {
+    const under = line(1, {
+      qty: 10,
+      unitPrice: 8,
+      cost: 7.5,
+      floorPct: 0.25,
+      exception: { reason: "Matched a competitor", approvedBy: "Dale Brandt" },
+    });
+    // The floor is 7.50 / 0.75 = 10.00, so ten of them at 8.00 gave up 20.00.
+    const desk = measureDesk([quote({ lines: [under, line(2)] })])!;
+    expect(desk.exceptions).toEqual({ lines: 1, value: 20 });
+  });
+
+  it("counts stand-ins for short items, not cross-references", () => {
+    const swap = (kind: "stand-in" | "cross-reference") =>
+      line(1, { qty: 2, unitPrice: 30, substitution: { kind, note: "Same rating" } });
+    expect(measureDesk([quote({ lines: [swap("stand-in"), swap("cross-reference")] })])!.standIns).toEqual({
+      lines: 1,
+      value: 60,
+    });
+  });
+});
+
+describe("byWeek", () => {
+  it("starts weeks on Monday, in local time", () => {
+    expect(mondayOf(new Date(2027, 0, 17, 23, 59))).toEqual(new Date(2027, 0, 11));
+    expect(mondayOf(new Date(2027, 0, 11, 0, 0))).toEqual(new Date(2027, 0, 11));
+  });
+
+  it("keeps a week without quotes as a gap", () => {
+    const weeks = byWeek([quote({ day: 12 }), quote({ day: 1 })], NOW, String, 3);
+    expect(weeks.map(({ measure }) => measure?.quotes ?? null)).toEqual([1, null, 1]);
+  });
+
+  it("puts every quote in the period in one week and no more", () => {
+    const quotes = Array.from({ length: 14 }, (_, i) => quote({ day: i + 1 }));
+    const weeks = byWeek(quotes, NOW, String, 3);
+    expect(weeks.reduce((total, { measure }) => total + (measure?.quotes ?? 0), 0)).toBe(14);
+  });
+});
+
+describe("byRep", () => {
+  it("lists whoever approved the most first", () => {
+    const reps = byRep([quote({}), quote({ by: "Tomas Reyes" }), quote({ by: "Tomas Reyes" })]);
+    expect(reps.map(({ label, measure }) => [label, measure?.quotes])).toEqual([
+      ["Tomas Reyes", 2],
+      ["Renee Kowalczyk", 1],
+    ]);
+  });
+});
+
+describe("defaults measured on the desk", () => {
+  const five = (more: Parameters<typeof quote>[0][] = []) =>
+    measureDesk([...more, ...Array.from({ length: 6 - more.length }, () => ({ then: ["lost" as const] }))].map(quote));
+
+  it("uses the desk's own numbers for a house like this one, and says so", () => {
+    const { inputs, sources } = defaultsFor("regional", five());
+    expect(sources.grossMargin.kind).toBe("measured");
+    expect(inputs.grossMargin).toBe(30);
+    expect(inputs.minutesPerRequest).toBe(2);
+    expect(sources.requestsPerDay.kind).toBe("assumed");
+  });
+
+  it("counts quotes still open as lost, so the win rate is never flattered", () => {
+    const desk = five([{ then: ["won"] }, { then: ["won"] }, { then: ["won"] }, {}]);
+    expect(desk).toMatchObject({ quotes: 6, won: 3, lost: 2 });
+    expect(defaultsFor("regional", desk).inputs.winRate).toBe(50);
+  });
+
+  it("weighs lines under the floor by value, because the year is worked out on sales", () => {
+    const small = quote({ lines: [heldLine(8, "requested"), line(2, { qty: 90, unitPrice: 10 })] });
+    const desk = measureDesk(Array.from({ length: 5 }, () => small))!;
+    const { inputs } = defaultsFor("regional", desk);
+    expect(inputs.linesUnderFloor).toBe(10);
+    expect(inputs.pointsLost).toBe(8);
+    // Share of sales times points is the margin held, whatever the mix of lines.
+    expect((inputs.linesUnderFloor / 100) * (inputs.pointsLost / 100) * desk.sales).toBeCloseTo(desk.held.value);
+  });
+
+  it("does not lean on a handful of quotes", () => {
+    const { sources } = defaultsFor("regional", measureDesk([quote({}), quote({})]));
+    expect(Object.values(sources).some(({ kind }) => kind === "measured")).toBe(false);
+  });
+});

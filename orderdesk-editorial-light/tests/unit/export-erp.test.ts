@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "@/lib/csv";
+import { acceptedNote, orderPo } from "@/lib/export/acceptance";
 import { ERP_LAYOUTS, erpDate, erpFile, type ErpLayout } from "@/lib/export/erp";
+import { layoutProblems, moved } from "@/lib/export/erp-edit";
 import { ERP_FIELDS, ERP_FIELD_IDS } from "@/lib/export/erp-fields";
 import { readable } from "@/lib/export/layouts";
 import type { Quote } from "@/lib/types";
@@ -110,6 +112,17 @@ describe("ERP files", () => {
     }
   });
 
+  it("go out under the PO given on acceptance, not the one in the request", () => {
+    const accepted = { kind: "won" as const, at: "2027-01-13T09:00:00.000Z", by: "Renee Kowalczyk", note: acceptedNote(" DM-7781 ") };
+    const won = quoteOf([line(1)], { po: "4471", events: [accepted] });
+    expect(orderPo(won)).toBe("DM-7781");
+    expect(rowsOf([won], "generic")[0]["Customer PO"]).toBe("DM-7781");
+    // Accepted without a new one: the one they wrote in the request stands.
+    const plain = { ...won, events: [{ ...accepted, note: undefined }] };
+    expect(orderPo(plain)).toBe("4471");
+    expect(acceptedNote("  ")).toBeUndefined();
+  });
+
   it("survive inch marks, commas, line breaks and accents", () => {
     const description = 'STRAP 1/2" EMT, 2-HOLE,\nZINC 3½" × 90°';
     const quote = quoteOf([line(1, { description })], { job: "Peña, Phase 2" });
@@ -191,5 +204,33 @@ describe("layouts", () => {
     ]) {
       expect(readable(bad)).toBe(false);
     }
+  });
+});
+
+describe("changing a layout", () => {
+  it("moves a column up, down, or not at all", () => {
+    expect(moved(["a", "b", "c", "d"], 3, 0)).toEqual(["d", "a", "b", "c"]);
+    expect(moved(["a", "b", "c", "d"], 0, 2)).toEqual(["b", "c", "a", "d"]);
+    expect(moved(["a", "b"], 1, 1)).toEqual(["a", "b"]);
+  });
+
+  it("finds nothing to settle in the layouts OrderDesk comes with", () => {
+    for (const each of ERP_LAYOUTS) expect(layoutProblems(each), each.id).toEqual([]);
+  });
+
+  it("says what an import would trip over", () => {
+    const { columns } = layout("prophet-21");
+    const without = (...fields: string[]) => ({ header: true, columns: columns.filter(({ field }) => !fields.includes(field)) });
+    expect(layoutProblems(without("hold", "holdReason"))).toEqual([expect.stringContaining("on hold are not marked")]);
+    expect(layoutProblems(without("quantity", "itemId"))).toHaveLength(2);
+    expect(layoutProblems({ header: true, columns: [] })).toEqual([expect.stringContaining("no columns")]);
+
+    const named = columns.map((column, i) => ({ ...column, header: i === 1 ? " " : i === 2 ? "PO No" : column.header }));
+    expect(layoutProblems({ header: true, columns: named })).toEqual([
+      "Column 2 has no name.",
+      'More than one column is called "PO No".',
+    ]);
+    // Names do not matter in a file without a header row.
+    expect(layoutProblems({ header: false, columns: named })).toEqual([]);
   });
 });

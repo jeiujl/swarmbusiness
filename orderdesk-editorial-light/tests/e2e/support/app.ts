@@ -7,10 +7,13 @@ export type { Download, Locator, Page };
 /** Every test happens on the same working Tuesday morning, so "today" and "due Thursday" never move. */
 export const MORNING = new Date("2027-01-12T10:30:00-06:00");
 
+/** The pinned clock also tries to start inside previews, which are sandboxed on purpose. Not the app's doing. */
+const OUR_OWN = /^console: Blocked script execution in 'about:srcdoc'/;
+
 /** Collects everything the browser complains about while a test runs. */
 export class Problems {
   readonly list: string[] = [];
-  private readonly allowed: RegExp[] = [];
+  private readonly allowed = [OUR_OWN];
 
   constructor(page: Page) {
     page.on("console", (message) => {
@@ -111,6 +114,19 @@ export class Desk {
     return this.page.getByRole("list", { name: "Notifications" }).getByRole("listitem").filter({ hasText: text });
   }
 
+  /** Sets one filter over a list: filter("Owner", "Everyone"). */
+  async filter(name: string, choice: string) {
+    await this.main.getByRole("button", { name: startsWith(name) }).first().click();
+    await this.dialog(name).getByRole("radio", { name: startsWith(choice) }).check();
+    await this.press("esc");
+    await expect(this.dialog(name)).toBeHidden();
+  }
+
+  /** One of the choices that are always in view: tab("State", "All"). */
+  tab(group: string, choice: string): Locator {
+    return this.main.getByRole("group", { name: group }).getByRole("button", { name: startsWith(choice) });
+  }
+
   /* The workbench */
 
   /** One of the five live samples, by its title. */
@@ -161,6 +177,11 @@ export class Desk {
     await this.nextStep.click();
     await this.page.getByRole("link", { name: "Open quote" }).click();
     await expect(this.page).toHaveURL(/\/quotes\/Q-\d+$/);
+  }
+
+  /** The quote as the customer gets it, without anything the desk keeps beside it. */
+  get sheet(): Locator {
+    return this.page.getByRole("region", { name: "The quote as it prints" });
   }
 
   /** Runs something that saves a file and hands back the file. */

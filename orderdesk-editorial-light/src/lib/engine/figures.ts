@@ -1,0 +1,310 @@
+import { asFraction, isProperFraction, readNumber, spokenSize, type NumberRead } from "@/lib/engine/numbers";
+import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import { attribute, numberKey, type Meaning } from "@/lib/engine/words";
+import type { Attrs } from "@/lib/types";
+
+/**
+ * Numbers with what they measure: "20 amp", "3/4\"", "12-2", "20x25x1",
+ * "1/4-20 x 1". The catalog's descriptions are read by the same rules.
+ */
+
+/** The attributes in the catalog, and a few more that descriptions mention. */
+export type FactKey =
+  | keyof Attrs
+  | "watts" | "kelvin" | "lumens" | "ways" | "ounces" | "gallons" | "tons" | "mm" | "degrees" | "btu" | "va"
+  | "psi" | "teeth" | "kaic" | "conductors" | "spaces" | "circuits" | "deep" | "percent" | "schedule" | "cubic"
+  | "frame" | "stages";
+
+export interface Figure {
+  next: number;
+  /** A fact says what it measures. A bare number does not. */
+  labelled: boolean;
+  /** First the most likely meaning. */
+  means: Meaning[];
+  value: string;
+  /** What it counts. NaN for pairs and dimensions, which are never a quantity. */
+  n: number;
+  spoken: boolean;
+  /** Written "1 1/4", which could also be one of size 1/4. */
+  loose: boolean;
+}
+
+const LABELS: Partial<Record<FactKey, string>> = {
+  amps: "a amp amps ampere amperes amperios",
+  volts: "v vac vdc volt volts voltios",
+  poles: "p pole poles polo polos",
+  phase: "ph phase phases fase fases",
+  hp: "hp horse horses horsepower caballo caballos",
+  mfd: "mfd mfds uf mf mic mics microfarad microfarads",
+  rpm: "rpm rpms",
+  awg: "awg ga gauge gage guage calibre",
+  merv: "merv",
+  watts: "w watt watts",
+  kelvin: "k kelvin",
+  lumens: "lm lumen lumens",
+  ways: "way ways vias",
+  gang: "g gang gangs",
+  ounces: "oz ounce ounces onza onzas",
+  gallons: "gal gals gallon gallons galon galones",
+  tons: "ton tons tonelada toneladas",
+  mm: "mm",
+  degrees: "deg degree degrees grados",
+  btu: "btu btus btuh",
+  va: "va",
+  psi: "psi",
+  teeth: "tpi tooth teeth",
+  kaic: "kaic aic",
+  conductors: "conductor conductors",
+  spaces: "space spaces",
+  circuits: "circuit circuits ckt cir",
+  frame: "fr frame",
+  percent: "%",
+};
+
+const LABEL_OF = new Map<string, FactKey>(
+  Object.entries(LABELS).flatMap(([key, words]) => words.split(" ").map((w) => [w, key as FactKey] as const)),
+);
+
+/** Stated before the number: "merv 8", "sch 40", "size 1". */
+const LABEL_BEFORE: Record<string, FactKey> = {
+  merv: "merv", sch: "schedule", sched: "schedule", schedule: "schedule", size: "size", awg: "awg", hp: "hp",
+};
+
+const INCHES = new Set(['"', "inch", "inches", "pulgada", "pulgadas", "pulg"]);
+const ACROSS = new Set(["x", "by", "*"]);
+const MACHINE_THREADS = new Set(["4/40", "6/32", "8/32", "10/24", "10/32", "12/24"]);
+
+/** 110, 115, 120 and 125 are one outlet. 220, 230, 240 and 250 are one circuit. */
+export function voltClass(volts: string): string {
+  const v = Number(volts);
+  if (v >= 110 && v <= 125) return "120";
+  if (v >= 220 && v <= 250) return "240";
+  if (v >= 440 && v <= 480) return "480";
+  return v === 575 ? "600" : volts;
+}
+
+/** Every way a voltage can be stated on a nameplate, the exact one first. */
+export const voltValues = (value: string): string[] => [
+  ...new Set([value, ...value.split("/"), ...value.split("/").map(voltClass)]),
+];
+
+const REFRIGERANTS = new Set([
+  "11", "12", "13", "22", "23", "32", "123", "124", "134", "290", "401", "402", "404", "407", "408", "409", "410", "414", "416",
+  "417", "421", "422", "424", "427", "428", "434", "437", "438", "448", "449", "450", "452", "453", "454", "455", "458", "466",
+  "470", "502", "507", "508", "513", "515", "600", "744", "1234",
+]);
+
+/** "R-407" fits both R-407A and R-407C, so an item answers to it with and without its letter. */
+export const coolantValues = (name: string): string[] => [...new Set([name.toUpperCase(), name.replace(/\D+$/, "")])];
+
+const coolant = (number: string, letter: string): Meaning => attribute("refrigerant", `R-${number}${letter.toUpperCase()}`);
+
+const isUpper = (raw: string, atom: Atom) => {
+  const ch = raw[atom.start];
+  return ch >= "A" && ch <= "Z";
+};
+
+const near = (atom: Atom | undefined, gap: number = SPACED): atom is Atom => atom !== undefined && atom.gap <= gap;
+
+/** What the word after a number says it measures. */
+function labelAt(atoms: Atom[], at: number, raw: string): { key: FactKey; next: number } | null {
+  let j = at;
+  if (near(atoms[j], TOUCHING) && atoms[j].text === "-" && near(atoms[j + 1], TOUCHING)) j++;
+  const atom = atoms[j];
+  if (!near(atom)) return null;
+  const key = LABEL_OF.get(atom.text);
+  if (!key) return null;
+  // A lone letter has to touch the number or be a capital: "20a", "20 A", but not "20 a day".
+  if (atom.text.length === 1 && atom.text !== "%" && atom.gap !== TOUCHING && !isUpper(raw, atom)) return null;
+  // "12/2 w/ground" is with, not watts.
+  if (atom.text === "w" && near(atoms[j + 1], TOUCHING) && atoms[j + 1].text === "/") return null;
+  return { key, next: j + 1 };
+}
+
+/** The atom after an inch mark, or the same place when there is none. */
+function pastInches(atoms: Atom[], at: number, value: string): number {
+  const atom = atoms[at];
+  if (!near(atom)) return at;
+  if (INCHES.has(atom.text)) return at + 1;
+  if (atom.text === "'" && near(atoms[at + 1], TOUCHING) && atoms[at + 1].text === "'") return at + 2;
+  if (atom.text !== "in") return at;
+  // "3/4 in emt" and "4in" are inches. "12 in stock" is not.
+  return atom.gap === TOUCHING || value.includes("/") ? at + (atoms[at + 1]?.text === "." ? 2 : 1) : at;
+}
+
+const isFoot = (atom: Atom | undefined) =>
+  near(atom) && (atom.text === "'" || atom.text === "ft" || atom.text === "feet" || atom.text === "foot");
+
+const sizeValue = (value: string) => asFraction(value) ?? value;
+
+/** The far side of a dimension: a number that is not itself amps, feet or anything else. */
+function sideAt(atoms: Atom[], at: number, raw: string): NumberRead | null {
+  if (!near(atoms[at])) return null;
+  const read = spokenSize(atoms, at) ?? readNumber(atoms, at);
+  if (!read || labelAt(atoms, read.next, raw) || isFoot(atoms[read.next])) return null;
+  return read;
+}
+
+/** "20x25x1", "1/4 x 3", "4 by 4 by 2". */
+function dimensionsAt(atoms: Atom[], first: string, after: number, raw: string): Figure | null {
+  const sides = [first];
+  let next = pastInches(atoms, after, first);
+  while (sides.length < 3 && near(atoms[next]) && ACROSS.has(atoms[next].text)) {
+    const side = sideAt(atoms, next + 1, raw);
+    if (!side) break;
+    sides.push(sizeValue(side.value));
+    next = pastInches(atoms, side.next, side.value);
+  }
+  if (sides.length < 2) return null;
+  const value = sides.join("x");
+  const turned = [sides[1], sides[0], ...sides.slice(2)].join("x");
+  const means = [attribute("dims", value), attribute("dims", turned)];
+  // "1/4-20x1" also answers to "1/4x1".
+  if (/^\d+\/\d+-\d+x/.test(value)) means.push(attribute("dims", value.replace(/-\d+x/, "x")));
+  return { next, labelled: true, means, value, n: NaN, spoken: false, loose: false };
+}
+
+/** "12-2", "45+5", "208-230", "2-2-2-4": numbers that belong together. */
+function chainAt(atoms: Atom[], first: NumberRead): { value: string; links: string[]; next: number } | null {
+  const links = [first.value];
+  let next = first.next;
+  while (links.length < 6) {
+    const sign = atoms[next];
+    const number = atoms[next + 1];
+    if (!near(sign) || !near(number) || number.kind !== "number" || number.text.includes(",")) break;
+    const dashed = sign.text === "-" && sign.gap === TOUCHING && number.gap === TOUCHING;
+    if (!dashed && !(sign.text === "+" && links.length === 1)) break;
+    links.push(number.text);
+    next += 2;
+  }
+  if (links.length < 2) return null;
+  // 12-2 and 45-5 are pairs, the way they are printed: 12/2. 1-2 and 3-4 are ranges.
+  const pair = links.length === 2 && Number(links[0]) >= 6 && !links[1].includes("/");
+  return { value: links.join(pair ? "/" : "-"), links, next };
+}
+
+/** Printed colour temperatures drop their zeros: 40K is 4000 K. */
+const kelvin = (value: string) => (Number(value) < 100 ? String(Number(value) * 100) : value);
+
+function factOf(key: FactKey, value: string, links: string[]): Meaning[] {
+  switch (key) {
+    case "volts":
+      return voltValues(value).flatMap((v) => [attribute("volts", v), attribute("coil", v)]);
+    case "poles":
+    case "phase":
+      return [attribute(key, value)];
+    case "kelvin":
+      return [attribute(key, kelvin(value))];
+    case "hp":
+      // A motor "1/2-1/6 HP" covers both ends.
+      return [...new Set([value, ...links])].flatMap((v) => [attribute(key, sizeValue(v)), numberKey(sizeValue(v))]);
+    default:
+      return [attribute(key, value), numberKey(value)];
+  }
+}
+
+/** The number at an atom together with everything that belongs to it. */
+export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null {
+  const hash = atoms[at].text === "#" && near(atoms[at + 1]) && atoms[at + 1].kind === "number";
+  const from = hash ? at + 1 : at;
+  const read = (hash ? null : spokenSize(atoms, from)) ?? readNumber(atoms, from);
+  if (!read) return null;
+  const { spoken, loose } = read;
+
+  const chain = read.value.includes("-") ? null : chainAt(atoms, read);
+  const isThread =
+    chain !== null &&
+    chain.links.length === 2 &&
+    /^\d+$/.test(chain.links[1]) &&
+    (isProperFraction(read.value) || MACHINE_THREADS.has(chain.links.join("/")));
+  const lead = isThread ? chain.links.join("-") : sizeValue(read.value);
+  const dimensions = dimensionsAt(atoms, isThread || !chain ? lead : read.value, chain ? chain.next : read.next, raw);
+  if (dimensions && (isThread || !chain)) return dimensions;
+
+  const value = isThread ? lead : (chain?.value ?? read.value);
+  const next = chain?.next ?? read.next;
+  const isPair = chain !== null || (value.includes("/") && !isProperFraction(value) && !value.includes("-"));
+  const n = isPair ? NaN : read.n;
+  const done = (labelled: boolean, means: Meaning[], to: number): Figure => ({ next: to, labelled, means, value, n, spoken, loose });
+
+  if (Number(value) > 100 && REFRIGERANTS.has(value) && near(atoms[next], TOUCHING) && /^[a-d]$/.test(atoms[next].text)) {
+    return done(true, [coolant(value, atoms[next].text)], next + 1);
+  }
+
+  const label = labelAt(atoms, next, raw);
+  if (label?.key === "volts" && near(atoms[label.next]) && atoms[label.next].text === "coil") {
+    return done(true, voltValues(value).map((v) => attribute("coil", v)), label.next + 1);
+  }
+  if (label) return done(true, factOf(label.key, value, chain?.links ?? []), label.next);
+  // "1p20": the rating runs straight on from the poles.
+  if (near(atoms[at], TOUCHING) && atoms[at - 1]?.text === "p" && atoms[at - 2]?.kind === "number") {
+    return done(true, factOf("amps", value, []), next);
+  }
+
+  const inches = pastInches(atoms, next, value);
+  if (inches > next) {
+    const size = sizeValue(value);
+    const after = atoms[inches];
+    if (near(after) && (after.text === "deep" || (after.text === "d" && after.gap === TOUCHING))) {
+      return done(true, [attribute("deep", size), numberKey(size)], inches + 1);
+    }
+    return done(true, [attribute("size", size), numberKey(size)], inches);
+  }
+  if (hash) return done(true, [attribute("awg", value), numberKey(value)], next);
+  const spellings = [value, asFraction(value), chain?.links.join("-"), chain?.links.join("/")];
+  return done(isThread, [...new Set(spellings.filter((v) => v != null))].map(numberKey), next);
+}
+
+/** Facts that start with a word: "R-410A", "merv 8", "class RK5", "L5-30R". */
+export function namedFactAt(atoms: Atom[], at: number): { next: number; means: Meaning[] } | null {
+  const word = atoms[at].text;
+  let j = at + 1;
+  if (near(atoms[j]) && (atoms[j].text === "-" || atoms[j].text === ".")) j++;
+  const after = atoms[j];
+  if (!near(after)) return null;
+
+  if (word === "r" && REFRIGERANTS.has(after.text)) {
+    const letter = near(atoms[j + 1], TOUCHING) && /^[a-d]$/.test(atoms[j + 1].text) ? atoms[j + 1].text : "";
+    return { next: letter ? j + 2 : j + 1, means: [coolant(after.text, letter)] };
+  }
+  const before = LABEL_BEFORE[word];
+  if (before && after.kind === "number") {
+    const { value, next } = readNumber(atoms, j)!;
+    return { next, means: [attribute(before, value), numberKey(value)] };
+  }
+  if ((word === "class" || word === "type" || word === "clase") && after.kind === "word" && after.text.length <= 6) {
+    const digits = near(atoms[j + 1], TOUCHING) && atoms[j + 1].kind === "number" ? atoms[j + 1].text : "";
+    const family = after.text + digits;
+    return { next: digits ? j + 2 : j + 1, means: [attribute("family", family.toUpperCase()), family] };
+  }
+  return null;
+}
+
+/** Heating and cooling stages: "2H/1C", "3h2c". */
+export function stagesAt(atoms: Atom[], at: number): { next: number; means: Meaning[] } | null {
+  const [heat, h, ...rest] = atoms.slice(at, at + 5);
+  const [cool, c] = rest[0]?.text === "/" ? rest.slice(1) : rest;
+  if (heat.kind !== "number" || h?.text !== "h" || h.gap !== TOUCHING || cool?.kind !== "number" || cool.gap > SPACED) return null;
+  if (c?.text !== "c" || c.gap !== TOUCHING) return null;
+  return { next: atoms.indexOf(c, at) + 1, means: [attribute("stages", `${heat.text}H${cool.text}C`)] };
+}
+
+const PLUG_SHAPES = new Set([1, 2, 5, 6, 7, 10, 14, 15, 18, 21, 22]);
+const PLUG_RATINGS = new Set([15, 20, 30, 50, 60]);
+
+/** NEMA configurations: "5-20R", "L14-30P". Without the letter only the pair is known. */
+export function plugShapeAt(atoms: Atom[], at: number): { next: number; means: Meaning[] } | null {
+  const locking = atoms[at].text === "l";
+  const from = locking ? at + 1 : at;
+  const [shape, dash, rating, end] = atoms.slice(from, from + 4);
+  if (locking && !near(shape, TOUCHING)) return null;
+  if (shape?.kind !== "number" || !near(dash, TOUCHING) || dash.text !== "-" || !near(rating, TOUCHING)) return null;
+  if (!PLUG_SHAPES.has(Number(shape.text)) || !PLUG_RATINGS.has(Number(rating.text))) return null;
+  const side = near(end, TOUCHING) && /^[rpc]$/.test(end.text) ? end.text : "";
+  if (!side && !locking) return null;
+  const pair = `${locking ? "L" : ""}${shape.text}-${rating.text}`;
+  const means = [numberKey(pair)];
+  if (side) means.unshift(attribute("code", `${pair}${side === "p" ? "P" : "R"}`));
+  return { next: from + (side ? 4 : 3), means };
+}
+
