@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+/*
+ * CityGap design tokens: a planning studio's paper sheet by day, a drafting table at night.
+ *
+ * Vermilion marks opportunity and nothing else. Sage marks categories that are full.
+ * Every text ink below passes WCAG AA on every surface below.
+ */
+
+@custom-variant night (&:where([data-theme="night"], [data-theme="night"] *));
+
+:root {
+  color-scheme: light;
+
+  --paper: #f4f1ea;
+  --paper-raised: #fbf9f4;
+  --paper-sunk: #eae6db;
+  --land: #faf8f3;
+  --lake: #e3e6e4;
+
+  --ink: #14213d;
+  --ink-2: #434e68;
+  --ink-3: #5c667c;
+  --on-ink: #f4f1ea;
+
+  --rule-soft: rgb(20 33 61 / 0.09);
+  --rule: rgb(20 33 61 / 0.16);
+  --rule-strong: rgb(20 33 61 / 0.4);
+  --hover: rgb(20 33 61 / 0.05);
+  --pressed: rgb(20 33 61 / 0.1);
+
+  --signal: #e4572e;
+  --signal-ink: #b23a15;
+  --signal-wash: #fbe3d6;
+  --sage: #8fa083;
+  --sage-ink: #4f6245;
+  --sage-wash: #e1e7d9;
+  --river: #5b7c99;
+  --caution: #8a5a00;
+  --caution-wash: #f6e8c8;
+  --danger: #a3271b;
+  --danger-wash: #f8ddd8;
+
+  /* Opportunity and leakage: light is little, vermilion is a lot. */
+  --heat-1: #fbe3d6;
+  --heat-2: #f5bda6;
+  --heat-3: #ee9677;
+  --heat-4: #e9744e;
+  --heat-5: #c9431b;
+  /* Income and population. */
+  --tone-1: #dfe2e8;
+  --tone-2: #b3bccb;
+  --tone-3: #8290a8;
+  --tone-4: #4f5e7e;
+  --tone-5: #22304f;
+  /* Full (sage) through balanced to underserved (vermilion). */
+  --balance-1: #7e9471;
+  --balance-2: #b9c6ae;
+  --balance-3: #ece7dc;
+  --balance-4: #f0a88c;
+  --balance-5: #e4572e;
+
+  --shadow-lift: 0 1px 2px rgb(20 33 61 / 0.08), 0 8px 24px -8px rgb(20 33 61 / 0.22);
+}
+
+[data-theme="night"] {
+  color-scheme: dark;
+
+  --paper: #111c34;
+  --paper-raised: #182543;
+  --paper-sunk: #0b1428;
+  --land: #16223d;
+  --lake: #0b1428;
+
+  --ink: #ede8dc;
+  --ink-2: #bcc3d2;
+  --ink-3: #95a0b7;
+  --on-ink: #111c34;
+
+  --rule-soft: rgb(237 232 220 / 0.08);
+  --rule: rgb(237 232 220 / 0.16);
+  --rule-strong: rgb(237 232 220 / 0.42);
+  --hover: rgb(237 232 220 / 0.06);
+  --pressed: rgb(237 232 220 / 0.12);
+
+  --signal: #f26b42;
+  --signal-ink: #ff9c7a;
+  --signal-wash: #45242a;
+  --sage: #8fa586;
+  --sage-ink: #b4c7aa;
+  --sage-wash: #24373a;
+  --river: #7fa2c2;
+  --caution: #e8b65a;
+  --caution-wash: #3c3327;
+  --danger: #ff9c8f;
+  --danger-wash: #4a2430;
+
+  --heat-1: #2c2a42;
+  --heat-2: #57344a;
+  --heat-3: #8c4146;
+  --heat-4: #c25440;
+  --heat-5: #ff7d50;
+  --tone-1: #1f2f50;
+  --tone-2: #37507a;
+  --tone-3: #5776a3;
+  --tone-4: #87a4cb;
+  --tone-5: #cadcf2;
+  --balance-1: #8fb07f;
+  --balance-2: #4c6a56;
+  --balance-3: #26345a;
+  --balance-4: #94474a;
+  --balance-5: #ff7d50;
+
+  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -8px rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-paper: var(--paper);
+  --color-raised: var(--paper-raised);
+  --color-sunk: var(--paper-sunk);
+  --color-land: var(--land);
+  --color-lake: var(--lake);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-on-ink: var(--on-ink);
+  --color-rule: var(--rule);
+  --color-rule-soft: var(--rule-soft);
+  --color-rule-strong: var(--rule-strong);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-signal: var(--signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-signal-wash: var(--signal-wash);
+  --color-sage: var(--sage);
+  --color-sage-ink: var(--sage-ink);
+  --color-sage-wash: var(--sage-wash);
+  --color-river: var(--river);
+  --color-caution: var(--caution);
+  --color-caution-wash: var(--caution-wash);
+  --color-danger: var(--danger);
+  --color-danger-wash: var(--danger-wash);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-water: var(--font-fraunces-italic), ui-serif, Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --text-*: initial;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.0625rem;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.25rem;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.4375rem;
+  --text-title: 1.0625rem;
+  --text-title--line-height: 1.375rem;
+  --text-heading: 1.375rem;
+  --text-heading--line-height: 1.6875rem;
+  --text-display: 1.875rem;
+  --text-display--line-height: 2.125rem;
+  --text-hero: 2.75rem;
+  --text-hero--line-height: 2.875rem;
+
+  --radius-*: initial;
+  --radius-none: 0;
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-full: 9999px;
+
+  --shadow-lift: var(--shadow-lift);
+}
+
+@layer base {
+  * {
+    border-color: var(--rule);
+  }
+
+  html {
+    font-size: 16px;
+    background: var(--paper);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-feature-settings: "cv05", "cv11", "ss03";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    font-weight: 560;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button,
+  [role="button"],
+  select,
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  :disabled {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background: var(--signal-wash);
+    color: var(--ink);
+  }
+
+  /* One focus style everywhere: an ink ring that clears the element. */
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Figures: IBM Plex Mono with aligned digits. Use for numbers, not for labels. */
+@utility figure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "zero" 0;
+  letter-spacing: -0.02em;
+}
+
+/* Thin scrollbars that stay out of the way on panels. */
+@utility scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
