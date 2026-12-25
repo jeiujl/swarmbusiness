@@ -93,6 +93,31 @@ export interface Shop {
   /** Prefix for call and job numbers, e.g. "NL" gives NL-4131. */
   code: string;
   techs: Tech[];
+  /** Set on the shop a rep has made up for a prospect. The three demo shops do not have it. */
+  guest?: GuestProfile;
+}
+
+/** The id of the one shop a rep can add. */
+export const GUEST_SHOP_ID = "guest";
+
+/**
+ * What a rep types to put a prospect's name on the demo. The crew, the calls and the scripts are those
+ * of the demo shop in the same trade, moved to the prospect's town. It never leaves the browser.
+ */
+export interface GuestProfile {
+  name: string;
+  trade: Trade;
+  city: string;
+  /** Two letters: a province or a state. Decides which public holidays the office closes for. */
+  region: string;
+  /** Three digits. Every caller in the demo gets a number in it. */
+  areaCode: string;
+  /** Blank when the rep does not know it. */
+  ownerName: string;
+  /** Places the shop drives to. Blank gives it the usual ends of a town. */
+  areas: string[];
+  /** A town it does not drive to, for the call RingBack turns down. */
+  outside: string;
 }
 
 export interface Issue {
@@ -115,7 +140,7 @@ export interface DayHours {
 export type WeekHours = [DayHours, DayHours, DayHours, DayHours, DayHours, DayHours, DayHours];
 
 /** Three provinces, what every province has in common, and the United States. See lib/holidays. */
-export const HOLIDAY_CALENDARS = ["ON", "AB", "BC", "CA", "US"] as const;
+export const HOLIDAY_CALENDARS = ["ON", "AB", "BC", "CANADA", "US"] as const;
 export type HolidayCalendar = (typeof HOLIDAY_CALENDARS)[number];
 
 /** Everything it takes to say whether the office is open. Settings hold it, lib/hours reads it. */
@@ -269,6 +294,65 @@ export interface Job {
 }
 
 export type JobPatch = Partial<Pick<Job, "status" | "techId" | "slot" | "note" | "valueOverride">>;
+
+/* ------------------------------------------------------------------ */
+/* What people do with a job once it is on the board                   */
+/* ------------------------------------------------------------------ */
+
+export const JOB_LOG_KINDS = [
+  "call",
+  "text",
+  "quote",
+  "status",
+  "moved",
+  "assigned",
+  "price",
+  "note",
+] as const;
+export type JobLogKind = (typeof JOB_LOG_KINDS)[number];
+
+/** One line in a job's history, in the past tense: "Called Marek, left a voicemail." */
+export interface JobLogEntry {
+  at: LocalIso;
+  kind: JobLogKind;
+  text: string;
+}
+
+export interface QuoteLine {
+  label: string;
+  /** Dollars. A discount is negative. */
+  amount: number;
+}
+
+/** A written price. RingBack never invents one: it starts from the job value in Settings. */
+export interface Quote {
+  lines: QuoteLine[];
+  /** Last day the price holds. */
+  validUntil: DayKey;
+  /** What the customer should know: "Price holds if the shutoff works." */
+  note: string;
+  /** When it was marked as sent. Nothing leaves the demo. */
+  sentAt: LocalIso;
+}
+
+export const LOST_REASONS = [
+  "went_elsewhere",
+  "too_expensive",
+  "never_reached",
+  "not_our_work",
+  "too_far",
+  "no_longer_needed",
+] as const;
+export type LostReason = (typeof LOST_REASONS)[number];
+
+/** Everything about a job that is not on its ticket. Kept apart from the job, which stays small. */
+export interface JobFile {
+  /** Oldest first. Only what was done by hand: how the call came in is in the call log. */
+  log: JobLogEntry[];
+  quote: Quote | null;
+  /** Only means something while the job is Lost. */
+  lostReason: LostReason | null;
+}
 
 /* ------------------------------------------------------------------ */
 /* Derived views. Built by lib/resolve; components read only these.     */

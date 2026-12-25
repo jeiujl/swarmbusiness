@@ -148,7 +148,7 @@ describe.each(SHOPS.map((shop) => [shop.shortName, shop] as const))("%s", (_, sh
     });
 
     it("does not ask a regular for the address it has on file", () => {
-      const planned = historyOf(shop.id)?.months.flatMap(({ recovered }) => recovered) ?? [];
+      const planned = historyOf(shop)?.months.flatMap(({ recovered }) => recovered) ?? [];
       const regulars = planned.filter(({ onFile }) => onFile);
       expect(regulars.length).toBeGreaterThan(0);
       for (const { at, address } of regulars) {

@@ -2,7 +2,7 @@ import { addDays, dayOf, weekday } from "./time";
 import { HOLIDAY_CALENDARS, type DayKey, type HolidayCalendar, type LocalIso } from "./types";
 
 /**
- * The public holidays an office closes for. Each province sets its own by law; "CA" has only those
+ * The public holidays an office closes for. Each province sets its own by law; "CANADA" has only those
  * that every province keeps, and "US" the six that nearly every trade office takes off.
  *
  * A holiday stays on its own date. What a shop does when one falls on a weekend is up to the shop.
@@ -92,7 +92,7 @@ const RULES: Readonly<Record<HolidayCalendar, readonly Rule[]>> = {
     REMEMBRANCE,
     CHRISTMAS,
   ],
-  CA: [NEW_YEAR, GOOD_FRIDAY, CANADA, LABOUR, CHRISTMAS],
+  CANADA: [NEW_YEAR, GOOD_FRIDAY, CANADA, LABOUR, CHRISTMAS],
   US: [
     NEW_YEAR,
     ["Memorial Day", firstFrom(MONDAY, 5, 25)],
@@ -111,7 +111,7 @@ const isCalendar = (value: string): value is HolidayCalendar => Object.hasOwn(RU
 export function calendarFor(region: string): HolidayCalendar {
   const code = region.trim().toUpperCase();
   if (isCalendar(code)) return code;
-  return CANADIAN.test(code) ? "CA" : "US";
+  return CANADIAN.test(code) ? "CANADA" : "US";
 }
 
 /** Names by day. Every call in the log is checked against it, so a year is worked out only once. */

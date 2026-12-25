@@ -3,16 +3,19 @@
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { guestShop } from "@/data/guest";
 import { defaultSettings } from "@/data/settings";
 import { seedFor } from "@/data/seed";
 import { DEFAULT_SHOP_ID, SHOPS } from "@/data/shops";
 import { DEMO_CLOCK, getDemoDay } from "@/lib/demo-day";
+import { cleanGuest } from "@/lib/guest";
 import { resolveActivity, type Activity } from "@/lib/resolve";
 import { PROSPECTING_LIMITS, sanitizeSettings } from "@/lib/settings";
 import { at, parseLocal, toLocalIso } from "@/lib/time";
 import {
   CALL_DISPOSITIONS,
   CALL_RESULTS,
+  GUEST_SHOP_ID,
   JOB_STATUSES,
   PROSPECT_STAGES,
   URGENCIES,
@@ -21,6 +24,7 @@ import {
   type CallEvent,
   type Caller,
   type DayKey,
+  type GuestProfile,
   type Job,
   type JobPatch,
   type LocalIso,
@@ -45,6 +49,8 @@ interface DemoState {
   /** The demo day `runs` and `jobPatches` belong to. */
   activityDay: DayKey;
   activeShopId: ShopId;
+  /** The prospect whose name is on the demo, if a rep has put one there. */
+  guest: GuestProfile | null;
   /** Only shops whose settings were edited. The rest use the factory settings. */
   settings: Record<ShopId, ShopSettings>;
   /** Board edits by job id. */
@@ -72,26 +78,31 @@ export function demoDay(): DayKey {
   return (sessionDay ??= getDemoDay());
 }
 
-export function getShops(): readonly Shop[] {
-  return SHOPS;
+const lists = new WeakMap<GuestProfile, readonly Shop[]>();
+
+/** Every shop in the switcher: the demo shops, then the prospect's. */
+function shopsWith(guest: GuestProfile | null): readonly Shop[] {
+  if (!guest) return SHOPS;
+  const shops = lists.get(guest) ?? [...SHOPS, guestShop(guest)];
+  lists.set(guest, shops);
+  return shops;
 }
 
-const isShop = (id: unknown): id is ShopId => SHOPS.some((shop) => shop.id === id);
-
-export function getShop(id: ShopId): Shop {
-  const shop = SHOPS.find((candidate) => candidate.id === id) ?? SHOPS[0];
+/** The first demo shop stands in for one that is not there, so a screen always has a shop to show. */
+function shopIn(shops: readonly Shop[], id: unknown): Shop {
+  const shop = shops.find((candidate) => candidate.id === id) ?? shops[0];
   if (!shop) throw new Error("RingBack needs at least one shop.");
   return shop;
 }
 
-const factorySettings = new Map<ShopId, ShopSettings>();
+const hasShop = (shops: readonly Shop[], id: unknown): id is ShopId =>
+  shops.some((shop) => shop.id === id);
 
-export function getDefaultSettings(shopId: ShopId): ShopSettings {
-  let settings = factorySettings.get(shopId);
-  if (!settings) {
-    settings = defaultSettings(getShop(shopId));
-    factorySettings.set(shopId, settings);
-  }
+const factorySettings = new WeakMap<Shop, ShopSettings>();
+
+function factoryFor(shop: Shop): ShopSettings {
+  const settings = factorySettings.get(shop) ?? defaultSettings(shop);
+  factorySettings.set(shop, settings);
   return settings;
 }
 
@@ -141,6 +152,7 @@ const shape =
   (value: unknown): value is Shape =>
     isRecord(value) && Object.entries<Check>(fields).every(([field, check]) => check(value[field]));
 
+const isShopId = oneOf([...SHOPS.map((shop) => shop.id), GUEST_SHOP_ID]);
 const isSlot = shape<ArrivalSlot>({ start: isMoment, windowMin: isAmount });
 /** A job given to someone who has left would sit in a row the board does not draw. */
 const isTech = oneOf(SHOPS.flatMap((shop) => shop.techs.map((tech) => tech.id)));
@@ -156,7 +168,7 @@ const PATCH_FIELDS: Record<keyof JobPatch, Check> = {
 const isSavedJob = shape<Job>({
   ...PATCH_FIELDS,
   id: isText,
-  shopId: isShop,
+  shopId: isShopId,
   callId: isText,
   createdAt: isMoment,
   issueId: isText,
@@ -171,7 +183,7 @@ const isSavedJob = shape<Job>({
 
 const isSavedCall = shape<CallEvent>({
   id: isText,
-  shopId: isShop,
+  shopId: isShopId,
   at: isMoment,
   disposition: oneOf(CALL_DISPOSITIONS),
   caller: shape<Caller>({
@@ -295,6 +307,7 @@ function initialState(): DemoState {
   return {
     activityDay: demoDay(),
     activeShopId: DEFAULT_SHOP_ID,
+    guest: null,
     settings: {},
     jobPatches: {},
     runs: [],
@@ -303,20 +316,31 @@ function initialState(): DemoState {
   };
 }
 
+const knownGuests = new Map<string, GuestProfile>();
+
+/** The same profile gives the same object, or a save in another window would redraw every screen. */
+function savedGuest(value: unknown): GuestProfile | null {
+  const guest = cleanGuest(value);
+  if (!guest) return null;
+  const key = JSON.stringify(guest);
+  const known = knownGuests.get(key) ?? guest;
+  knownGuests.set(key, known);
+  return known;
+}
+
 function restore(persisted: unknown): Partial<DemoState> {
   if (!isRecord(persisted)) return {};
-  const restored: Partial<DemoState> = {};
+  const guest = savedGuest(persisted.guest);
+  const shops = shopsWith(guest);
+  const restored: Partial<DemoState> = { guest };
 
-  if (isShop(persisted.activeShopId)) restored.activeShopId = persisted.activeShopId;
+  if (hasShop(shops, persisted.activeShopId)) restored.activeShopId = persisted.activeShopId;
 
   if (isRecord(persisted.settings)) {
     const settings: Record<ShopId, ShopSettings> = {};
-    for (const shop of SHOPS) {
+    for (const shop of shops) {
       if (shop.id in persisted.settings) {
-        settings[shop.id] = sanitizeSettings(
-          persisted.settings[shop.id],
-          getDefaultSettings(shop.id),
-        );
+        settings[shop.id] = sanitizeSettings(persisted.settings[shop.id], factoryFor(shop));
       }
     }
     restored.settings = settings;
@@ -329,7 +353,7 @@ function restore(persisted: unknown): Partial<DemoState> {
   // do not: every demo day opens on a clean board.
   if (persisted.activityDay === demoDay()) {
     restored.jobPatches = savedPatches<JobPatch>(persisted.jobPatches, PATCH_FIELDS);
-    restored.runs = savedRuns(persisted.runs);
+    restored.runs = savedRuns(persisted.runs).filter((run) => hasShop(shops, run.call.shopId));
   }
   return restored;
 }
@@ -356,10 +380,12 @@ if (typeof window !== "undefined") {
   });
 }
 
+const shopOf = ({ guest }: DemoState, shopId: ShopId) => shopIn(shopsWith(guest), shopId);
+
 /** What the owner changed, or the factory settings for a shop nobody has touched. */
-function settingsFor({ settings }: DemoState, shopId: ShopId): ShopSettings {
-  const edited = Object.hasOwn(settings, shopId) ? settings[shopId] : undefined;
-  return edited ?? getDefaultSettings(shopId);
+function settingsFor(state: DemoState, shopId: ShopId): ShopSettings {
+  const edited = Object.hasOwn(state.settings, shopId) ? state.settings[shopId] : undefined;
+  return edited ?? factoryFor(shopOf(state, shopId));
 }
 
 /**
@@ -371,18 +397,19 @@ const recentActivity: { inputs: readonly unknown[]; value: Activity }[] = [];
 const RECENT_ACTIVITY = 6;
 
 function activityFor(state: DemoState, shopId: ShopId): Activity {
+  const shop = shopOf(state, shopId);
   const settings = settingsFor(state, shopId);
   const day = demoDay();
-  const inputs = [shopId, settings, state.runs, state.jobPatches, day];
+  const inputs = [shop, settings, state.runs, state.jobPatches, day];
   const known = recentActivity.find((entry) =>
     entry.inputs.every((input, index) => input === inputs[index]),
   );
   if (known) return known.value;
 
-  const seed = seedFor(getShop(shopId), day);
-  const runs = state.runs.filter((run) => run.call.shopId === shopId);
+  const seed = seedFor(shop, day);
+  const runs = state.runs.filter((run) => run.call.shopId === shop.id);
   const value = resolveActivity({
-    shop: getShop(shopId),
+    shop,
     settings,
     calls: [...seed.calls, ...runs.map((run) => run.call)],
     jobs: [...seed.jobs, ...runs.flatMap((run) => (run.job ? [run.job] : []))],
@@ -411,12 +438,18 @@ export function useHydrated(): boolean {
   );
 }
 
+/** The three demo shops, and after them the prospect's while there is one. */
 export function useShops(): readonly Shop[] {
-  return SHOPS;
+  return shopsWith(useDemo((state) => state.guest));
 }
 
 export function useActiveShop(): Shop {
-  return getShop(useDemo((state) => state.activeShopId));
+  return useDemo((state) => shopOf(state, state.activeShopId));
+}
+
+/** What a rep typed about the prospect on the demo. Null when the demo shows only its own shops. */
+export function useGuest(): GuestProfile | null {
+  return useDemo((state) => state.guest);
 }
 
 /** Settings of the shop on screen. */
@@ -456,8 +489,20 @@ export function useDemoNow(): LocalIso {
 /* Reading, outside React                                              */
 /* ------------------------------------------------------------------ */
 
+export function getShops(): readonly Shop[] {
+  return shopsWith(useDemo.getState().guest);
+}
+
+export function getShop(shopId: ShopId): Shop {
+  return shopOf(useDemo.getState(), shopId);
+}
+
 export function getActiveShop(): Shop {
   return getShop(useDemo.getState().activeShopId);
+}
+
+export function getDefaultSettings(shopId: ShopId): ShopSettings {
+  return factoryFor(getShop(shopId));
 }
 
 export function getSettings(shopId: ShopId): ShopSettings {
@@ -478,9 +523,36 @@ const given = <Fields extends object>(change: Fields): Partial<Fields> =>
     Object.entries(change).filter(([, value]) => value !== undefined),
   ) as Partial<Fields>;
 
+const without = <Value>(entries: Record<string, Value>, drop: (key: string) => boolean) =>
+  Object.fromEntries(Object.entries(entries).filter(([key]) => !drop(key)));
+
 export function setActiveShop(shopId: ShopId): void {
-  if (!isShop(shopId)) return;
+  if (!hasShop(getShops(), shopId)) return;
   useDemo.setState({ activeShopId: shopId });
+  setClock(null);
+}
+
+/**
+ * Puts a prospect's shop on the demo and switches to it. Null takes it off again. Either way nothing is
+ * left of the shop that was there before: its calls and its settings belonged to somebody else. A
+ * profile without a name, a trade, a city and a region is ignored.
+ */
+export function setGuest(profile: GuestProfile | null): void {
+  const guest = savedGuest(profile);
+  if (profile && !guest) return;
+  useDemo.setState((state) => {
+    const before = shopsWith(state.guest).find(({ id }) => id === GUEST_SHOP_ID);
+    const leaving = state.activeShopId === GUEST_SHOP_ID ? DEFAULT_SHOP_ID : state.activeShopId;
+    return {
+      guest,
+      activeShopId: guest ? GUEST_SHOP_ID : leaving,
+      settings: without(state.settings, (id) => id === GUEST_SHOP_ID),
+      runs: state.runs.filter((run) => run.call.shopId !== GUEST_SHOP_ID),
+      jobPatches: before
+        ? without(state.jobPatches, (jobId) => jobId.startsWith(`${before.code}-`))
+        : state.jobPatches,
+    };
+  });
   setClock(null);
 }
 
@@ -489,7 +561,7 @@ export function updateSettings(
   shopId: ShopId,
   change: Partial<ShopSettings> | ((current: ShopSettings) => ShopSettings),
 ): void {
-  if (!isShop(shopId)) return;
+  if (!hasShop(getShops(), shopId)) return;
   useDemo.setState((state) => {
     const current = settingsFor(state, shopId);
     const next = typeof change === "function" ? change(current) : { ...current, ...given(change) };
@@ -498,9 +570,7 @@ export function updateSettings(
 }
 
 export function resetSettings(shopId: ShopId): void {
-  useDemo.setState((state) => ({
-    settings: Object.fromEntries(Object.entries(state.settings).filter(([id]) => id !== shopId)),
-  }));
+  useDemo.setState((state) => ({ settings: without(state.settings, (id) => id === shopId) }));
 }
 
 /** Edits a job on the board. Fields that are left out stay as they are. */
@@ -570,8 +640,9 @@ export function resetActivity(): void {
   setClock(null);
 }
 
-/** Back to the factory demo, keeping only the shop on screen. */
+/** Back to the factory demo, keeping only the shop on screen and the prospect's name. */
 export function resetDemo(): void {
-  useDemo.setState({ ...initialState(), activeShopId: useDemo.getState().activeShopId });
+  const { activeShopId, guest } = useDemo.getState();
+  useDemo.setState({ ...initialState(), activeShopId, guest });
   setClock(null);
 }

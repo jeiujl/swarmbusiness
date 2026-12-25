@@ -75,6 +75,7 @@ describe("coming back the same day", () => {
       state: {
         activityDay: WEDNESDAY,
         activeShopId: "redcedar",
+        guest: null,
         settings: {},
         jobPatches: {},
         runs: [],

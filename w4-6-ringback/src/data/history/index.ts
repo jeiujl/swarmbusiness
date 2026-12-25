@@ -1,16 +1,21 @@
-import type { ShopId } from "@/lib/types";
+import type { DemoShopId, Shop } from "@/lib/types";
+import { movedHistory } from "../guest";
+import { demoShopFor } from "../shops";
 import { NORTHLINE_HISTORY } from "./northline";
 import type { ShopHistory } from "./plan";
 import { REDCEDAR_HISTORY } from "./redcedar";
 import { SUMMIT_HISTORY } from "./summit";
 
-const HISTORY: Readonly<Record<ShopId, ShopHistory>> = {
+const HISTORY: Readonly<Record<DemoShopId, ShopHistory>> = {
   northline: NORTHLINE_HISTORY,
   summit: SUMMIT_HISTORY,
   redcedar: REDCEDAR_HISTORY,
 };
 
-/** Undefined for a shop that has no demo history. */
-export function historyOf(shopId: ShopId): ShopHistory | undefined {
-  return Object.hasOwn(HISTORY, shopId) ? HISTORY[shopId] : undefined;
+const isDemoShop = (id: string): id is DemoShopId => Object.hasOwn(HISTORY, id);
+
+/** Undefined for a shop that has no demo history. A guest shop borrows one. */
+export function historyOf({ id, guest }: Shop): ShopHistory | undefined {
+  if (guest) return movedHistory(guest, HISTORY[demoShopFor(guest.trade)]);
+  return isDemoShop(id) ? HISTORY[id] : undefined;
 }

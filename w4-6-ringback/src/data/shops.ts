@@ -1,4 +1,4 @@
-import type { Shop } from "@/lib/types";
+import { TRADES, type DemoShopId, type Shop, type Trade } from "@/lib/types";
 
 /** Fictional demo shops, in switcher order. */
 export const SHOPS: readonly Shop[] = [
@@ -49,3 +49,17 @@ export const SHOPS: readonly Shop[] = [
 ];
 
 export const DEFAULT_SHOP_ID = "northline";
+
+const BY_TRADE: Partial<Record<Trade, DemoShopId>> = {
+  plumbing: "northline",
+  hvac: "summit",
+  roofing: "redcedar",
+};
+
+/** The trades with a month of calls to show. A prospect in any other cannot be put on the demo yet. */
+export const GUEST_TRADES: readonly Trade[] = TRADES.filter((trade) => trade in BY_TRADE);
+
+/** The demo shop in a trade, or the plumber when there is none. */
+export function demoShopFor(trade: Trade): DemoShopId {
+  return BY_TRADE[trade] ?? DEFAULT_SHOP_ID;
+}

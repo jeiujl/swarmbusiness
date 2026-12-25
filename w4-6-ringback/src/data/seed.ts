@@ -55,7 +55,7 @@ export function seedFor(shop: Shop, demoDay: DayKey): Seed {
  * rows, and every day gives the same totals: a call never leaves the month it was planned for.
  */
 export function buildSeed(shop: Shop, demoDay: DayKey): Seed {
-  const history = historyOf(shop.id);
+  const history = historyOf(shop);
   if (!history) return { calls: [], jobs: [], offers: new Map() };
 
   // History happened under factory settings, whatever the owner has changed since.

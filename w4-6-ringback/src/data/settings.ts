@@ -5,11 +5,12 @@ import type {
   IntakeQuestion,
   Shop,
   ShopSettings,
-  Trade,
   WeekHours,
 } from "@/lib/types";
+import { guestAreas } from "@/lib/guest";
 import { calendarFor } from "@/lib/holidays";
 import { issuesForTrade } from "./issues";
+import { demoShopFor } from "./shops";
 
 const open = (from: ClockTime, to: ClockTime): DayHours => ({ open: true, from, to });
 
@@ -226,20 +227,27 @@ const FACTORY: Readonly<Record<DemoShopId, FactorySettings>> = {
   },
 };
 
-/** A shop this file does not know starts from the demo shop in the same trade. */
-const TEMPLATE: Partial<Record<Trade, DemoShopId>> = {
-  plumbing: "northline",
-  hvac: "summit",
-  roofing: "redcedar",
-};
-
 const isDemoShop = (id: string): id is DemoShopId => Object.hasOwn(FACTORY, id);
 
-/** Factory settings for a shop. Every call returns its own copy, so nobody can edit the factory. */
+/** Where a demo shop drives to, as it comes. */
+export function factoryAreas(shopId: DemoShopId): readonly string[] {
+  return FACTORY[shopId].serviceAreas;
+}
+
+/**
+ * Factory settings for a shop. Every call returns its own copy, so nobody can edit the factory. A shop
+ * this file does not know starts from the demo shop in the same trade.
+ */
 export function defaultSettings(shop: Shop): ShopSettings {
-  const source = isDemoShop(shop.id) ? shop.id : (TEMPLATE[shop.trade] ?? "northline");
+  const { guest } = shop;
+  const factory = structuredClone(FACTORY[isDemoShop(shop.id) ? shop.id : demoShopFor(shop.trade)]);
+  if (guest) {
+    factory.serviceAreas = guestAreas(guest);
+    factory.escalation.ownerName = guest.ownerName || factory.escalation.ownerName;
+    factory.escalation.ownerNumber = `${guest.areaCode}${factory.escalation.ownerNumber.slice(3)}`;
+  }
   return {
-    ...structuredClone(FACTORY[source]),
+    ...factory,
     holidays: calendarFor(shop.region),
     jobValues: Object.fromEntries(
       issuesForTrade(shop.trade).map((issue) => [issue.id, issue.defaultValue]),

@@ -43,16 +43,16 @@ metric themselves; they read `ResolvedCall`, `ResolvedJob` and `Metrics`.
 
 ## Domain rules
 
-| Term                   | Rule                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------- |
-| Missed call            | Rang out or went to voicemail. Spam is never a missed call.                                       |
-| After hours            | Outside the business hours in Settings, or on a holiday the shop closes for. Closing time counts. |
-| Missed on a job        | Rang out during business hours. The crew was busy.                                                |
-| Recovered conversation | A missed caller texted back about real work. Wrong numbers and opt-outs do not count.             |
-| Recovered job          | A recovered conversation whose job is Booked. A moved visit does not count: it was already won.   |
-| Recovered revenue      | Sum of the values of recovered jobs. Quotes are reported beside it, never inside it.              |
-| Job value              | Hand-set price, else the figure in Settings, else the catalogue. Always a demo estimate.          |
-| After-hours share      | Missed calls outside business hours over all missed calls, voicemails included.                   |
+| Term                   | Rule                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Missed call            | Rang out or went to voicemail. Spam is never a missed call.                                                     |
+| After hours            | Outside the business hours in Settings, or on a holiday the shop closes for. At closing time it is after hours. |
+| Missed on a job        | Rang out during business hours. The crew was busy.                                                              |
+| Recovered conversation | A missed caller texted back about real work. Wrong numbers and opt-outs do not count.                           |
+| Recovered job          | A recovered conversation whose job is Booked. A moved visit does not count: it was already won.                 |
+| Recovered revenue      | Sum of the values of recovered jobs. Quotes are reported beside it, never inside it.                            |
+| Job value              | Hand-set price, else the figure in Settings, else the catalogue. Always a demo estimate.                        |
+| After-hours share      | Missed calls outside business hours over all missed calls, voicemails included.                                 |
 
 Call type, outcome and value are derived in `lib/resolve.ts` and never stored. Changing business hours
 or a job value in Settings therefore moves the board, the log, the dashboard and the report together.

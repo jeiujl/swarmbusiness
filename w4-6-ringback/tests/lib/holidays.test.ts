@@ -73,7 +73,7 @@ describe("public holidays", () => {
       2049: "04-16",
     };
     for (const [year, day] of Object.entries(goodFridays)) {
-      expect(holidayOn(`${year}-${day}`, "CA"), year).toBe("Good Friday");
+      expect(holidayOn(`${year}-${day}`, "CANADA"), year).toBe("Good Friday");
     }
   });
 
@@ -99,7 +99,12 @@ describe("public holidays", () => {
 
   it("follow the shop’s province or state", () => {
     expect(["ON", "ab", " BC "].map(calendarFor)).toEqual(["ON", "AB", "BC"]);
-    expect(["QC", "NS", "NL", "MB"].map(calendarFor)).toEqual(["CA", "CA", "CA", "CA"]);
+    expect(["QC", "NS", "NL", "MB"].map(calendarFor)).toEqual([
+      "CANADA",
+      "CANADA",
+      "CANADA",
+      "CANADA",
+    ]);
     expect(["NY", "TX", "NC", "ND", "NV"].map(calendarFor)).toEqual(["US", "US", "US", "US", "US"]);
   });
 });

@@ -192,7 +192,7 @@ type StampedLine = Omit<ThreadMessage, "id">;
  */
 export function buildSeedThread(call: ResolvedCall, shop: Shop, demoDay: DayKey): ThreadMessage[] {
   if (call.thread) return call.thread;
-  const history = historyOf(shop.id);
+  const history = historyOf(shop);
   if (!history || call.textBackSec === null) return [];
 
   const settings = defaultSettings(shop);

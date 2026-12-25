@@ -177,7 +177,7 @@ describe("a shop that is not in the demo", () => {
   });
 
   it("keeps the holidays of its own province or state", () => {
-    expect(defaultSettings(stranger({ region: "QC" })).holidays).toBe("CA");
+    expect(defaultSettings(stranger({ region: "QC" })).holidays).toBe("CANADA");
     expect(defaultSettings(stranger({ region: "NY" })).holidays).toBe("US");
   });
 

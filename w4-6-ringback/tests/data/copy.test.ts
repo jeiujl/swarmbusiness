@@ -28,7 +28,7 @@ const lines: Line[] = [
     ...["2026-12-16", "2027-07-14"].flatMap((day) =>
       scenariosFor(shop, day).flatMap((scenario) => linesIn(scenario, `${shop.id}/${scenario.id}`)),
     ),
-    ...linesIn(historyOf(shop.id), `${shop.id}/history`),
+    ...linesIn(historyOf(shop), `${shop.id}/history`),
     ...linesIn(defaultSettings(shop), `${shop.id}/settings`),
   ]),
   ...linesIn(buildProspects("2026-12-16"), "prospects"),
