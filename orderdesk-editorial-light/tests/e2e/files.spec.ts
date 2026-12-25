@@ -1,0 +1,87 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, test, type Desk } from "./support/app";
+
+const fixture = (name: string) => path.join(__dirname, "../fixtures/files", name);
+
+const TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  eml: "message/rfc822",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  jpg: "image/jpeg",
+};
+
+/** Drops a file on the page the way a person drags one in from the desktop. */
+async function drop(desk: Desk, name: string) {
+  const data = (await readFile(fixture(name))).toString("base64");
+  const type = TYPES[name.split(".").pop()!];
+  const transfer = await desk.page.evaluateHandle(
+    ({ data, name, type }) => {
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], name, { type }));
+      return transfer;
+    },
+    { data, name, type },
+  );
+  for (const event of ["dragenter", "dragover", "drop"]) {
+    await desk.main.dispatchEvent(event, { dataTransfer: transfer, bubbles: true, cancelable: true });
+  }
+}
+
+/** Part number and quantity on each line, in order. */
+const FILES: { name: string; what: string; lines: [mpn: string, qty: number][] }[] = [
+  {
+    name: "larkmoor-rfq.pdf",
+    what: "a purchasing department's PDF",
+    lines: [["QO120", 36], ["QO260", 6], ["LPJ-60SP", 12], ["THHN-12-STR-BLK-500", 2], ["THHN-12-STR-WHT-500", 2]],
+  },
+  {
+    name: "harlem-rd.eml",
+    what: "an email saved from a mail program",
+    lines: [["QO120", 12], ["QO230", 4]],
+  },
+  {
+    name: "harlem-rd-takeoff.xlsx",
+    what: "a takeoff spreadsheet",
+    lines: [["HOM120", 24], ["HOM230", 4], ["HOM120CAFI", 6], ["NMB-12-2-250", 3], ["FRN-R-30", 12]],
+  },
+  {
+    name: "rural-street.docx",
+    what: "a letter with a table in it",
+    lines: [["QO2100", 2], ["QO120", 8], ["QO120DF", 1]],
+  },
+];
+
+for (const { name, what, lines } of FILES) {
+  test(`dropping ${what} makes an order of it`, async ({ desk }) => {
+    await desk.go("/");
+    await drop(desk, name);
+    await desk.reviewed();
+    for (const [i, [mpn, qty]] of lines.entries()) {
+      await expect(desk.row(i + 1)).toContainText(mpn);
+      await expect(desk.row(i + 1)).toContainText(String(qty));
+    }
+  });
+}
+
+test("Choose a file does the same as dropping one", async ({ desk, page }) => {
+  await desk.go("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose a file" }).click();
+  await (await chooser).setFiles(fixture("larkmoor-rfq.pdf"));
+  await desk.reviewed();
+  await expect(desk.row(1)).toContainText("QO120");
+});
+
+for (const name of ["list-on-a-pad.jpg", "list-on-a-pad.pdf"]) {
+  test(`${name}, a picture with no text in it, is refused with a way forward and loses nothing`, async ({ desk, page }) => {
+    await desk.go("/");
+    await desk.pasteBox.fill("the guys said 12 of the 20 amp ones");
+    await drop(desk, name);
+    await expect(page.getByRole("alert").or(page.getByRole("status")).filter({ hasText: /\S/ }).first()).toBeVisible();
+    await expect(desk.main).toContainText(/paste|type/i);
+    await expect(desk.pasteBox).toHaveValue("the guys said 12 of the 20 amp ones");
+  });
+}

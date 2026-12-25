@@ -1,0 +1,131 @@
+"use client";
+
+import { useMemo } from "react";
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import type { FieldId, RoiInputs } from "@/lib/roi";
+import { FIELD_IDS, type FromLink } from "@/lib/roi-fields";
+import { measureDesk, type DeskMeasure } from "@/lib/roi-measure";
+import { defaultsFor, withEdits, type Defaults, type StartId } from "@/lib/roi-sources";
+import { useQuotes } from "@/lib/store";
+
+/**
+ * The calculator's numbers. Only what the reader changed is kept, so a default
+ * measured on this desk keeps up with the desk. Saved in this browser; the
+ * address bar carries every number, for sending.
+ */
+
+/** Hours a quote takes today, to compare the desk with. It is in no sum of money. */
+const HOURS_TODAY = 5;
+
+interface Saved {
+  start: StartId;
+  edits: Partial<RoiInputs>;
+  /** Whose business case it is. */
+  company: string;
+  hoursToday: number;
+}
+
+interface Calculator extends Saved {
+  /** What was here before a link replaced it. */
+  before: Saved | null;
+}
+
+const EMPTY: Saved = { start: "regional", edits: {}, company: "", hoursToday: HOURS_TODAY };
+
+const saved = ({ start, edits, company, hoursToday }: Saved): Saved => ({ start, edits, company, hoursToday });
+
+export const useCalculator = create<Calculator>()(
+  persist((): Calculator => ({ ...EMPTY, before: null }), {
+    name: "orderdesk-pro-roi",
+    version: 1,
+    // Undefined on the server and where storage is blocked: the calculator then works from memory.
+    storage: createJSONStorage(() => window.localStorage),
+    partialize: saved,
+  }),
+);
+
+const { setState: set, getState: get } = useCalculator;
+
+export const editInputs = (edits: Partial<RoiInputs>) => set({ edits: { ...get().edits, ...edits } });
+
+/** Back to our number for this field. */
+export function clearInput(id: FieldId) {
+  const edits = { ...get().edits };
+  delete edits[id];
+  set({ edits });
+}
+
+/** Another size of house. The price and the cautious setting are the reader's, so they stay. */
+export function chooseStart(start: StartId) {
+  const { monthlyPrice, cautious } = get().edits;
+  set({
+    start,
+    edits: { ...(monthlyPrice ? { monthlyPrice } : {}), ...(cautious ? { cautious } : {}) },
+  });
+}
+
+export const setCompany = (company: string) => set({ company });
+export const setHoursToday = (hoursToday: number) => set({ hoursToday });
+
+/**
+ * Takes the numbers from a link. Fields that already say the same are left alone,
+ * so reloading one's own page never turns a measured number into an entered one.
+ */
+export function openLink({ inputs: linked, company }: FromLink, inForce: RoiInputs) {
+  const changes = Object.fromEntries(
+    Object.entries(linked).filter(([id, value]) => inForce[id as keyof RoiInputs] !== value),
+  );
+  // A link without a price is a calculator without one.
+  if (linked.monthlyPrice === undefined && inForce.monthlyPrice) changes.monthlyPrice = null;
+  const state = get();
+  if (Object.keys(changes).length === 0 && (!company || company === state.company)) return;
+  const touched = Object.keys(state.edits).length > 0 || state.company !== "";
+  set({
+    edits: { ...state.edits, ...changes },
+    company: company || state.company,
+    before: touched ? saved(state) : null,
+  });
+}
+
+/** Puts back what the link replaced. */
+export function undoLink() {
+  const { before } = get();
+  if (before) set({ ...before, before: null });
+}
+export const keepLink = () => set({ before: null });
+
+/** Everything as it was, for whoever changes the numbers for a while and hands them back. */
+export const takeSnapshot = (): Saved => saved(get());
+export const restoreSnapshot = (snapshot: Saved) => set({ ...snapshot, before: null });
+
+/** Puts the calculator back to its starting point, so one prospect's numbers are never shown to the next. */
+export const resetCalculator = () => set({ ...EMPTY, before: null });
+
+export interface Roi extends Calculator {
+  inputs: RoiInputs;
+  defaults: Defaults;
+  /** null until the quotes are read, and on a desk without any. */
+  desk: DeskMeasure | null;
+  isEdited: (id: FieldId) => boolean;
+  /** Any field, or the size of house, is not where it started. */
+  changed: boolean;
+}
+
+export function useRoi(): Roi {
+  const state = useCalculator();
+  const quotes = useQuotes();
+  const desk = useMemo(() => measureDesk(quotes), [quotes]);
+  const { start, edits } = state;
+  return useMemo(() => {
+    const defaults = defaultsFor(start, desk);
+    return {
+      ...state,
+      desk,
+      defaults,
+      inputs: withEdits(defaults, edits),
+      isEdited: (id) => edits[id] !== undefined,
+      changed: start !== EMPTY.start || FIELD_IDS.some((id) => edits[id] !== undefined),
+    };
+  }, [state, start, edits, desk]);
+}

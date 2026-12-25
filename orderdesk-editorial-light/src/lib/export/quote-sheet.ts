@@ -1,0 +1,222 @@
+import { BRANCH_BY_ID, FREIGHT, SALES_TAX_RATE } from "@/data/company";
+import { count, longDate, money, weekdayDate } from "@/lib/format";
+import { formInks, type FormInks } from "@/lib/export/color";
+import { printable } from "@/lib/export/text-fit";
+import type { Brand, Quote, QuoteLine } from "@/lib/types";
+
+/**
+ * The quote as the customer gets it, already worded.
+ *
+ * The PDF, the HTML file, the email and the sheet on screen are drawn from this
+ * and nothing else, so what may leave the building is decided in this one file.
+ * Cost, margin, vendors, price exceptions and account notices never come in.
+ */
+export interface QuoteSheet {
+  seller: {
+    name: string;
+    tagline: string;
+    address: string;
+    phone: string;
+    email: string;
+    logo: string | null;
+    inks: FormInks;
+  };
+  /** "Quote Q-10432" */
+  title: string;
+  id: string;
+  /** "Revision 2". Null the first time round. */
+  revision: string | null;
+  issued: string;
+  validUntil: string;
+  parties: { label: string; lines: string[] }[];
+  /** The ruled strip above the lines: PO, job, terms and so on. */
+  facts: { label: string; value: string }[];
+  lines: SheetLine[];
+  notQuoted: { text: string; reason: string }[];
+  totals: { label: string; value: string }[];
+  total: string;
+  /** How to say yes. */
+  toOrder: string;
+  notes: string[];
+  po: string | null;
+}
+
+export interface SheetLine {
+  position: string;
+  mpn: string;
+  brand: string;
+  description: string;
+  availability: string;
+  qty: string;
+  uom: string;
+  price: string;
+  extended: string;
+  /** Says so when the item is not the one they named, and why it will do. */
+  note: string | null;
+}
+
+/** "Quote Q-10432, revision 2, page 1 of 3" */
+export const pageLabel = (sheet: QuoteSheet, number: number, of: number): string =>
+  [sheet.title, sheet.revision?.toLowerCase(), `page ${number} of ${of}`].filter(Boolean).join(", ");
+
+const twoDecimals = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+/** 1,284.50. Line amounts go without the dollar sign, as on any order form. */
+export const amount = (value: number): string => twoDecimals.format(value);
+
+/** "4", "4 and 5", "4, 5 and 7" */
+export const listed = (items: (string | number)[]): string =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/** Keeps a pasted paragraph from taking over the page. */
+function clipped(text: string, most: number): string {
+  const tidy = printable(text);
+  return tidy.length <= most ? tidy : `${tidy.slice(0, most - 1).trimEnd()}\u2026`;
+}
+
+/** Only a picture we stored ourselves goes into a document, never an address to fetch. */
+const LOGO = /^data:image\/(?:png|jpeg);base64,[a-z0-9+/=]+$/i;
+
+const TAX_RATE = `${Number((SALES_TAX_RATE * 100).toFixed(3))}%`;
+
+function taxRow({ subtotal, tax }: Quote["totals"]) {
+  if (tax === 0) return { label: "Sales tax", value: "Exempt" };
+  const atThisRate = Math.abs(subtotal * SALES_TAX_RATE - tax) < 0.011;
+  return { label: atThisRate ? `Sales tax, ${TAX_RATE}` : "Sales tax", value: money(tax) };
+}
+
+function freightRow({ freight, freightLabel }: Quote["totals"]) {
+  const [how] = freightLabel.toLowerCase().split(",");
+  return {
+    label: how ? `Freight, ${how}` : "Freight",
+    value: freight > 0 ? money(freight) : "No charge",
+  };
+}
+
+/** "Line 4 ships", "Lines 4 and 5 ship" */
+const linesThat = (lines: QuoteLine[], one: string, many: string) =>
+  `${lines.length === 1 ? "Line" : "Lines"} ${listed(lines.map((l) => l.position))} ${lines.length === 1 ? one : many}`;
+
+function shippingNotes(lines: QuoteLine[]): string[] {
+  const refrigerant = lines.filter((l) => l.compliance === "epa-608");
+  const ground = lines.filter((l) => l.compliance === "hazmat-ground");
+  const notes: string[] = [];
+  if (refrigerant.length > 0) {
+    notes.push(
+      `${linesThat(refrigerant, "is", "are")} refrigerant, sold only to buyers with EPA Section 608 certification. We need a copy on file before it ships.`,
+    );
+  }
+  if (ground.length > 0) {
+    notes.push(`${linesThat(ground, "ships", "ship")} by ground only, under hazardous goods rules.`);
+  }
+  return notes;
+}
+
+/** What the approver filed, in words meant for the person who asked. */
+const NOT_QUOTED: Record<string, string> = {
+  "Not in our catalog, sourcing": "We do not stock this. Ask us to find a source and a price.",
+};
+const LEFT_OFF = "Not included. Call us if you still need it.";
+
+/** A ship-to written on one line, as address lines. A state stays with its city. */
+const addressLines = (text: string): string[] =>
+  text.split(/\s*(?:\n|,(?!\s*[A-Z]{2}\b))\s*/).filter(Boolean);
+
+function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
+  const { name, address } = quote.customer;
+  const street = address.filter((line) => line !== name);
+  const branch = BRANCH_BY_ID[quote.branch];
+  const headOffice = brand.address.some((line) => line.includes(branch.city));
+
+  const destination =
+    quote.delivery === "will-call"
+      ? {
+          label: "Pick up at",
+          lines: [
+            `${branch.city} branch`,
+            ...(headOffice ? brand.address : [`${branch.city}, ${branch.state}`]),
+          ],
+        }
+      : { label: "Ship to", lines: [name, ...(quote.shipTo ? addressLines(quote.shipTo) : street)] };
+
+  return [
+    {
+      label: "Quote for",
+      lines: [name, ...street, ...(quote.contact ? [`Attention ${quote.contact}`] : [])],
+    },
+    destination,
+    {
+      label: "Your contact",
+      lines: [quote.approval.by, `${branch.city} branch`, brand.phone, brand.email],
+    },
+  ].map(({ label, lines }) => ({ label, lines: lines.map(printable).filter(Boolean) }));
+}
+
+export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
+  const { totals } = quote;
+  const [firstName] = quote.approval.by.split(" ");
+  const validUntil = longDate(quote.validUntil);
+  const issued = longDate(quote.createdAt);
+  const po = quote.po ? printable(quote.po) : null;
+
+  const facts = [
+    { label: "Your PO", value: po ?? "Not given yet" },
+    { label: "Job", value: quote.job ? printable(quote.job) : "" },
+    { label: "Needed by", value: quote.needBy ? weekdayDate(quote.needBy) : "" },
+    { label: "Terms", value: printable(quote.customer.terms) },
+    { label: "Ship via", value: totals.freightLabel.split(",")[0] || "Our truck" },
+  ];
+
+  return {
+    seller: {
+      name: printable(brand.name),
+      tagline: printable(brand.tagline),
+      address: brand.address.map(printable).filter(Boolean).join(", "),
+      phone: printable(brand.phone),
+      email: printable(brand.email),
+      logo: brand.logo && LOGO.test(brand.logo) ? brand.logo : null,
+      inks: formInks(brand.accent),
+    },
+    title: `Quote ${quote.id}`,
+    id: quote.id,
+    revision: quote.revision > 1 ? `Revision ${quote.revision}` : null,
+    issued,
+    validUntil,
+    parties: parties(quote, brand),
+    facts: facts.filter((fact) => fact.value),
+    lines: quote.lines.map((line) => ({
+      position: String(line.position),
+      mpn: printable(line.mpn),
+      brand: printable(line.brand),
+      description: clipped(line.description, 300),
+      availability: printable(line.availability),
+      qty: count(line.qty),
+      uom: line.uom,
+      price: amount(line.unitPrice),
+      extended: amount(line.extended),
+      note: line.substitution ? clipped(line.substitution.note, 400) : null,
+    })),
+    notQuoted: quote.notQuoted.map(({ text, reason }) => ({
+      text: clipped(text, 240),
+      reason: NOT_QUOTED[reason] ?? LEFT_OFF,
+    })),
+    totals: [
+      { label: "Subtotal", value: money(totals.subtotal) },
+      freightRow(totals),
+      taxRow(totals),
+    ],
+    total: money(totals.total),
+    toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${printable(brand.phone)} and ask for ${firstName}, or sign below and send this page back.`,
+    notes: [
+      `Prices are good through ${validUntil} for the quantities shown.`,
+      `Stock is as of ${issued}. We set it aside once you order.`,
+      ...(totals.freight === FREIGHT.truck
+        ? [`Our truck is free on orders of ${money(FREIGHT.freeOver)} or more before tax.`]
+        : []),
+      ...shippingNotes(quote.lines),
+    ],
+    po,
+  };
+}

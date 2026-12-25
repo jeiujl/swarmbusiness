@@ -1,0 +1,163 @@
+import type { Span } from "@/lib/types";
+
+/**
+ * The lowest layer: characters, rows and atoms. Nothing here knows about parts.
+ * Every position handed out is a position in the original text, which is never
+ * altered, so the interface can point at the exact words.
+ */
+
+/** Look-alikes and accents, one character for one character. */
+const PLAIN: Record<string, string> = Object.fromEntries(
+  [
+    ["\u2018\u2019\u201a\u201b\u2032\u02bc\u00b4`", "'"],
+    ["\u201c\u201d\u201e\u2033\u00ab\u00bb", '"'],
+    ["\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\uff0d", "-"],
+    ["\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000", " "],
+    ["\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c\u202d\u202e", " "],
+    ["\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\u000e\u000f\u001b", " "],
+    ["\u2022\u00b7\u2023\u25aa\u25ab\u25cf\u25cb\u25e6\u2043\u2219\u25a0\u25a1\u2610\u2611\u2713\u2714\u27a2\u25ba", "\u2022"],
+    ["\u00d7\u2715\u2716\u2a2f", "x"],
+    ["\u2044\u2215", "/"],
+    ["\u00b5\u03bc", "u"],
+    ["\u2116", "#"],
+    ["\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5", "a"],
+    ["\u00e8\u00e9\u00ea\u00eb", "e"],
+    ["\u00ec\u00ed\u00ee\u00ef", "i"],
+    ["\u00f2\u00f3\u00f4\u00f5\u00f6", "o"],
+    ["\u00f9\u00fa\u00fb\u00fc", "u"],
+    ["\u00f1", "n"],
+    ["\u00e7", "c"],
+    ["\u2028\u2029\u0085", "\n"],
+    ["\uff10", "0"],
+    ["\uff11", "1"],
+    ["\uff12", "2"],
+    ["\uff13", "3"],
+    ["\uff14", "4"],
+    ["\uff15", "5"],
+    ["\uff16", "6"],
+    ["\uff17", "7"],
+    ["\uff18", "8"],
+    ["\uff19", "9"],
+  ].flatMap(([from, to]) => [...from].map((ch) => [ch, to])),
+);
+
+/** Matches everything PLAIN might change. */
+// eslint-disable-next-line no-control-regex
+const UNUSUAL = /[^\t\n\v\f\r -_a-~]/g;
+
+const lowerOne = (ch: string) => {
+  const lower = ch.toLowerCase();
+  return lower.length === 1 ? lower : ch;
+};
+
+/**
+ * The text in lower case with look-alike characters made plain. It has the same
+ * length as the original, so a position in one is a position in the other.
+ */
+export function plain(text: string): string {
+  const lower = text.toLowerCase();
+  // A few capitals grow when lowered (the Turkish dotted I). Then go one by one.
+  const same = lower.length === text.length ? lower : text.replace(/[\s\S]/g, lowerOne);
+  return same.replace(UNUSUAL, (ch) => PLAIN[ch] ?? ch);
+}
+
+export interface Row extends Span {
+  /** The row as plain text, without the line break, not trimmed. */
+  text: string;
+}
+
+/** Lines of the text without their line breaks. Takes the output of plain(). */
+export function splitRows(text: string): Row[] {
+  const rows: Row[] = [];
+  let start = 0;
+  for (let i = 0; i <= text.length; i++) {
+    const ch = text.charCodeAt(i);
+    const end = i === text.length || ch === 10 || ch === 13 || ch === 12 || ch === 11;
+    if (!end) continue;
+    rows.push({ start, end: i, text: text.slice(start, i) });
+    if (ch === 13 && text.charCodeAt(i + 1) === 10) i++;
+    start = i + 1;
+  }
+  return rows;
+}
+
+/** A span without the white space around it. */
+export function trimSpan(text: string, { start, end }: Span): Span {
+  while (start < end && text.charCodeAt(start) <= 32) start++;
+  while (end > start && text.charCodeAt(end - 1) <= 32) end--;
+  return { start, end };
+}
+
+/** How far an atom stands from the one before it. */
+export const TOUCHING = 0;
+export const SPACED = 1;
+/** Two spaces or a tab: a column edge, or someone lining things up by hand. */
+export const APART = 2;
+export const NEW_ROW = 3;
+/** At least one empty row in between. */
+export const NEW_BLOCK = 4;
+
+/**
+ * The smallest piece of text: a run of letters, a number (with its thousands
+ * commas, decimals or slash: "1,000", "4.10", "3/4", "12/2"), or any other
+ * single character.
+ */
+export interface Atom extends Span {
+  kind: "word" | "number" | "sign";
+  text: string;
+  gap: 0 | 1 | 2 | 3 | 4;
+}
+
+const FRACTION_SIGNS: Record<string, string> = {
+  "\u00bc": "1/4",
+  "\u00bd": "1/2",
+  "\u00be": "3/4",
+  "\u2153": "1/3",
+  "\u2154": "2/3",
+  "\u215b": "1/8",
+  "\u215c": "3/8",
+  "\u215d": "5/8",
+  "\u215e": "7/8",
+};
+
+/** Bounded or single-choice repeats only, so no input can make it backtrack far. */
+const ATOM =
+  /([a-z\u00df-\u024f\u0370-\u1fff\u3040-\ud7ff]+(?:'[a-z]+)*)|((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?(?:\/\d{1,4}(?:\.\d+)?(?!\d))?|\.\d+)|[^\s]/g;
+
+function gapBetween(text: string, from: number, to: number): Atom["gap"] {
+  if (from === to) return TOUCHING;
+  let breaks = 0;
+  let wide = to - from > 1;
+  for (let i = from; i < to; i++) {
+    const ch = text.charCodeAt(i);
+    if (ch === 10 || ch === 11 || ch === 12 || (ch === 13 && text.charCodeAt(i + 1) !== 10)) breaks++;
+    else if (ch === 9) wide = true;
+  }
+  if (breaks > 1) return NEW_BLOCK;
+  if (breaks === 1) return NEW_ROW;
+  return wide ? APART : SPACED;
+}
+
+/** Splits plain text, or a piece of it, into atoms. */
+export function atomize(text: string, from = 0, to = text.length): Atom[] {
+  const atoms: Atom[] = [];
+  const piece = from === 0 && to === text.length ? text : text.slice(from, to);
+  let last = 0;
+  for (const found of piece.matchAll(ATOM)) {
+    const start = found.index;
+    const end = start + found[0].length;
+    const fraction = FRACTION_SIGNS[found[0]];
+    atoms.push({
+      kind: found[1] && !fraction ? "word" : found[2] || fraction ? "number" : "sign",
+      text: fraction ?? found[0],
+      start: start + from,
+      end: end + from,
+      gap: atoms.length === 0 ? (start > 0 ? SPACED : TOUCHING) : gapBetween(piece, last, start),
+    });
+    last = end;
+  }
+  return atoms;
+}
+
+/** Letters and digits only, in capitals: how part numbers are compared. */
+export const bare = (text: string): string => text.toUpperCase().replace(/[^A-Z0-9]/g, "");

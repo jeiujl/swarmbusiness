@@ -2,8 +2,18 @@
 
 import clsx from "clsx";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { IconButton } from "./button";
+
+const FIELDS = "input:not([type=hidden]), select, textarea, button, a[href]";
+
+/** Focus goes to [data-autofocus], else to the first control in the body, else to Close. */
+function focusFirst(dialog: HTMLDialogElement) {
+  const target =
+    dialog.querySelector<HTMLElement>("[data-autofocus]") ??
+    dialog.querySelector<HTMLElement>(`[data-dialog-body] :is(${FIELDS}):not(:disabled)`);
+  target?.focus();
+}
 
 /** Opens and closes a native dialog, which traps focus, answers Escape and makes the page inert. */
 export function useModal(open: boolean) {
@@ -11,13 +21,30 @@ export function useModal(open: boolean) {
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      focusFirst(dialog);
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return ref;
 }
 
-/** A centred dialog for a short task or a question. */
+/** Closes on a click that began and ended on the backdrop, never on a drag that slipped out. */
+export function useBackdrop(onClose: () => void): Pick<ComponentProps<"dialog">, "onPointerDown" | "onClick"> {
+  const began = useRef(false);
+  return {
+    onPointerDown: (event) => {
+      began.current = event.target === event.currentTarget;
+    },
+    onClick: (event) => {
+      if (began.current && event.target === event.currentTarget) onClose();
+      began.current = false;
+    },
+  };
+}
+
+/** A centred dialog for a short task or a question. Its content starts fresh every time it opens. */
 export function Dialog({
   open,
   onClose,
@@ -35,32 +62,55 @@ export function Dialog({
   footer?: ReactNode;
   width?: "sm" | "md" | "lg";
 }) {
+  const id = useId();
   const ref = useModal(open);
+  const backdrop = useBackdrop(onClose);
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === ref.current) onClose();
+      aria-labelledby={`${id}-title`}
+      aria-describedby={description ? `${id}-about` : undefined}
+      onClose={(event) => {
+        // A nested dialog's close event bubbles in React's tree.
+        if (event.target === event.currentTarget) onClose();
       }}
+      {...backdrop}
       className={clsx(
         "m-auto max-h-[min(720px,calc(100dvh-3rem))] w-[calc(100vw-2rem)] rounded-panel bg-paper text-ink shadow-pop",
-        "backdrop:bg-ink/20 open:flex open:flex-col",
+        "backdrop:bg-ink/20 open:flex open:animate-pop open:flex-col",
+        "max-sm:mb-4 max-sm:max-h-[calc(100dvh-2rem)]",
         { sm: "max-w-[460px]", md: "max-w-[640px]", lg: "max-w-[920px]" }[width],
       )}
     >
-      <header className="flex items-start justify-between gap-4 px-6 pt-5">
-        <div className="min-w-0">
-          <h2 className="text-heading font-semibold">{title}</h2>
-          {description ? <p className="mt-1 text-body text-ink-2">{description}</p> : null}
-        </div>
-        <IconButton label="Close" icon={<X className="size-4" />} onClick={onClose} className="-mt-1 -mr-2" />
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-      {footer ? (
-        <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">
-          {footer}
-        </footer>
+      {open ? (
+        <>
+          <header className="flex items-start justify-between gap-4 px-6 pt-5 max-sm:px-5">
+            <div className="min-w-0">
+              <h2 id={`${id}-title`} className="text-heading font-semibold text-balance">
+                {title}
+              </h2>
+              {description ? (
+                <p id={`${id}-about`} className="mt-1 text-body text-pretty text-ink-2">
+                  {description}
+                </p>
+              ) : null}
+            </div>
+            <IconButton
+              label="Close"
+              icon={<X className="size-4" />}
+              onClick={onClose}
+              className="-mt-1 -mr-2"
+            />
+          </header>
+          <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-5">
+            {children}
+          </div>
+          {footer ? (
+            <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4 max-sm:px-5">
+              {footer}
+            </footer>
+          ) : null}
+        </>
       ) : null}
     </dialog>
   );

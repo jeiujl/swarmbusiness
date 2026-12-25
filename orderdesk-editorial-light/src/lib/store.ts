@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { DEFAULT_BRAND, PEOPLE, PERSON_BY_ID } from "@/data/company";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
+import { answeredDecision, applyChange, askedException, type Answer, type Ask } from "@/lib/decisions";
 import {
   assemble,
   newWork,
@@ -14,7 +15,9 @@ import {
   seedFor,
   seedQuotes,
   spend,
+  unopened,
   withFloors,
+  type Clock,
   type FloorOverrides,
   type OpenOrder,
   type Work,
@@ -41,8 +44,9 @@ export type { FloorOverrides, OpenOrder, Work } from "@/lib/desk";
  * One store for the whole desk.
  *
  * Saved in this browser: pasted documents, the decisions people made, filed
- * quotes, margin floors and branding. In memory: what is on the workbench right
- * now, and the catalog in use. Everything else is derived in desk.ts.
+ * quotes, margin floors, branding and inbox views. In memory: what is on the
+ * workbench right now, a morning run in progress, and the catalog in use.
+ * Everything else is derived in desk.ts.
  *
  * Every action on an order takes the document id first, because several orders
  * can be in progress at once.
@@ -71,6 +75,19 @@ interface Bench {
   activeLineId: string | null;
 }
 
+/** A set of inbox filters someone named. */
+export interface SavedView {
+  id: string;
+  name: string;
+  /** The filters as they stand in the address bar: "rush=yes&owner=all". */
+  query: string;
+}
+
+/** Several requests worked through together. They share one clock. */
+export interface Run extends Clock {
+  docIds: string[];
+}
+
 interface Saved {
   /** Documents pasted or dropped in this browser, newest first. */
   docs: SourceDoc[];
@@ -83,11 +100,15 @@ interface Saved {
   brand: Brand;
   /** Who is signed in. */
   personId: string;
+  /** Inbox filters saved by name. */
+  views: SavedView[];
 }
 
 interface Memory {
   /** The catalog and accounts in use. An imported price file replaces the demo's. */
   book: BookIndex;
+  /** The morning run in progress. */
+  run: Run | null;
 }
 
 interface Actions {
@@ -126,12 +147,8 @@ interface Actions {
   /** Picks the account by hand. undefined goes back to the engine's answer. */
   setCustomer: (docId: string, customerId: string | null | undefined) => void;
   /** Asks a manager to allow a price under the floor. A manager's own ask is granted at once. */
-  askException: (docId: string, lineId: string, ask: { price: number; reason: string }) => void;
-  answerException: (
-    docId: string,
-    lineId: string,
-    answer: { approved: boolean; granted?: number; note?: string },
-  ) => void;
+  askException: (docId: string, lineId: string, ask: Ask) => void;
+  answerException: (docId: string, lineId: string, answer: Answer) => void;
 
   /* Filing */
 
@@ -140,7 +157,10 @@ interface Actions {
    * and files the quote. Returns null while a line still needs a person.
    */
   approveOrder: (docId: string) => Quote | null;
-  /** Files several orders at once, sharing out the time the person spent on them. */
+  /**
+   * Files several orders at once. seconds is the time spent on them together: each
+   * order takes an equal share, on top of what it had already taken by itself.
+   */
   approveMany: (docIds: string[], seconds: number) => Quote[];
   /**
    * Opens an approved order for changes. The filed quote stays as it is until
@@ -150,13 +170,30 @@ interface Actions {
   /** Records what happened to a quote after it was filed. */
   logQuote: (quoteId: string, kind: QuoteEventKind, note?: string) => void;
 
+  /* The morning run */
+
+  startRun: (docIds: string[]) => void;
+  /** Counts the time since the last action in the run, and says how much there is so far. */
+  tickRun: () => number;
+  /** Files orders from the run and starts its clock again from zero. */
+  approveRun: (docIds: string[]) => Quote[];
+  endRun: () => void;
+
   /* Setup */
 
   setFloor: (category: CategoryId, tier: Tier, floor: number) => void;
+  /** Replaces every floor edit at once. */
+  setFloors: (floors: FloorOverrides) => void;
   resetFloors: () => void;
+  /** Adds a view, or renames or changes the one with the same id. */
+  saveView: (view: SavedView) => void;
+  removeView: (id: string) => void;
   setBrand: (change: Partial<Brand>) => void;
   setPerson: (personId: string) => void;
-  /** Swaps in another catalog. null goes back to the demo's. Not saved: it lasts until the tab closes. */
+  /**
+   * Swaps in another catalog. null goes back to the demo's. Orders that are not
+   * filed yet are priced from it at once. Not saved: it lasts until the tab closes.
+   */
   setBook: (book: BookIndex | null) => void;
   /** Back to a clean demo. */
   resetDemo: () => void;
@@ -174,20 +211,13 @@ const EMPTY_SAVED: Saved = {
   floors: {},
   brand: DEFAULT_BRAND,
   personId: PEOPLE[0].id,
-};
-
-/** Decisions that only make sense for the item they were made about. */
-const FOR_ONE_ITEM: LineDecision = {
-  price: undefined,
-  exception: undefined,
-  acceptShort: undefined,
-  approved: undefined,
+  views: [],
 };
 
 /** Pasted documents kept in this browser. Older ones drop off. */
 const MAX_DOCS = 30;
 
-const personOf = (state: Pick<Saved, "personId">): Person =>
+export const personOf = (state: Pick<Saved, "personId">): Person =>
   PERSON_BY_ID[state.personId] ?? PEOPLE[0];
 
 export const docOf = (state: Pick<Saved, "docs">, docId: string): SourceDoc | null =>
@@ -197,17 +227,18 @@ export const docOf = (state: Pick<Saved, "docs">, docId: string): SourceDoc | nu
 export const workOf = (state: Pick<Saved, "work">, docId: string): Work | null =>
   state.work[docId] ?? seedFor(docId)?.work ?? null;
 
+/** The parts of the desk an order is worked out from. */
+export type OrderInputs = Pick<DeskState, "docs" | "work" | "floors" | "book">;
+
 /**
- * Any document as an order, opened or not. Browser only: call it from event
- * handlers, effects, or behind useNow.
+ * Any document as an order, opened or not. Returns the same object until
+ * something about that order changes. Browser only: call it from event handlers,
+ * effects, or behind useNow.
  */
-export function openOrder(
-  state: Pick<DeskState, "docs" | "work" | "floors" | "book">,
-  docId: string,
-): OpenOrder | null {
+export function openOrder(state: OrderInputs, docId: string): OpenOrder | null {
   const doc = docOf(state, docId);
   if (!doc) return null;
-  return assemble(doc, workOf(state, docId) ?? newWork(state.book, 0), state.floors, state.book);
+  return assemble(doc, workOf(state, docId) ?? unopened(state.book), state.floors, state.book);
 }
 
 /** Pages are prerendered in Node, where there is no localStorage to speak of. */
@@ -235,15 +266,23 @@ export const useDesk = create<DeskState>()(
     (set, get) => {
       /** Applies a change to one order's work, unless it is already filed. */
       const change = (docId: string, update: (open: OpenOrder) => Partial<Work> | null) => {
-        const open = openOrder(get(), docId);
+        const { run, work: all, ...state } = get();
+        const open = openOrder({ ...state, work: all }, docId);
         if (!open || open.work.approved) return;
         const next = update(open);
         if (!next) return;
         const { work } = open;
+        const inRun = run?.docIds.includes(docId);
         set({
+          ...(inRun ? { run: { ...run!, ...spend(run!) } } : {}),
           work: {
-            ...get().work,
-            [docId]: { ...work, ...spend(work), touches: work.touches + 1, ...next },
+            ...all,
+            [docId]: {
+              ...work,
+              ...(inRun ? { activeAt: Date.now() } : spend(work)),
+              touches: work.touches + 1,
+              ...next,
+            },
           },
         });
       };
@@ -253,20 +292,18 @@ export const useDesk = create<DeskState>()(
         const { work, book } = get();
         const next = { ...work };
         for (const id of docIds) {
-          next[id] = { ...(workOf({ work }, id) ?? newWork(book, 0)), ...update };
+          next[id] = { ...(workOf({ work }, id) ?? unopened(book)), ...update };
         }
         set({ work: next });
       };
 
       const decideLine = (docId: string, lineId: string, line: LineDecision) =>
-        change(docId, ({ work }) => {
-          const before = work.decisions[lineId];
-          const anotherItem = "skuId" in line || "sourced" in line;
-          const kept = anotherItem ? { ...before, ...FOR_ONE_ITEM } : before;
-          return { decisions: { ...work.decisions, [lineId]: { ...kept, ...line } } };
-        });
+        change(docId, ({ work: { decisions } }) => ({
+          decisions: { ...decisions, [lineId]: applyChange(decisions[lineId], line) },
+        }));
 
-      const file = (docId: string, spent?: number): Quote | null => {
+      /** share is this order's part of time spent on several at once. */
+      const file = (docId: string, share?: number): Quote | null => {
         const state = get();
         const open = openOrder(state, docId);
         if (!open || open.work.approved) return null;
@@ -276,14 +313,15 @@ export const useDesk = create<DeskState>()(
         const signed = approveAll(result, work.decisions, ctx);
         const approvedAt = new Date();
         const earlier = quoteOnFile(state, work.quoteId);
-        const { seconds, activeAt } = spend(work, approvedAt.getTime());
+        const clock = spend(work, approvedAt.getTime());
+        const seconds = share === undefined ? clock.seconds : work.seconds + share;
         const quote = buildQuote(result, signed, ctx, {
           id: earlier?.id ?? nextQuoteId(state.quotes),
           revision: (earlier?.revision ?? 0) + 1,
           doc,
           approvedAt,
           by: personOf(state).name,
-          seconds: Math.round(spent ?? seconds),
+          seconds: Math.round(seconds),
           touches: work.touches + 1,
           history: earlier?.events,
         });
@@ -297,12 +335,13 @@ export const useDesk = create<DeskState>()(
             [docId]: {
               ...work,
               decisions: signed,
-              seconds: spent ?? seconds,
-              activeAt,
+              seconds,
+              activeAt: clock.activeAt,
               touches: work.touches + 1,
               quoteId: quote.id,
               approved: true,
               floors: state.floors,
+              bookVersion: state.book.version,
             },
           },
         });
@@ -313,6 +352,7 @@ export const useDesk = create<DeskState>()(
         ...EMPTY_BENCH,
         ...EMPTY_SAVED,
         book: DEMO_BOOK,
+        run: null,
 
         open: (doc) => {
           const { docs, work, book } = get();
@@ -371,39 +411,26 @@ export const useDesk = create<DeskState>()(
 
         setCustomer: (docId, customerId) => change(docId, () => ({ customerId })),
 
-        askException: (docId, lineId, { price, reason }) => {
-          const { name, role } = personOf(get());
-          const at = new Date().toISOString();
-          decideLine(docId, lineId, {
-            price,
-            exception: {
-              price,
-              reason,
-              askedBy: name,
-              askedAt: at,
-              ...(role === "manager"
-                ? { status: "approved", decidedBy: name, decidedAt: at }
-                : { status: "waiting" }),
-            },
-          });
+        askException: (docId, lineId, ask) => {
+          const exception = askedException(personOf(get()), ask, new Date().toISOString());
+          decideLine(docId, lineId, { price: ask.price, exception });
         },
 
-        answerException: (docId, lineId, { approved, granted, note }) => {
+        answerException: (docId, lineId, answer) => {
           const { name } = personOf(get());
-          change(docId, ({ work }) => {
-            const decision = work.decisions[lineId];
+          change(docId, ({ work: { decisions, seconds, activeAt } }) => {
+            const decision = decisions[lineId];
             if (!decision?.exception) return null;
-            const exception = {
-              ...decision.exception,
-              status: approved ? ("approved" as const) : ("declined" as const),
-              decidedBy: name,
-              decidedAt: new Date().toISOString(),
-              granted,
-              note,
-            };
-            const price = approved ? (granted ?? exception.price) : decision.price;
+            const { exception } = decision;
+            const at = new Date().toISOString();
             return {
-              decisions: { ...work.decisions, [lineId]: { ...decision, price, exception } },
+              decisions: {
+                ...decisions,
+                [lineId]: answeredDecision({ ...decision, exception }, answer, name, at),
+              },
+              // The wait for a manager is not time anyone spent on the order.
+              seconds,
+              activeAt,
             };
           });
         },
@@ -425,6 +452,22 @@ export const useDesk = create<DeskState>()(
           });
         },
 
+        startRun: (docIds) => set({ run: { docIds, seconds: 0, activeAt: Date.now() } }),
+        tickRun: () => {
+          const { run } = get();
+          if (!run) return 0;
+          const clock = spend(run);
+          set({ run: { ...run, ...clock } });
+          return clock.seconds;
+        },
+        approveRun: (docIds) => {
+          const quotes = get().approveMany(docIds, get().tickRun());
+          const { run } = get();
+          if (run && quotes.length > 0) set({ run: { ...run, seconds: 0 } });
+          return quotes;
+        },
+        endRun: () => set({ run: null }),
+
         logQuote: (quoteId, kind, note) => {
           const { events } = get();
           const event: QuoteEvent = {
@@ -440,21 +483,28 @@ export const useDesk = create<DeskState>()(
           const { floors } = get();
           set({ floors: { ...floors, [category]: { ...floors[category], [tier]: floor } } });
         },
+        setFloors: (floors) => set({ floors }),
         resetFloors: () => set({ floors: {} }),
+        saveView: (view) => {
+          const { views } = get();
+          const known = views.some((v) => v.id === view.id);
+          set({ views: known ? views.map((v) => (v.id === view.id ? view : v)) : [...views, view] });
+        },
+        removeView: (id) => set({ views: get().views.filter((v) => v.id !== id) }),
         setBrand: (brand) => set({ brand: { ...get().brand, ...brand } }),
         setPerson: (personId) => set({ personId }),
         setBook: (book) => {
           if (book) rememberBook(book);
           set({ book: book ?? DEMO_BOOK });
         },
-        resetDemo: () => set({ ...EMPTY_BENCH, ...EMPTY_SAVED, book: DEMO_BOOK }),
+        resetDemo: () => set({ ...EMPTY_BENCH, ...EMPTY_SAVED, book: DEMO_BOOK, run: null }),
       };
     },
     {
       name: "orderdesk-pro",
       version: 1,
       storage: createJSONStorage(thisBrowser),
-      partialize: ({ docs, work, quotes, events, floors, brand, personId }): Saved => ({
+      partialize: ({ docs, work, quotes, events, floors, brand, personId, views }): Saved => ({
         docs,
         work,
         quotes,
@@ -462,10 +512,30 @@ export const useDesk = create<DeskState>()(
         floors,
         brand,
         personId,
+        views,
       }),
     },
   ),
 );
+
+/**
+ * Runs a change to some orders and returns how to take it back, for the Undo on
+ * a toast. An order that someone has worked on since is left as it is.
+ */
+export function undoable(docIds: string[], change: () => void): () => void {
+  const before = useDesk.getState().work;
+  change();
+  const after = useDesk.getState().work;
+  return () => {
+    const work = { ...useDesk.getState().work };
+    for (const id of docIds) {
+      if (work[id] !== after[id]) continue;
+      if (before[id]) work[id] = before[id];
+      else delete work[id];
+    }
+    useDesk.setState({ work });
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* Reading the desk                                                    */

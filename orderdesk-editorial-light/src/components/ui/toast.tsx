@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleCheck, Info, TriangleAlert, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { IconButton } from "./button";
 
@@ -13,15 +13,31 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
-const useToasts = create<{ toasts: (Toast & { key: number })[] }>(() => ({ toasts: [] }));
+interface Queue {
+  toasts: (Toast & { key: number })[];
+  /** Last thing said to screen readers only. */
+  said: string;
+}
+
+const useQueue = create<Queue>(() => ({ toasts: [], said: "" }));
 let nextKey = 0;
 
 const dismiss = (key: number) =>
-  useToasts.setState(({ toasts }) => ({ toasts: toasts.filter((t) => t.key !== key) }));
+  useQueue.setState(({ toasts }) => ({ toasts: toasts.filter((t) => t.key !== key) }));
+
+/**
+ * Tells screen readers about a change that sighted people can see for themselves:
+ * "Line 3 accepted", "12 requests shown".
+ */
+export const announce = (words: string) =>
+  // The same words twice in a row are still news. A trailing no-break space makes them differ.
+  useQueue.setState(({ said }) => ({ said: said === words ? `${words}\u00a0` : words }));
 
 /** Confirms something that just happened. Use it for results, not for warnings about the order. */
-export const toast = (message: Toast) =>
-  useToasts.setState(({ toasts }) => ({ toasts: [...toasts.slice(-2), { ...message, key: nextKey++ }] }));
+export const toast = (message: Toast) => {
+  useQueue.setState(({ toasts }) => ({ toasts: [...toasts.slice(-2), { ...message, key: nextKey++ }] }));
+  announce([message.title, message.body].filter(Boolean).join(". "));
+};
 
 const ICON = {
   good: <CircleCheck aria-hidden="true" className="size-4 text-good" />,
@@ -30,18 +46,26 @@ const ICON = {
 };
 
 function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
+  // Nobody should have to race a clock they are reading or reaching for.
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    // Long enough to read and to reach an action by keyboard.
+    if (held) return;
     const timer = window.setTimeout(() => dismiss(t.key), t.action ? 9000 : 5000);
     return () => window.clearTimeout(timer);
-  }, [t]);
+  }, [t, held]);
 
   return (
-    <li className="pointer-events-auto flex w-[360px] max-w-[calc(100vw-2rem)] animate-settle items-start gap-3 rounded-panel bg-paper p-3.5 shadow-pop">
+    <li
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+      className="pointer-events-auto flex w-[360px] max-w-[calc(100vw-2rem)] animate-pop items-start gap-3 rounded-panel bg-paper p-3.5 shadow-pop"
+    >
       <span className="mt-0.5 shrink-0">{ICON[t.tone ?? "good"]}</span>
       <div className="min-w-0 flex-1">
         <p className="text-body font-medium">{t.title}</p>
-        {t.body ? <p className="mt-0.5 text-small text-ink-2">{t.body}</p> : null}
+        {t.body ? <p className="mt-0.5 text-small text-pretty text-ink-2">{t.body}</p> : null}
         {t.action ? (
           <button
             type="button"
@@ -49,7 +73,7 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
               dismiss(t.key);
               t.action!.run();
             }}
-            className="mt-1.5 text-small font-medium text-carbon hover:underline"
+            className="mt-1.5 rounded-tag text-small font-medium text-carbon hover:underline touch:min-h-10"
           >
             {t.action.label}
           </button>
@@ -67,16 +91,34 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
 
 /** Mounted once, by the shell. */
 export function Toaster() {
-  const toasts = useToasts((s) => s.toasts);
+  const { toasts, said } = useQueue();
+  const list = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    const open = box.matches(":popover-open");
+    const covered = document.querySelector("dialog[open]") != null;
+    // Closing and opening again lifts the list over a dialog that opened since.
+    if (open && (toasts.length === 0 || covered)) box.hidePopover();
+    if (toasts.length > 0 && (!open || covered)) box.showPopover();
+  }, [toasts]);
+
   return (
-    <ol
-      aria-live="polite"
-      aria-label="Notifications"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2"
-    >
-      {toasts.map((t) => (
-        <ToastCard key={t.key} toast={t} />
-      ))}
-    </ol>
+    <>
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+      <ol
+        ref={list}
+        popover="manual"
+        aria-label="Notifications"
+        className="pointer-events-none fixed inset-auto right-4 bottom-4 m-0 flex-col gap-2 overflow-visible bg-transparent open:flex"
+      >
+        {toasts.map((t) => (
+          <ToastCard key={t.key} toast={t} />
+        ))}
+      </ol>
+    </>
   );
 }

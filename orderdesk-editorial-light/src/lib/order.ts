@@ -424,6 +424,8 @@ function toQuoteLine(
         ? { reason: allowed.reason, approvedBy: allowed.decidedBy! }
         : undefined,
     vendor: line.sourced?.vendor,
+    floorPct: line.price!.floorPct,
+    category: sku.category,
     availability: line.sourced
       ? `Special order, ${plural(sku.leadDays, "day")}`
       : availabilityLabel(line.stock!),
@@ -480,6 +482,7 @@ export function buildQuote(
     needBy: result.header.needBy?.value ?? null,
     rush: result.header.rush != null,
     delivery: result.header.delivery,
+    shipTo: result.header.shipTo?.value,
     branch: ctx.branch,
     lines: sold.map((line, i) =>
       toQuoteLine(line, sourceById.get(line.id)!, decisions[line.id] ?? {}, ctx, i + 1),

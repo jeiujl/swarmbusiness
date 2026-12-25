@@ -1,0 +1,95 @@
+import { eq } from "drizzle-orm";
+import { PEOPLE, DEFAULT_BRAND } from "@/data/company";
+import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
+import { RFQS } from "@/data/rfqs";
+import { DEMO_BOOK } from "@/lib/book";
+import { rfqToDoc } from "@/lib/documents";
+import { runEngine } from "@/lib/engine";
+import type { Brand, MarginRules, Person } from "@/lib/types";
+import type { Db } from "@/server/db/client";
+import { documentToRow, personToRow } from "@/server/db/map";
+import { documents, inboundAddresses, orders, organizations, people } from "@/server/db/schema";
+import { newId } from "@/server/ids";
+import { writeCustomers, writeItems, writeRules } from "@/server/services/book";
+
+/** Setting up an organization: an empty one to go live with, or the demo's. */
+
+export interface NewOrganization {
+  id?: string;
+  brand: Brand;
+  people: Person[];
+  rules?: MarginRules;
+  /** The first quote will be numbered this. */
+  firstQuoteNumber: number;
+}
+
+export async function createOrganization(
+  tx: Db,
+  { id = newId("org"), brand, people: staff, rules = DEFAULT_MARGIN_RULES, firstQuoteNumber }: NewOrganization,
+): Promise<string> {
+  await tx
+    .insert(organizations)
+    .values({ id, name: brand.name, brand, nextQuoteNumber: firstQuoteNumber });
+  if (staff.length > 0) {
+    await tx.insert(people).values(staff.map((person) => personToRow(id, person)));
+  }
+  await writeRules(tx, id, Object.values(rules));
+  return id;
+}
+
+/** Mail sent to this address turns into requests for the organization. False if another one has it. */
+export async function addInboundAddress(
+  tx: Db,
+  organizationId: string,
+  address: string,
+): Promise<boolean> {
+  const wanted = address.trim().toLowerCase();
+  await tx
+    .insert(inboundAddresses)
+    .values({ address: wanted, organizationId })
+    .onConflictDoNothing();
+  const [row] = await tx
+    .select()
+    .from(inboundAddresses)
+    .where(eq(inboundAddresses.address, wanted));
+  return row.organizationId === organizationId;
+}
+
+/**
+ * The browser numbers its own quotes from 10432. Starting well above keeps the
+ * two apart when a quote approved in the browser is stored here as well.
+ */
+export const DEMO_FIRST_QUOTE_NUMBER = 20001;
+
+/** The catalog, accounts, rules and people the app ships with, plus its five sample requests. */
+export async function createDemoOrganization(tx: Db, id: string, now: Date): Promise<string> {
+  await createOrganization(tx, {
+    id,
+    brand: DEFAULT_BRAND,
+    people: PEOPLE,
+    firstQuoteNumber: DEMO_FIRST_QUOTE_NUMBER,
+  });
+  await writeItems(tx, id, DEMO_BOOK.skus);
+  await writeCustomers(tx, id, DEMO_BOOK.customers, now);
+
+  const samples = RFQS.filter((rfq) => rfq.sample).map((rfq) => rfqToDoc(rfq, now));
+  if (samples.length === 0) return id;
+  await tx.insert(documents).values(samples.map((doc) => documentToRow(id, doc)));
+  await tx.insert(orders).values(
+    samples.map((doc) => {
+      const { id: documentId, text, from, title, receivedAt } = doc;
+      const result = runEngine(
+        { text, from, subject: title, receivedAt, rules: DEFAULT_MARGIN_RULES },
+        DEMO_BOOK,
+      );
+      return {
+        organizationId: id,
+        id: newId("ord"),
+        documentId,
+        customerId: result.header.customerId,
+        result,
+      };
+    }),
+  );
+  return id;
+}

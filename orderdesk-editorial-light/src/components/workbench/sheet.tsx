@@ -1,0 +1,149 @@
+import clsx from "clsx";
+import { Paperclip } from "lucide-react";
+import type { ReactNode } from "react";
+import type { EngineResult, SourceDoc } from "@/lib/types";
+import { SourceText } from "./source-text";
+
+/** What can be drawn before the page knows today's date. */
+export type SheetDoc = Omit<SourceDoc, "id" | "receivedAt">;
+
+interface SheetProps {
+  doc: SheetDoc;
+  /** "Today, 7:42 AM". Null in server HTML. */
+  received: string | null;
+  result: EngineResult | null;
+  sweeping?: boolean;
+}
+
+type Look = "email" | "message" | "form" | "scan" | "plain";
+
+/** A request is shown as the thing it arrived as. */
+export function lookOf(doc: SheetDoc): Look {
+  if (doc.attachment) return doc.attachment.kind === "scan" ? "scan" : "form";
+  if (doc.channel === "email" && doc.from) return "email";
+  return doc.channel === "text" && doc.from ? "message" : "plain";
+}
+
+/** Holds its line while the date is still unknown, so nothing moves when it arrives. */
+const When = ({ received }: { received: string | null }) => <span>{received ?? "\u00a0"}</span>;
+
+function Paper({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <article className={clsx("mx-auto w-full max-w-[680px] rounded-sheet bg-paper shadow-paper", className)}>
+      {children}
+    </article>
+  );
+}
+
+const Sender = ({ from }: { from: SheetDoc["from"] }) =>
+  from ? (
+    <>
+      <span className="text-ink">{from.name}</span>
+      {from.email ? <span className="wrap-anywhere"> {from.email}</span> : null}
+    </>
+  ) : null;
+
+function EmailHeader({ doc, received }: Pick<SheetProps, "doc" | "received">) {
+  return (
+    <header className="border-b border-line px-7 pt-6 pb-4 max-sm:px-5">
+      <h1 className="font-serif text-heading font-semibold text-pretty">{doc.title}</h1>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-small text-ink-2">
+        <dt className="text-ink-3">From</dt>
+        <dd className="min-w-0">
+          <Sender from={doc.from} />
+        </dd>
+        <dt className="text-ink-3">Received</dt>
+        <dd>
+          <When received={received} />
+        </dd>
+      </dl>
+    </header>
+  );
+}
+
+/** The email a PDF came with, clipped to the top of it. */
+function CoverNote({ doc, received }: Pick<SheetProps, "doc" | "received">) {
+  return (
+    <aside
+      aria-label="Email it came with"
+      className="mx-auto mb-4 w-full max-w-[680px] rounded-sheet border border-line bg-paper px-7 py-4 max-sm:px-5"
+    >
+      <p className="flex flex-wrap items-baseline justify-between gap-x-4 text-small text-ink-2">
+        <span className="min-w-0">
+          <Sender from={doc.from} />
+        </span>
+        <span className="text-ink-3">
+          <When received={received} />
+        </span>
+      </p>
+      <h1 className="mt-1.5 font-serif text-lead font-semibold text-pretty">{doc.title}</h1>
+      {doc.attachment!.cover ? (
+        <p className="mt-1 font-serif text-body whitespace-pre-line text-ink-2">{doc.attachment!.cover}</p>
+      ) : null}
+      <p className="mt-2.5 flex items-center gap-1.5 text-small text-ink-2">
+        <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{doc.attachment!.filename}</span>
+      </p>
+    </aside>
+  );
+}
+
+/** Toner specks and the dark edge every shop copier leaves. */
+const TONER =
+  "before:pointer-events-none before:absolute before:inset-0 before:bg-[url('/paper/toner.svg')] before:opacity-60 before:mix-blend-multiply";
+
+const BODY = "font-serif text-[0.9375rem] leading-6";
+
+export function Sheet({ doc, received, result, sweeping }: SheetProps) {
+  const text = { text: doc.text, result, sweeping };
+  switch (lookOf(doc)) {
+    case "email":
+      return (
+        <Paper>
+          <EmailHeader doc={doc} received={received} />
+          <SourceText {...text} className={clsx(BODY, "px-7 pt-5 pb-9 max-sm:px-5")} />
+        </Paper>
+      );
+    case "message":
+      return (
+        <article className="mx-auto w-full max-w-[560px]">
+          <header className="border-b border-line-2 pb-3">
+            <h1 className="text-lead font-semibold">{doc.from!.name}</h1>
+            <p className="text-small text-ink-2">
+              Text message{received ? `, ${received.toLowerCase().replace(/ (am|pm)$/, (m) => m.toUpperCase())}` : ""}
+            </p>
+          </header>
+          <SourceText {...text} layout="message" className="pt-2 font-serif text-lead" />
+        </article>
+      );
+    case "form":
+      return (
+        <>
+          <CoverNote doc={doc} received={received} />
+          <Paper>
+            <SourceText {...text} className="px-7 pt-8 pb-10 font-serif text-body leading-5.5 max-sm:px-5" />
+          </Paper>
+        </>
+      );
+    case "scan":
+      return (
+        <>
+          <CoverNote doc={doc} received={received} />
+          <Paper className={clsx("relative -rotate-[0.6deg] overflow-hidden bg-well", TONER)}>
+            <SourceText
+              {...text}
+              layout="typed"
+              className="px-7 pt-9 pb-14 font-typed text-micro leading-5 font-bold text-ink-2 max-sm:px-5"
+            />
+          </Paper>
+        </>
+      );
+    case "plain":
+      return (
+        <Paper>
+          <h1 className="sr-only">{doc.title}</h1>
+          <SourceText {...text} className={clsx(BODY, "px-7 pt-7 pb-9 max-sm:px-5")} />
+        </Paper>
+      );
+  }
+}

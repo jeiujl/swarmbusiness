@@ -1,0 +1,405 @@
+import { z } from "zod";
+import { connect, inTransaction, type Db } from "@/server/db/client";
+import { SCOPES, type Scope } from "@/server/domain";
+import { env, EnvironmentError } from "@/server/env";
+import { authenticate, requireScope, type Caller } from "@/server/http/auth";
+import { check, readBody, type BodyReader, type Parsed } from "@/server/http/body";
+import { claim, idempotencyKey, letGo, remember, type Remembered } from "@/server/http/idempotency";
+import { ApiProblem, type ProblemCode } from "@/server/http/problem";
+import { allowanceHeaders, spendAllowance } from "@/server/http/rate-limit";
+import { newId } from "@/server/ids";
+import { databaseError, errorFields, log, type LogFields } from "@/server/log";
+import { recordChange, type AuditEntry } from "@/server/services/audit";
+import { loadBook, type DeskBook } from "@/server/services/book";
+
+/**
+ * One definition per call. The route handlers, the validation and the OpenAPI
+ * document all come from it, so they cannot drift apart.
+ */
+
+export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export type Access =
+  /** Needs a key with this scope. */
+  | Scope
+  /** Says more to a caller with a key. */
+  | "optional"
+  /** Needs no key. Some of these check a signature or a secret of their own. */
+  | "open";
+
+export type Tag = "Requests" | "Orders" | "Quotes" | "Catalog" | "Setup";
+
+export interface Context<A extends Access, P, Q, B> {
+  request: Request;
+  requestId: string;
+  /** One clock for the whole call. */
+  now: Date;
+  params: P;
+  query: Q;
+  body: B;
+  caller: A extends Scope ? Caller : Caller | null;
+  /** The transaction of this call, or the plain database when work is "steps". */
+  db: Db;
+  /** The caller's catalog, accounts and margin rules. */
+  desk: () => Promise<DeskBook>;
+  /** Adds to the audit log, in the transaction given or this call's own. */
+  audit: (
+    action: AuditEntry["action"],
+    targetId: string,
+    detail?: Record<string, unknown>,
+    tx?: Db,
+  ) => Promise<void>;
+}
+
+export interface Reply<T> {
+  status?: number;
+  body?: T;
+  headers?: Record<string, string>;
+  /** Answers with a file instead of JSON. */
+  file?: { content: string | Uint8Array<ArrayBuffer>; type: string };
+  /** Kept for a repeated call instead of body, when body shows something once. */
+  repeat?: T;
+}
+
+interface Described<R extends z.ZodType> {
+  status: 200 | 201 | 202 | 204;
+  description: string;
+  schema?: R;
+  /** For files. */
+  mediaTypes?: string[];
+}
+
+export interface Definition<
+  A extends Access,
+  P extends z.ZodObject,
+  Q extends z.ZodObject,
+  B,
+  R extends z.ZodType,
+> {
+  /** The operationId: "approveOrder" */
+  id: string;
+  method: Method;
+  /** Under /api/v1: "/orders/{orderId}/approve" */
+  path: `/${string}`;
+  tag: Tag;
+  summary: string;
+  description?: string;
+  access: A;
+  /** Units of the key's allowance per minute. */
+  cost?: number;
+  params?: P;
+  query?: Q;
+  body?: BodyReader<B>;
+  reply: Described<R>;
+  /** What it can answer besides the problems every call has in common. */
+  problems?: ProblemCode[];
+  /**
+   * whole: everything happens in one transaction, or nothing does.
+   * steps: it talks to another service in between, and opens transactions itself.
+   */
+  work?: "whole" | "steps";
+  /** Accepts an Idempotency-Key. Usual for calls that create something. */
+  repeatable?: boolean;
+  run: (context: Context<A, z.output<P>, z.output<Q>, B>) => Promise<Reply<z.input<R>>>;
+}
+
+/** A definition without its types, for lists of them. */
+export interface Operation {
+  id: string;
+  method: Method;
+  path: string;
+  tag: Tag;
+  summary: string;
+  description?: string;
+  access: Access;
+  cost: number;
+  params: z.ZodObject | null;
+  query: z.ZodObject | null;
+  body: BodyReader<unknown> | null;
+  reply: Described<z.ZodType>;
+  problems: ProblemCode[];
+  repeatable: boolean;
+  answer: (request: Request, params: Record<string, string>) => Promise<Response>;
+}
+
+const Nothing = z.strictObject({});
+type Nothing = typeof Nothing;
+
+export function operation<
+  A extends Access,
+  P extends z.ZodObject = Nothing,
+  Q extends z.ZodObject = Nothing,
+  B = undefined,
+  R extends z.ZodType = z.ZodUndefined,
+>(definition: Definition<A, P, Q, B, R>): Operation {
+  const { id, method, path, tag, summary, description, access, reply } = definition;
+  return {
+    id,
+    method,
+    path,
+    tag,
+    summary,
+    description,
+    access,
+    cost: definition.cost ?? 1,
+    params: definition.params ?? null,
+    query: definition.query ?? null,
+    body: definition.body ?? null,
+    reply,
+    problems: definition.problems ?? [],
+    repeatable: definition.repeatable ?? false,
+    answer: (request, params) => answer(definition, request, params),
+  };
+}
+
+const isScope = (access: Access): access is Scope => (SCOPES as readonly string[]).includes(access);
+
+async function answer<
+  A extends Access,
+  P extends z.ZodObject,
+  Q extends z.ZodObject,
+  B,
+  R extends z.ZodType,
+>(
+  definition: Definition<A, P, Q, B, R>,
+  request: Request,
+  rawParams: Record<string, string>,
+): Promise<Response> {
+  const started = performance.now();
+  const requestId = requestIdOf(request);
+  const line: LogFields = {
+    requestId,
+    method: request.method,
+    route: definition.path,
+    operation: definition.id,
+  };
+  let headers: Record<string, string> = {};
+  let response: Response;
+
+  try {
+    const settings = env();
+    const { db } = await connect();
+    const caller = definition.access === "open" ? null : await authenticate(db, request);
+    if (caller) {
+      line.organization = caller.organization.id;
+      line.key = caller.key.id;
+      headers = allowanceHeaders(
+        await spendAllowance(
+          db,
+          caller.key.id,
+          definition.cost ?? 1,
+          settings.API_RATE_LIMIT_PER_MINUTE,
+        ),
+      );
+    }
+    if (isScope(definition.access)) requireScope(caller, definition.access);
+
+    const params = await readParams(definition.params ?? (Nothing as unknown as P), rawParams);
+    const { pathname, search, searchParams } = new URL(request.url);
+    const query = await check(
+      definition.query ?? (Nothing as unknown as Q),
+      Object.fromEntries(searchParams),
+      "query",
+    );
+    const repeatKey = definition.repeatable && caller ? idempotencyKey(request) : null;
+    const { value: body, fingerprint } = definition.body
+      ? await readBody(request, definition.body)
+      : ({ value: undefined, fingerprint: "" } as Parsed<B>);
+
+    const now = new Date();
+    const run = (on: Db) =>
+      definition.run({
+        request,
+        requestId,
+        now,
+        params,
+        query,
+        body,
+        caller: caller as Context<A, unknown, unknown, unknown>["caller"],
+        db: on,
+        desk: () => loadBook(on, caller!.organization, now),
+        audit: (action, targetId, detail, tx = on) =>
+          recordChange(tx, {
+            organizationId: caller!.organization.id,
+            action,
+            targetId,
+            by: caller!.by,
+            keyId: caller!.key.id,
+            requestId,
+            detail,
+          }),
+      });
+    const finish = (reply: Reply<z.input<R>>) => toResponse(definition.reply, reply);
+
+    if (!repeatKey) {
+      const reply = definition.work === "whole" ? await inTransaction(db, run) : await run(db);
+      response = finish(reply);
+    } else {
+      const held = {
+        organizationId: caller!.organization.id,
+        key: repeatKey,
+        fingerprint: `${request.method} ${pathname}${search} ${fingerprint}`,
+        holdSeconds: 120,
+      };
+      response =
+        definition.work === "whole"
+          ? await inTransaction(db, async (tx) => {
+              const first = await claim(tx, held);
+              if (first) return repeated(first);
+              const reply = await run(tx);
+              await remember(tx, held, toRemember(definition.reply, reply));
+              return finish(reply);
+            })
+          : await inSteps(db, held, () => run(db), definition.reply, finish);
+    }
+  } catch (error) {
+    const problem = toProblem(error);
+    line.code = problem.code;
+    if (problem.status >= 500 && problem.status !== 501) Object.assign(line, errorFields(error));
+    response = problem.toResponse(requestId);
+  }
+
+  for (const [name, value] of Object.entries(headers)) {
+    if (!response.headers.has(name)) response.headers.set(name, value);
+  }
+  response.headers.set("X-Request-Id", requestId);
+  if (!response.headers.has("Cache-Control")) response.headers.set("Cache-Control", "no-store");
+
+  line.status = response.status;
+  line.ms = Math.round(performance.now() - started);
+  log(response.status >= 500 && response.status !== 501 ? "error" : "info", "request", line);
+  return response;
+}
+
+/** A call that reaches outside cannot be undone, so its key is held before it starts. */
+async function inSteps<T>(
+  db: Db,
+  held: Parameters<typeof claim>[1],
+  run: () => Promise<Reply<T>>,
+  described: Described<z.ZodType>,
+  finish: (reply: Reply<T>) => Response,
+): Promise<Response> {
+  const first = await claim(db, held);
+  if (first) return repeated(first);
+  try {
+    const reply = await run();
+    await remember(db, held, toRemember(described, reply));
+    return finish(reply);
+  } catch (error) {
+    await letGo(db, held).catch(() => {});
+    throw error;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* In and out                                                          */
+/* ------------------------------------------------------------------ */
+
+/** A caller can bring its own id, to find one call in the logs of both sides. */
+function requestIdOf(request: Request): string {
+  const given = request.headers.get("x-request-id");
+  return given && /^[A-Za-z0-9_.:-]{8,100}$/.test(given) ? given : newId("req");
+}
+
+/** An id that could not exist is one that does not exist. */
+async function readParams<P extends z.ZodObject>(
+  schema: P,
+  params: Record<string, string>,
+): Promise<z.output<P>> {
+  const read = await schema.safeParseAsync(params);
+  if (read.success) return read.data;
+  throw new ApiProblem("not-found", "There is nothing at this address.");
+}
+
+function toRemember<T>(described: Described<z.ZodType>, reply: Reply<T>): Remembered {
+  return {
+    status: reply.status ?? described.status,
+    body: reply.repeat ?? reply.body ?? null,
+    headers: reply.headers ?? {},
+  };
+}
+
+function toResponse<T>(described: Described<z.ZodType>, reply: Reply<T>): Response {
+  const status = reply.status ?? described.status;
+  if (reply.file) {
+    return new Response(reply.file.content, {
+      status,
+      headers: { ...reply.headers, "Content-Type": reply.file.type },
+    });
+  }
+  if (reply.body === undefined) return new Response(null, { status, headers: reply.headers });
+  if (process.env.NODE_ENV !== "production") assertDescribed(described, reply.body);
+  return Response.json(reply.body, { status, headers: reply.headers });
+}
+
+const repeated = ({ status, body, headers }: Remembered): Response =>
+  Response.json(body, { status, headers: { ...headers, "Idempotent-Replayed": "true" } });
+
+/** While developing and testing: the OpenAPI document has to tell the truth about every answer. */
+function assertDescribed({ schema }: Described<z.ZodType>, body: unknown): void {
+  // Through JSON first, because that is what the caller will see.
+  const read = schema?.safeParse(JSON.parse(JSON.stringify(body)));
+  if (read && !read.success) {
+    throw new Error(`The answer does not match its own description:\n${z.prettifyError(read.error)}`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* What went wrong                                                     */
+/* ------------------------------------------------------------------ */
+
+const UNREACHABLE = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EPIPE",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ETIMEDOUT",
+  "CONNECT_TIMEOUT",
+  "CONNECTION_CLOSED",
+  "CONNECTION_ENDED",
+  "CONNECTION_DESTROYED",
+]);
+
+function toProblem(error: unknown): ApiProblem {
+  if (error instanceof ApiProblem) return error;
+  if (error instanceof EnvironmentError) {
+    log("error", "settings", { problems: error.problems });
+    return new ApiProblem("misconfigured", "One of the server's settings is not right. Its log says which.");
+  }
+
+  const busy = () =>
+    new ApiProblem("database-unavailable", "The database is not answering right now.", {
+      headers: { "Retry-After": "5" },
+    });
+  if (connectionCodes(error).some((code) => UNREACHABLE.has(code))) return busy();
+
+  const code = databaseError(error).database?.code;
+  if (!code) return new ApiProblem("internal-error", "This call failed. Nothing was changed.");
+  // Out of connections, shutting down, or slower than we are prepared to wait.
+  if (/^(08|53|57)/.test(code) || code === "55P03") return busy();
+  if (code === "42P01" || code === "42703" || code === "3F000") {
+    return new ApiProblem(
+      "misconfigured",
+      "The database is not on the current schema. Run npm run db:migrate.",
+    );
+  }
+  if (code === "28P01" || code === "28000" || code === "3D000") {
+    return new ApiProblem("misconfigured", "The database refused the sign-in in DATABASE_URL.");
+  }
+  if (/^(40|23503|23505)/.test(code)) {
+    return new ApiProblem("changed-meanwhile", "This was changed by another call at the same moment.");
+  }
+  return new ApiProblem("internal-error", "This call failed. Nothing was changed.");
+}
+
+/** Error codes on the error, on what caused it, and on the attempts it sums up. */
+function connectionCodes(error: unknown, depth = 0): string[] {
+  if (typeof error !== "object" || error === null || depth > 5) return [];
+  const { code, cause, errors } = error as { code?: unknown; cause?: unknown; errors?: unknown };
+  return [
+    ...(typeof code === "string" ? [code] : []),
+    ...connectionCodes(cause, depth + 1),
+    ...(Array.isArray(errors) ? errors.flatMap((e) => connectionCodes(e, depth + 1)) : []),
+  ];
+}

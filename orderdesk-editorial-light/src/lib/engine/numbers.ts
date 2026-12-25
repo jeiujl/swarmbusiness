@@ -1,0 +1,185 @@
+import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+
+/** Numbers as people write and say them: 12, 1,000, 3/4, 1-1/4, 2.5, twelve, one twenty. */
+
+export interface NumberRead {
+  /** Canonical form: "20", "3/4", "1-1/4", "7.5". */
+  value: string;
+  /** What it is worth. For a pair such as 12/2 this is not a quantity. */
+  n: number;
+  /** Index of the first atom after it. */
+  next: number;
+  /** Written out in words. */
+  spoken: boolean;
+  /** A whole number and a fraction with only a space between: "1 1/4", or one of 1/4? */
+  loose: boolean;
+}
+
+const UNITS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19,
+  dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, doce: 12,
+  quince: 15,
+};
+const TENS: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50,
+};
+const SCALES: Record<string, number> = { hundred: 100, thousand: 1000, cien: 100, mil: 1000 };
+
+const isUnit = (word: string) => Object.hasOwn(UNITS, word);
+const isTens = (word: string) => Object.hasOwn(TENS, word);
+const isScale = (word: string) => Object.hasOwn(SCALES, word);
+export const isNumberWord = (word: string) => isUnit(word) || isTens(word);
+
+/** Trade sizes that exist, so "6 3/4" can be told from "1 1/4". */
+const TRADE_SIZES = new Set(["1-1/8", "1-1/4", "1-3/8", "1-1/2", "1-5/8", "1-3/4", "2-1/8", "2-1/4", "2-1/2", "3-1/2", "4-11/16"]);
+
+const DECIMALS: Record<string, string> = {
+  "125": "1/8", "1875": "3/16", "25": "1/4", "3125": "5/16", "375": "3/8", "5": "1/2", "50": "1/2", "625": "5/8", "75": "3/4", "875": "7/8",
+};
+
+/** A decimal as the fraction it stands for: "1.25" is "1-1/4". Null when it is not one. */
+export function asFraction(value: string): string | null {
+  const [whole, decimals] = value.split(".");
+  const part = decimals ? DECIMALS[decimals] : undefined;
+  if (!part) return null;
+  return Number(whole) > 0 ? `${Number(whole)}-${part}` : part;
+}
+
+export function worth(value: string): number {
+  const [head, tail] = value.includes("-") ? value.split("-") : ["0", value];
+  const [over, under] = tail.split("/");
+  return Number(head) + (under ? Number(over) / Number(under) : Number(over));
+}
+
+/** A fraction of one, not a pair such as 12/2 or 120/240. */
+export const isProperFraction = (value: string): boolean => {
+  const slash = value.indexOf("/");
+  if (slash < 0) return false;
+  const over = Number(value.slice(0, slash));
+  const under = Number(value.slice(slash + 1));
+  return over > 0 && over < under && [2, 3, 4, 8, 16, 32, 64].includes(under);
+};
+
+/** "twenty five" is 25, "one twenty" is 120, "two hundred fifty" is 250. */
+function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
+  let digits = "";
+  let total = 0;
+  let current = 0;
+  let next = at;
+  let scaled = false;
+  let last: "unit" | "teen" | "tens" | null = null;
+  while (next < atoms.length) {
+    const { kind, text, gap } = atoms[next];
+    if (next > at && text === "-" && gap === TOUCHING && isNumberWord(atoms[next + 1]?.text ?? "")) {
+      next++;
+      continue;
+    }
+    if (kind !== "word" || (next > at && gap > SPACED)) break;
+    if (isTens(text)) {
+      if (last === "tens" || last === "teen") break;
+      digits += String(TENS[text]);
+      // "one twenty" is how people say 120.
+      current = last === "unit" && !scaled ? current * 100 + TENS[text] : current + TENS[text];
+      last = "tens";
+    } else if (isUnit(text)) {
+      const n = UNITS[text];
+      if (last === "tens" && n < 10 && n > 0) digits = digits.slice(0, -1) + String(n);
+      else if (last === null || (last === "unit" && n >= 10)) digits += String(n);
+      else break;
+      current = last === "unit" && n >= 10 && !scaled ? current * 100 + n : current + n;
+      last = last === "tens" ? "teen" : n >= 10 ? "teen" : "unit";
+    } else if (isScale(text) && last !== null) {
+      if (text === "thousand" || text === "mil") {
+        total += current * 1000;
+        current = 0;
+      } else current *= 100;
+      scaled = true;
+      last = null;
+    } else if (text === "and" && scaled && isNumberWord(atoms[next + 1]?.text ?? "")) {
+      next++;
+      continue;
+    } else break;
+    next++;
+  }
+  if (next === at) return null;
+  const n = total + current;
+  return { value: scaled ? String(n) : digits || String(n), n, next, spoken: true, loose: false };
+}
+
+const SPOKEN_PARTS: Record<string, string> = {
+  half: "1/2", quarter: "1/4", quarters: "1/4", eighth: "1/8", eighths: "1/8", sixteenths: "1/16", medio: "1/2", media: "1/2",
+};
+
+const reduced = (over: number, part: string) => {
+  const under = Number(part.slice(2));
+  return `${over}/${under}`;
+};
+
+/**
+ * A size said in words: "half inch", "three quarter", "inch and a quarter",
+ * "one and a half inch", "three eighths".
+ */
+export function spokenSize(atoms: Atom[], at: number): NumberRead | null {
+  const word = (i: number) => (atoms[i] && (i === at || atoms[i].gap <= SPACED) ? atoms[i].text : "");
+  const size = (value: string, next: number): NumberRead => ({ value, n: worth(value), next, spoken: true, loose: false });
+  const isInch = (w: string) => w === "inch" || w === "in" || w === "inches" || w === '"';
+
+  // "inch and a quarter", "inch and a half", "inch and 1/4"
+  const wholeInch = word(at) === "inch" ? 1 : isUnit(word(at)) && isInch(word(at + 1)) ? UNITS[word(at)] : 0;
+  const afterInch = word(at) === "inch" ? at + 1 : at + 2;
+  if (wholeInch && word(afterInch) === "and") {
+    const i = word(afterInch + 1) === "a" || word(afterInch + 1) === "an" ? afterInch + 2 : afterInch + 1;
+    const part = SPOKEN_PARTS[word(i)];
+    if (part && part !== "1/16") return size(`${wholeInch}-${part}`, i + 1);
+  }
+  // "one and a half", "two and a half", "1 and 1/2"
+  const lead = isUnit(word(at)) ? UNITS[word(at)] : /^\d$/.test(word(at)) ? Number(word(at)) : 0;
+  if (lead > 0 && lead < 7) {
+    const over = SPOKEN_PARTS[word(at + 1)];
+    if (over && over !== "1/2" && lead > 1) return size(reduced(lead, over), at + 2);
+    if (word(at + 1) === "-" && SPOKEN_PARTS[word(at + 2)] && lead > 1) return size(reduced(lead, SPOKEN_PARTS[word(at + 2)]), at + 3);
+    if (word(at + 1) === "and") {
+      const i = word(at + 2) === "a" || word(at + 2) === "an" ? at + 3 : at + 2;
+      const part = SPOKEN_PARTS[word(i)];
+      if (part && part !== "1/16") return size(`${lead}-${part}`, i + 1);
+      if (isProperFraction(word(i))) return size(`${lead}-${word(i)}`, i + 1);
+    }
+  }
+  const alone = SPOKEN_PARTS[word(at)];
+  return alone && alone !== "1/16" ? size(alone, at + 1) : null;
+}
+
+/**
+ * The number that starts at an atom. With `join`, a whole number, a space and a
+ * fraction are read as one size when that size exists.
+ */
+export function readNumber(atoms: Atom[], at: number, join = true): NumberRead | null {
+  const first = atoms[at];
+  if (!first) return null;
+  if (first.kind === "word") return spokenNumber(atoms, at);
+  if (first.kind !== "number") return null;
+
+  const second = atoms[at + 1];
+  const third = atoms[at + 2];
+  const whole = /^\d{1,2}$/.test(first.text);
+  if (whole && second) {
+    const dashed = second.text === "-" && second.gap === TOUCHING && third?.gap === TOUCHING && isProperFraction(third.text);
+    if (dashed) {
+      const value = `${Number(first.text)}-${third.text}`;
+      return { value, n: worth(value), next: at + 3, spoken: false, loose: false };
+    }
+    if (isProperFraction(second.text) && second.gap <= SPACED) {
+      const value = `${Number(first.text)}-${second.text}`;
+      const touching = second.gap === TOUCHING;
+      if (touching || (join && TRADE_SIZES.has(value))) {
+        return { value, n: worth(value), next: at + 2, spoken: false, loose: !touching };
+      }
+    }
+  }
+  const text = first.text.replaceAll(",", "");
+  const value = text.startsWith(".") ? `0${text}` : text;
+  return { value, n: worth(value), next: at + 1, spoken: false, loose: false };
+}

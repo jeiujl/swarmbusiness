@@ -53,7 +53,7 @@ export interface Work {
   approved: boolean;
   /** Floors in force when it was filed, so later edits do not reopen old orders. */
   floors?: FloorOverrides;
-  /** The catalog it was worked against. */
+  /** The catalog it was filed from. Until it is filed, an order follows the one in use. */
   bookVersion: string;
 }
 
@@ -74,7 +74,8 @@ export interface OpenOrder {
 
 const books = new Map([[DEMO_BOOK.version, DEMO_BOOK]]);
 export const rememberBook = (book: BookIndex) => void books.set(book.version, book);
-const bookFor = (work: Work, current: BookIndex) => books.get(work.bookVersion) ?? current;
+const bookFor = (work: Work, current: BookIndex) =>
+  (work.approved ? books.get(work.bookVersion) : null) ?? current;
 
 const rfqDocs = new Map<string, SourceDoc>();
 
@@ -106,6 +107,9 @@ export function withFloors(floors: FloorOverrides): MarginRules {
 
 const resultsByRules = new WeakMap<MarginRules, Map<string, EngineResult>>();
 
+const resultKey = (doc: SourceDoc, customerId: string | null | undefined, book: BookIndex) =>
+  [book.version, doc.id, customerId === undefined ? "detect" : customerId].join("|");
+
 /** Runs the engine once per document, account, catalog and set of floors. */
 export function resultFor(
   doc: SourceDoc,
@@ -115,7 +119,7 @@ export function resultFor(
 ): EngineResult {
   const results = resultsByRules.get(rules) ?? new Map<string, EngineResult>();
   resultsByRules.set(rules, results);
-  const key = [book.version, doc.id, customerId === undefined ? "detect" : customerId].join("|");
+  const key = resultKey(doc, customerId, book);
   const known = results.get(key);
   if (known) return known;
   const result = runEngine(
@@ -129,10 +133,13 @@ export function resultFor(
 /** A longer gap between two actions is someone at the counter or at lunch, and counts as this. */
 const LONGEST_GAP_SECONDS = 120;
 
+/** Attention measured from one action to the next. An order has one, and so does a morning run. */
+export type Clock = Pick<Work, "seconds" | "activeAt">;
+
 /** Adds the time since the last action, so handling time is measured rather than guessed. */
-export function spend(work: Work, now = Date.now()): Pick<Work, "seconds" | "activeAt"> {
-  const gap = work.activeAt ? Math.max(0, now - work.activeAt) / 1000 : 0;
-  return { seconds: work.seconds + Math.min(gap, LONGEST_GAP_SECONDS), activeAt: now };
+export function spend(clock: Clock, now = Date.now()): Clock {
+  const gap = clock.activeAt ? Math.max(0, now - clock.activeAt) / 1000 : 0;
+  return { seconds: clock.seconds + Math.min(gap, LONGEST_GAP_SECONDS), activeAt: now };
 }
 
 export const newWork = (book: BookIndex, activeAt = Date.now()): Work => ({
@@ -145,19 +152,51 @@ export const newWork = (book: BookIndex, activeAt = Date.now()): Work => ({
   bookVersion: book.version,
 });
 
+const unopenedByBook = new WeakMap<BookIndex, Work>();
+
+/** A document nobody has touched. The same object every time, so what follows from it can be cached. */
+export function unopened(book: BookIndex): Work {
+  const work = unopenedByBook.get(book) ?? newWork(book, 0);
+  unopenedByBook.set(book, work);
+  return work;
+}
+
+/** The last answer for each document, good until its work, the floors or the catalog change. */
+const orders = new WeakMap<
+  SourceDoc,
+  { work: Work; floors: FloorOverrides; book: BookIndex; open: OpenOrder }
+>();
+
 export function assemble(
   doc: SourceDoc,
   work: Work,
-  floors: FloorOverrides,
-  current: BookIndex,
+  currentFloors: FloorOverrides,
+  currentBook: BookIndex,
 ): OpenOrder {
-  const book = bookFor(work, current);
-  const rules = withFloors(work.floors ?? floors);
+  const floors = work.floors ?? currentFloors;
+  const book = bookFor(work, currentBook);
+  const last = orders.get(doc);
+  if (last && last.work === work && last.floors === floors && last.book === book) return last.open;
+
+  const rules = withFloors(floors);
   const result = resultFor(doc, work.customerId, book, rules);
   const customerId = work.customerId === undefined ? result.header.customerId : work.customerId;
   const ctx = orderContext(result, doc.receivedAt, rules, customerId, book);
   const order = workingOrder(result, work.decisions, ctx);
-  return { doc, result, work, ctx, order, readiness: readiness(order) };
+  const open = { doc, result, work, ctx, order, readiness: readiness(order) };
+  orders.set(doc, { work, floors, book, open });
+  return open;
+}
+
+/** True when the engine has already read this, so assembling it costs next to nothing. */
+export function hasBeenRead(
+  doc: SourceDoc,
+  work: Work,
+  floors: FloorOverrides,
+  current: BookIndex,
+): boolean {
+  const results = resultsByRules.get(withFloors(work.floors ?? floors));
+  return results?.has(resultKey(doc, work.customerId, bookFor(work, current))) ?? false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -240,6 +279,12 @@ function seededEvents(rfq: Rfq, filedAt: Date): QuoteEvent[] {
   return events.filter((e) => e.at <= sessionStart().toISOString());
 }
 
+/** False while seedFor would still have to read the request. */
+export function seedIsReady(rfqId: string): boolean {
+  const rfq = findRfq(rfqId);
+  return (!rfq?.quoted && !rfq?.asks) || seeds.has(rfqId);
+}
+
 /**
  * Work and quotes that exist before anyone touches the demo. None of it is
  * written by hand: every figure is the engine's own answer to the request, so
@@ -295,28 +340,3 @@ export const seedQuotes = (): Quote[] =>
   RFQS.flatMap((rfq) => (rfq.quoted ? (seedFor(rfq.id)?.quote ?? []) : [])).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
-
-/**
- * Reads the seed requests one at a time while the browser is idle, so the inbox
- * and the ledger are already warm when someone opens them.
- */
-export function primeDesk(): () => void {
-  const queue = RFQS.map((rfq) => rfq.id);
-  let handle = 0;
-  const later = (run: () => void) =>
-    typeof requestIdleCallback === "function"
-      ? requestIdleCallback(run, { timeout: 1500 })
-      : window.setTimeout(run, 60);
-  const next = () => {
-    const id = queue.shift();
-    if (!id) return;
-    if (!seedFor(id)) assemble(rfqDoc(id)!, newWork(DEMO_BOOK, 0), DEFAULT_FLOORS, DEMO_BOOK);
-    handle = later(next);
-  };
-  handle = later(next);
-  return () => {
-    queue.length = 0;
-    if (typeof cancelIdleCallback === "function") cancelIdleCallback(handle);
-    else window.clearTimeout(handle);
-  };
-}

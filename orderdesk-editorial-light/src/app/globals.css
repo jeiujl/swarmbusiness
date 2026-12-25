@@ -17,15 +17,16 @@
   --color-desk: #f8fafc;
   --color-well: #f1f5f9;
 
-  /* Ink. ink-3 is the lightest text allowed anywhere (4.55:1 on desk). */
+  /* Ink. ink-3 is the lightest text allowed anywhere: 4.5:1 or better on every
+     surface here, including the washes and canary. */
   --color-ink: #0f172a;
   --color-ink-2: #475569;
-  --color-ink-3: #64748b;
+  --color-ink-3: #5c6b82;
 
-  /* Hairlines. edge is for input outlines, which need 3:1. */
+  /* Hairlines. edge is for input outlines, which need 3:1 on paper, desk and well. */
   --color-line: #e2e8f0;
   --color-line-2: #cbd5e1;
-  --color-edge: #8493a8;
+  --color-edge: #7f8ea4;
 
   /* Carbon: links, focus, selection, and the thread from source to order */
   --color-carbon: #3450b5;
@@ -90,6 +91,12 @@
   --animate-settle: settle 320ms var(--ease-settle) both;
   --animate-flash: flash 1400ms ease-out both;
 
+  /* Things that open because someone asked for them. */
+  --animate-pop: pop 140ms var(--ease-settle) both;
+  --animate-drawer: drawer 220ms var(--ease-settle) both;
+  /* Work of unknown length. */
+  --animate-travel: travel 1300ms ease-in-out infinite;
+
   /* A highlighter stroke, drawn left to right over source text. */
   @keyframes mark {
     from {
@@ -110,6 +117,26 @@
       transform: none;
     }
   }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes drawer {
+    from {
+      transform: translateX(32px);
+      opacity: 0;
+    }
+  }
+  @keyframes travel {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
   /* A value that just changed because of something the person did. */
   @keyframes flash {
     from {
@@ -118,6 +145,13 @@
     to {
       background-color: transparent;
     }
+  }
+}
+
+/* Fingers, or a window small enough that there might be some: 40px targets. */
+@custom-variant touch {
+  @media (width < 64rem), (pointer: coarse) {
+    @slot;
   }
 }
 
@@ -174,6 +208,7 @@
   *::after {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }

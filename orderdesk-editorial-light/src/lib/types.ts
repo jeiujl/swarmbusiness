@@ -687,6 +687,10 @@ export interface QuoteLine {
   exception?: { reason: string; approvedBy: string };
   /** Internal. Vendor a special order was bought from. */
   vendor?: string;
+  /** Internal. The floor in force when it was filed, so later rule changes do not rewrite history. */
+  floorPct?: number;
+  /** Internal. Special orders and imported items have no catalog entry to look it up in later. */
+  category?: CategoryId;
   /** Printed availability: "In stock, Rockford" or "Ships in 6 days". */
   availability: string;
   /**
@@ -734,6 +738,8 @@ export interface Quote {
   needBy: string | null;
   rush: boolean;
   delivery: "delivery" | "will-call";
+  /** Where the request asked for it, when that is not the account's own address. */
+  shipTo?: string;
   branch: BranchId;
   lines: QuoteLine[];
   /** Requested, not quoted: no match, or left off by the approver. */

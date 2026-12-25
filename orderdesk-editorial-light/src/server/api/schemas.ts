@@ -1,0 +1,634 @@
+import { z } from "zod";
+import {
+  ATTACHMENT_KINDS,
+  BRANCH_IDS,
+  CATEGORY_IDS,
+  CHANNELS,
+  COMPLIANCE,
+  DELIVERY_METHODS,
+  EVENT_KINDS,
+  EXCEPTION_STATUSES,
+  FLAG_KINDS,
+  GRADES,
+  ORIGINS,
+  PACK_UNITS,
+  PRICE_BASES,
+  QUOTE_STATUSES,
+  ROLES,
+  SUBSTITUTION_KINDS,
+  TIER_IDS,
+  UOMS,
+} from "@/server/domain";
+import type * as T from "@/lib/types";
+
+/**
+ * The shapes in types.ts, as something that can check a request and describe
+ * itself in the OpenAPI document. Agree<...> at the end of this file makes the
+ * compiler complain when the two stop matching.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Text and numbers as they come in                                    */
+/* ------------------------------------------------------------------ */
+
+/** Postgres keeps neither NUL characters nor half of a surrogate pair, and nobody means to send them. */
+export const storable = (text: string): string =>
+  text
+    .replaceAll("\u0000", "")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+
+/** One line that a person typed. */
+export const line = (max: number, min = 1) =>
+  z
+    .string()
+    .trim()
+    .min(min, min === 1 ? "Cannot be empty" : undefined)
+    .max(max)
+    .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Has to be a single line of plain text");
+
+/** Several lines. Layout is kept, because it means something in a request. */
+export const block = (max: number) => z.string().max(max).transform(storable);
+
+export const id = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[^\p{Cc}\p{Cs}]+$/u, "Is not an id");
+
+const Email = z.email("Is not an email address").max(254);
+
+const Amount = z.number().min(0).max(100_000_000);
+const Share = z.number();
+export const Moment = z.iso.datetime({ offset: true }).meta({
+  description: "ISO 8601 with a time zone: 2027-01-12T07:42:00-06:00",
+});
+const Day = z.iso.date();
+const Count = z.number().int().min(0);
+
+/* ------------------------------------------------------------------ */
+/* Catalog, accounts and margin rules                                  */
+/* ------------------------------------------------------------------ */
+
+export const Category = z.enum(CATEGORY_IDS).meta({ id: "Category" });
+export const Branch = z.enum(BRANCH_IDS).meta({
+  id: "Branch",
+  description: "RFD is Rockford, MSN is Madison and DBQ is Dubuque.",
+});
+export const Tier = z.enum(TIER_IDS).meta({ id: "Tier", description: "How good a price an account gets." });
+const UnitOfMeasure = z.enum(UOMS).meta({ id: "UnitOfMeasure", description: "The unit an item is sold in." });
+const Compliance = z.enum(COMPLIANCE);
+
+const Attributes = z
+  .strictObject({
+    amps: z.number(),
+    poles: z.number(),
+    volts: z.string(),
+    coil: z.string(),
+    mfd: z.string(),
+    hp: z.string(),
+    rpm: z.number(),
+    phase: z.literal([1, 3]),
+    awg: z.string(),
+    cable: z.string(),
+    stranding: z.enum(["solid", "stranded"]),
+    size: z.string(),
+    dims: z.string(),
+    lengthFt: z.number(),
+    color: z.string(),
+    material: z.string(),
+    merv: z.number(),
+    refrigerant: z.string(),
+    weightLb: z.number(),
+    family: z.string(),
+    shape: z.enum(["round", "oval"]),
+    gang: z.number(),
+    code: z.string(),
+  })
+  .partial()
+  .meta({
+    id: "Attributes",
+    description: 'What the item is, in a form the engine can compare. No units or quote marks: "3/4", not 3/4".',
+  });
+
+const CrossReference = z
+  .strictObject({ brand: line(80), mpn: line(80) })
+  .meta({ id: "CrossReference", description: "Another maker's part number." });
+
+const SubstituteLink = z
+  .strictObject({ skuId: id, grade: z.enum(GRADES), note: line(300) })
+  .meta({ id: "SubstituteLink", description: "An item in stock that can stand in for this one." });
+
+export const Item = z
+  .strictObject({
+    id: line(60).meta({ description: "Your own item number" }),
+    mpn: line(80).meta({ description: "The maker's part number, exactly as printed" }),
+    brand: line(80),
+    description: line(300),
+    kind: line(80).meta({ description: 'What it is, in lower case: "breaker", "ball valve"' }),
+    category: Category,
+    attrs: Attributes,
+    uom: UnitOfMeasure,
+    pack: z
+      .strictObject({ qty: z.number().positive(), unit: z.enum(PACK_UNITS), label: line(60) })
+      .optional()
+      .meta({ description: "What one selling unit holds, when people order by the contents" }),
+    cost: Amount.meta({ description: "Landed cost per selling unit, in dollars" }),
+    list: Amount.meta({ description: "List price per selling unit, in dollars" }),
+    stock: z.strictObject(
+      Object.fromEntries(BRANCH_IDS.map((b) => [b, Count])) as Record<T.BranchId, typeof Count>,
+    ),
+    leadDays: Count.max(3650).meta({ description: "Days from the vendor when every branch is out" }),
+    aliases: z.array(line(120)).max(100).meta({ description: "Other names people use for it" }),
+    subs: z.array(SubstituteLink).max(50),
+    replaces: z.array(CrossReference).max(200),
+    compliance: Compliance.optional(),
+  })
+  .meta({ id: "Item" });
+
+const Contact = z.strictObject({ name: line(120), email: Email, phone: line(40, 0) });
+
+const AccountFlag = z
+  .strictObject({ kind: z.enum(FLAG_KINDS), note: line(300) })
+  .meta({ id: "AccountFlag", description: "Something to settle before goods leave. It never blocks a quote." });
+
+const LastPaid = z.strictObject({ price: Amount, daysAgo: Count.max(36_500) });
+
+export const Account = z
+  .strictObject({
+    id: line(60).meta({ description: "Your own account number" }),
+    name: line(160),
+    trade: line(80),
+    tier: Tier,
+    contacts: z.array(Contact).max(200),
+    domains: z
+      .array(
+        line(253)
+          .toLowerCase()
+          .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/, "Is not a domain name"),
+      )
+      .max(50)
+      .meta({ description: "Email domains that identify the account" }),
+    branch: Branch,
+    terms: line(80),
+    taxExempt: z.boolean(),
+    address: z.array(line(120)).max(6).meta({ description: "One entry per printed line" }),
+    lastPaid: z
+      .record(id, LastPaid)
+      .meta({ description: "The last price each item was invoiced at, by item id" }),
+    flags: z.array(AccountFlag).max(FLAG_KINDS.length).optional(),
+  })
+  .meta({ id: "Account" });
+
+const Margins = z.strictObject(
+  Object.fromEntries(TIER_IDS.map((t) => [t, z.number().min(0).max(0.9)])) as Record<
+    T.Tier,
+    z.ZodNumber
+  >,
+);
+
+export const MarginRule = z
+  .strictObject({
+    category: Category,
+    target: Margins.meta({ description: "The gross margin to aim for, as a fraction: 0.28" }),
+    floor: Margins.meta({ description: "The gross margin nobody goes below without a manager" }),
+  })
+  .meta({ id: "MarginRule" });
+
+export const Person = z
+  .strictObject({
+    id: line(60).regex(/^[A-Za-z0-9._-]+$/, "Use letters, digits, dots, dashes and underscores"),
+    name: line(120),
+    role: z.enum(ROLES).meta({ description: "Managers also answer price exceptions." }),
+    title: line(80),
+    branch: Branch,
+  })
+  .meta({ id: "Person" });
+
+/* ------------------------------------------------------------------ */
+/* Documents and what the engine reads in them                         */
+/* ------------------------------------------------------------------ */
+
+export const Document = z
+  .strictObject({
+    id,
+    origin: z.enum(ORIGINS).meta({ description: "rfq arrived by email, file was uploaded, paste was sent as text" }),
+    channel: z.enum(CHANNELS),
+    title: z.string(),
+    from: z.strictObject({ name: z.string(), email: z.string().optional() }).nullable(),
+    receivedAt: Moment.meta({ description: '"By Friday" is worked out from this moment' }),
+    text: z.string().meta({ description: "Exactly what the engine reads. Spans index into it." }),
+    attachment: z
+      .strictObject({
+        filename: z.string(),
+        kind: z.enum(ATTACHMENT_KINDS),
+        cover: z.string().optional().meta({ description: "The message it came with" }),
+      })
+      .optional(),
+  })
+  .meta({ id: "Document" });
+
+const span = { start: Count, end: Count };
+const Span = z.strictObject(span).meta({ id: "Span", description: "Characters start to end of the document's text" });
+
+const LineSource = z
+  .strictObject({
+    ...span,
+    text: z.string(),
+    parts: z.array(z.strictObject({ ...span, kind: z.enum(["qty", "item", "price", "note"]) })),
+  })
+  .meta({ id: "LineSource", description: "The words a line was read from" });
+
+const Candidate = z
+  .strictObject({
+    skuId: id,
+    confidence: z.number().min(0).max(100),
+    method: z.enum([
+      "part-number",
+      "house-number",
+      "corrected",
+      "partial",
+      "cross-reference",
+      "alias",
+      "description",
+    ]),
+    evidence: z.array(z.string()).meta({ description: "Reasons a person can check" }),
+  })
+  .meta({ id: "Candidate", description: "An item the line could mean" });
+
+const Band = z.enum(["high", "check", "low", "none"]).meta({
+  description: "high is 90 and up, check 70 to 89, low under 70, none is nothing credible",
+});
+
+const Issue = z
+  .strictObject({
+    code: z.enum([
+      "no-match",
+      "low-confidence",
+      "qty-unclear",
+      "short-stock",
+      "late",
+      "below-floor",
+      "below-cost",
+      "awaiting-approval",
+      "near-floor",
+      "cross-referenced",
+      "unit-converted",
+      "duplicate",
+      "compliance",
+    ]),
+    severity: z.enum(["stop", "check", "info"]).meta({
+      description: "stop needs a decision, check is worth a look, info is for the record",
+    }),
+    message: z.string(),
+  })
+  .meta({ id: "Issue" });
+
+const ReadLine = z
+  .strictObject({
+    id: z.string().meta({ description: '"L1", "L2" and so on, in the order of the document' }),
+    source: LineSource,
+    qty: z.number(),
+    written: z
+      .strictObject({ qty: z.number().nullable(), unit: z.string().nullable() })
+      .meta({ description: "What was literally written, before any conversion" }),
+    conversion: z.string().nullable(),
+    requestedPrice: z.number().nullable(),
+    match: Candidate.nullable(),
+    crossedFrom: CrossReference.nullable(),
+    alternatives: z.array(Candidate),
+    band: Band,
+    noSubs: z.boolean(),
+    substitute: z
+      .strictObject({
+        skuId: id,
+        grade: z.enum(GRADES),
+        note: z.string(),
+        reason: z.string(),
+        blocked: z.boolean(),
+      })
+      .nullable()
+      .meta({ description: "A stand-in to offer, because the match is short or late" }),
+    issues: z.array(Issue),
+  })
+  .meta({ id: "ReadLine", description: "One line as the engine read it" });
+
+const extracted = z.strictObject({ value: z.string(), span: Span.nullable() });
+
+export const EngineResult = z
+  .strictObject({
+    header: z.strictObject({
+      customerId: z.string().nullable(),
+      customerMatchedBy: z.string().nullable(),
+      contact: z.string().nullable(),
+      po: extracted.nullable(),
+      job: extracted.nullable(),
+      needBy: extracted.nullable(),
+      rush: extracted.nullable(),
+      shipTo: extracted.nullable(),
+      delivery: z.enum(DELIVERY_METHODS),
+      noSubs: z.boolean(),
+    }),
+    lines: z.array(ReadLine),
+    ignored: z
+      .array(z.strictObject({ ...span, reason: z.string() }))
+      .meta({ description: "Text set aside: signatures, disclaimers, old threads" }),
+    stages: z.array(
+      z.strictObject({
+        id: z.enum(["read", "match", "stock", "substitute", "margin"]),
+        ms: z.number(),
+        summary: z.string(),
+      }),
+    ),
+    ms: z.number().meta({ description: "Measured compute time" }),
+  })
+  .meta({ id: "EngineResult", description: "What was read from the document. It does not change afterwards." });
+
+/* ------------------------------------------------------------------ */
+/* What people decide                                                  */
+/* ------------------------------------------------------------------ */
+
+export const PriceException = z
+  .strictObject({
+    price: Amount.positive(),
+    reason: z.string(),
+    askedBy: z.string(),
+    askedAt: Moment,
+    status: z.enum(EXCEPTION_STATUSES),
+    decidedBy: z.string().optional(),
+    decidedAt: Moment.optional(),
+    granted: Amount.positive().optional().meta({ description: "What the manager allowed, when it is another price" }),
+    note: z.string().optional(),
+  })
+  .meta({ id: "PriceException", description: "A price under the floor, and what a manager said about it" });
+
+export const SourcedItem = z
+  .strictObject({
+    mpn: line(80),
+    brand: line(80),
+    description: line(300),
+    category: Category,
+    uom: UnitOfMeasure,
+    vendor: line(120),
+    cost: Amount.positive(),
+    leadDays: Count.max(3650),
+  })
+  .meta({ id: "SourcedItem", description: "A part you do not carry, bought in for this order" });
+
+export const Quantity = z.number().positive().max(1_000_000);
+export const UnitPrice = Amount.positive();
+
+export const LineDecision = z
+  .strictObject({
+    skuId: id,
+    sourced: SourcedItem,
+    qty: Quantity,
+    price: UnitPrice,
+    exception: PriceException,
+    acceptShort: z.boolean().meta({ description: "Quote the item at its lead time instead of taking the stand-in" }),
+    approved: z.boolean(),
+    removed: z.boolean().meta({ description: "Left off the quote" }),
+  })
+  .partial()
+  .meta({ id: "LineDecision", description: "Only what a person changed. Whatever is absent stands as it was read." });
+
+/* ------------------------------------------------------------------ */
+/* The order as it stands                                              */
+/* ------------------------------------------------------------------ */
+
+/** A price of zero has no margin to speak of, and JSON has no way to write minus infinity. */
+const margin = z.number().nullable();
+
+const StockCheck = z
+  .strictObject({
+    status: z.enum(["in-stock", "transfer", "partial", "backorder"]),
+    branch: Branch,
+    onHand: z.number(),
+    network: z.number(),
+    short: z.number(),
+    etaDays: z.number(),
+    meetsNeedBy: z.boolean().nullable(),
+  })
+  .meta({ id: "StockCheck" });
+
+const PriceCheck = z
+  .strictObject({
+    basis: z.enum(PRICE_BASES),
+    offered: z.number(),
+    cost: z.number(),
+    tierPrice: z.number(),
+    floorPrice: z.number(),
+    targetPct: Share,
+    floorPct: Share,
+    marginPct: margin,
+    status: z.enum(["healthy", "near-floor", "below-floor", "below-cost"]),
+    recommended: z.number(),
+    exposure: z.number().meta({ description: "Margin lost if the offered price stands, in dollars" }),
+  })
+  .meta({ id: "PriceCheck" });
+
+const OrderLine = z
+  .strictObject({
+    id: z.string(),
+    source: LineSource,
+    sku: Item.nullable(),
+    sourced: SourcedItem.nullable(),
+    qty: z.number(),
+    unitPrice: z.number(),
+    extended: z.number(),
+    marginPct: margin,
+    stock: StockCheck.nullable(),
+    price: PriceCheck.nullable(),
+    confidence: z.number(),
+    band: Band,
+    substituted: SubstituteLink.nullable(),
+    issues: z.array(Issue),
+    ready: z.boolean(),
+    approved: z.boolean(),
+    removed: z.boolean(),
+    recovered: z.number().meta({ description: "Margin kept by holding the price, in dollars" }),
+  })
+  .meta({ id: "OrderLine", description: "One line at the item, quantity and price that stand now" });
+
+const Totals = z
+  .strictObject({
+    lines: Count,
+    subtotal: z.number(),
+    cost: z.number(),
+    marginPct: margin,
+    freight: z.number(),
+    freightLabel: z.string(),
+    tax: z.number(),
+    total: z.number(),
+    recovered: z.number(),
+  })
+  .meta({ id: "Totals" });
+
+export const WorkingOrder = z
+  .strictObject({
+    customer: Account.nullable(),
+    tier: Tier,
+    branch: Branch,
+    lines: z.array(OrderLine),
+    totals: Totals,
+    notices: z.array(AccountFlag),
+  })
+  .meta({ id: "WorkingOrder", description: "The engine's answer and people's decisions, at today's stock and prices" });
+
+export const Readiness = z
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("ready") }),
+    z.strictObject({ kind: z.literal("fixes"), count: Count }),
+    z.strictObject({ kind: z.literal("look"), lineIds: z.array(z.string()) }),
+    z.strictObject({ kind: z.literal("waiting"), lineIds: z.array(z.string()) }),
+    z.strictObject({ kind: z.literal("empty") }),
+  ])
+  .meta({
+    id: "Readiness",
+    description:
+      "ready and fixes can be approved: approving accepts the open fixes. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell.",
+  });
+
+/* ------------------------------------------------------------------ */
+/* Quotes                                                              */
+/* ------------------------------------------------------------------ */
+
+const QuoteLine = z
+  .strictObject({
+    position: z.number().int().positive(),
+    skuId: id,
+    mpn: line(80),
+    brand: line(80),
+    description: line(300),
+    asWritten: block(2000),
+    qty: Quantity,
+    uom: UnitOfMeasure,
+    unitPrice: Amount,
+    extended: Amount,
+    cost: Amount,
+    marginPct: Share,
+    recovered: Amount,
+    recoveredFrom: z.enum(PRICE_BASES).optional(),
+    exception: z.strictObject({ reason: block(1000), approvedBy: line(120) }).optional(),
+    vendor: line(120).optional(),
+    floorPct: Share.optional(),
+    category: Category.optional(),
+    availability: line(160),
+    substitution: z.strictObject({ kind: z.enum(SUBSTITUTION_KINDS), note: block(600) }).optional(),
+    compliance: Compliance.optional(),
+  })
+  .meta({ id: "QuoteLine" });
+
+export const QuoteEvent = z
+  .strictObject({
+    kind: z.enum(EVENT_KINDS),
+    at: Moment,
+    by: line(120),
+    note: block(1000).optional(),
+  })
+  .meta({ id: "QuoteEvent" });
+
+export const QuoteId = z
+  .string()
+  .regex(/^Q-\d{1,9}$/, 'Looks like "Q-10432"')
+  .meta({ example: "Q-20001" });
+
+export const Quote = z
+  .strictObject({
+    id: QuoteId,
+    revision: z.number().int().positive().max(1000),
+    rfqId: id.nullable(),
+    sourceTitle: block(400),
+    channel: z.enum(CHANNELS),
+    receivedAt: Moment,
+    createdAt: Moment,
+    validUntil: Moment,
+    customer: z.strictObject({
+      id: id.nullable(),
+      name: line(160),
+      address: z.array(line(120)).max(6),
+      terms: line(80),
+      tier: Tier,
+    }),
+    contact: line(200).nullable(),
+    po: line(120).nullable(),
+    job: line(200).nullable(),
+    needBy: Day.nullable(),
+    rush: z.boolean(),
+    delivery: z.enum(DELIVERY_METHODS),
+    shipTo: block(400).optional(),
+    branch: Branch,
+    lines: z.array(QuoteLine).min(1).max(500),
+    notQuoted: z.array(z.strictObject({ text: block(2000), reason: line(200) })).max(500),
+    notices: z.array(AccountFlag).max(FLAG_KINDS.length),
+    totals: z.strictObject({
+      lines: Count,
+      subtotal: Amount,
+      cost: Amount,
+      marginPct: Share,
+      freight: Amount,
+      freightLabel: line(80, 0),
+      tax: Amount,
+      total: Amount,
+      recovered: Amount,
+    }),
+    approval: z.strictObject({ by: line(120), seconds: z.number().min(0), touches: Count }),
+    events: z.array(QuoteEvent).min(1).max(500),
+  })
+  .meta({ id: "Quote", description: "One approved revision, frozen on the day it was approved" });
+
+export const QuoteStatus = z.enum(QUOTE_STATUSES).meta({ id: "QuoteStatus" });
+
+export const Brand = z
+  .strictObject({
+    name: line(120),
+    tagline: line(160, 0),
+    address: z.array(line(120)).max(6),
+    phone: line(40, 0),
+    email: Email,
+    accent: z.string().regex(/^#[0-9a-f]{6}$/i, 'Is not a color like "#3450b5"'),
+    logo: z
+      .string()
+      .max(700_000)
+      .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/, "Has to be a PNG or JPEG as a data URL")
+      .nullable(),
+  })
+  .meta({ id: "Brand", description: "What is printed on quotes" });
+
+/* ------------------------------------------------------------------ */
+/* The two sides agree                                                 */
+/* ------------------------------------------------------------------ */
+
+type SameKeys<A, B> = [Exclude<keyof A, keyof B>, Exclude<keyof B, keyof A>] extends [never, never]
+  ? true
+  : { missing: Exclude<keyof A, keyof B>; extra: Exclude<keyof B, keyof A> };
+
+/** What the schema lets through is the type, and it leaves no field of the type out. */
+type Agree<Shape, S extends z.ZodType> =
+  z.output<S> extends Shape ? SameKeys<Required<Shape>, Required<z.output<S>>> : false;
+
+type Checks = [
+  Agree<T.Attrs, typeof Attributes>,
+  Agree<T.Sku, typeof Item>,
+  Agree<T.Customer, typeof Account>,
+  Agree<T.MarginRule, typeof MarginRule>,
+  Agree<T.Person, typeof Person>,
+  Agree<T.SourceDoc, typeof Document>,
+  Agree<T.EngineResult, typeof EngineResult>,
+  Agree<T.OrderHeader, (typeof EngineResult)["shape"]["header"]>,
+  Agree<T.OrderLine, typeof ReadLine>,
+  Agree<T.PriceException, typeof PriceException>,
+  Agree<T.SourcedItem, typeof SourcedItem>,
+  Agree<T.LineDecision, typeof LineDecision>,
+  Agree<T.Quote, typeof Quote>,
+  Agree<T.QuoteLine, typeof QuoteLine>,
+  Agree<T.OrderTotals, (typeof Quote)["shape"]["totals"]>,
+  Agree<T.QuoteEvent, typeof QuoteEvent>,
+  Agree<T.Brand, typeof Brand>,
+  Agree<T.Readiness, typeof Readiness>,
+];
+/**
+ * An error here means a field was added to or changed in types.ts, and names it.
+ * Change the schema above, the table in db/schema.ts and the mapping in db/map.ts
+ * to match.
+ */
+export const schemasAgree: Checks extends true[] ? true : Checks = true;

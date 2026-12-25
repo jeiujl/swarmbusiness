@@ -1,7 +1,13 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import {
+  startTransition,
+  useCallback,
+  useMemo,
+  useOptimistic,
+  useSyncExternalStore,
+} from "react";
 import { sessionStart } from "@/lib/session";
 
 const never = () => () => {};
@@ -52,25 +58,30 @@ export function useFilters<T extends Record<string, string>>(
   defaults: T,
 ): [filters: T, change: (next: Partial<T>) => void] {
   const params = useSearchParams();
-  const filters = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(defaults).map(([key, fallback]) => [key, params.get(key) ?? fallback]),
-      ) as T,
-    [params, defaults],
-  );
+  // Next follows the address in a transition, a beat behind. Without showing the new
+  // value at once, a search field bound to it would drop letters.
+  const [query, show] = useOptimistic(params.toString());
+  const filters = useMemo(() => {
+    const current = new URLSearchParams(query);
+    return Object.fromEntries(
+      Object.entries(defaults).map(([key, fallback]) => [key, current.get(key) ?? fallback]),
+    ) as T;
+  }, [query, defaults]);
   const change = useCallback(
     (next: Partial<T>) => {
-      const query = new URLSearchParams(window.location.search);
+      const current = new URLSearchParams(window.location.search);
       for (const [key, value] of Object.entries(next)) {
-        if (value === undefined || value === defaults[key]) query.delete(key);
-        else query.set(key, value);
+        if (value === undefined || value === defaults[key]) current.delete(key);
+        else current.set(key, value);
       }
-      const search = query.size ? `?${query}` : "";
-      // Next keeps useSearchParams in step with this without a server round trip.
-      window.history.replaceState(null, "", window.location.pathname + search);
+      const search = current.toString();
+      startTransition(() => {
+        show(search);
+        // Next keeps useSearchParams in step with this without a server round trip.
+        window.history.replaceState(null, "", window.location.pathname + (search && `?${search}`));
+      });
     },
-    [defaults],
+    [defaults, show],
   );
   return [filters, change];
 }

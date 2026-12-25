@@ -1,6 +1,12 @@
-"use client";
+import { CommandPalette } from "./palette";
+import { ShortcutSheet } from "./shortcut-sheet";
 
-/** STARTER. Replaced by the workflow agent with the palette and the shortcut sheet. */
+/** Everything the keyboard opens over any screen. Mounted once, by the shell. */
 export function CommandCenter() {
-  return null;
+  return (
+    <>
+      <CommandPalette />
+      <ShortcutSheet />
+    </>
+  );
 }

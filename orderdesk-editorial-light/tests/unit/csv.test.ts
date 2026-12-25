@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCsv, sniffDelimiter, toCsv } from "@/lib/csv";
+import { parseCsv, parseCsvRows, sniffDelimiter, toCsv } from "@/lib/csv";
 
 const cols = [
   { header: "Part", value: (r: { part: string; note: string; price: number }) => r.part },
@@ -25,5 +25,15 @@ describe("CSV", () => {
     expect(sniffDelimiter("a\tb\tc\n1\t2,5\t3")).toBe("\t");
     expect(sniffDelimiter("a;b\n1,5;2")).toBe(";");
     expect(parseCsv("\uFEFFa,b\r\n\r\n1,2\r\n")).toEqual([["a", "b"], ["1", "2"]]);
+  });
+
+  it("is not fooled by a title above the table or commas inside quotes", () => {
+    expect(sniffDelimiter("Spring price file\nPart|Cost\nA|1\nB|2")).toBe("|");
+    expect(sniffDelimiter('part;what\nA;"one, two, three"\nB;"four, five, six"')).toBe(";");
+  });
+
+  it("counts rows the way a spreadsheet does, blank ones included", () => {
+    expect(parseCsvRows("part,cost\r\n\r\nA,1\r\n,\r\nB,2").map((r) => r.row)).toEqual([1, 3, 5]);
+    expect(parseCsvRows("a,b\r1,2\r").map((r) => r.row)).toEqual([1, 2]);
   });
 });

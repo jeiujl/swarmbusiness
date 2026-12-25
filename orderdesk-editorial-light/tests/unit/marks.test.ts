@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import { cellsIn, gridOf, tableRuns } from "@/components/workbench/columns";
+import { layOut, type TextBlock } from "@/components/workbench/marks";
+import type { EngineResult, LineSource } from "@/lib/types";
+
+const textOf = (blocks: TextBlock[]) =>
+  blocks
+    .flatMap((block) => block.rows)
+    .flatMap((row) => row.cells)
+    .map((cell) => cell.runs.flatMap((run) => run.pieces.map((p) => p.text)).join("") + cell.gap)
+    .join("");
+
+const words = (row: string) => cellsIn(row).map(({ start, end }) => row.slice(start, end));
+
+const source = (text: string, line: string, qty: string, item: string): LineSource => {
+  const start = text.indexOf(line);
+  const at = (needle: string) => {
+    const from = text.indexOf(needle, start);
+    return { start: from, end: from + needle.length };
+  };
+  return {
+    start,
+    end: start + line.length,
+    text: line,
+    parts: [
+      { kind: "qty", ...at(qty) },
+      { kind: "item", ...at(item) },
+    ],
+  };
+};
+
+const read = (
+  sources: LineSource[],
+  ignored: EngineResult["ignored"] = [],
+  header: Partial<EngineResult["header"]> = {},
+) =>
+  ({
+    header,
+    ignored,
+    lines: sources.map((s, i) => ({ id: `L${i + 1}`, source: s })),
+  }) as unknown as EngineResult;
+
+describe("finding columns", () => {
+  it("splits on wide gaps, tabs and pipes, not on single spaces", () => {
+    expect(words("12   EA    QO120 breaker   8.15")).toEqual(["12", "EA", "QO120 breaker", "8.15"]);
+    expect(words("12\tQO120\tplug-on breaker")).toEqual(["12", "QO120", "plug-on breaker"]);
+    expect(words("| 12 | QO120 |")).toEqual(["12", "QO120"]);
+  });
+
+  it("does not take two spaces after a full stop for a column", () => {
+    expect(words("Need these Friday.  Call me when ready.")).toHaveLength(1);
+    expect(tableRuns(["Need these Friday.  Call me.", "Same truck as before.  Thanks."])).toEqual([]);
+  });
+
+  it("keeps a missing cell empty instead of shifting the rest", () => {
+    const rows = [
+      "QTY   PART        PRICE",
+      "12    QO120       8.15",
+      "4     QO230",
+      "1                 2.00",
+    ];
+    const grid = gridOf(rows)!;
+    expect(grid.map((cells) => cells.map((c) => c !== null))).toEqual([
+      [true, true, true],
+      [true, true, true],
+      [true, true, false],
+      [true, false, true],
+    ]);
+  });
+
+  it("puts right-aligned numbers in one column", () => {
+    const grid = gridOf(["   2  QO120", " 140  QO230", "1200  QO115"])!;
+    expect(grid.every((cells) => cells.length === 2)).toBe(true);
+  });
+
+  it("counts empty tab cells", () => {
+    const grid = gridOf(["qty\tpart\tprice", "4\t\t2.00"])!;
+    expect(grid[1].map((c) => c !== null)).toEqual([true, false, true]);
+  });
+});
+
+describe("laying out a document", () => {
+  const text = [
+    "Hi,",
+    "",
+    "need 12 QO120 and 4 QO230 by friday",
+    "",
+    "QTY   PART        PRICE",
+    "-----------------------",
+    "2     QO115       6.90",
+    "10    QO250",
+    "",
+    "Mike  |  815-555-0113",
+    "",
+    "> old message",
+  ].join("\n");
+
+  it("never loses or changes a character", () => {
+    const at = text.indexOf("Mike");
+    const result = read(
+      [source(text, "12 QO120", "12", "QO120"), source(text, "2     QO115       6.90", "2", "QO115")],
+      [{ start: at, end: text.length, reason: "Signature" }],
+      { needBy: { value: "2027-01-15", span: { start: text.indexOf("friday"), end: text.indexOf("friday") + 6 } } },
+    );
+    expect(textOf(layOut(text, null))).toBe(text);
+    expect(textOf(layOut(text, result))).toBe(text);
+    for (const odd of ["", "\n", "a\r\nb\r\n", "\n\n a\t\tb \nc\t d\n", "   ", "x"]) {
+      expect(textOf(layOut(odd, null))).toBe(odd);
+    }
+  });
+
+  it("marks two lines read from one sentence, each once", () => {
+    const result = read([
+      source(text, "12 QO120", "12", "QO120"),
+      source(text, "4 QO230", "4", "QO230"),
+    ]);
+    const runs = layOut(text, result).flatMap((b) => b.rows.flatMap((r) => r.cells.flatMap((c) => c.runs)));
+    expect(runs.filter((r) => r.lineId).map((r) => [r.lineId, r.first])).toEqual([
+      ["L1", true],
+      ["L2", true],
+    ]);
+    const first = runs.find((r) => r.lineId === "L1")!;
+    expect(first.pieces.map((p) => [p.part, p.text])).toEqual([
+      ["qty", "12"],
+      [null, " "],
+      ["item", "QO120"],
+    ]);
+  });
+
+  it("knows a table row belongs to one line, and draws typed rules as rules", () => {
+    const line = "2     QO115       6.90";
+    const blocks = layOut(text, read([source(text, line, "2", "QO115")]));
+    expect(blocks.map((b) => b.kind)).toEqual(["prose", "table", "rule", "table", "prose"]);
+    expect(blocks[3].rows[0].lineId).toBe("L1");
+  });
+
+  it("says why a block was left out and keeps the blank rows inside it", () => {
+    const at = text.indexOf("Mike");
+    const blocks = layOut(text, read([], [{ start: at, end: text.length, reason: "Signature" }]));
+    const last = blocks.at(-1)!;
+    expect(last.ignored).toBe("Signature");
+    expect(last.rows).toHaveLength(3);
+  });
+
+  it("lays out sixty thousand characters quickly", () => {
+    const long = `${text}\n`.repeat(Math.ceil(60_000 / text.length));
+    const started = performance.now();
+    layOut(long, null);
+    expect(performance.now() - started).toBeLessThan(400);
+  });
+});

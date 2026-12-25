@@ -1,0 +1,169 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCommands, type Command } from "@/lib/commands";
+
+/**
+ * Keyboard for a list, the same on every screen: j and k move, Enter opens, x
+ * selects, Shift extends, Shift+A takes everything shown, Esc lets go.
+ *
+ * The row the keyboard is on is the one whose main link or button has focus, so
+ * screen readers, Tab and Enter all agree with what is highlighted. Put
+ * itemProps(id) on that link or button.
+ */
+
+export interface ListOptions {
+  /** Ids in the order they are shown. Memoize it. */
+  ids: string[];
+  /** What the rows are, for the shortcut sheet: "requests". */
+  noun: string;
+  open: (id: string) => void;
+  /** Leave out selecting where there is nothing to do with a selection. */
+  selectable?: boolean;
+  /** Brings a row that is not rendered yet into view, for lists that only draw what is visible. */
+  reveal?: (index: number) => void;
+}
+
+export interface ListKeys {
+  /** The row the keyboard is on. */
+  at: string | null;
+  /** Selected rows, in the order they are shown. Rows that a filter hides are not in it. */
+  selected: string[];
+  isSelected: (id: string) => boolean;
+  /** For the row's main link or button. */
+  itemProps: (id: string) => { "data-list-item": string; onFocus: () => void };
+  /** For a row's checkbox. Shift and click takes everything in between. */
+  toggle: (id: string, event?: { shiftKey: boolean }) => void;
+  selectAll: () => void;
+  clear: () => void;
+}
+
+interface Picked {
+  ids: ReadonlySet<string>;
+  /** Where a Shift range starts. */
+  from: string | null;
+}
+
+const NOTHING: Picked = { ids: new Set(), from: null };
+
+const elementFor = (id: string | undefined) =>
+  id === undefined
+    ? null
+    : document.querySelector<HTMLElement>(`[data-list-item="${CSS.escape(id)}"]`);
+
+export function useListKeys({
+  ids,
+  noun,
+  open,
+  selectable = true,
+  reveal,
+}: ListOptions): ListKeys {
+  const [at, setAt] = useState<string | null>(null);
+  const [picked, setPicked] = useState(NOTHING);
+
+  const selected = useMemo(() => ids.filter((id) => picked.ids.has(id)), [ids, picked]);
+  const isSelected = useCallback((id: string) => picked.ids.has(id), [picked]);
+
+  const focus = useCallback(
+    (index: number) => {
+      const id = ids[index];
+      if (id === undefined) return;
+      setAt(id);
+      const element = elementFor(id);
+      if (element) return element.focus();
+      reveal?.(index);
+      requestAnimationFrame(() => requestAnimationFrame(() => elementFor(id)?.focus()));
+    },
+    [ids, reveal],
+  );
+
+  const toggle = useCallback(
+    (id: string, event?: { shiftKey: boolean }) =>
+      setPicked(({ ids: before, from }) => {
+        const start = event?.shiftKey && from !== null ? ids.indexOf(from) : -1;
+        const end = ids.indexOf(id);
+        const touched =
+          start < 0 ? [id] : ids.slice(Math.min(start, end), Math.max(start, end) + 1);
+        const next = new Set(before);
+        const on = !before.has(id);
+        for (const each of touched) {
+          if (on) next.add(each);
+          else next.delete(each);
+        }
+        return { ids: next, from: id };
+      }),
+    [ids],
+  );
+
+  const selectAll = useCallback(
+    () => setPicked((before) => ({ ...before, ids: new Set([...before.ids, ...ids]) })),
+    [ids],
+  );
+  const clear = useCallback(() => setPicked(NOTHING), []);
+
+  const here = at === null ? -1 : ids.indexOf(at);
+  const commands = useMemo((): Command[] => {
+    const move = (by: number) =>
+      focus(here < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, here + by)));
+    const extend = (by: number) => {
+      const [now, to] = [ids[here], ids[here + by]];
+      if (now === undefined || to === undefined) return;
+      setPicked(({ ids: before }) => {
+        const next = new Set(before);
+        // Turning back takes the last one off again.
+        if (before.has(now) && before.has(to)) next.delete(now);
+        else next.add(now).add(to);
+        return { ids: next, from: to };
+      });
+      focus(here + by);
+    };
+    const step = (id: string, label: string, keys: string, run: () => void): Command => ({
+      id: `list.${id}`,
+      label,
+      group: "This list",
+      keys,
+      unlisted: true,
+      run,
+    });
+    // Until a row has the keyboard, the arrow keys go on scrolling the page.
+    const arrow = (key: string) => (here < 0 ? undefined : [key]);
+
+    const moving: Command[] = [
+      { ...step("next", "Next row", "j", () => move(1)), also: arrow("arrowdown") },
+      { ...step("previous", "Previous row", "k", () => move(-1)), also: arrow("arrowup") },
+      step("open", "Open it", "enter", () => at && open(at)),
+    ];
+    if (!selectable) return moving;
+    return [
+      ...moving,
+      step("select", "Select it, or let it go", "x", () => at && toggle(at)),
+      {
+        ...step("extend-next", "Select the next one too", "shift+j", () => extend(1)),
+        also: arrow("shift+arrowdown"),
+      },
+      {
+        ...step("extend-previous", "Select the previous one too", "shift+k", () => extend(-1)),
+        also: arrow("shift+arrowup"),
+      },
+      step("select-all", `Select all ${noun} shown`, "shift+a", selectAll),
+      ...(selected.length > 0 ? [step("clear", "Clear the selection", "escape", clear)] : []),
+    ];
+  }, [ids, here, at, noun, selectable, selected.length, focus, open, toggle, selectAll, clear]);
+  useCommands(commands);
+
+  // When the row the keyboard was on leaves the list, carry on from the one that took its place.
+  const lastIndex = useRef(-1);
+  useEffect(() => {
+    if (here >= 0) lastIndex.current = here;
+    else if (at !== null && ids.length > 0 && document.activeElement === document.body) {
+      elementFor(ids[Math.min(lastIndex.current, ids.length - 1)])?.focus();
+    }
+  }, [ids, here, at]);
+
+  const itemProps = useCallback(
+    (id: string) => ({ "data-list-item": id, onFocus: () => setAt(id) }),
+    [],
+  );
+
+  return { at: here < 0 ? null : at, selected, isSelected, itemProps, toggle, selectAll, clear };
+}

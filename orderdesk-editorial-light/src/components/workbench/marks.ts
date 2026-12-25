@@ -1,0 +1,178 @@
+import type { EngineResult, SourcePartKind, Span } from "@/lib/types";
+import { gridOf, isRule, tableRuns } from "./columns";
+
+/**
+ * Cuts a document into pieces that can be drawn: rows and columns as they were
+ * typed, with every piece knowing which order line or header fact was read from
+ * it. The pieces put back together are always the exact text.
+ */
+
+/** Facts about the whole order that point back at words in the document. */
+export type FactId = "po" | "job" | "needBy" | "rush" | "shipTo";
+export const FACT_IDS: FactId[] = ["po", "job", "needBy", "rush", "shipTo"];
+
+export interface Piece {
+  /** Where it starts in the document. */
+  start: number;
+  text: string;
+  part: SourcePartKind | null;
+  fact: FactId | null;
+}
+
+/** Neighbouring pieces read as the same order line. */
+export interface Run {
+  start: number;
+  lineId: string | null;
+  /** The first words of that line in the document. */
+  first: boolean;
+  pieces: Piece[];
+}
+
+export interface Cell {
+  runs: Run[];
+  /** Spaces, tabs or pipes up to the next cell. Kept, but takes no room. */
+  gap: string;
+}
+
+export interface TextRow {
+  start: number;
+  cells: Cell[];
+  /** The order line this row belongs to, when it belongs to just one. */
+  lineId: string | null;
+}
+
+export interface TextBlock {
+  kind: "prose" | "table" | "rule";
+  start: number;
+  rows: TextRow[];
+  /** Why the engine left this out of the order. */
+  ignored: string | null;
+}
+
+interface Mark extends Span {
+  lineId?: string;
+  part?: SourcePartKind;
+  fact?: FactId;
+}
+
+const overlaps = (a: Span, b: Span) => a.start < b.end && a.end > b.start;
+const covers = (mark: Span, at: number) => mark.start <= at && at < mark.end;
+
+function marksOf(result: EngineResult | null): Mark[] {
+  if (!result) return [];
+  const facts = FACT_IDS.flatMap((fact): Mark[] => {
+    const span = result.header[fact]?.span;
+    return span ? [{ ...span, fact }] : [];
+  });
+  const lines = result.lines.flatMap(({ id, source }): Mark[] => [
+    { start: source.start, end: source.end, lineId: id },
+    ...source.parts.map(({ start, end, kind }) => ({ start, end, part: kind })),
+  ]);
+  return [...facts, ...lines];
+}
+
+/** Every row of the text with its line break, so nothing is lost between them. */
+function rowsOf(text: string): Span[] {
+  const rows: Span[] = [];
+  for (const { index, 0: row } of text.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+    rows.push({ start: index, end: index + row.length });
+  }
+  return rows;
+}
+
+function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Run[] {
+  const near = marks.filter((mark) => overlaps(mark, range));
+  const cuts = [...new Set([range, ...near].flatMap((mark) => [mark.start, mark.end]))]
+    .filter((at) => at >= range.start && at <= range.end)
+    .sort((a, b) => a - b);
+
+  const runs: Run[] = [];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const start = cuts[i];
+    const here = near.filter((mark) => covers(mark, start));
+    const lineId = here.find((mark) => mark.lineId)?.lineId ?? null;
+    const piece: Piece = {
+      start,
+      text: text.slice(start, cuts[i + 1]),
+      part: here.find((mark) => mark.part)?.part ?? null,
+      fact: here.find((mark) => mark.fact)?.fact ?? null,
+    };
+    const last = runs.at(-1);
+    if (last?.lineId === lineId) last.pieces.push(piece);
+    else {
+      runs.push({ start, lineId, first: lineId !== null && !seen.has(lineId), pieces: [piece] });
+      if (lineId) seen.add(lineId);
+    }
+  }
+  return runs;
+}
+
+/** Cell edges inside one row, as positions in the document. Each cell takes the space after it along. */
+function cellRanges(row: Span, cells: (Span | null)[]): (Span & { next: number })[] {
+  let from = row.start;
+  return cells.map((cell, i) => {
+    const following = cells.slice(i + 1).find(Boolean);
+    const next = following ? row.start + following.start : row.end;
+    const start = from;
+    if (!cell) return { start, end: start, next: start };
+    from = next;
+    return { start, end: row.start + cell.end, next };
+  });
+}
+
+export function layOut(
+  text: string,
+  result: EngineResult | null,
+  { tables = true }: { tables?: boolean } = {},
+): TextBlock[] {
+  const marks = marksOf(result);
+  const rows = rowsOf(text);
+  const typed = rows.map((row) => text.slice(row.start, row.end).trimEnd());
+  const seen = new Set<string>();
+
+  const grids = new Map<number, { cells: (Span | null)[]; table: number }>();
+  for (const run of tables ? tableRuns(typed) : []) {
+    const grid = gridOf(typed.slice(run.start, run.end));
+    grid?.forEach((cells, i) => grids.set(run.start + i, { cells, table: run.start }));
+  }
+
+  const reasonFor = (row: Span, i: number): string | null => {
+    const words = { start: row.start + typed[i].length - typed[i].trimStart().length, end: row.start + typed[i].length };
+    if (words.start >= words.end) return null;
+    return result?.ignored.find((span) => span.start <= words.start && span.end >= words.end)?.reason ?? null;
+  };
+
+  const blocks: (TextBlock & { table: number })[] = [];
+  rows.forEach((row, i) => {
+    const grid = grids.get(i);
+    const rule = isRule(typed[i]);
+    const kind: TextBlock["kind"] = rule ? "rule" : grid ? "table" : "prose";
+    const table = grid && !rule ? grid.table : -1;
+    const last = blocks.at(-1);
+    // An empty row carries on whatever it stands in, so a quoted thread stays one block.
+    const blank = typed[i] === "";
+    const ignored = blank && last?.ignored && result?.ignored.some((span) => covers(span, row.start))
+      ? last.ignored
+      : reasonFor(row, i);
+
+    const ranges = kind === "table"
+      ? cellRanges(row, grid!.cells)
+      : [{ start: row.start, end: row.end, next: row.end }];
+    const cells = ranges.map(({ start, end, next }): Cell => ({
+      runs: runsIn(text, { start, end }, marks, seen),
+      gap: text.slice(end, next),
+    }));
+    const owners = new Set(cells.flatMap((cell) => cell.runs.flatMap((run) => run.lineId ?? [])));
+    const drawn: TextRow = {
+      start: row.start,
+      cells,
+      lineId: owners.size === 1 ? [...owners][0] : null,
+    };
+    if (last && last.kind === kind && last.table === table && last.ignored === ignored) {
+      last.rows.push(drawn);
+    } else {
+      blocks.push({ kind, table, start: row.start, rows: [drawn], ignored });
+    }
+  });
+  return blocks;
+}

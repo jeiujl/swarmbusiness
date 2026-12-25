@@ -1,0 +1,142 @@
+import { marginPct } from "@/lib/pricing";
+import { quoteStatus, turnaroundMinutes } from "@/lib/quotes";
+import type { Quote, QuoteLine } from "@/lib/types";
+
+/** What the quotes on file say about the desk. Nothing here is assumed. */
+
+export interface Held {
+  lines: number;
+  value: number;
+}
+
+export interface DeskMeasure {
+  quotes: number;
+  lines: number;
+  /** Half the quotes went out faster than this. Minutes from the request arriving. */
+  turnaround: number;
+  /** Attention on a request, in seconds: half took less, and the average. */
+  secondsMiddle: number;
+  secondsAverage: number;
+  linesPerQuote: number;
+  /** Before tax and freight. */
+  valueMiddle: number;
+  valueAverage: number;
+  /** Fraction of the selling price. */
+  marginPct: number;
+  won: number;
+  lost: number;
+  /** Margin added on lines whose price would otherwise have gone out under the floor. */
+  held: Held & {
+    /** Against a price the customer named. */
+    requested: Held;
+    /** Against what the account paid last time. */
+    lastPaid: Held;
+    /** The part on quotes that have been won. The rest is not money yet. */
+    onWon: number;
+    /** value as a fraction of what those lines sold for. */
+    pct: number;
+  };
+  /** Lines let out under the floor by a manager, and what that gave up. */
+  exceptions: Held;
+  /** Lines quoted with an item in stock because the one asked for was short. */
+  standIns: Held;
+}
+
+export function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+const average = (values: number[]) => (values.length ? sum(values) / values.length : 0);
+
+const tally = (lines: QuoteLine[], value: (line: QuoteLine) => number): Held => ({
+  lines: lines.length,
+  value: sum(lines.map(value)),
+});
+
+/** What a line sold under the floor gave up, against the floor in force when it was filed. */
+const givenUp = ({ cost, floorPct = 0, unitPrice, qty }: QuoteLine) =>
+  Math.max(0, cost / (1 - floorPct) - unitPrice) * qty;
+
+/** Won and lost do not depend on the date, only expiry does, so any date will do. */
+const outcome = (quote: Quote) => quoteStatus(quote, new Date(0));
+
+export const isWon = (quote: Quote): boolean => outcome(quote) === "won";
+
+/** null when there is nothing to measure. */
+export function measureDesk(quotes: Quote[]): DeskMeasure | null {
+  if (quotes.length === 0) return null;
+  const lines = quotes.flatMap((quote) => quote.lines);
+  const seconds = quotes.map((quote) => quote.approval.seconds);
+  const values = quotes.map((quote) => quote.totals.subtotal);
+  const held = lines.filter((line) => line.recovered > 0);
+  const from = (basis: QuoteLine["recoveredFrom"]) =>
+    tally(held.filter((line) => line.recoveredFrom === basis), (line) => line.recovered);
+  const heldValue = sum(held.map((line) => line.recovered));
+
+  return {
+    quotes: quotes.length,
+    lines: lines.length,
+    turnaround: median(quotes.map(turnaroundMinutes)),
+    secondsMiddle: median(seconds),
+    secondsAverage: average(seconds),
+    linesPerQuote: average(quotes.map((quote) => quote.lines.length)),
+    valueMiddle: median(values),
+    valueAverage: average(values),
+    marginPct: marginPct(sum(values), sum(quotes.map((quote) => quote.totals.cost))),
+    won: quotes.filter(isWon).length,
+    lost: quotes.filter((quote) => outcome(quote) === "lost").length,
+    held: {
+      lines: held.length,
+      value: heldValue,
+      requested: from("requested"),
+      lastPaid: from("last-paid"),
+      onWon: sum(quotes.filter(isWon).map((quote) => quote.totals.recovered)),
+      pct: heldValue / (sum(held.map((line) => line.extended)) || 1),
+    },
+    exceptions: tally(lines.filter((line) => line.exception), givenUp),
+    standIns: tally(
+      lines.filter((line) => line.substitution?.kind === "stand-in"),
+      (line) => line.extended,
+    ),
+  };
+}
+
+export interface Group {
+  id: string;
+  label: string;
+  /** null when nothing was quoted, so a quiet week shows as a gap and not as zero. */
+  measure: DeskMeasure | null;
+}
+
+export function byRep(quotes: Quote[]): Group[] {
+  return Object.entries(Object.groupBy(quotes, (quote) => quote.approval.by))
+    .map(([name, own]) => ({ id: name, label: name, measure: measureDesk(own ?? []) }))
+    .sort((a, b) => b.measure!.quotes - a.measure!.quotes);
+}
+
+/** Monday of the week a moment falls in, at midnight. */
+export function mondayOf(value: Date): Date {
+  const day = new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
+  return day;
+}
+
+/** The weeks up to now, oldest first, quiet ones included. */
+export function byWeek(quotes: Quote[], now: Date, label: (monday: Date) => string, weeks = 7): Group[] {
+  const thisWeek = mondayOf(now);
+  return Array.from({ length: weeks }, (_, i) => {
+    const monday = new Date(thisWeek);
+    monday.setDate(monday.getDate() - 7 * (weeks - 1 - i));
+    const next = new Date(monday);
+    next.setDate(next.getDate() + 7);
+    const own = quotes.filter((quote) => {
+      const at = new Date(quote.createdAt);
+      return at >= monday && at < next;
+    });
+    return { id: String(monday.getTime()), label: label(monday), measure: measureDesk(own) };
+  });
+}
