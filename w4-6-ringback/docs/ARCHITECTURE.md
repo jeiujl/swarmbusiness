@@ -113,6 +113,22 @@ months of 30 days each, newest first, and `calendar.ts` turns a planned day into
 The clock time of a call, to the second, is its key: no two calls of a shop share one. `buildSeedThread`
 uses it to find the row a conversation was written in.
 
+## A prospect's own shop
+
+A rep can put a prospect's name on the demo. The profile (`GuestProfile`: name, trade, city, province or
+state, area code, owner, neighbourhoods) makes a fourth shop with the id `guest`, last in the switcher.
+
+- It borrows the crew, the calls and the scripts of the demo shop in its trade, so it has that shop's
+  totals to the dollar. `data/guest.ts` moves every neighbourhood, area code and mention of a place to
+  the prospect's town before anything else reads them. No other code knows the difference.
+- `GUEST_TRADES` lists the trades that can be shown. A trade joins it with a history and scripts of its
+  own (`BY_TRADE` in `data/shops.ts`).
+- `setGuest` adds, replaces or removes it. A new profile starts from a clean board and factory settings.
+- The profile stays in the browser. `packGuest` and `unpackGuest` in `lib/guest.ts` fit it into the part
+  of a link after the `#`, which browsers never send to a server.
+- The figures are still the demo's. Whatever is printed, exported or shown to a prospect under their own
+  name says that these are example figures and not their calls.
+
 ## Settings
 
 Stored per shop in `localStorage` under `ringback:v1`, saved on every change, checked by
@@ -181,6 +197,11 @@ the visitor moves to the board to watch the ticket land.
 React; `getActiveShop`, `getSettings`, `getActivity`, `demoDay` elsewhere; `setActiveShop`,
 `updateSettings`, `resetSettings`, `updateJob`, `recordRun`, `discardRun`, `updateAgency`,
 `updateProspect`, `setClock`, `resetActivity`, `resetDemo` for changes.
+
+`setGuest`, `useGuest` and the rest of the prospect's shop are described above. `src/store/shell.ts`
+holds what is open around the screens (the command palette, the list of shortcuts, the prospect form,
+pitch mode) and is forgotten on reload. `src/features/overlays.tsx` mounts those features once, beside
+the page; `components/shell` only has the buttons that open them.
 
 Settings and prospecting survive from day to day. Simulated calls and board edits belong to the demo day
 they were made on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
@@ -258,6 +279,7 @@ visit on the calendar, and shows how little has to sit between them.
 | `/calls`       | Call log with filters, conversation detail and CSV export.              |
 | `/revenue`     | Recovered revenue dashboard.                                            |
 | `/report`      | Monthly Recovered Revenue Report, printable.                            |
+| `/roi`         | ROI calculator.                                                         |
 | `/prospecting` | After-hours call tests for 30 shops, ranked, with a draft message each. |
 | `/settings`    | Conversation settings.                                                  |
 

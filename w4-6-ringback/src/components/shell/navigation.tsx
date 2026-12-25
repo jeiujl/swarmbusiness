@@ -1,10 +1,20 @@
 "use client";
 
-import { Ellipsis, Link2, RotateCcw } from "lucide-react";
+import {
+  Ellipsis,
+  Link2,
+  PenLine,
+  Presentation,
+  RotateCcw,
+  Search,
+  UserRoundPlus,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
+import { useGuest } from "@/store";
+import { openWindow, setPitch, usePitch } from "@/store/shell";
 import { BottomSheet } from "../ui/dialog";
 import type { IconComponent } from "../ui/icon";
 import { copyShopLink } from "./copy-shop-link";
@@ -62,6 +72,22 @@ export function TabBar() {
   const [showing, setShowing] = useState<"more" | "reset" | null>(null);
   const close = () => setShowing(null);
   const behindMore = MORE.some((destination) => isActive(destination, pathname));
+  const guest = useGuest();
+  const pitching = usePitch() !== null;
+  const actions: { icon: IconComponent; label: string; onSelect: () => void }[] = [
+    { icon: Search, label: "Search", onSelect: () => openWindow("palette") },
+    {
+      icon: Presentation,
+      label: pitching ? "Leave pitch mode" : "Pitch mode",
+      onSelect: () => setPitch(pitching ? null : "cold_call"),
+    },
+    {
+      icon: guest ? PenLine : UserRoundPlus,
+      label: guest ? "Change the prospect’s details" : "Use a prospect’s name",
+      onSelect: () => openWindow("guest"),
+    },
+    { icon: Link2, label: "Copy link to this shop", onSelect: () => void copyShopLink() },
+  ];
 
   return (
     <nav
@@ -115,21 +141,20 @@ export function TabBar() {
           ))}
         </ul>
         <div className="mt-1 border-t border-line py-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            onClick={() => {
-              close();
-              void copyShopLink();
-            }}
-            className="flex w-full items-start gap-3.5 px-4 py-3 text-left hover:bg-hover focus-visible:-outline-offset-2"
-          >
-            <Row icon={Link2} label="Copy link to this shop" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowing("reset")}
-            className="flex w-full items-start gap-3.5 px-4 py-3 text-left hover:bg-hover focus-visible:-outline-offset-2"
-          >
+          {actions.map(({ icon, label, onSelect }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => {
+                close();
+                onSelect();
+              }}
+              className={ACTION}
+            >
+              <Row icon={icon} label={label} />
+            </button>
+          ))}
+          <button type="button" onClick={() => setShowing("reset")} className={ACTION}>
             <Row icon={RotateCcw} label="Reset demo" />
           </button>
         </div>
@@ -138,6 +163,9 @@ export function TabBar() {
     </nav>
   );
 }
+
+const ACTION =
+  "flex w-full items-start gap-3.5 px-4 py-3 text-left hover:bg-hover focus-visible:-outline-offset-2";
 
 function Row({
   icon: Icon,

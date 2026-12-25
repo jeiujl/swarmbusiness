@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { AppShell } from "@/components/shell/app-shell";
+import { FeatureOverlays } from "@/features/overlays";
 import { PlaybackDriver } from "@/features/simulator/playback";
 import { barlow, inter, robotoMono } from "@/lib/fonts";
 import "./globals.css";
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <AppShell>{children}</AppShell>
         <PlaybackDriver />
+        <FeatureOverlays />
       </body>
     </html>
   );

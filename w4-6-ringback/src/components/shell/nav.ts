@@ -1,4 +1,5 @@
 import {
+  Calculator,
   ChartColumn,
   FileText,
   History,
@@ -62,6 +63,14 @@ export const DESTINATIONS: readonly Destination[] = [
     short: "Report",
     icon: FileText,
     description: "The month on one page, ready to print.",
+    tab: false,
+  },
+  {
+    href: "/roi",
+    label: "ROI calculator",
+    short: "ROI",
+    icon: Calculator,
+    description: "What missed calls cost a shop, in its own numbers.",
     tab: false,
   },
   {

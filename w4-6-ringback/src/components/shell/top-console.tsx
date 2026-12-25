@@ -1,15 +1,25 @@
 "use client";
 
-import { ChevronDown, EllipsisVertical, Link2, RotateCcw } from "lucide-react";
+import {
+  ChevronDown,
+  EllipsisVertical,
+  Link2,
+  PenLine,
+  Presentation,
+  RotateCcw,
+  Search,
+  UserRoundPlus,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { TRADE_LABEL } from "@/lib/labels";
 import { formatDay, formatTime } from "@/lib/time";
-import { useActiveShop, useDemoNow, useHydrated, useSettings, useShops } from "@/store";
+import { useActiveShop, useDemoNow, useGuest, useHydrated, useSettings, useShops } from "@/store";
+import { openWindow, setPitch, usePitch } from "@/store/shell";
 import { IconButton } from "../ui/icon-button";
 import { Lamp } from "../ui/lamp";
-import { Menu } from "../ui/menu";
+import { Menu, type MenuItem } from "../ui/menu";
 import { Skeleton } from "../ui/skeleton";
 import { copyShopLink } from "./copy-shop-link";
 import { Logomark } from "./logomark";
@@ -49,9 +59,25 @@ export function TopConsole() {
         </span>
       </div>
 
-      <DemoMenu />
+      <Tools />
     </header>
   );
+}
+
+/** Opens the form where a prospect's name goes on the demo. The More sheet has the same row. */
+function guestItem(hasGuest: boolean): MenuItem {
+  return hasGuest
+    ? {
+        label: "Change the prospect’s details",
+        icon: PenLine,
+        onSelect: () => openWindow("guest"),
+      }
+    : {
+        label: "Use a prospect’s name",
+        detail: "Their shop, trade and town on every screen",
+        icon: UserRoundPlus,
+        onSelect: () => openWindow("guest"),
+      };
 }
 
 /** Fixed widths from tablets up, so switching between a short and a long name moves nothing. */
@@ -62,6 +88,7 @@ function ShopSwitcher() {
   const hydrated = useHydrated();
   const shops = useShops();
   const active = useActiveShop();
+  const guest = useGuest();
 
   if (!hydrated) {
     return (
@@ -75,12 +102,16 @@ function ShopSwitcher() {
     <Menu
       label="Switch shop"
       matchWidth
-      items={shops.map((shop) => ({
-        label: shop.name,
-        detail: `${TRADE_LABEL[shop.trade]} in ${shop.city}`,
-        checked: shop.id === active.id,
-        onSelect: () => switchShop(shop.id),
-      }))}
+      items={[
+        ...shops.map((shop) => ({
+          label: shop.name,
+          detail: `${TRADE_LABEL[shop.trade]} in ${shop.city}`,
+          checked: shop.id === active.id,
+          onSelect: () => switchShop(shop.id),
+        })),
+        "divider",
+        guestItem(guest !== null),
+      ]}
     >
       {(trigger) => (
         <button
@@ -95,7 +126,12 @@ function ShopSwitcher() {
               <span className="max-[355px]:hidden md:max-lg:hidden">{active.name}</span>
               <span className="hidden max-[355px]:inline md:max-lg:inline">{active.shortName}</span>
             </span>
-            <span className="hidden shrink-0 text-xs text-steel-300 xl:inline">{active.city}</span>
+            {/* A prospect's name can fill the plate. The city goes before the name is cut. */}
+            {active.name.length <= 28 && (
+              <span className="hidden shrink-0 text-xs text-steel-300 xl:inline">
+                {active.city}
+              </span>
+            )}
           </span>
           {/* On a phone it shares the name's line, which leaves the whole line below for the hours. */}
           <ChevronDown
@@ -138,33 +174,56 @@ function DemoClock() {
   const now = useDemoNow();
   // Wide enough for the longest date and time, so the clock can run without nudging its neighbour.
   const box =
-    "min-w-[3.9rem] text-right font-mono text-sm leading-tight whitespace-nowrap md:min-w-[4.25rem] md:text-base lg:min-w-40";
+    "min-w-[3.9rem] text-right font-mono text-sm leading-tight whitespace-nowrap md:min-w-[4.25rem] md:text-base xl:min-w-40";
 
   if (!hydrated) {
     return (
       <div className={box}>
-        <Skeleton className="ml-auto h-[1.125rem] w-14 lg:w-36" />
+        <Skeleton className="ml-auto h-[1.125rem] w-14 xl:w-36" />
       </div>
     );
   }
   return (
     <time dateTime={now} className={box}>
       <span className="sr-only">Demo clock: </span>
-      <span className="hidden lg:inline">{formatDay(now)} </span>
+      <span className="hidden xl:inline">{formatDay(now)} </span>
       {formatTime(now)}
     </time>
   );
 }
 
-/** Desktop only. On a phone the same two actions are at the bottom of the More sheet. */
-function DemoMenu() {
+/** From tablets up. On a phone all of these are in the More sheet. */
+function Tools() {
+  const pitching = usePitch() !== null;
   const [asking, setAsking] = useState(false);
   return (
-    <div className="hidden md:block">
+    <div className="hidden shrink-0 items-center gap-1 md:flex">
+      <IconButton
+        label="Search"
+        icon={Search}
+        tooltip="bottom"
+        aria-haspopup="dialog"
+        onClick={() => openWindow("palette")}
+        className="max-lg:hidden"
+      />
+      <IconButton
+        label="Pitch mode"
+        icon={Presentation}
+        tooltip="bottom"
+        aria-pressed={pitching}
+        onClick={() => setPitch(pitching ? null : "cold_call")}
+        className="aria-pressed:bg-hivis aria-pressed:text-navy-950 aria-pressed:hover:bg-hivis-bright max-lg:hidden"
+      />
       <Menu
         label="Demo options"
         align="end"
         items={[
+          { label: "Search", icon: Search, onSelect: () => openWindow("palette") },
+          {
+            label: pitching ? "Leave pitch mode" : "Pitch mode",
+            icon: Presentation,
+            onSelect: () => setPitch(pitching ? null : "cold_call"),
+          },
           { label: "Copy link to this shop", icon: Link2, onSelect: () => void copyShopLink() },
           "divider",
           { label: "Reset demo", icon: RotateCcw, onSelect: () => setAsking(true) },
