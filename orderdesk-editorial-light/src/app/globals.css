@@ -1,0 +1,180 @@
+@import "tailwindcss";
+
+/*
+ * OrderDesk design tokens.
+ *
+ * The palette comes from the multi-part order forms every supply counter runs
+ * on: white copy, canary copy, and the blue of carbon transfer. Tailwind's
+ * default colours, type sizes, radii and shadows are switched off on purpose so
+ * the only choices available are the ones below.
+ */
+@theme {
+  /* Surfaces: white paper lying on a cool desk */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-paper: #ffffff;
+  --color-desk: #f8fafc;
+  --color-well: #f1f5f9;
+
+  /* Ink. ink-3 is the lightest text allowed anywhere (4.55:1 on desk). */
+  --color-ink: #0f172a;
+  --color-ink-2: #475569;
+  --color-ink-3: #64748b;
+
+  /* Hairlines. edge is for input outlines, which need 3:1. */
+  --color-line: #e2e8f0;
+  --color-line-2: #cbd5e1;
+  --color-edge: #8493a8;
+
+  /* Carbon: links, focus, selection, and the thread from source to order */
+  --color-carbon: #3450b5;
+  --color-carbon-wash: #eef2fc;
+  --color-carbon-line: #c3cef0;
+
+  /* Canary: the contractor's own words, highlighted. Nothing else. */
+  --color-canary: #fdf0b0;
+  --color-canary-2: #fbdc5c;
+
+  /* Meaning. Always paired with a word or an icon. */
+  --color-good: #166534;
+  --color-good-wash: #effaf3;
+  --color-good-line: #bfe5cd;
+  --color-check: #9a3412;
+  --color-check-wash: #fff6ed;
+  --color-check-line: #fcd9b8;
+  --color-stop: #a3211a;
+  --color-stop-wash: #fdf2f1;
+  --color-stop-line: #f5c9c5;
+
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
+  --font-typed: "Courier New", Courier, "Liberation Mono", monospace;
+
+  --text-*: initial;
+  --text-micro: 0.75rem;
+  --text-micro--line-height: 1rem;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-lead: 1rem;
+  --text-lead--line-height: 1.5rem;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--letter-spacing: -0.01em;
+  --text-title: 1.5rem;
+  --text-title--line-height: 2rem;
+  --text-title--letter-spacing: -0.018em;
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.625rem;
+  --text-display--letter-spacing: -0.026em;
+
+  /* Paper has square corners; controls are slightly eased. */
+  --radius-*: initial;
+  --radius-sheet: 2px;
+  --radius-tag: 4px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-full: 9999px;
+
+  /* Only paper and things that float cast a shadow. Panels use hairlines. */
+  --shadow-*: initial;
+  --shadow-paper: 0 1px 2px rgb(15 23 42 / 0.06), 0 14px 34px -12px rgb(15 23 42 / 0.12);
+  --shadow-pop: 0 0 0 1px rgb(15 23 42 / 0.06), 0 10px 28px -8px rgb(15 23 42 / 0.2);
+
+  --ease-settle: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* The engine run is the one orchestrated moment in the app. */
+  --animate-mark: mark 420ms var(--ease-settle) both;
+  --animate-settle: settle 320ms var(--ease-settle) both;
+  --animate-flash: flash 1400ms ease-out both;
+
+  /* A highlighter stroke, drawn left to right over source text. */
+  @keyframes mark {
+    from {
+      background-size: 0% 100%;
+    }
+    to {
+      background-size: 100% 100%;
+    }
+  }
+  /* A value landing in its cell. */
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  /* A value that just changed because of something the person did. */
+  @keyframes flash {
+    from {
+      background-color: var(--color-canary);
+    }
+    to {
+      background-color: transparent;
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    /* Every figure in the app lines up. Display sizes opt out with proportional-nums. */
+    font-variant-numeric: tabular-nums lining-nums;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-carbon);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-canary-2);
+    color: var(--color-ink);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  /* Placeholders stay readable. */
+  ::placeholder {
+    color: var(--color-ink-3);
+    opacity: 1;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-2) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
