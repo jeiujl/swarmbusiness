@@ -2,7 +2,9 @@ import type {
   CallType,
   EscalationTrigger,
   JobStatus,
+  LostReason,
   ProspectStage,
+  ProspectTryResult,
   RecoveryOutcome,
   TestCallResult,
   TrackStage,
@@ -24,6 +26,15 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   needs_callback: "Needs callback",
   quote_sent: "Quote sent",
   lost: "Lost",
+};
+
+export const LOST_REASON_LABEL: Record<LostReason, string> = {
+  went_elsewhere: "Went with another shop",
+  too_expensive: "Price was too high",
+  never_reached: "Never got hold of them",
+  not_our_work: "Not work we do",
+  too_far: "Too far to drive",
+  no_longer_needed: "No longer needed",
 };
 
 export const CALL_TYPE_LABEL: Record<CallType, string> = {
@@ -72,6 +83,13 @@ export const TEST_RESULT_LABEL: Record<TestCallResult, string> = {
 export const PROSPECT_STAGE_LABEL: Record<ProspectStage, string> = {
   to_contact: "To contact",
   contacted: "Contacted",
+  demo_booked: "Demo booked",
+  not_a_fit: "Not a fit",
+};
+
+export const PROSPECT_TRY_LABEL: Record<ProspectTryResult, string> = {
+  no_answer: "No answer",
+  call_later: "Call later",
   demo_booked: "Demo booked",
   not_a_fit: "Not a fit",
 };

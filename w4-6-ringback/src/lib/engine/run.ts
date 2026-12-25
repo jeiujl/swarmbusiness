@@ -81,11 +81,17 @@ export function buildRun(input: RunInput): SimRun {
   return new Conversation(input).play();
 }
 
-/** The next free number on the shop's job pad: NL-4131 after NL-4130. */
-export function nextJobId(shop: Shop, jobs: readonly Pick<Job, "id">[]): string {
+/**
+ * The next free number on the shop's job pad: NL-4131 after NL-4130. Tickets opened by hand come off a
+ * pad of their own, so they never take the number that RingBack is about to give a customer.
+ */
+export function nextJobId(
+  shop: Shop,
+  jobs: readonly (Pick<Job, "id"> & Partial<Pick<Job, "source">>)[],
+): string {
   const prefix = `${shop.code}-`;
   const numbers = jobs
-    .filter((job) => job.id.startsWith(prefix))
+    .filter((job) => job.id.startsWith(prefix) && job.source !== "by_hand")
     .map((job) => Number(job.id.slice(prefix.length)))
     .filter(Number.isInteger);
   return `${prefix}${Math.max(FIRST_JOB_NUMBER - 1, ...numbers) + 1}`;
@@ -127,7 +133,8 @@ class Conversation {
     this.callId = `${shop.code}-SIM-${scenario.id}`;
     this.otherJobs = jobs.filter((job) => job.callId !== this.callId);
     this.jobId =
-      jobs.find((job) => job.callId === this.callId)?.id ?? nextJobId(shop, this.otherJobs);
+      jobs.find((job) => job.callId === this.callId && job.source !== "by_hand")?.id ??
+      nextJobId(shop, this.otherJobs);
     this.missedAt = at(demoDay, scenario.missedAt);
     this.value = scenario.issueId ? valueOf(scenario.issueId, settings) : null;
     this.timeline = new Timeline(this.callId, this.missedAt, scenario.ringSec);

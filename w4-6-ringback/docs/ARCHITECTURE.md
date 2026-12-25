@@ -51,6 +51,7 @@ metric themselves; they read `ResolvedCall`, `ResolvedJob` and `Metrics`.
 | Recovered conversation | A missed caller texted back about real work. Wrong numbers and opt-outs do not count.                           |
 | Recovered job          | A recovered conversation whose job is Booked. A moved visit does not count: it was already won.                 |
 | Recovered revenue      | Sum of the values of recovered jobs. Quotes are reported beside it, never inside it.                            |
+| Left to the phone      | A missed call with a ticket and no reply behind it. A person rang back, so no text gets the credit.             |
 | Job value              | Hand-set price, else the figure in Settings, else the catalogue. Always a demo estimate.                        |
 | After-hours share      | Missed calls outside business hours over all missed calls, voicemails included.                                 |
 
@@ -128,7 +129,8 @@ state, area code, owner, neighbourhoods) makes a fourth shop with the id `guest`
 - Air conditioners run longer in the south, so `isCoolingSeason` takes the province or state.
 - `GUEST_TRADES` lists the trades that can be shown. A trade joins it with a history and scripts of its
   own (`BY_TRADE` in `data/shops.ts`).
-- `setGuest` adds, replaces or removes it. A new profile starts from a clean board and factory settings.
+- `setGuest` adds, replaces or removes it, and returns what brings the earlier shop back with everything
+  that was done to it. A new profile starts from a clean board and factory settings.
 - The profile stays in the browser. `packGuest` and `unpackGuest` in `lib/guest.ts` fit it into the part
   of a link after the `#`, which browsers never send to a server.
 - The figures are still the demo's. Whatever is printed, exported or shown to a prospect under their own
@@ -198,10 +200,11 @@ the visitor moves to the board to watch the ticket land.
 ## Store
 
 `src/store/index.ts` is the whole surface: `useHydrated`, `useShops`, `useActiveShop`, `useSettings`,
-`useCalls`, `useJobs`, `useAgency`, `useProspectPatches`, `useDemoDay`, `useDemoNow` for reading in
-React; `getActiveShop`, `getSettings`, `getActivity`, `demoDay` elsewhere; `setActiveShop`,
-`updateSettings`, `resetSettings`, `updateJob`, `recordRun`, `discardRun`, `updateAgency`,
-`updateProspect`, `setClock`, `resetActivity`, `resetDemo` for changes.
+`useCalls`, `useJobs`, `useJobFiles`, `useJobFile`, `useAgency`, `useProspectPatches`, `useDemoDay`,
+`useDemoNow` for reading in React; `getActiveShop`, `getSettings`, `getActivity`, `getJobFile`,
+`getDemoNow`, `demoDay` elsewhere; `setActiveShop`, `updateSettings`, `resetSettings`, `updateJob`,
+`workOnJob`, `openTicket`, `recordRun`, `discardRun`, `updateAgency`, `updateProspect`, `setClock`,
+`resetActivity`, `resetDemo` for changes; `undoable` around any of them.
 
 `setGuest`, `useGuest` and the rest of the prospect's shop are described above. `src/store/shell.ts`
 holds what is open around the screens (the command palette, the list of shortcuts, the prospect form,
@@ -217,6 +220,24 @@ asks for. `<Keys keys="mod+k" />` draws the caps for the visitor's own keyboard.
 
 Settings and prospecting survive from day to day. Simulated calls and board edits belong to the demo day
 they were made on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
+
+### Working on a job
+
+- A job has a small ticket (`Job`, changed through `JobPatch`) and a **file** (`JobFile`): the log of what
+  was done by hand, the quote, why it was lost, and when somebody promised to ring again. Both are kept
+  by job id, for the same demo day, and cleaned the same way on the way out of storage. Read a file with
+  `useJobFile(id)`, or many with `useJobFiles()` and `fileOf(files, id)`.
+- `workOnJob(id, { patch, quote, lostReason, callAt, log })` does one step of work: ticket and file change
+  together, and the lines for the log are stamped with the clock on the wall. It returns the undo.
+- **Undo is exact.** `undoable(change)` runs any change to the demo and returns what takes it back
+  (`lib/undo.ts`). Everything the change touched goes back to how it was, down to edits that were never
+  made. What was done since, here or in another window, stays. Every toast that offers Undo uses it.
+- A caller who never wrote back, or whose phone cannot take a text, has no job. `openTicket(shop, call)`
+  puts one on the board for somebody to ring them (`source: "by_hand"`, numbered from the next full
+  thousand, so it never takes a number RingBack is about to give a customer). The log then follows the
+  ticket like any other. It is not a recovered conversation, so it moves no headline figure: `summarize`
+  counts it under `byPhone`. Every missed call is a conversation, or counts under exactly one of
+  `noReply`, `byPhone`, `wrongNumber` and `optedOut`.
 
 ## Adapter seams
 
