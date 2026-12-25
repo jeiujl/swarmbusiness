@@ -1,0 +1,216 @@
+@import "tailwindcss";
+
+/*
+ * SpendGuard visual tokens.
+ *
+ * Color means a decision, and nothing else is colored: green approves, amber
+ * asks a person, red denies. Everything a person can click is ink on graphite.
+ *
+ * The frame (navigation, top bar, page background) is always graphite. Data
+ * sits on ".sheet" panels, which are graphite by default and switch to white
+ * when <html data-panels="light">. Components use only these tokens, so they
+ * work on both without knowing which one is active.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --frame: #16181d;
+  --sheet: #1b1e24;
+  --sheet-2: #22262d; /* hover, table heads, inset areas */
+  --sheet-3: #2b3039; /* selected, pressed */
+
+  --line: #2e333d; /* hairlines between rows and panes */
+  --line-strong: #434a57; /* pane edges that must read on their own */
+  --control: #727a8b; /* input and checkbox outlines, 3:1 on every surface */
+
+  --ink: #e9ebef;
+  --ink-2: #a9afbc;
+  --ink-3: #969dab;
+  --ink-inverse: #16181d;
+
+  /* Marks: bars, ticks, outlines. The exact brand values. */
+  --approve: #2e9e5b;
+  --review: #e0a100;
+  --deny: #d64545;
+  /* Text in a status color. 4.5:1 or better on every surface. */
+  --approve-ink: #5cc98a;
+  --review-ink: #edb52e;
+  --deny-ink: #f28c8c;
+  /* Quiet fills behind status text. */
+  --approve-wash: rgb(46 158 91 / 0.12);
+  --review-wash: rgb(224 161 0 / 0.12);
+  --deny-wash: rgb(214 69 69 / 0.12);
+  /* Solid buttons with white text. */
+  --approve-solid: #217a45;
+  --approve-solid-hover: #1b683a;
+  --deny-solid: #bc3535;
+  --deny-solid-hover: #a22d2d;
+
+  /* A check that passed: a short neutral tick. */
+  --tick: #5f6777;
+
+  --scrim: rgb(8 9 11 / 0.62);
+  --overlay-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 16px 48px rgb(0 0 0 / 0.5);
+}
+
+html[data-panels="light"] .sheet {
+  color-scheme: light;
+
+  --sheet: #ffffff;
+  --sheet-2: #f5f6f8;
+  --sheet-3: #ebedf1;
+
+  --line: #dde0e6;
+  --line-strong: #b9bec9;
+  --control: #7f8696;
+
+  --ink: #16181d;
+  --ink-2: #484f5e;
+  --ink-3: #5f6776;
+  --ink-inverse: #ffffff;
+
+  --review: #b98500; /* the brand amber is under 3:1 on white, so marks step down */
+  --approve-ink: #1b7340;
+  --review-ink: #7d5800;
+  --deny-ink: #b02e2e;
+  --approve-wash: rgb(46 158 91 / 0.1);
+  --review-wash: rgb(224 161 0 / 0.1);
+  --deny-wash: rgb(214 69 69 / 0.1);
+
+  --tick: #8d94a3;
+}
+
+.sheet {
+  background-color: var(--sheet);
+  color: var(--ink);
+}
+
+/*
+ * Only these tokens exist. Tailwind's own palette, sizes, radii and shadows are
+ * removed so an off-system value fails to compile into a style.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-frame: var(--frame);
+  --color-sheet: var(--sheet);
+  --color-sheet-2: var(--sheet-2);
+  --color-sheet-3: var(--sheet-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-inverse: var(--ink-inverse);
+  --color-approve: var(--approve);
+  --color-approve-ink: var(--approve-ink);
+  --color-approve-wash: var(--approve-wash);
+  --color-approve-solid: var(--approve-solid);
+  --color-approve-solid-hover: var(--approve-solid-hover);
+  --color-review: var(--review);
+  --color-review-ink: var(--review-ink);
+  --color-review-wash: var(--review-wash);
+  --color-deny: var(--deny);
+  --color-deny-ink: var(--deny-ink);
+  --color-deny-wash: var(--deny-wash);
+  --color-deny-solid: var(--deny-solid);
+  --color-deny-solid-hover: var(--deny-solid-hover);
+  --color-tick: var(--tick);
+  --color-scrim: var(--scrim);
+
+  /* The extended family is limited to its unicode range, so listing it first only affects those letters. */
+  --font-sans: var(--font-plex-sans-extended), var(--font-plex-sans), sans-serif;
+  --font-mono: var(--font-plex-mono), monospace;
+
+  --text-*: initial;
+  --text-xs: 0.75rem; /* 12 */
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem; /* 13 */
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.875rem; /* 14 */
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem; /* 16 */
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem; /* 20 */
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem; /* 28 */
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.5rem; /* 40 */
+  --text-3xl--line-height: 2.75rem;
+
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --radius-*: initial;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-full: 9999px;
+
+  --shadow-*: initial;
+  --shadow-overlay: var(--overlay-shadow);
+
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html {
+    background-color: var(--frame);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-plex-sans-extended), var(--font-plex-sans), sans-serif;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--sheet-3);
+    color: var(--ink);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary {
+    cursor: pointer;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Figures, ids and times. Tabular so columns of amounts align. */
+@utility figure {
+  font-family: var(--font-plex-mono), monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
