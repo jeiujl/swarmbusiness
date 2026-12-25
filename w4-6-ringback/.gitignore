@@ -1,0 +1,27 @@
+# dependencies
+/node_modules
+
+# next.js, including the extra builds made by scripts/side.mjs
+/.next*/
+/tsconfig.next-*.json
+/out/
+/build
+
+# testing
+/coverage
+/test-results
+/.artifacts
+
+# env files. .env.example is the only one that belongs in git
+.env*
+!.env.example
+
+# misc
+.DS_Store
+*.pem
+*.log
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts

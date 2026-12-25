@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+/*
+ * RingBack design tokens.
+ *
+ * The default Tailwind palette is switched off on purpose: if a colour is not listed here it is not
+ * part of the product. Every text/background pair noted below has been checked for WCAG AA.
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  /* Canvas and console surfaces, darkest first. */
+  --color-navy-950: #0d1b2a;
+  --color-navy-900: #13263a;
+  --color-navy-800: #1d364f;
+  --color-navy-700: #2c4b69;
+
+  /* Work-panel neutrals. steel-500 is the lightest text allowed on white, steel-300 the dimmest on navy. */
+  --color-steel-50: #f4f7f9;
+  --color-steel-100: #e6ecf1;
+  --color-steel-200: #cfd9e2;
+  --color-steel-300: #a9baca;
+  --color-steel-500: #53677a;
+  --color-steel-700: #2e4154;
+
+  /*
+   * Safety orange means "act here", "RingBack is talking" or "after hours", nothing else.
+   * Lettering on hivis is navy-950 (5.7:1). White on hivis fails contrast.
+   */
+  --color-hivis: #f26b1d;
+  --color-hivis-bright: #ff8038;
+  --color-hivis-700: #b0440a;
+  --color-hivis-100: #fde9dd;
+
+  /* Status lamps. Shapes only, never text. Always paired with a word. */
+  --color-lamp-red: #f0483a;
+  --color-lamp-amber: #ffc233;
+  --color-lamp-green: #2fbf71;
+  --color-lamp-blue: #4ca3e6;
+
+  /* Status text and tints for white panels. */
+  --color-emergency: #c92a1e;
+  --color-red-700: #b42318;
+  --color-red-100: #fde4e1;
+  --color-amber-800: #7a4f00;
+  --color-amber-100: #fff0cc;
+  --color-green-700: #13703f;
+  --color-green-100: #ddf3e6;
+  --color-blue-700: #1f5f99;
+  --color-blue-100: #deecf8;
+
+  /* Chart series, validated for colour-blind separation. After hours is always orange. */
+  --color-series-after: #f26b1d;
+  --color-series-open: #1f6cb0;
+  --color-series-third: #12805a;
+
+  /* Barlow Condensed runs small, so display sizes look larger on paper than on screen. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.35;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.4;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.45;
+  --text-md: 0.96875rem;
+  --text-md--line-height: 1.5;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.15;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.1;
+  --text-2xl: 1.6875rem;
+  --text-2xl--line-height: 1.05;
+  --text-3xl: 2.125rem;
+  --text-3xl--line-height: 1.02;
+  --text-4xl: 2.875rem;
+  --text-4xl--line-height: 1;
+  --text-5xl: 3.75rem;
+  --text-5xl--line-height: 0.95;
+
+  /* Printed work orders and magnets have square corners. Only the phone is round. */
+  --radius-*: initial;
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-bubble: 13px;
+  --radius-screen: 22px;
+  --radius-phone: 30px;
+  --radius-full: 9999px;
+
+  /* No drop shadows. Depth comes from surface colour and one-pixel edges. */
+  --shadow-*: initial;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-barlow);
+  --font-mono: var(--font-roboto-mono);
+}
+
+@layer base {
+  html {
+    background: var(--color-navy-950);
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-navy-950);
+    color: var(--color-white);
+    font-family: var(--font-inter), sans-serif;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-barlow), sans-serif;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  /* Orange clears 3:1 against navy and white, so one ring works on both surfaces. */
+  :focus-visible {
+    outline: 2px solid var(--color-hivis);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-hivis);
+    color: var(--color-navy-950);
+  }
+}
+
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

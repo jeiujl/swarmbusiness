@@ -1,0 +1,178 @@
+# RingBack architecture
+
+RingBack answers one question for a trades business: what happened to the calls nobody picked up, and
+what were they worth? The app is a simulation. It has no accounts, no keys and no network calls to any
+phone, text or email provider. Everything a visitor sees is seeded demo data plus whatever they do in
+the browser.
+
+This file is the contract between the layers. If code and this file disagree, one of them has a bug.
+
+## Map
+
+| Path                | Holds                                                                              | May import               |
+| ------------------- | ---------------------------------------------------------------------------------- | ------------------------ |
+| `src/lib/types.ts`  | The domain model. Start here.                                                      | nothing                  |
+| `src/lib/*.ts`      | Pure rules: time, business hours, resolving, metrics, keywords, CSV.               | `types`, `data/issues`   |
+| `src/lib/engine/`   | Turns a scenario plus Settings into a timed run. Pure.                             | `lib`                    |
+| `src/data/`         | Demo shops, issue catalogue, call history, scenarios, prospects.                   | `lib`                    |
+| `src/adapters/`     | Interfaces for phone, SMS, AI and calendar providers, plus the simulated versions. | `lib`                    |
+| `src/store/`        | The one Zustand store, its persistence and its hooks.                              | `lib`, `data`            |
+| `src/components/`   | Reusable UI with no knowledge of a particular screen.                              | `lib`, `store` (shell)   |
+| `src/features/<x>/` | One folder per screen or workflow.                                                 | everything above         |
+| `src/app/`          | Routes. Thin: metadata plus one feature component.                                 | `features`, `components` |
+
+Rules live in `lib` and are tested without a browser. Components never compute a status, a value or a
+metric themselves; they read `ResolvedCall`, `ResolvedJob` and `Metrics`.
+
+## Time
+
+- A `LocalIso` is the shop's wall clock with no zone (`2026-12-25T19:42:10`). Only `lib/time.ts` turns
+  one into a `Date`.
+- The **demo day** is today, or the last weekday when today is a weekend. The **demo clock** rests at
+  7:42 PM on that day. Seeded history is placed relative to the demo day, so the numbers are identical
+  whenever the demo is opened.
+- "Today" depends on the visitor's clock, so anything built from it renders only after hydration
+  (`useHydrated`). The server sends a skeleton of the same shape.
+- While the simulator plays, `setClock` moves the wall clock to the caller's time, and the console, the
+  open/closed lamp and the board follow.
+
+## Domain rules
+
+| Term                   | Rule                                                                                            |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| Missed call            | Rang out or went to voicemail. Spam is never a missed call.                                     |
+| After hours            | The call time falls outside the business hours in Settings. Closing time is exclusive.          |
+| Missed on a job        | Rang out during business hours. The crew was busy.                                              |
+| Recovered conversation | A missed caller texted back about real work. Wrong numbers and opt-outs do not count.           |
+| Recovered job          | A recovered conversation whose job is Booked. A moved visit does not count: it was already won. |
+| Recovered revenue      | Sum of the values of recovered jobs. Quotes are reported beside it, never inside it.            |
+| Job value              | Hand-set price, else the figure in Settings, else the catalogue. Always a demo estimate.        |
+| After-hours share      | Missed calls outside business hours over all missed calls, voicemails included.                 |
+
+Call type, outcome and value are derived in `lib/resolve.ts` and never stored. Changing business hours
+or a job value in Settings therefore moves the board, the log, the dashboard and the report together.
+`summarize` in `lib/metrics.ts` is the only place a headline number is defined.
+
+### Job status
+
+| Status           | Meaning                                                  | Lamp  |
+| ---------------- | -------------------------------------------------------- | ----- |
+| `booked`         | Has an arrival slot and a tech.                          | green |
+| `needs_callback` | A person has to call before it can be booked.            | amber |
+| `quote_sent`     | A price range went out by text. Waiting on the customer. | blue  |
+| `lost`           | The job went elsewhere or was turned down.               | unlit |
+
+## Seeded history
+
+Pinned by tests, for the 30 days ending on the demo day, with factory settings, before any simulation:
+
+|                                  | Northline (Toronto) | Summit Air (Calgary) | Redcedar (Vancouver) |
+| -------------------------------- | ------------------: | -------------------: | -------------------: |
+| Calls                            |                 128 |                  104 |                   82 |
+| Answered live                    |                  49 |                   41 |                   33 |
+| Spam                             |                  12 |                   11 |                    8 |
+| **Missed**                       |              **67** |               **52** |               **41** |
+| Missed on a job                  |                  24 |                   19 |                   16 |
+| Missed after hours               |                  34 |                   26 |                   19 |
+| Voicemail (of which after hours) |               9 (7) |                7 (5) |                6 (4) |
+| **Recovered conversations**      |              **46** |               **37** |               **28** |
+| **Booked**                       |              **31** |               **24** |               **13** |
+| Moved visits                     |                   2 |                    1 |                    1 |
+| Quote sent                       |                   5 |                    6 |                    8 |
+| Needs callback                   |                   4 |                    3 |                    3 |
+| Lost                             |                   4 |                    3 |                    3 |
+| Wrong number / opted out         |               2 / 1 |                1 / 1 |                1 / 0 |
+| No reply                         |                  18 |                   13 |                   12 |
+| **Recovered revenue**            |         **$17,175** |           **$8,897** |           **$8,150** |
+
+Booked mix behind the revenue line:
+
+- **Northline:** burst pipe 4, sewer backup 2, water heater 3, sump pump 2, clogged drain 9, toilet 4,
+  leaking fixture 4, fixture install 3.
+- **Summit Air:** no heat 8, unit leak 4, short cycling 4, blower motor 3, thermostat 2, tune-up 3. From
+  May to September "no heat" becomes "no cooling" at the same value.
+- **Redcedar:** roof leak 4, emergency tarp 2, missing shingles 2, flashing 2, gutters 1, inspection 2.
+
+Northline's board on the demo day opens with 4 booked, 2 callbacks, 1 quote and 1 lost. The next live
+job is NL-4131, so the burst-pipe demo books recovered job number 32 and takes the month to $17,825.
+
+## Settings
+
+Stored per shop in `localStorage` under `ringback:v1`, saved on every change, checked by
+`sanitizeSettings` on the way back in. Each one drives something visible:
+
+| Setting            | Drives                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| Business hours     | On-job or after-hours greeting, call types, after-hours share, slot offers, the shop lamp. |
+| Greetings          | The first text. `{shop}`, `{owner}` and `{opens}` are filled in.                           |
+| Intake questions   | What the simulator asks, in this order. The address question is always on.                 |
+| Emergency keywords | Urgency. Remove "burst" and the burst-pipe call is no longer an emergency.                 |
+| Escalation         | Whether, why and to whom an owner alert goes out.                                          |
+| Service areas      | Whether RingBack books the job or politely declines it.                                    |
+| Job values         | Every dollar figure in the app.                                                            |
+
+## Simulator
+
+`buildRun({ scenario, shop, settings, demoDay, jobs })` returns a `SimRun`: a list of timed events plus
+the call and job they produce. `frameAt(run, playheadMs)` returns everything the screen shows at that
+instant. Both are pure, so playback, skipping, tests and screenshots all share one path.
+
+1. **Ring and miss.** The phone rings out at the scenario's `missedAt` on the demo day.
+2. **Text back.** The greeting for the shop's current state goes out after `textBackSec` seconds.
+3. **Conversation.** The scenario's steps run in order. Text tokens are filled from the shop, Settings
+   and the slots on offer.
+4. **Urgency.** `classify` scores everything the caller has typed against the emergency keywords. A
+   match is a whole word or phrase, in any case, with common endings ("leak" matches "leaking"), unless
+   it is negated ("not flooding", "no leak"). Any match means emergency. No match uses the step's
+   `fallback`.
+5. **Owner alert.** Right after `classify`, the engine applies the `emergency` and `high_value` rules on
+   its own. Rules about the conversation (`angry_caller`, `asks_for_person`, `no_reply`) fire from an
+   `escalate` step. A rule that is off in Settings never fires.
+6. **Service area.** `check_area` compares the caller's area with Settings. Outside it, the run declines
+   and ends as Lost. Inside it, the remaining steps continue, so adding a town to Settings turns a
+   declined call into a booked one.
+7. **Slots.** Two are offered, with a tech who is free for each:
+   - emergency: 45 minutes after the call, rounded up to the half hour, then 45 minutes later. On-call
+     techs only.
+   - same day: today if the shop is open and at least two hours remain, otherwise the next opening.
+   - routine: 10:00 AM on the next open day, then 1:00 PM on the open day after it.
+8. **Outcome.** `book`, `quote` and `callback` create a job. `close` with `lost` creates a Lost job. A
+   wrong number, an opt-out or silence creates none.
+
+Simulated call ids are stable per scenario, and `recordRun` replaces by call id. Rehearsing a demo ten
+times leaves one ticket on the board, under the same job number.
+
+**Playback.** The text-back wait plays in real time, because the eight seconds are the pitch. The rest is
+compressed so a run lasts 30 to 45 seconds at 1x. Playback lives outside the page, so it carries on when
+the visitor moves to the board to watch the ticket land.
+
+## Store
+
+`src/store/index.ts` is the whole surface: `useHydrated`, `useShops`, `useActiveShop`, `useSettings`,
+`useCalls`, `useJobs`, `useDemoDay`, `useDemoNow` for reading in React; `getActiveShop`, `getSettings`,
+`getActivity`, `demoDay` elsewhere; `setActiveShop`, `updateSettings`, `resetSettings`, `updateJob`,
+`recordRun`, `setClock`, `resetActivity`, `resetDemo` for changes.
+
+Settings survive from day to day. Simulated calls and board edits belong to the demo day they were made
+on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
+
+## Routes
+
+| Route          | Screen                                                                  |
+| -------------- | ----------------------------------------------------------------------- |
+| `/`            | Live recovery simulator. `?scenario=<id>` picks a call.                 |
+| `/board`       | Dispatch board for the demo day.                                        |
+| `/calls`       | Call log with filters, conversation detail and CSV export.              |
+| `/revenue`     | Recovered revenue dashboard.                                            |
+| `/report`      | Monthly Recovered Revenue Report, printable.                            |
+| `/prospecting` | After-hours call tests for 30 shops, ranked, with a draft message each. |
+| `/settings`    | Conversation settings.                                                  |
+
+`?shop=<id>` on any route switches shop, so a rep can send a link that opens on the right trade.
+
+## Labels the product must carry
+
+- "Simulated conversations — demo." wherever a conversation is shown.
+- "Demo data" in the console on every screen.
+- "Demo estimate" where job values are introduced or edited.
+- "Fictional shops" on the prospecting screen, and "Draft. Nothing is sent." beside outreach copy.
