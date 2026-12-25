@@ -1,0 +1,70 @@
+import type {
+  Channel,
+  Readiness,
+  StockCheck,
+  SubstituteGrade,
+  WorkingOrder,
+} from "@/lib/types";
+import { plural } from "@/lib/format";
+
+/** One name per thing, so every screen, report and message uses the same words. */
+
+/** Where an order stands, for lists: "Ready", "3 fixes", "2 lines to check". */
+export function readinessLabel(readiness: Readiness): string {
+  switch (readiness.kind) {
+    case "ready":
+      return "Ready";
+    case "fixes":
+      return plural(readiness.count, "fix", "fixes");
+    case "look":
+      return `${plural(readiness.lineIds.length, "line")} to check`;
+    case "waiting":
+      return "Waiting on a manager";
+    case "empty":
+      return "Nothing to quote";
+  }
+}
+
+/** The one button that moves an order forward. */
+export function nextStepLabel(readiness: Readiness, order: WorkingOrder): string {
+  switch (readiness.kind) {
+    case "ready":
+      return "Approve order";
+    case "fixes":
+      return `Accept ${plural(readiness.count, "fix", "fixes")} and approve`;
+    case "look": {
+      const at = order.lines.findIndex((l) => l.id === readiness.lineIds[0]);
+      return `Review line ${at + 1}`;
+    }
+    case "waiting":
+      return "Waiting on a manager";
+    case "empty":
+      return "Nothing to quote";
+  }
+}
+
+/** Short enough for a table cell. The full sentence is in the line's issues. */
+export function stockLabel(stock: StockCheck): string {
+  switch (stock.status) {
+    case "in-stock":
+      return `${stock.onHand} here`;
+    case "transfer":
+      return `${stock.network} by transfer`;
+    case "partial":
+      return `${stock.short} short`;
+    case "backorder":
+      return "Out";
+  }
+}
+
+export const GRADE_LABEL: Record<SubstituteGrade, string> = {
+  direct: "Direct replacement",
+  equivalent: "Does the same job",
+  upgrade: "Meets or beats it",
+};
+
+export const CHANNEL_LABEL: Record<Channel, string> = {
+  email: "Email",
+  pdf: "PDF",
+  text: "Text",
+};
