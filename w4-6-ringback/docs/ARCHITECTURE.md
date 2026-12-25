@@ -208,6 +208,13 @@ holds what is open around the screens (the command palette, the list of shortcut
 pitch mode) and is forgotten on reload. `src/features/overlays.tsx` mounts those features once, beside
 the page; `components/shell` only has the buttons that open them.
 
+**Keyboard shortcuts** go through `src/store/shortcuts.ts` and nowhere else. A component calls
+`useShortcuts([{ keys: "g b", label: "Open the dispatch board", group: "Go to", run }])` while it is on
+screen. One listener serves them all: it stays out of the way of typing, menus, focused buttons and open
+dialogs, and whoever listed a key last has it. `useActiveShortcuts` is what works right now, for the help
+window and the palette. Shortcuts of a single key can be switched off (`setSingleKeys`), which WCAG 2.1.4
+asks for. `<Keys keys="mod+k" />` draws the caps for the visitor's own keyboard.
+
 Settings and prospecting survive from day to day. Simulated calls and board edits belong to the demo day
 they were made on, so each morning's demo opens on a clean board. Two tabs of the same demo stay in step.
 
