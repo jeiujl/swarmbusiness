@@ -32,7 +32,9 @@ Pure monochrome. Tailwind's default palette, radii and shadows are switched off 
 | `line` | `rgba(255,255,255,.14)` | Hairlines. Not text, not the only edge of a control |
 | `paper`, `paper-ink`, `paper-ink-2`, `paper-line` | white, black, 64% and 14% black | The same system on paper |
 
-Set `data-paper` on any white region. Buttons, focus rings and selection flip by themselves.
+Set `data-paper` on any white region. Every ink token turns over inside it, so `text-ink`,
+hairlines, fields, filters, buttons, focus rings and selection work on white as they are. Set
+`data-canvas` on anything black that sits inside a white region.
 `hatch` and `hatch-paper` are background utilities; keep text off the lines by giving it a solid
 `bg-canvas` or `bg-paper` behind it. Never rely on hatching alone: say what needs checking.
 
@@ -80,6 +82,7 @@ Crisp, short, and only when something happens.
 | `ui/button` `Button`, `ButtonLink` | `variant` `solid` (one per view) or `line` |
 | `ui/section-link` `SectionLink` | Link to a home page section from any page. Use it instead of `href="#…"` |
 | `ui/fields` `TextField`, `TextArea`, `NumberField`, `Choice`, `Check` | Form controls. Labels are always visible |
+| `ui/filters` `FilterToggles`, `FilterMenu`, `SearchField` | Live filters. Each option says how many jobs it would leave |
 | `ui/statement-sheet` `StatementSheet` | The full statement. `SheetStrip`, `SheetTable` and `sheetInset` are its parts, for the hero |
 | `ui/statement-slip` `StatementSlip` | How a demo ends: one line on the statement |
 | `ui/logo` `Logo`, `LogoMark` | Mark and name |
@@ -92,6 +95,9 @@ Crisp, short, and only when something happens.
 | `lib/review-clock` `useReviewClock` | Measures the seconds a visitor spends checking. The figure on the statement is always measured |
 | `lib/personalization` `usePersonalization` | The company and figures from a prospect's link |
 | `lib/desk-requests` | Lets a shortcut or a presenter load a sample into a demo |
+| `lib/ledger/types`, `lib/ledger/query` | What a job is, and one tested way to filter, sort, count and total them |
+| `lib/ledger/use-job-query` | The filters of the page being looked at, kept in its address |
+| `lib/commands` `useCommands` | Offers commands and shortcuts while a component is on screen. The palette and the shortcut list read from it |
 | `lib/motion` | `useScrollScene`, `useSeen`, `useInView`, `useMediaQuery`, `useReducedMotion` |
 | `lib/format`, `lib/csv`, `lib/browser` | Figures, CSV, downloads, copying |
 

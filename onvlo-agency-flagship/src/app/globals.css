@@ -109,8 +109,28 @@
     outline-offset: 3px;
   }
 
+  /* On paper every ink token turns over, so fields, filters and hairlines work on it as
+     they are. Set data-canvas on anything black that sits inside a white region. */
   [data-paper] {
     color-scheme: light;
+    --color-canvas: #ffffff;
+    --color-surface: #ffffff;
+    --color-ink: #000000;
+    --color-ink-2: rgba(0, 0, 0, 0.78);
+    --color-ink-3: rgba(0, 0, 0, 0.6);
+    --color-line: rgba(0, 0, 0, 0.14);
+    --track: rgba(0, 0, 0, 0.4);
+  }
+
+  [data-canvas] {
+    color-scheme: dark;
+    --color-canvas: #000000;
+    --color-surface: #0a0a0a;
+    --color-ink: #ffffff;
+    --color-ink-2: #d8d8d8;
+    --color-ink-3: #9a9a9a;
+    --color-line: rgba(255, 255, 255, 0.14);
+    --track: rgba(255, 255, 255, 0.4);
   }
 
   [data-paper] ::selection {
@@ -253,13 +273,13 @@
   background: linear-gradient(
     to right,
     var(--color-ink) var(--fill, 0%),
-    rgba(255, 255, 255, 0.4) var(--fill, 0%)
+    var(--track, rgba(255, 255, 255, 0.4)) var(--fill, 0%)
   );
 }
 
 .range::-moz-range-track {
   height: 1px;
-  background: rgba(255, 255, 255, 0.4);
+  background: var(--track, rgba(255, 255, 255, 0.4));
 }
 
 .range::-moz-range-progress {

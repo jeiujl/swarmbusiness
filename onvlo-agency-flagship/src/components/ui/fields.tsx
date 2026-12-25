@@ -258,12 +258,22 @@ export function Choice<T extends string>({
 interface CheckProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "type" | "onChange"> {
   label: string;
   note?: ReactNode;
+  /** A figure at the end of the row, such as a count. */
+  aside?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }
 
 /** On or off. The box fills white when it is on. */
-export function Check({ label, note, checked, onChange, className, ...rest }: CheckProps) {
+export function Check({
+  label,
+  note,
+  aside,
+  checked,
+  onChange,
+  className,
+  ...rest
+}: CheckProps) {
   const id = useId();
   return (
     <div className={cx("relative flex min-h-11 items-start gap-3.5 py-2.5", className)}>
@@ -276,7 +286,7 @@ export function Check({ label, note, checked, onChange, className, ...rest }: Ch
         className="check mt-0.5 shrink-0"
         {...rest}
       />
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         {/* The label's hit area covers the whole row. */}
         <label htmlFor={id} className="block text-base leading-snug text-ink after:absolute after:inset-0">
           {label}
@@ -287,6 +297,9 @@ export function Check({ label, note, checked, onChange, className, ...rest }: Ch
           </span>
         ) : null}
       </span>
+      {aside ? (
+        <span className="figures text-sm leading-[1.375rem] text-ink-3">{aside}</span>
+      ) : null}
     </div>
   );
 }
