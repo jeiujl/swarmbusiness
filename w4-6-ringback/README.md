@@ -83,6 +83,7 @@ The browser cannot reach a provider even by mistake: the content security policy
 | `npm run build`     | Production build                                                     |
 | `npm start`         | Serve the production build                                           |
 | `npm test`          | Unit and component tests                                             |
+| `npm run e2e`       | The finished product in a real browser, screen by screen             |
 | `npm run typecheck` | TypeScript, strict                                                   |
 | `npm run lint`      | ESLint                                                               |
 | `npm run format`    | Prettier                                                             |

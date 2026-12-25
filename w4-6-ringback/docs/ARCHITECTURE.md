@@ -316,3 +316,30 @@ Whatever a link asks for that does not exist is ignored, and the screen opens as
 - "Demo data" in the console on every screen.
 - "Demo estimate" where job values are introduced or edited.
 - "Fictional shops" on the prospecting screen, and "Draft. Nothing is sent." beside outreach copy.
+
+## Checking the finished product
+
+`npm test` checks the rules and the components. `npm run e2e` checks what a shop owner sees: it builds
+the app beside the main build, serves it on a free port, plays it in Chromium by the controls a person
+would use, and stops the server again. Only a changed source is built again.
+
+```bash
+npm run e2e                                          # everything
+npm run e2e -- hero scenarios                        # only files with one of these words in the name
+npm run e2e -- --list                                # what there is
+E2E_URL=http://localhost:3101 npm run e2e -- pages   # against a server that is already running
+```
+
+| File in `tests/e2e` | What it holds the product to                                                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`             | Every page, size and shop: a quiet console, no request to anybody else, no sideways scrolling, a name on every control, no id twice, nothing half-filled.               |
+| `scenarios`         | Every scripted call of every shop from the button to its ending, on a computer and a phone. The ticket, the work order, the track and the month have to tell one story. |
+| `hero`              | The first call of each shop at normal speed. The browser times the text-back.                                                                                           |
+| `figures`           | The pinned month, on every screen that shows it.                                                                                                                        |
+
+Every failure is listed with what to fix and a picture in `.artifacts/e2e`. The files are plain Node tests
+that drive Playwright, which is not a dependency of the project: the command says how to get it when it
+is missing. New checks go in a file of their own when they take more than a few seconds, because files
+run side by side and the scenes in a file run one after another. `tests/e2e/support` has what they share:
+`scene` opens a clean browser profile and fails when the page made any noise, `audit` holds what must be
+true of any page.
