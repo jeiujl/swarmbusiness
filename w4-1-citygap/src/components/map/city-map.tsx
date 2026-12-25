@@ -1,24 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { loadBasemap } from "@/lib/data";
+import { useMemo } from "react";
 import type { CityModel } from "@/lib/engine";
-import { boundaryPath, type Basemap } from "@/lib/geo";
+import { boundaryPath } from "@/lib/geo";
 import { useUiStore } from "@/lib/state";
+import { useBasemap } from "./use-basemap";
 
 /** The drafted map sheet. */
 export function CityMap({ model }: { model: CityModel }) {
-  const [basemap, setBasemap] = useState<Basemap | null>(null);
+  const basemap = useBasemap()?.basemap;
   const neighborhoodId = useUiStore((state) => state.neighborhoodId);
   const selectNeighborhood = useUiStore((state) => state.selectNeighborhood);
   const selectVacancy = useUiStore((state) => state.selectVacancy);
-  useEffect(() => {
-    let current = true;
-    void loadBasemap().then((loaded) => current && setBasemap(loaded.basemap));
-    return () => {
-      current = false;
-    };
-  }, []);
   const areas = useMemo(
     () =>
       model.dataset.neighborhoods.map((area) => ({
