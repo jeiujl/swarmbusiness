@@ -80,7 +80,7 @@ Crisp, short, and only when something happens.
 | `ui/button` `Button`, `ButtonLink` | `variant` `solid` (one per view) or `line` |
 | `ui/section-link` `SectionLink` | Link to a home page section from any page. Use it instead of `href="#…"` |
 | `ui/fields` `TextField`, `TextArea`, `NumberField`, `Choice`, `Check` | Form controls. Labels are always visible |
-| `ui/statement-sheet` `StatementSheet` | The full statement |
+| `ui/statement-sheet` `StatementSheet` | The full statement. `SheetStrip`, `SheetTable` and `sheetInset` are its parts, for the hero |
 | `ui/statement-slip` `StatementSlip` | How a demo ends: one line on the statement |
 | `ui/logo` `Logo`, `LogoMark` | Mark and name |
 
@@ -95,13 +95,18 @@ Crisp, short, and only when something happens.
 | `lib/motion` | `useScrollScene`, `useSeen`, `useInView`, `useMediaQuery`, `useReducedMotion` |
 | `lib/format`, `lib/csv`, `lib/browser` | Figures, CSV, downloads, copying |
 
-Prices come from `config/rate-card.ts` and nowhere else.
+Prices come from `config/rate-card.ts` and nowhere else. What a job costs us, and so every
+margin quoted, comes from `config/unit-economics.ts`.
 
 ## Words
 
 - Plain, specific, sentence case. Say what a thing does before saying why it is good.
 - One word per idea: **job**, **desk**, **statement**, **human review**, **accepted**. The main
   action is always **Book a call**.
+- **Human review** is the time our reviewer spends on a job after the system has done its part.
+  Investors call it HURT, human review time. It is our cost: it comes out of our margin and never
+  goes on the client's bill. In the demos the visitor sits in the reviewer's chair. It is not the
+  same as the client's own **approval** of what goes out in their name.
 - Buttons say what happens: "Approve and send", not "Submit".
 - Errors say what is wrong and how to fix it. Empty states say what to do.
 - US English and US dollars. Canadian addresses and towns are fine in samples.
@@ -119,6 +124,8 @@ This page is used to sell, so nothing on it may be untrue.
 - Nothing is sent from a demo. Say that where it could be misread.
 - Quotes are exact, short, credited and linked.
 - Worked examples are labelled as worked examples, with their inputs shown.
+- Setup is quoted separately, before anything is built. Say so wherever a monthly figure is
+  totalled.
 
 ## Floor
 
