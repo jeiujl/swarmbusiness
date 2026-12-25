@@ -1,0 +1,110 @@
+.landing-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 54px;
+  padding: 5px;
+  border-radius: 999px;
+  overflow: clip;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: box-shadow 160ms ease;
+}
+.landing-field:hover {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.landing-field:focus-within {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ios-blue) 80%, transparent);
+}
+.landing-field[data-wrong="true"]:not(:focus-within) {
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+.landing-field input[type="email"] {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding-inline: 17px 8px;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  letter-spacing: -0.016em;
+  outline: none;
+}
+.landing-field input[type="email"]::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.landing-field-button {
+  position: relative;
+  height: 44px;
+  padding-inline: 18px;
+  border-radius: 999px;
+  background: var(--action);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: -0.014em;
+  white-space: nowrap;
+  transition: background-color 160ms ease;
+}
+.landing-field-button:hover {
+  background: var(--action-hover);
+}
+.landing-field-button:focus-visible {
+  outline-offset: 1px;
+}
+@media (max-width: 22.5rem) {
+  .landing-field input[type="email"] {
+    padding-left: 15px;
+  }
+  .landing-field-button {
+    padding-inline: 14px;
+  }
+}
+.landing-problem {
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+.landing-problem:not(:empty) {
+  margin-top: 10px;
+}
+
+/* What takes the form's place once there is an answer. */
+.landing-joined {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  min-height: 54px;
+}
+.landing-joined-thread {
+  display: grid;
+  justify-items: end;
+  gap: 15px;
+}
+.landing-joined-thread .bubble[data-side="left"] {
+  justify-self: start;
+  max-width: 82%;
+  text-wrap: pretty;
+}
+/* It goes out, it's answered, and then there's something you could say back. */
+@media (prefers-reduced-motion: no-preference) {
+  .landing-joined-thread[data-fresh="true"] .bubble {
+    transform-origin: 100% 100%;
+    animation: landing-arrive 420ms var(--ease-spring) backwards;
+  }
+  .landing-joined-thread[data-fresh="true"] .bubble:nth-child(2) {
+    transform-origin: 0 100%;
+    animation-delay: 620ms;
+  }
+  .landing-joined-thread[data-fresh="true"] .bubble:nth-child(3) {
+    animation-delay: 1100ms;
+  }
+}
+@keyframes landing-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}

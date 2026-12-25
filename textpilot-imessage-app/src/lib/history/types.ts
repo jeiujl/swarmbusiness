@@ -24,7 +24,7 @@ export type Approval = "not-needed" | "yes" | "edited" | "no" | "waiting";
 export type EntryLine = { from: "me" | "pilot" | "them"; at: SimTime; text: string; name?: string };
 
 export type Entry = {
-  /** Stable for a given calendar day, so links and selections survive a reload. */
+  /** Belongs to the story, not to the date: tomorrow the same entry still has it, so links keep working. */
   id: string;
   /** When it was asked for. */
   at: SimTime;

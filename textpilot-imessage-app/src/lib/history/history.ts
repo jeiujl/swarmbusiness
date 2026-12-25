@@ -1,4 +1,4 @@
-import { addDays, at, DAY, dayStart, isWeekend } from "@/lib/sim/clock";
+import { addDays, at, dayStart } from "@/lib/sim/clock";
 import type { SimTime } from "@/lib/sim/types";
 import type { Entry } from "./types";
 
@@ -16,16 +16,19 @@ const SAMPLES: Omit<Entry, "id" | "at" | "thread">[] = [
   { kind: "briefing", status: "done", ask: "", title: "Morning briefing", people: [], approval: "not-needed", texts: 0, automation: "Morning briefing" },
 ];
 
-/** Everything handled in the 90 days before `base`. The same calendar day always has the same entries. */
+/**
+ * Everything handled in the 90 days before `base`, oldest first. Told relative to
+ * `base`, like the seeded memories and events, so the story always leads up to
+ * today. The same `base` always gives the same entries.
+ */
 export function history(base: SimTime): Entry[] {
   const entries: Entry[] = [];
   for (let d = HISTORY_DAYS; d >= 1; d--) {
     const day = addDays(dayStart(base), -d);
-    const n = day / DAY;
-    for (let i = 0; i < (isWeekend(day) ? 1 : 3); i++) {
-      const s = SAMPLES[(n * 5 + i * 7) % SAMPLES.length];
-      const t = at(day, 8 + ((n + i * 5) % 12), (n * 13 + i * 17) % 60);
-      entries.push({ ...s, id: `${n}-${i}`, at: t, doneAt: t + 90_000, thread: [{ from: "me", at: t, text: s.ask }, { from: "pilot", at: t + 60_000, text: s.title }] });
+    for (let i = 0; i < (d % 7 < 2 ? 1 : 3); i++) {
+      const s = SAMPLES[(d * 5 + i * 7) % SAMPLES.length];
+      const t = at(day, 8 + ((d + i * 5) % 12), (d * 13 + i * 17) % 60);
+      entries.push({ ...s, id: `${d}-${i}`, at: t, doneAt: t + 90_000, thread: [{ from: "me", at: t, text: s.ask }, { from: "pilot", at: t + 60_000, text: s.title }] });
     }
   }
   return entries.sort((a, b) => a.at - b.at);

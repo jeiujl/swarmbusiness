@@ -1,0 +1,130 @@
+/*
+ * The landing page's own shapes. Colour, type and motion come from the tokens in
+ * globals.css; this is the geometry that utilities can't say clearly.
+ */
+
+/* Bands open with a lot of air. Jumping to one skips some of it, and none of the last band shows. */
+.landing-band {
+  scroll-margin-top: -3.25rem;
+}
+
+.landing-link {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: from-font;
+}
+.landing-link:hover {
+  text-decoration-line: underline;
+}
+/* In a sentence a link is only as tall as its line, which is too little for a finger. */
+@media (max-width: 63.99rem) {
+  .landing-link {
+    position: relative;
+  }
+  .landing-link::after {
+    content: "";
+    position: absolute;
+    inset: -13px -8px;
+  }
+}
+
+/* Filled, once per view. */
+.landing-solid {
+  display: inline-grid;
+  place-items: center;
+  height: 44px;
+  padding-inline: 20px;
+  border-radius: 999px;
+  background: var(--action);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: -0.014em;
+  white-space: nowrap;
+  transition:
+    background-color 160ms ease,
+    transform 260ms var(--ease-spring);
+}
+.landing-solid:hover {
+  background: var(--action-hover);
+}
+.landing-solid:active {
+  transform: scale(0.97);
+  transition-duration: 160ms, 90ms;
+}
+
+.landing-contact {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  margin-left: -9px;
+  padding-inline: 9px 14px;
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: -0.014em;
+  white-space: nowrap;
+  transition: background-color 160ms ease;
+}
+.landing-contact:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+/* Unsent texts, waiting in a column on the side they will be sent from. */
+.landing-queue {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+.landing-queue li {
+  position: relative;
+}
+/* Taller than in Messages where there's a finger rather than a pointer. */
+.landing-queue .bubble,
+.landing-try {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  border-radius: 22px;
+}
+/* Beside the bubble, where Messages would say Delivered, and never in its way. */
+.landing-sent {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  margin-right: 10px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 240ms ease;
+}
+@media (max-width: 21.875rem) {
+  .landing-sent {
+    display: none;
+  }
+}
+.landing-queue li[data-sent="true"] .landing-sent {
+  opacity: 1;
+}
+.landing-queue li[data-sent="true"] .bubble {
+  background: var(--fog);
+  color: var(--ink-2);
+}
+.landing-queue li[data-sent="true"] .bubble:hover {
+  background: var(--line-soft);
+}
+@media (min-width: 64rem) {
+  .landing-queue {
+    gap: 5px;
+  }
+  .landing-queue .bubble,
+  .landing-try {
+    min-height: 0;
+    border-radius: 18.5px;
+  }
+}

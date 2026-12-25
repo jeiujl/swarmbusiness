@@ -1,0 +1,165 @@
+/*
+ * The phone's box is a slot of known size from the first paint, so nothing
+ * moves when the phone hydrates. The companion's slot hangs off the phone's
+ * right edge and takes no room, and when it opens the words step left a little
+ * and the phone steps left a lot: together they stay centred.
+ */
+.landing-hero-band {
+  overflow: clip;
+}
+.landing-hero {
+  --phone-max-h: clamp(40rem, 100svh - 20rem, 44rem);
+  --phone-w: calc(var(--phone-max-h) * 432 / 903);
+  --tray-tuck: 40px;
+  --tray-w: clamp(300px, 23.6vw, 340px);
+  --tray-out: calc(var(--tray-w) - var(--tray-tuck));
+  max-width: 75rem;
+  margin-inline: auto;
+  padding: 20px 20px 72px;
+}
+.landing-h1 {
+  /* The second line has to fit a 320px screen in one piece. */
+  font-size: min(var(--text-hero), 16.2vw);
+}
+.landing-hero-words p {
+  max-width: 27em;
+  margin-top: 14px;
+}
+.landing-hero-phone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  margin-top: 24px;
+}
+.landing-hero-live {
+  z-index: 1;
+}
+.landing-hero-tray {
+  display: none;
+}
+.landing-hero-companion {
+  display: grid;
+  justify-items: center;
+  margin-top: 20px;
+}
+.landing-hero-join {
+  margin-top: 36px;
+}
+.landing-hero-join .landing-contact {
+  margin-top: 8px;
+}
+.landing-hero-hint {
+  margin-top: 44px;
+}
+.landing-hero-presets {
+  margin-top: 16px;
+}
+
+/* Tablets: the phone keeps its place under the headline, with everything else beside it. */
+@media (min-width: 48rem) {
+  .landing-hero {
+    --phone-max-h: clamp(38rem, 100svh - 23.5rem, 44rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--phone-w);
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 36px;
+    padding: 36px 32px 96px;
+  }
+  .landing-hero-words {
+    grid-column: 1 / -1;
+  }
+  .landing-hero-phone {
+    grid-area: 2 / 2 / -1 / 3;
+    align-self: start;
+    margin-top: 32px;
+  }
+  .landing-hero-join {
+    grid-area: 2 / 1;
+  }
+  .landing-hero-hint {
+    grid-area: 3 / 1;
+  }
+  .landing-hero-presets {
+    grid-area: 4 / 1;
+  }
+  .landing-hero-companion {
+    grid-area: 5 / 1;
+    align-self: end;
+    justify-self: start;
+  }
+}
+
+@media (min-width: 64rem) {
+  .landing-hero {
+    --phone-max-h: min(max(100svh - 6rem, 38.75rem), 903px);
+    grid-template-rows: 1fr auto auto auto 1fr;
+    column-gap: clamp(2.25rem, 4vw, 3.5rem);
+    min-height: min(100svh - 52px, 66rem);
+    padding: 22px 40px;
+  }
+  .landing-hero-words {
+    grid-area: 2 / 1;
+  }
+  .landing-hero-join {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 5px 26px;
+    grid-area: 3 / 1;
+    margin-top: 28px;
+  }
+  .landing-hero-join :is(form, .landing-joined) {
+    flex: 0 1 24.5rem;
+    min-width: 0;
+  }
+  .landing-hero-join .landing-contact {
+    margin-top: 5px;
+  }
+  .landing-hero-hint {
+    grid-area: 4 / 1;
+    max-width: 12.5em;
+    margin-top: 37px;
+  }
+  .landing-hero-presets {
+    grid-area: 4 / 1;
+    justify-self: end;
+    margin-top: 32px;
+  }
+  .landing-hero-phone {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: center;
+    margin-top: 0;
+  }
+  .landing-hero-companion {
+    grid-area: 4 / 1;
+    align-self: end;
+    justify-self: start;
+    margin: 0;
+  }
+}
+
+@media (min-width: 80rem) {
+  .landing-hero {
+    --spread: calc((min(100vw - 5rem, 85rem) - 70rem) / 2);
+  }
+  .landing-hero > * {
+    transition: transform 620ms var(--ease-ios);
+  }
+  .landing-hero-companion {
+    display: none;
+  }
+  .landing-hero-tray {
+    display: block;
+    position: absolute;
+    top: 4%;
+    bottom: 4%;
+    left: calc(100% - var(--tray-tuck));
+    width: var(--tray-w);
+  }
+  .landing-hero-band[data-tray="true"] :is(.landing-hero-words, .landing-hero-join, .landing-hero-hint) {
+    transform: translateX(calc(var(--spread) * -1));
+  }
+  .landing-hero-band[data-tray="true"] :is(.landing-hero-phone, .landing-hero-presets) {
+    transform: translateX(calc(var(--spread) - var(--tray-out)));
+  }
+}

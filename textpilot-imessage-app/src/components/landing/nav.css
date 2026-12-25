@@ -1,0 +1,85 @@
+.landing-skip {
+  position: fixed;
+  top: 4px;
+  left: 50%;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding-inline: 18px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -64px);
+}
+.landing-skip:focus {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.landing-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 52px;
+}
+.landing-nav::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--paper) 76%, transparent);
+  box-shadow: 0 0.5px 0 color-mix(in srgb, var(--ink) 14%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.landing-nav[data-over="true"]::before {
+  opacity: 1;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .landing-nav::before {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.landing-nav-join {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding-inline: 15px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+.landing-nav-join:hover {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.landing-nav[data-quiet="false"] .landing-nav-join {
+  background: var(--action);
+  color: #fff;
+}
+.landing-nav[data-quiet="false"] .landing-nav-join:hover {
+  background: var(--action-hover);
+}
+/* A full-size target without a full-size button. */
+.landing-nav-join::after {
+  content: "";
+  position: absolute;
+  inset: -9px -6px;
+}

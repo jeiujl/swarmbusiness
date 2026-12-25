@@ -15,9 +15,9 @@ describe("sample history", () => {
     expect(entries.at(-1)!.at).toBeLessThan(base);
   });
 
-  it("tells the same story about yesterday when you come back tomorrow", () => {
-    const later = new Map(history(base + DAY).map((e) => [e.id, e]));
-    for (const e of entries.filter((x) => x.at >= base - 60 * DAY)) expect(later.get(e.id)).toEqual(e);
+  it("is the same for the same day, and keeps its ids from one day to the next", () => {
+    expect(history(base)).toEqual(entries);
+    expect(history(base + DAY).map((e) => e.id).sort()).toEqual(entries.map((e) => e.id).sort());
   });
 });
 

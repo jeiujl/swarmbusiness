@@ -1,47 +1,65 @@
 "use client";
 
-// STUB: a plain working thread so the rest of the page has something to talk to.
-import { useEffect } from "react";
-import { Bubble } from "@/components/ui/Bubble";
+import { useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/cn";
 import { sim, useSim } from "@/lib/sim/store";
+import { boot } from "./boot";
+import { useSmallScreen } from "./media";
+import { Messages } from "./Messages";
+import { openToType } from "./open";
 import { PhoneFrame } from "./PhoneFrame";
-import { MessageCard } from "./cards/MessageCard";
+import { prefersCalm } from "./spring";
+import { StatusBar } from "./StatusBar";
 
+/** Long enough to have looked at the phone, short enough not to have looked away. */
+const DEMO_AFTER = 1200;
+/** Less of the phone than this and the thread is better off in the dock. */
+const ENOUGH = 0.35;
+
+/**
+ * The phone in the hero, and it works. Left alone it texts itself once, to show
+ * how it's done. The first thing the visitor does puts them in charge.
+ */
 export function LivePhone({ className }: { className?: string }) {
-  const { messages, now, offers } = useSim((s) => s.world);
-  const typing = useSim((s) => s.typing);
-  const draft = useSim((s) => s.draft);
+  const phone = useRef<HTMLDivElement>(null);
+  const small = useSmallScreen();
+  const now = useSim((s) => s.world.now);
+  const immersive = useSim((s) => s.immersive);
+  const [seen, setSeen] = useState(false);
 
   useEffect(() => {
-    const flags = new URLSearchParams(location.search);
-    sim().boot({ pace: flags.has("pace") ? Number(flags.get("pace")) : undefined });
-    sim().setPhoneInView(true);
+    boot();
+    let demo: ReturnType<typeof setTimeout> | undefined;
+    const quiet = new URLSearchParams(location.search).get("auto") === "0" || prefersCalm();
+
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        const inView = entry.isIntersecting && entry.intersectionRatio >= ENOUGH;
+        setSeen(entry.isIntersecting);
+        sim().setPhoneInView(inView);
+        clearTimeout(demo);
+        if (!inView || quiet || sim().touched || sim().world.turn > 0) return;
+        demo = setTimeout(() => {
+          if (sim().touched || sim().world.turn > 0 || document.hidden) return;
+          void sim().typeAndSend("Book dinner for 4 Friday", { scenario: "dinner", auto: true });
+        }, DEMO_AFTER);
+      },
+      { threshold: [0, ENOUGH, 0.7] },
+    );
+    watch.observe(phone.current!);
+    return () => {
+      clearTimeout(demo);
+      watch.disconnect();
+      sim().setPhoneInView(false);
+    };
   }, []);
 
   return (
-    <PhoneFrame className={className}>
-      <div data-testid="phone" className="flex h-full flex-col bg-ios-bg p-4 pt-16">
-        <div role="log" aria-label="Messages with TextPilot" className="flex flex-1 flex-col gap-1.5 overflow-y-auto">
-          {messages.map((m) => (
-            <div key={m.id} data-message-id={m.id} data-from={m.from} data-kind={m.kind} className={m.from === "me" ? "self-end" : "self-start"}>
-              {m.kind === "text" && <Bubble side={m.from === "me" ? "right" : "left"} tone={m.from === "me" ? "blue" : "gray"}>{m.text}</Bubble>}
-              {m.kind === "card" && <MessageCard card={m.card} now={now} />}
-              {m.kind === "photo" && <Bubble tone="gray" side="left">{m.alt}</Bubble>}
-              {m.kind === "marker" && <span className="text-note text-ink-2">{m.text}</span>}
-            </div>
-          ))}
-          {typing && <span data-testid="typing" className="text-note text-ink-2">typing</span>}
-        </div>
-        <div data-testid="offers" className="flex flex-wrap gap-2 py-2">
-          {offers.map((o) => (
-            <Bubble as="button" tone="tint" key={o} onClick={() => sim().send(o)}>{o}</Bubble>
-          ))}
-        </div>
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); sim().send(draft); }}>
-          <input aria-label="Text TextPilot" value={draft} onChange={(e) => sim().setDraft(e.target.value)} className="min-w-0 flex-1 rounded-full border border-line bg-transparent px-4 py-2" />
-          <button aria-label="Send" className="rounded-full bg-action px-4 text-white">Send</button>
-        </form>
-      </div>
+    <PhoneFrame ref={phone} data-testid="phone" className={cn("phone-live", className)}>
+      <Messages surface="phone" live={seen && !immersive} glance={small} onOpen={openToType} onBack={() => {}}>
+        <StatusBar now={now} />
+        <span className="phone-home" aria-hidden="true" />
+      </Messages>
     </PhoneFrame>
   );
 }

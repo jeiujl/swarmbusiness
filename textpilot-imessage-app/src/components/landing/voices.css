@@ -1,0 +1,82 @@
+.landing-samples {
+  max-width: 34em;
+  margin-top: 72px;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.landing-samples strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+/* One long group chat, read out loud. */
+.landing-voices {
+  --say: 1.25rem;
+  display: grid;
+  gap: 26px;
+  margin-top: 28px;
+}
+.landing-voices li {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  justify-items: start;
+}
+.landing-voices li > p {
+  padding-left: calc(var(--say) * 0.82);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  letter-spacing: -0.008em;
+}
+.landing-voices .bubble {
+  max-width: min(88%, 15.6em);
+  padding: 0.44em 0.824em;
+  border-radius: 1.09em;
+  font-size: var(--say);
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+.landing-voices .bubble::after {
+  transform: scale(var(--tail, 1.17));
+  transform-origin: 0 60%;
+}
+@media (min-width: 48rem) {
+  .landing-voices {
+    --say: 1.375rem;
+    --tail: 1.29;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 0 32px;
+    margin-top: 40px;
+  }
+  .landing-voices .bubble {
+    max-width: min(100%, 15.6em);
+  }
+  .landing-voices li:nth-child(3) .bubble,
+  .landing-voices li:nth-child(5) .bubble {
+    max-width: min(100%, 18.5em);
+  }
+  .landing-voices li:nth-child(even) {
+    margin-top: 5.5rem;
+  }
+  .landing-voices li:nth-child(odd):not(:first-child) {
+    margin-top: 1.5rem;
+  }
+  .landing-voices li:nth-child(3) {
+    margin-left: 12%;
+  }
+  .landing-voices li:nth-child(4) {
+    margin-left: 26%;
+  }
+  .landing-voices li:nth-child(6) {
+    margin-left: 6%;
+  }
+}
+@media (min-width: 64rem) {
+  .landing-samples {
+    margin-top: 96px;
+  }
+  .landing-voices {
+    --say: 1.625rem;
+    --tail: 1.53;
+  }
+}

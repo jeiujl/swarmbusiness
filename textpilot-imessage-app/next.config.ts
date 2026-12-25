@@ -6,6 +6,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   devIndicators: false,
+  experimental: {
+    // On by default since 16.5.0, and it can abort a long `next dev` session with
+    // "task was collected by GC". Worth trying again after an upgrade.
+    turbopackGc: false,
+  },
   poweredByHeader: false,
   turbopack: {
     root: __dirname,

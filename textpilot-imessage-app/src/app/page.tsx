@@ -1,20 +1,34 @@
-import { CompanionTray } from "@/components/drawer/CompanionTray";
-import { LivePhone } from "@/components/phone/LivePhone";
-import { ShareStudio } from "@/components/share/ShareStudio";
-import { UnsentText } from "@/components/ui/UnsentText";
-import { SCENARIO_ORDER, SCENARIOS } from "@/lib/sim/data";
+import type { Metadata } from "next";
+import { Control } from "@/components/landing/Control";
+import { Footer } from "@/components/landing/Footer";
+import { Hero } from "@/components/landing/Hero";
+import { How } from "@/components/landing/How";
+import { Less } from "@/components/landing/Less";
+import { Nav } from "@/components/landing/Nav";
+import { Pricing } from "@/components/landing/Pricing";
+import { Questions } from "@/components/landing/Questions";
+import { Share } from "@/components/landing/Share";
+import { Voices } from "@/components/landing/Voices";
+import { Waitlist } from "@/components/landing/Waitlist";
 
-// STUB: replaced by the landing page.
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
 export default function Home() {
   return (
-    <main id="top" className="mx-auto flex max-w-[75rem] gap-10 p-10">
-      <div className="flex flex-col items-start gap-2">
-        <h1 className="font-display text-hero">Text it. Consider it done.</h1>
-        {SCENARIO_ORDER.map((id) => <UnsentText key={id} scenario={id} text={SCENARIOS[id].text} />)}
-      </div>
-      <LivePhone />
-      <CompanionTray />
-      <section id="share"><ShareStudio /></section>
-    </main>
+    <>
+      <Nav />
+      <main>
+        <Hero />
+        <How />
+        <Less />
+        <Control />
+        <Voices />
+        <Share />
+        <Pricing />
+        <Waitlist />
+        <Questions />
+      </main>
+      <Footer />
+    </>
   );
 }

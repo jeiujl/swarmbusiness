@@ -1,0 +1,208 @@
+/*
+ * An iPhone 17, seen straight on, at one CSS pixel per point: a 432 × 903 body
+ * around a 402 × 874 screen. The outer box takes the size the page gives it and
+ * the body is scaled to match, so everything on the screen can use real points.
+ */
+
+/* Registered so that container units resolve to pixels before atan2 sees them. */
+@property --phone-fit {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 432px;
+}
+
+.phone-fit {
+  --phone-h: var(--phone-max-h, max(100svh - 6rem, 38.75rem));
+  position: relative;
+  width: min(100%, var(--phone-h) * 432 / 903);
+  aspect-ratio: 432 / 903;
+  container-type: inline-size;
+}
+
+.phone-body {
+  /* How far a pixel inside the phone is from a pixel outside it. */
+  --phone-fit: 100cqw;
+  --phone-scale: tan(atan2(var(--phone-fit), 432px));
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 432px;
+  height: 903px;
+  transform: scale(var(--phone-scale));
+  transform-origin: 0 0;
+}
+
+@supports not (transform: scale(tan(atan2(1px, 1px)))) {
+  .phone-fit {
+    width: 371.52px;
+    max-width: none;
+  }
+  .phone-body {
+    --phone-scale: 0.86;
+  }
+}
+
+/* ---------------------------------------------------------------- finishes */
+
+.phone-body,
+.phone-body[data-finish="mist"] {
+  --band-top: #f1f6fc;
+  --band-mid: #c9d8e8;
+  --band-low: #a7bacf;
+  --band-shade: 26 42 62;
+  --key-face: #b4c6da;
+  --key-lit: #eef4fb;
+}
+.phone-body[data-finish="white"] {
+  --band-top: #ffffff;
+  --band-mid: #e6e5e2;
+  --band-low: #c9c7c3;
+  --band-shade: 40 38 34;
+  --key-face: #d2d0cc;
+  --key-lit: #fdfdfc;
+}
+.phone-body[data-finish="sage"] {
+  --band-top: #eef3e2;
+  --band-mid: #c5cfae;
+  --band-low: #a3af8a;
+  --band-shade: 38 46 24;
+  --key-face: #b0bb97;
+  --key-lit: #ecf1df;
+}
+.phone-body[data-finish="lavender"] {
+  --band-top: #f8f2fc;
+  --band-mid: #dccfe8;
+  --band-low: #bdaccd;
+  --band-shade: 48 34 62;
+  --key-face: #cbbbd9;
+  --key-lit: #f6effb;
+}
+.phone-body[data-finish="black"],
+[data-theme="dark"] .phone-body:not([data-finish]) {
+  --band-top: #b5b7bb;
+  --band-mid: #6a6c71;
+  --band-low: #4b4d52;
+  --band-shade: 0 0 0;
+  --key-face: #3d3f43;
+  --key-lit: #8b8d92;
+}
+
+/* ------------------------------------------------------------------- metal */
+
+/*
+ * The aluminium turns away from you at the outside edge and toward you at the
+ * glass, so the band is a ramp of thin rings: dark outside, brightest just
+ * before the bezel. Light comes from above.
+ */
+.phone-band {
+  position: absolute;
+  inset: 0;
+  border-radius: 77px;
+  background: linear-gradient(var(--band-top), var(--band-mid) 16%, var(--band-mid) 72%, var(--band-low));
+  box-shadow:
+    inset 0 0 0 0.9px rgb(var(--band-shade) / 0.5),
+    inset 0 0 0 1.9px rgb(var(--band-shade) / 0.24),
+    inset 0 0 0 2.9px rgb(var(--band-shade) / 0.12),
+    0 1px 1px rgb(0 0 0 / 0.12),
+    0 26px 44px -14px rgb(0 0 0 / 0.2),
+    0 60px 90px -36px rgb(0 0 0 / 0.26);
+}
+[data-theme="dark"] .phone-band {
+  box-shadow:
+    inset 0 0 0 0.9px rgb(var(--band-shade) / 0.5),
+    inset 0 0 0 1.9px rgb(var(--band-shade) / 0.24),
+    inset 0 0 0 2.9px rgb(var(--band-shade) / 0.12),
+    0 0 0 0.5px rgb(255 255 255 / 0.05);
+}
+
+/* Plastic breaks in the band, where the antennas are. */
+.phone-break {
+  position: absolute;
+  background: rgb(var(--band-shade) / 0.17);
+}
+
+.phone-key {
+  position: absolute;
+  width: 5px;
+  border-radius: 1.6px;
+  background: linear-gradient(var(--key-lit), var(--key-face) 9%, var(--key-face) 90%, rgb(var(--band-shade) / 0.8));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--band-shade) / 0.32);
+}
+.phone-key[data-side="left"] {
+  left: -2.6px;
+}
+.phone-key[data-side="right"] {
+  right: -2.6px;
+}
+/* Camera Control sits flush, so all you see is its outline in the band. */
+.phone-camera-key {
+  position: absolute;
+  right: 0.6px;
+  width: 2.6px;
+  border-radius: 1.3px;
+  background: rgb(var(--band-shade) / 0.2);
+  box-shadow: 0 0 0 0.5px rgb(var(--band-shade) / 0.18);
+}
+
+.phone-glass {
+  position: absolute;
+  inset: 5.1px;
+  border-radius: 72px;
+  background: #000;
+  box-shadow:
+    0 0 0 0.6px rgb(0 0 0 / 0.55),
+    inset 0 0 0 0.9px #161416,
+    inset 0 0 0 1.9px #242225,
+    inset 0 0 0 2.9px #0f0d10;
+}
+.phone-earpiece {
+  position: absolute;
+  top: 1.7px;
+  left: 50%;
+  width: 88px;
+  height: 2.2px;
+  margin-left: -44px;
+  border-radius: 1.1px;
+  background: #000;
+  box-shadow: 0 0 0 0.5px #2b292c;
+}
+
+/* ------------------------------------------------------------------ screen */
+
+.phone-screen {
+  position: absolute;
+  top: 14.5px;
+  left: 15px;
+  width: 402px;
+  height: 874px;
+  overflow: hidden;
+  border-radius: 62px;
+  background: var(--ios-bg);
+  color: var(--ios-label);
+  isolation: isolate;
+}
+
+.phone-island {
+  position: absolute;
+  z-index: 60;
+  top: 28.5px;
+  left: 50%;
+  width: 126px;
+  height: 37px;
+  margin-left: -63px;
+  border-radius: 18.5px;
+  background: #000;
+  pointer-events: none;
+}
+.phone-island::after {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: 12.5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 34%, rgb(120 128 255 / 0.5) 0 7%, transparent 16%),
+    radial-gradient(circle, #14143c 0 30%, #0a0a1c 46%, #101014 62%, #08080a 100%);
+}

@@ -1,0 +1,933 @@
+/*
+ * A page of notes with a margin. One rule runs down the page and everything
+ * written starts against it. Left of the rule is whatever you'd scan for: a
+ * topic, a day, a tick box. A yellow pen marks what's new, then dries into a
+ * short bar on the rule.
+ */
+
+:root {
+  --drawer-marker: color-mix(in srgb, var(--ios-yellow) 46%, transparent);
+  --drawer-warn: #b04b00;
+  --drawer-stop: #d70015;
+}
+[data-theme="dark"] {
+  --drawer-marker: color-mix(in srgb, var(--ios-yellow) 34%, transparent);
+  --drawer-warn: var(--ios-orange);
+  --drawer-stop: #ff6961;
+}
+
+.drawer-panel {
+  container: drawer / inline-size;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.drawer-frame {
+  /* Whatever the panel is made of. Headings are painted with it so rows can pass underneath. */
+  --page: var(--drawer-page, var(--raised));
+  --lead: 8px;
+  --side: 46px;
+  --gut: 11px;
+  --end: 16px;
+  --axis: calc(var(--lead) + var(--side) + var(--gut));
+  --words: calc(var(--axis) + var(--gut) + 1px);
+  --fact: 15px;
+  --fact-line: 20px;
+  --note: 13px;
+  --note-line: 18px;
+  --pad: 5px;
+  --head: 50px;
+
+  position: absolute;
+  inset: 0;
+  color: var(--ink);
+}
+@container drawer (min-width: 350px) {
+  .drawer-frame {
+    --lead: 14px;
+    --side: 52px;
+    --gut: 14px;
+    --end: 24px;
+  }
+}
+@media (max-width: 1023px) {
+  .drawer-frame {
+    --fact: 17px;
+    --fact-line: 22px;
+    --note: 15px;
+    --note-line: 20px;
+    --pad: 11px;
+    --head: 58px;
+  }
+}
+
+/* The rule. It stays put while the page scrolls, because a line that long never seems to move. */
+.drawer-frame::before,
+.drawer-head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--axis);
+  width: 1px;
+  background: var(--line-soft);
+  pointer-events: none;
+}
+
+.drawer-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+  scrollbar-width: none;
+}
+.drawer-scroll::-webkit-scrollbar {
+  display: none;
+}
+.drawer-page {
+  position: relative;
+  padding-bottom: 84px;
+}
+
+/* -------------------------------------------------------------- headings */
+
+.drawer-top {
+  padding: 26px var(--end) 0 var(--words);
+}
+.drawer-title {
+  padding-right: 32px;
+  font-size: 31px;
+  line-height: 31px;
+  letter-spacing: -0.014em;
+}
+.drawer-title .drawer-count {
+  margin-left: 0.1em;
+}
+.drawer-lede {
+  margin-top: 9px;
+  color: var(--ink-2);
+  font-size: var(--note);
+  line-height: var(--note-line);
+  letter-spacing: -0.006em;
+}
+
+.drawer-section {
+  position: relative;
+}
+.drawer-section + .drawer-section {
+  margin-top: 14px;
+}
+.drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  height: var(--head);
+  padding: 0 calc(var(--end) + 32px) 0 var(--words);
+  background: linear-gradient(var(--page) 74%, transparent);
+  font-size: calc(var(--fact) + 2px);
+  font-weight: 600;
+  line-height: var(--head);
+  letter-spacing: -0.018em;
+}
+/* The big title does this one's job until it has scrolled away. Meanwhile it lies unseen over the end of the introduction. */
+.drawer-section[data-section="memory"] {
+  margin-top: calc(14px - var(--head));
+}
+.drawer-section[data-section="memory"] .drawer-head {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.drawer-frame[data-scrolled] .drawer-section[data-section="memory"] .drawer-head {
+  opacity: 1;
+}
+
+.drawer-count {
+  position: relative;
+  display: inline-block;
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: calc(var(--note) + 1px);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.drawer-count-n,
+.drawer-count-old {
+  display: inline-block;
+}
+.drawer-count-old {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
+/* ------------------------------------------------------------------ rows */
+
+.drawer-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  column-gap: calc(var(--gut) * 2 + 1px);
+  padding: 0 var(--end) 0 var(--lead);
+}
+.drawer-lead {
+  display: flex;
+  grid-area: 1 / 1;
+  justify-content: flex-end;
+  padding-top: var(--pad);
+  color: var(--ink-2);
+  font-size: var(--note);
+  line-height: var(--fact-line);
+  letter-spacing: -0.006em;
+  white-space: nowrap;
+}
+.drawer-body {
+  position: relative;
+  grid-area: 1 / 2;
+  min-width: 0;
+}
+.drawer-fact {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  padding: var(--pad) 0;
+  border-radius: 6px;
+  text-align: left;
+}
+.drawer-fact:focus-visible {
+  outline-offset: 2px;
+}
+button.drawer-fact::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 0 calc(var(--end) * -1 + 3px) 0 calc(var(--gut) * -1 + 4px);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  opacity: 0;
+}
+@media (hover: hover) {
+  button.drawer-fact:hover::before {
+    opacity: 1;
+  }
+}
+button.drawer-fact:active::before {
+  opacity: 1;
+}
+
+.drawer-text {
+  display: block;
+  font-size: var(--fact);
+  line-height: var(--fact-line);
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.drawer-note,
+.drawer-clash,
+.drawer-aside {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--note);
+  line-height: var(--note-line);
+  letter-spacing: -0.006em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.drawer-clash {
+  color: var(--drawer-warn);
+}
+.drawer-aside {
+  padding: 9px var(--end) 0 var(--words);
+}
+.drawer-repeat {
+  display: inline-block;
+  margin: -2px 0 0 5px;
+  color: var(--ink-3);
+  vertical-align: middle;
+}
+.drawer-caret {
+  position: absolute;
+  top: calc(var(--pad) + (var(--fact-line) - 11px) / 2);
+  right: -13px;
+  color: var(--ink-3);
+  opacity: 0;
+  transition:
+    opacity 120ms,
+    transform 260ms var(--ease-ios);
+}
+.drawer-fact[aria-expanded="true"] .drawer-caret {
+  opacity: 1;
+  transform: rotate(180deg);
+}
+.drawer-fact:is(:hover, :focus-visible) .drawer-caret {
+  opacity: 1;
+}
+@media (hover: none) {
+  .drawer-caret {
+    opacity: 0.65;
+  }
+}
+
+/* Marked while it's fresh. */
+.drawer-marker {
+  position: absolute;
+  z-index: -1;
+  border-radius: 4px 6px 5px 3px;
+  background: var(--drawer-marker);
+  transform-origin: left;
+  pointer-events: none;
+}
+.drawer-note,
+.drawer-text {
+  transition: color 200ms;
+}
+.drawer-row[data-lit] :is(.drawer-note, .drawer-text) {
+  color: var(--ink);
+}
+
+/* Passing the others on its way to a new place. */
+.drawer-row[data-moving] {
+  z-index: 1;
+  background: linear-gradient(var(--line-soft), var(--line-soft)) var(--axis) 0 / 1px 100% no-repeat var(--page);
+}
+/* Already gone, and on its way out. */
+[data-trace] {
+  position: absolute;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* A line that came from the visitor's own texts, or was changed by one. */
+.drawer-row[data-touched]::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--pad) + 2px);
+  bottom: calc(var(--pad) + 2px);
+  left: calc(var(--axis) - 1px);
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--ios-yellow);
+  transform-origin: top;
+}
+
+.drawer-row[data-look="next"] .drawer-text {
+  font-size: calc(var(--fact) + 4px);
+  font-weight: 600;
+  line-height: calc(var(--fact-line) + 3px);
+  letter-spacing: -0.021em;
+}
+.drawer-row[data-look="next"] .drawer-lead {
+  line-height: calc(var(--fact-line) + 3px);
+}
+.drawer-until {
+  display: block;
+  font-size: var(--fact);
+  line-height: var(--fact-line);
+  letter-spacing: -0.012em;
+}
+.drawer-row[data-look="past"] :is(.drawer-text, .drawer-clash) {
+  color: var(--ink-2);
+}
+
+/* ----------------------------------------------------------- opened rows */
+
+.drawer-more {
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+.drawer-more-in {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding: 3px 0 10px;
+}
+.drawer-said {
+  zoom: 0.84;
+  margin-bottom: 4px;
+}
+.drawer-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.drawer-act {
+  min-height: 26px;
+  border-radius: 5px;
+  color: var(--link);
+  font-size: var(--note);
+  font-weight: 500;
+  letter-spacing: -0.006em;
+}
+.drawer-act[data-tone="stop"] {
+  color: var(--drawer-stop);
+}
+@media (hover: hover) {
+  .drawer-act:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+@media (max-width: 1023px) {
+  .drawer-act {
+    min-height: 44px;
+  }
+}
+
+/* -------------------------------------------------------------- controls */
+
+.drawer-check {
+  position: relative;
+  display: grid;
+  width: 20px;
+  height: var(--fact-line);
+  place-items: center;
+}
+.drawer-check input {
+  position: absolute;
+  z-index: 1;
+  /* Bigger than it looks: the whole margin beside the line takes the tap. */
+  inset: calc(var(--pad) * -1) calc(var(--gut) * -1 + 1px) calc(var(--pad) * -1) calc(20px - var(--side) - var(--lead));
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.drawer-check svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+}
+.drawer-check circle {
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  transition: fill 140ms;
+}
+.drawer-check path {
+  stroke: var(--page);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 13;
+  stroke-dashoffset: 13;
+}
+.drawer-check input:checked + svg circle {
+  stroke: var(--ink);
+  fill: var(--ink);
+}
+.drawer-check input:checked + svg path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 200ms 60ms var(--ease-ios);
+}
+.drawer-check input:checked + svg {
+  animation: drawer-tick 420ms var(--ease-spring);
+}
+@keyframes drawer-tick {
+  from {
+    transform: scale(0.82);
+  }
+}
+.drawer-check input:focus-visible + svg {
+  border-radius: 50%;
+  outline: 3px solid color-mix(in srgb, var(--ios-blue) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* Crossed out, the way you would on paper. */
+.drawer-ink {
+  background: linear-gradient(currentcolor, currentcolor) 0 56% / 0 1.25px no-repeat;
+}
+
+.drawer-switch {
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin-top: calc((var(--fact-line) - 24px) / 2);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  transition: background-color 200ms;
+}
+.drawer-switch::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.drawer-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.22);
+  transition: transform 320ms var(--ease-spring);
+}
+.drawer-switch[aria-checked="true"] {
+  background: var(--ios-green);
+}
+.drawer-switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+@media (max-width: 1023px) {
+  .drawer-switch::before {
+    inset: -10px -8px -10px -14px;
+  }
+}
+
+.drawer-glyph {
+  margin-top: calc((var(--fact-line) - 19px) / 2);
+}
+
+.drawer-try,
+.drawer-ideas {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: var(--pad) var(--end) 0 var(--words);
+}
+.drawer-ideas {
+  padding-top: 12px;
+}
+.drawer-unsent {
+  border-radius: 17px;
+  padding: 7px 13px;
+  font-size: var(--fact);
+  line-height: 20px;
+  letter-spacing: -0.012em;
+}
+@media (max-width: 1023px) {
+  .drawer-unsent {
+    border-radius: 22px;
+    padding: 11px 16px;
+    line-height: 22px;
+  }
+}
+
+/* --------------------------------------------------------- at the edges */
+
+/* The page fades out at the bottom, wherever the bottom happens to be. */
+.drawer-foot {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 34px;
+  background: linear-gradient(transparent, var(--page));
+  pointer-events: none;
+}
+/* Something is floating there, so the page keeps quiet underneath it. */
+.drawer-foot::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 96px;
+  background: linear-gradient(transparent, var(--page) 68%);
+  opacity: 0;
+  transition: opacity 240ms;
+}
+.drawer-foot:has([data-on="true"])::before {
+  opacity: 1;
+}
+.drawer-float {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  display: flex;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  height: 40px;
+  align-items: center;
+  border-radius: 20px;
+  font-size: var(--note);
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 18px) scale(0.94);
+  transition:
+    opacity 160ms,
+    transform 240ms var(--ease-ios);
+}
+.drawer-float[data-on="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 160ms,
+    transform 420ms var(--ease-spring);
+}
+.drawer-float-said {
+  overflow: hidden;
+  min-width: 0;
+  padding-left: 16px;
+  text-overflow: ellipsis;
+}
+.drawer-float s {
+  padding: 0 16px;
+  color: var(--ink-2);
+  text-decoration-thickness: 1.25px;
+}
+.drawer-float-act {
+  flex: none;
+  height: 100%;
+  padding: 0 16px 0 12px;
+  border-radius: 20px;
+  color: var(--link);
+  font-weight: 600;
+}
+.drawer-float-go {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px 0 13px;
+  border-radius: 20px;
+}
+.drawer-float-go svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.drawer-float-go .drawer-float-said {
+  padding: 0;
+}
+.drawer-float-more {
+  flex: none;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+@media (max-width: 1023px) {
+  .drawer-float {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    height: 48px;
+    border-radius: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-float,
+  .drawer-float[data-on="true"] {
+    transform: translate(-50%, 0);
+    transition: opacity 160ms;
+  }
+}
+
+.drawer-close {
+  position: absolute;
+  z-index: 5;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ink-2);
+}
+@media (hover: hover) {
+  .drawer-close:hover {
+    color: var(--ink);
+  }
+}
+@media (max-width: 1023px) {
+  .drawer-close {
+    top: 7px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ------------------------------------------------------ beside the phone */
+
+/*
+ * The slot starts a little way in behind the phone, and nothing shows left of
+ * it. So the page of notes comes out from under the phone's edge, and goes back.
+ */
+.drawer-tray {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.drawer-tray-window {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(-80px -80px -80px 0);
+  pointer-events: none;
+}
+.drawer-tray-body {
+  --drawer-page: var(--fog);
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  padding-left: var(--tray-tuck, 40px);
+  border-radius: 0 28px 28px 0;
+  background: var(--drawer-page);
+  outline: none;
+  pointer-events: auto;
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition:
+    transform 620ms var(--ease-ios),
+    visibility 0s 620ms;
+}
+.drawer-tray[data-open="true"] .drawer-tray-body {
+  visibility: visible;
+  transform: none;
+  transition: transform 620ms var(--ease-ios);
+}
+/* The phone's shadow falls on it. */
+.drawer-tray-body::after {
+  content: "";
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  bottom: 0;
+  left: var(--tray-tuck, 40px);
+  width: 22px;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.09), rgb(0 0 0 / 0.028) 40%, transparent);
+  pointer-events: none;
+}
+
+/* The tab you pull it out by. */
+.drawer-handle {
+  position: absolute;
+  top: 57%;
+  left: calc(var(--tray-tuck, 40px) - 14px);
+  display: flex;
+  height: 172px;
+  width: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: -86px;
+  padding-left: 13px;
+  border-radius: 0 15px 15px 0;
+  background: var(--fog);
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transition:
+    transform 420ms 340ms var(--ease-ios),
+    color 160ms;
+}
+.drawer-handle .drawer-new {
+  writing-mode: horizontal-tb;
+}
+.drawer-tray[data-open="true"] .drawer-handle {
+  visibility: hidden;
+  transform: translateX(-50px);
+  transition:
+    transform 260ms var(--ease-ios),
+    visibility 0s 260ms;
+}
+@media (hover: hover) {
+  .drawer-handle:hover {
+    color: var(--ink);
+    transform: translateX(3px);
+    transition:
+      transform 260ms var(--ease-spring),
+      color 160ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-tray .drawer-tray-body,
+  .drawer-tray .drawer-handle {
+    transform: none;
+    opacity: 0;
+    transition:
+      opacity 160ms,
+      visibility 0s 160ms;
+  }
+  .drawer-tray[data-open="true"] .drawer-tray-body,
+  .drawer-tray[data-open="false"] .drawer-handle {
+    opacity: 1;
+    transition: opacity 160ms;
+  }
+}
+
+/* --------------------------------------------------------- over the page */
+
+.drawer-dialog {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  display: block;
+  overflow: clip;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+.drawer-dialog::backdrop {
+  background: none;
+}
+.drawer-dialog:not([open]) {
+  pointer-events: none;
+}
+html:has(.drawer-dialog[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+.drawer-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.3);
+  opacity: 0;
+  touch-action: none;
+}
+[data-theme="dark"] .drawer-scrim {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.drawer-sheet {
+  --drawer-page: var(--raised);
+  position: absolute;
+  top: max(10px, calc(env(safe-area-inset-top) + 6px));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-width: 640px;
+  margin-inline: auto;
+  background: var(--drawer-page);
+  outline: none;
+  transform: translateY(110%);
+  will-change: transform;
+}
+/* More of the same below, for when it's pulled up past the top. */
+.drawer-sheet::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 60vh;
+  background: inherit;
+}
+.drawer-sheet .drawer-scroll {
+  touch-action: pan-y;
+}
+/* At half height a push on the list makes the sheet taller, so there's nothing to scroll yet. */
+.drawer-sheet[data-rest="half"] .drawer-scroll {
+  overflow-y: hidden;
+  touch-action: none;
+}
+.drawer-grip {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 50%;
+  width: 88px;
+  height: 44px;
+  margin-left: -44px;
+  cursor: grab;
+  touch-action: none;
+}
+.drawer-grip:active {
+  cursor: grabbing;
+}
+.drawer-grip::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 26px;
+  width: 36px;
+  height: 5px;
+  border-radius: 2.5px;
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.drawer-grip:focus-visible {
+  border-radius: 12px;
+  outline-offset: -10px;
+}
+
+@media (min-width: 1024px) {
+  .drawer-scrim {
+    background: rgb(0 0 0 / 0.14);
+  }
+  [data-theme="dark"] .drawer-scrim {
+    background: rgb(0 0 0 / 0.45);
+  }
+  .drawer-sheet {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    left: auto;
+    overflow: clip;
+    width: 400px;
+    margin: 0;
+    border-radius: 28px;
+    box-shadow:
+      0 0 0 0.5px var(--line),
+      0 24px 70px rgb(0 0 0 / 0.2);
+    transform: translateX(110%);
+  }
+  .drawer-sheet::after,
+  .drawer-grip {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------- on the button */
+
+.drawer-button {
+  display: inline-flex;
+  height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 20px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  transition:
+    background-color 180ms,
+    transform 320ms var(--ease-spring);
+}
+@media (hover: hover) {
+  .drawer-button:hover {
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+}
+.drawer-button:active {
+  transform: scale(0.97);
+  transition-duration: 180ms, 90ms;
+}
+.drawer-new {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  padding-inline: 6px;
+  border-radius: 10px;
+  background: var(--ink);
+}
+.drawer-new .drawer-count {
+  color: var(--paper);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 20px;
+}

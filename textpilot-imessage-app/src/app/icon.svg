@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">
+  <defs>
+    <clipPath id="c"><circle cx="30" cy="30" r="30" /></clipPath>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7ED3FF" />
+      <stop offset="1" stop-color="#2AA2FF" />
+    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0A74F0" />
+      <stop offset="1" stop-color="#0757C4" />
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect x="0" y="-40" width="60" height="70.5" fill="url(#s)" />
+    <rect x="0" y="30" width="60" height="70" fill="url(#g)" />
+  </g>
+  <!-- Wings a little heavier than the full-size mark, so they survive at 16px. -->
+  <g fill="#fff">
+    <rect x="9.5" y="27.2" width="14.5" height="5.6" rx="2.8" />
+    <rect x="36" y="27.2" width="14.5" height="5.6" rx="2.8" />
+    <circle cx="30" cy="30" r="3.4" />
+  </g>
+</svg>

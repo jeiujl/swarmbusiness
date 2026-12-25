@@ -1,0 +1,753 @@
+/*
+ * The share studio: the poster and its words on the left, what to do with it on
+ * the right, and the visitor's own link underneath. On a phone it's one column in
+ * that order.
+ */
+
+/* ------------------------------------------------------------------ shell */
+
+.share-shell {
+  /* Worked out from the ink, so it sits as well on paper as on fog. */
+  --share-tone: color-mix(in srgb, var(--ink) 5%, transparent);
+  --share-tone-2: color-mix(in srgb, var(--ink) 9%, transparent);
+  --share-focus: color-mix(in srgb, var(--ios-blue) 70%, transparent);
+  --share-stage: clamp(27rem, 68svh, 37rem);
+  /* Everything but the stage. It holds the studio's place until it loads, so nothing below it moves. */
+  --share-rest: 59.75rem;
+  min-height: calc(var(--share-stage) + var(--share-rest));
+}
+[data-theme="dark"] .share-shell {
+  --share-tone: color-mix(in srgb, var(--ink) 9%, transparent);
+  --share-tone-2: color-mix(in srgb, var(--ink) 15%, transparent);
+}
+
+.share-studio,
+.share-left,
+.share-right,
+.share-contents,
+.share-referral,
+.share-referral-words {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.share-studio {
+  gap: 1.5rem;
+}
+.share-left {
+  gap: 10px;
+}
+.share-right {
+  gap: 1.25rem;
+  align-content: start;
+}
+
+@media (max-width: 23.5rem) {
+  .share-shell {
+    --share-rest: 61.4rem;
+  }
+}
+@media (min-width: 48rem) {
+  .share-shell {
+    --share-stage: clamp(29rem, calc(100svh - 13rem), 45rem);
+    --share-rest: 25.8rem;
+  }
+  .share-studio {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 2rem;
+    row-gap: 4rem;
+  }
+  /* The poster stays in view while the choices beside it scroll. */
+  .share-left {
+    position: sticky;
+    top: 5rem;
+    align-self: start;
+  }
+}
+@media (min-width: 64rem) {
+  .share-shell {
+    --share-rest: 26.9rem;
+  }
+  .share-studio {
+    column-gap: 3.5rem;
+    row-gap: 5rem;
+  }
+}
+@media (min-width: 80rem) {
+  .share-studio {
+    grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+    column-gap: 5rem;
+  }
+}
+
+/* ------------------------------------------------------------------ stage */
+
+.share-stage {
+  --share-at: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: var(--share-stage);
+  /* The knob's box is as wide as its travel, so it hangs over the side. */
+  overflow: hidden;
+  overflow: clip;
+  border-radius: 28px;
+  background: var(--share-tone);
+}
+.share-canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.share-tap {
+  position: absolute;
+  inset: 0 0 60px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.share-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 60px;
+  padding: 0 22px 10px 12px;
+}
+.share-play {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  color: var(--ink);
+  transition: background-color 160ms ease;
+}
+.share-play:hover {
+  background: var(--share-tone-2);
+}
+.share-play:disabled {
+  color: var(--ink-3);
+  background: none;
+}
+
+.share-scrub {
+  position: relative;
+  flex: 1;
+  height: 44px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.share-scrub-track {
+  position: absolute;
+  inset: 20px 0 auto;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.share-scrub-track::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--ink);
+  transform: translateX(calc((var(--share-at) - 1) * 100%));
+}
+/* As wide as the knob's travel, so moving it is a transform and never a layout. */
+.share-scrub-knob {
+  position: absolute;
+  inset: 0 7px;
+  pointer-events: none;
+  transform: translateX(calc(var(--share-at) * 100%));
+}
+.share-scrub-knob::before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ink);
+  transition: transform 260ms var(--ease-spring);
+}
+@media (hover: hover) {
+  .share-scrub:hover .share-scrub-knob::before {
+    transform: scale(1.2);
+  }
+}
+.share-scrub:active .share-scrub-knob::before {
+  transform: scale(1.35);
+}
+.share-scrub:has(:focus-visible) .share-scrub-knob::before {
+  outline: 3px solid var(--share-focus);
+  outline-offset: 3px;
+}
+/* There for the keyboard and screen readers. Fingers and mice use the track. */
+.share-scrub input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.share-length {
+  min-width: 2rem;
+  font-size: 0.8125rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-2);
+}
+
+/* ------------------------------------------------------- under the poster */
+
+/* The field grows with its text: a copy of the words underneath gives it its height. */
+.share-caption {
+  position: relative;
+  display: grid;
+  border-radius: 20px;
+  background: var(--share-tone);
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  letter-spacing: -0.016em;
+}
+.share-caption::after {
+  content: attr(data-text) " ";
+  grid-area: 1 / 1;
+  padding: 13px 52px 13px 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+}
+.share-caption textarea {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  padding: 13px 52px 13px 20px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: none;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.share-caption textarea::placeholder {
+  color: var(--ink-2);
+}
+.share-caption textarea:focus-visible {
+  outline-offset: 0;
+}
+.share-caption > svg,
+.share-caption > button {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  padding: 13px;
+  color: var(--ink-2);
+}
+.share-caption > svg {
+  pointer-events: none;
+}
+.share-caption > button {
+  border-radius: 22px;
+}
+.share-caption > button:hover {
+  color: var(--ink);
+}
+.share-label {
+  display: grid;
+  place-items: center;
+  min-height: 50px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
+  text-align: center;
+  color: var(--ink-2);
+}
+
+/* ---------------------------------------------------------------- choices */
+
+.share-choices {
+  display: flex;
+  gap: 10px;
+}
+.share-choice {
+  position: relative;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  flex: var(--share-count) 1 0;
+  min-width: 0;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--share-tone);
+}
+.share-choice-thumb {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / var(--share-count));
+  border-radius: 11px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.07),
+    0 3px 10px rgb(0 0 0 / 0.07);
+  transform: translateX(calc(var(--share-on) * 100%));
+  transition: transform 340ms var(--ease-ios);
+}
+[data-theme="dark"] .share-choice-thumb {
+  background: #55555b;
+}
+.share-choice label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 11px;
+  font-size: 0.9375rem;
+  letter-spacing: -0.012em;
+  color: var(--ink-2);
+  transition: color 160ms ease;
+}
+.share-choice label:hover,
+.share-choice label:has(:checked) {
+  color: var(--ink);
+}
+.share-choice label:has(:checked) {
+  font-weight: 500;
+}
+.share-choice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.share-choice label:has(:focus-visible) {
+  outline: 3px solid var(--share-focus);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- actions */
+
+.share-actions {
+  display: grid;
+  gap: 10px;
+}
+.share-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 52px;
+  border-radius: 26px;
+  background: var(--action);
+  color: #ffffff;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+  transition:
+    background-color 160ms ease,
+    transform 260ms var(--ease-spring);
+}
+.share-main:hover {
+  background: var(--action-hover);
+}
+.share-main:active {
+  transform: scale(0.98);
+  transition-duration: 160ms, 90ms;
+}
+.share-main:disabled {
+  background: var(--share-tone-2);
+  color: var(--ink-2);
+  transform: none;
+}
+
+/* Takes the button's place while a clip is made, and fills up. */
+.share-making {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding-left: 22px;
+  overflow: hidden;
+  border-radius: 26px;
+  background: var(--share-tone-2);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  letter-spacing: -0.016em;
+}
+.share-making-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--share-tone-2);
+  transform: translateX(calc((var(--share-made) - 1) * 100%));
+  transition: transform 120ms linear;
+}
+.share-making button {
+  position: relative;
+  align-self: stretch;
+  margin-left: auto;
+  padding: 0 22px;
+  border-radius: 26px;
+  font-weight: 600;
+}
+.share-making button:focus-visible {
+  outline-offset: -5px;
+}
+
+.share-tiles {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+.share-tile {
+  display: grid;
+  gap: 5px;
+  place-content: center;
+  justify-items: center;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--share-tone);
+  font-size: 0.875rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-weight: 500;
+  transition:
+    background-color 160ms ease,
+    transform 260ms var(--ease-spring);
+}
+.share-tile:hover {
+  background: var(--share-tone-2);
+}
+.share-tile:active {
+  transform: scale(0.97);
+  transition-duration: 160ms, 90ms;
+}
+.share-tile:disabled {
+  color: var(--ink-2);
+  background: var(--share-tone);
+  transform: none;
+}
+
+/* Room for two lines, so an answer never pushes the page around. */
+.share-status {
+  min-height: 2.75rem;
+  padding: 2px 2px 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+}
+.share-text-button {
+  position: relative;
+  color: var(--link);
+  font-size: 0.9375rem;
+  letter-spacing: -0.012em;
+}
+/* A finger-sized target around a word-sized button. */
+.share-text-button::after {
+  content: "";
+  position: absolute;
+  inset: -12px -10px;
+}
+.share-text-button:hover,
+.share-look:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.share-look {
+  color: var(--link);
+}
+.share-by-hand {
+  width: 100%;
+  height: 44px;
+  margin-top: 8px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--share-tone);
+  font-size: 1rem;
+  text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------------- contents */
+
+.share-contents {
+  gap: 12px;
+}
+
+/* Runs out to the edge of a phone's screen, and fades there. */
+.share-pills {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  margin: -6px -20px;
+  padding: 6px 20px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}
+.share-pills::-webkit-scrollbar {
+  display: none;
+}
+.share-pill {
+  flex: none;
+  max-width: 13.5rem;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--share-tone);
+  font-size: 0.9375rem;
+  letter-spacing: -0.012em;
+  transition: background-color 160ms ease;
+}
+.share-pill span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-pill:hover {
+  background: var(--share-tone-2);
+}
+.share-pill[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+@media (min-width: 64rem) {
+  .share-pill {
+    height: 36px;
+    padding: 0 14px;
+  }
+}
+
+/* The conversation in small, with a tick beside everything that's on the poster. */
+.share-thread {
+  display: grid;
+  gap: 2px;
+}
+@media (min-width: 48rem) {
+  .share-thread {
+    max-height: 25rem;
+    margin: 0 -10px;
+    padding: 0 10px 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
+    mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+  }
+}
+.share-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 3px 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.share-row input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.share-row:has(:focus-visible) {
+  outline: 3px solid var(--share-focus);
+  outline-offset: 2px;
+}
+.share-tick {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+  color: transparent;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 260ms var(--ease-spring);
+}
+.share-row:has(:checked) .share-tick {
+  background: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  color: var(--paper);
+}
+.share-row:active .share-tick {
+  transform: scale(0.86);
+}
+
+.share-line {
+  justify-self: start;
+  max-width: 88%;
+  padding: 6px 12px;
+  border-radius: 16px;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  /* Left out: only an outline remains. */
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  transition:
+    background-color 200ms ease,
+    box-shadow 200ms ease,
+    color 200ms ease;
+}
+.share-row[data-from="me"] .share-line {
+  justify-self: end;
+}
+.share-row[data-from="note"] .share-line {
+  justify-self: center;
+  padding: 4px 10px;
+  font-size: 0.8125rem;
+  text-align: center;
+  box-shadow: none;
+}
+.share-row:has(:checked) .share-line {
+  background: var(--share-tone-2);
+  box-shadow: none;
+  color: var(--ink);
+}
+.share-row[data-from="me"]:has(:checked) .share-line {
+  background: var(--action);
+  color: #ffffff;
+}
+.share-row[data-from="note"]:has(:checked) .share-line {
+  background: none;
+}
+.share-line[data-kind="card"] {
+  display: grid;
+  gap: 1px;
+  padding: 8px 14px 9px;
+  border-radius: 14px;
+}
+.share-line strong {
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------- invitation */
+
+.share-invitation {
+  display: grid;
+  gap: 6px;
+}
+/* Unsent texts wait on the side they'll be sent from. */
+.share-queue {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  margin-top: 14px;
+}
+.share-queue .bubble {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 22px;
+}
+@media (min-width: 64rem) {
+  .share-queue {
+    gap: 5px;
+  }
+  .share-queue .bubble {
+    min-height: 0;
+    border-radius: 18.5px;
+  }
+}
+
+/* --------------------------------------------------------------- referral */
+
+.share-referral {
+  gap: 2rem;
+  margin-top: 1rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--line);
+}
+.share-referral-words {
+  gap: 0.75rem;
+  max-width: 36rem;
+}
+.share-invite-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  margin-top: 0.5rem;
+  padding: 0 4px 0 20px;
+  border-radius: 26px;
+  background: var(--share-tone);
+}
+.share-invite-address {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  user-select: all;
+}
+.share-invite-address strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.share-invite-link button {
+  flex: none;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.07);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  transition: transform 260ms var(--ease-spring);
+}
+[data-theme="dark"] .share-invite-link button {
+  background: #55555b;
+}
+.share-invite-link button:active {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+}
+.share-invite-status {
+  min-height: 1.4rem;
+  font-size: 0.9375rem;
+  color: var(--ink-2);
+}
+.share-qr {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .share-referral {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    margin-top: 0;
+    padding-top: 4rem;
+  }
+}
+@media (min-width: 64rem) {
+  .share-qr {
+    display: grid;
+    gap: 10px;
+    justify-items: center;
+    width: 11rem;
+    text-align: center;
+  }
+  .share-qr svg {
+    display: block;
+    width: 100%;
+    border-radius: 18px;
+  }
+}

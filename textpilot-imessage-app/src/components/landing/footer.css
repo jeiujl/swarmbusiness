@@ -1,0 +1,75 @@
+.landing-foot {
+  /* Small screens keep a composer at the bottom of the window. Nothing should end up behind it. */
+  padding-block: 40px calc(104px + env(safe-area-inset-bottom));
+  color: var(--ink-2);
+}
+.landing-foot-top {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 20px;
+}
+.landing-foot-home {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -9px;
+  border-radius: 50%;
+}
+.landing-foot nav {
+  grid-area: 2 / 1 / auto / -1;
+}
+.landing-foot nav ul {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: 0 40px;
+}
+.landing-foot nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  letter-spacing: -0.012em;
+  transition: color 160ms ease;
+}
+.landing-foot nav a:hover {
+  color: var(--ink);
+}
+.landing-foot-theme {
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+}
+.landing-foot-small {
+  display: grid;
+  gap: 8px;
+  margin-top: 28px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  letter-spacing: -0.006em;
+}
+@media (min-width: 64rem) {
+  .landing-foot {
+    padding-block: 36px 40px;
+  }
+  .landing-foot-top {
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 18px;
+  }
+  .landing-foot nav {
+    grid-area: auto;
+  }
+  .landing-foot nav ul {
+    display: flex;
+    gap: 26px;
+  }
+  .landing-foot-small {
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    gap: 40px;
+    margin-top: 20px;
+  }
+}

@@ -1,0 +1,225 @@
+.landing-sides {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 48px;
+}
+.landing-stage {
+  position: relative;
+  margin-top: 14px;
+  font-size: 17px;
+  container-type: inline-size;
+  overflow-x: clip;
+}
+/* A bubble in ems, so the stage can set the size of all of them at once. */
+.landing-said {
+  display: block;
+  width: max-content;
+  max-width: min(100cqw, 17.2em);
+  padding: 0.44em 0.824em;
+  border-radius: 1.09em;
+  line-height: 1.295;
+  letter-spacing: -0.02em;
+}
+/* The deep end of the thread's blue, where white text reads best. */
+.landing-blue {
+  background: linear-gradient(color-mix(in srgb, var(--bubble-bottom) 82%, var(--bubble-top)), var(--bubble-bottom));
+  color: #fff;
+}
+.landing-stage-still {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.36em;
+  justify-items: end;
+}
+@media (max-width: 24rem) {
+  /* No room beside the first text for "Nothing yet", so it gets a line of its own. */
+  .landing-stage-still {
+    padding-top: 2.4em;
+  }
+}
+.landing-stage-live {
+  visibility: hidden;
+}
+.landing-stage[data-live] .landing-stage-live {
+  visibility: visible;
+}
+.landing-stage[data-live] .landing-stage-still {
+  visibility: hidden;
+}
+.landing-shape,
+.landing-stage-live .landing-said {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+.landing-shape {
+  background: var(--bubble-gray);
+}
+.landing-shape > .landing-blue {
+  position: absolute;
+  inset: 0;
+}
+.landing-shape > [data-side="you"] {
+  color: #fff;
+}
+.landing-shape > [data-side="it"] {
+  color: var(--bubble-gray-ink);
+}
+.landing-nothing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding-block: 0.44em;
+  line-height: 1.295;
+  letter-spacing: -0.02em;
+  color: var(--ink-2);
+}
+/* The last typed bubble always rests in the same corner, so its tail never has to move. */
+.landing-tail {
+  position: absolute;
+  right: 0;
+  bottom: -8px;
+  width: 24px;
+  height: 20px;
+  background: var(--bubble-bottom);
+  clip-path: path(
+    "M3 12C5.6 12.1 7.3 13.9 9.2 15.6C11.2 17.3 13.6 18.4 16.3 19.2C16.9 19.4 17.3 18.8 16.9 18.3C15.3 16.3 14.2 14.4 14.2 12.2C14.2 10.6 16.3 8.74 18.2 6.95L3 10.6Z"
+  );
+  transform: scale(var(--stage-scale, 1));
+  transform-origin: 100% 60%;
+}
+
+.landing-gauge {
+  display: grid;
+  gap: 20px;
+  margin-top: 44px;
+}
+.landing-count {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.landing-count > span:first-child {
+  line-height: 0.8;
+}
+.landing-count > span:last-child {
+  line-height: 1.3;
+}
+.landing-slider {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.landing-track {
+  --at: 0;
+  container-type: inline-size;
+  position: relative;
+  height: 48px;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.landing-track[data-held] {
+  cursor: grabbing;
+}
+.landing-track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.landing-rail {
+  position: absolute;
+  top: 21px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--line-soft);
+}
+.landing-rail > span {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform: scaleX(calc(var(--at) * 0.96 + 0.02));
+  transform-origin: 0 0;
+}
+.landing-thumb {
+  position: absolute;
+  top: 9px;
+  left: 0;
+  width: 48px;
+  height: 30px;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 1px 2px rgb(0 0 0 / 0.12),
+    0 5px 14px rgb(0 0 0 / 0.18);
+  translate: calc(var(--at) * (100cqw - 48px)) 0;
+  transition: scale 260ms var(--ease-spring);
+}
+.landing-track[data-held] .landing-thumb {
+  scale: 1.12;
+}
+.landing-track input:focus-visible ~ .landing-thumb {
+  outline: 3px solid color-mix(in srgb, var(--ios-blue) 70%, transparent);
+  outline-offset: 3px;
+}
+.landing-stops {
+  display: flex;
+  justify-content: space-between;
+}
+.landing-stops button {
+  min-height: 44px;
+  min-width: 64px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  letter-spacing: -0.012em;
+  text-align: center;
+  transition: color 160ms ease;
+}
+.landing-stops button:first-child {
+  text-align: left;
+}
+.landing-stops button:last-child {
+  text-align: right;
+}
+.landing-stops button[data-on="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+@media (min-width: 48rem) {
+  .landing-less {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: clamp(2.5rem, 7vw, 6rem);
+  }
+  .landing-less-stage {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .landing-gauge {
+    grid-area: 1 / 2;
+    align-self: end;
+    margin-top: 0;
+  }
+}
+@media (min-width: 64rem) {
+  .landing-sides {
+    margin-top: 72px;
+  }
+  .landing-stage {
+    --stage-scale: 1.235;
+    margin-top: 18px;
+    font-size: 21px;
+  }
+  .landing-said {
+    max-width: none;
+  }
+  .landing-gauge {
+    gap: 24px;
+  }
+}

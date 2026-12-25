@@ -1,0 +1,360 @@
+/*
+ * Three pieces of an iPhone standing on the same ground: the sheet and the lock
+ * screen both run off the bottom of the band, with the texts between them.
+ */
+.landing-steps {
+  --side: clamp(18.5rem, 26.5vw, 21.25rem);
+  display: grid;
+  gap: 64px;
+  margin-top: 40px;
+}
+.landing-step {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 24px;
+  min-width: 0;
+}
+.landing-step > p {
+  max-width: 21em;
+  color: var(--ink-2);
+}
+.landing-step > p strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* The contact sheet, in iOS points. */
+.landing-sheet {
+  --sheet-cell: #f0f0f3;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 28px 16px 16px;
+  border-radius: 38px;
+  background: var(--ios-bg-2);
+  color: var(--ios-label);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--ink) 9%, transparent),
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 24px 60px -18px rgb(0 0 0 / 0.16);
+}
+:root:not([data-theme="dark"]) .landing-sheet {
+  background: #fbfbfd;
+}
+.landing-sheet-grabber {
+  position: absolute;
+  top: 7px;
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ios-label-3);
+}
+.landing-sheet-name {
+  margin-top: 7px;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+}
+.landing-sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+}
+.landing-sheet-action {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  width: 100%;
+  height: 58px;
+  border-radius: 16px;
+  background: var(--sheet-cell);
+  color: var(--link);
+  font-size: 12px;
+  line-height: 14px;
+  letter-spacing: 0;
+  transition: transform 260ms var(--ease-spring);
+}
+button.landing-sheet-action:active {
+  transform: scale(0.95);
+}
+.landing-sheet-action[data-off] {
+  color: var(--ios-label-3);
+}
+[data-theme="dark"] .landing-sheet {
+  --sheet-cell: #2c2c2e;
+}
+.landing-sheet-cell {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 16px 10px;
+  border-radius: 20px;
+  background: var(--sheet-cell);
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+.landing-sheet-cell span {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.006em;
+  color: var(--ink-2);
+}
+.landing-sheet-save {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 22px;
+  background: var(--sheet-cell);
+}
+.landing-sheet-save p {
+  flex: 1;
+  padding: 4px 0 4px 8px;
+}
+.landing-sheet-save a {
+  position: relative;
+  color: var(--link);
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+.landing-sheet-save a::after {
+  content: "";
+  position: absolute;
+  inset: -13px -12px;
+}
+.landing-sheet-save a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.landing-sheet-save span {
+  display: none;
+  margin-top: 3px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.014em;
+  text-wrap: balance;
+}
+.landing-qr {
+  display: none;
+  flex: none;
+  width: clamp(108px, 9.7vw, 124px);
+  height: clamp(108px, 9.7vw, 124px);
+  border-radius: 14px;
+}
+
+/* Texts waiting above a composer. */
+.landing-messy ul {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+.landing-messy .bubble {
+  min-height: 44px;
+  border-radius: 22px;
+}
+.landing-messy-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 20px;
+  color: var(--ink-2);
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.landing-messy-field > span {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--ink) 9%, transparent),
+    0 4px 16px rgb(0 0 0 / 0.05);
+}
+.landing-messy-field > span:first-child {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+}
+.landing-messy-field > span:last-child {
+  flex: 1;
+  padding-inline: 16px;
+}
+
+/* The lock screen, in iOS points inside the phone and page pixels outside it. */
+.landing-lock {
+  --phone-max-h: 903px;
+  position: relative;
+  width: min(100%, 21.25rem);
+  margin-inline: auto;
+}
+.landing-lock-phone {
+  height: 430px;
+}
+.landing-lock-screen {
+  height: 100%;
+  padding-top: 78px;
+  color: #fff;
+  text-align: center;
+}
+.landing-lock-date {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.landing-lock-clock {
+  font-size: 118px;
+  line-height: 122px;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+/*
+ * A calm sea, lit for whatever time the text arrives. The light sits on the
+ * horizon and the water gives some of it back.
+ */
+.landing-lock-screen {
+  --horizon: 54%;
+  background:
+    radial-gradient(46% 20% at 50% var(--horizon), var(--glint), transparent) 0 0 / 100% 100%,
+    linear-gradient(var(--sea-top), var(--sea-mid) 22%, var(--sea-low)) 0 100% / 100% calc(100% - var(--horizon)) no-repeat,
+    radial-gradient(120% 26% at 50% var(--horizon), var(--glow), transparent),
+    linear-gradient(var(--sky-top), var(--sky-mid) 30%, var(--sky-low) var(--horizon));
+}
+.landing-lock-screen[data-sky="day"] {
+  --sky-top: #2e8ae6;
+  --sky-mid: #69b6f7;
+  --sky-low: #cbe8fb;
+  --glow: rgb(255 255 255 / 0.7);
+  --glint: rgb(255 255 255 / 0.22);
+  --sea-top: #5fa9dd;
+  --sea-mid: #2f7fc0;
+  --sea-low: #0d3f78;
+}
+.landing-lock-screen[data-sky="dusk"] {
+  --sky-top: #1d2f57;
+  --sky-mid: #5a5a86;
+  --sky-low: #d98f79;
+  --glow: rgb(255 190 130 / 0.85);
+  --glint: rgb(255 205 150 / 0.35);
+  --sea-top: #a97a78;
+  --sea-mid: #4a4468;
+  --sea-low: #0e1730;
+}
+.landing-lock-screen[data-sky="night"] {
+  --sky-top: #050914;
+  --sky-mid: #0f1f42;
+  --sky-low: #2c4e84;
+  --glow: rgb(126 172 230 / 0.5);
+  --glint: rgb(150 190 240 / 0.16);
+  --sea-top: #2a4876;
+  --sea-mid: #0f1f3f;
+  --sea-low: #03060e;
+}
+
+/* Lifted off the glass so that it can be read. */
+.landing-push {
+  position: absolute;
+  top: 262px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: calc(100% + 28px);
+  padding: 13px 16px 13px 13px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--raised) 82%, transparent);
+  color: var(--ink);
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-edge),
+    inset 0 0.75px 0 var(--glass-rim),
+    0 2px 6px rgb(0 0 0 / 0.1),
+    0 18px 44px -8px rgb(0 0 0 / 0.32);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.014em;
+  transform: translateX(-50%);
+  animation: landing-push 560ms var(--ease-spring);
+}
+.landing-push-from {
+  position: relative;
+  flex: none;
+}
+.landing-push-from > svg:last-child {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+}
+.landing-push > div {
+  flex: 1;
+  min-width: 0;
+}
+.landing-push p:first-child {
+  display: flex;
+  justify-content: space-between;
+}
+.landing-push strong {
+  font-weight: 600;
+}
+.landing-push p span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+@keyframes landing-push {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.9);
+  }
+}
+
+@media (min-width: 64rem) {
+  .landing-steps {
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+    gap: 0 clamp(1.5rem, 3.6vw, 3.25rem);
+    margin-top: 48px;
+  }
+  .landing-step {
+    gap: 40px;
+  }
+  .landing-sheet {
+    align-self: end;
+    padding-bottom: 36px;
+    border-radius: 38px 38px 0 0;
+  }
+  .landing-qr {
+    display: block;
+  }
+  .landing-sheet-save p {
+    padding-left: 0;
+  }
+  .landing-sheet-save span {
+    display: block;
+  }
+  .landing-messy {
+    align-self: end;
+    padding-bottom: 40px;
+  }
+  .landing-messy ul {
+    gap: 6px;
+  }
+  .landing-messy .bubble {
+    min-height: 0;
+    border-radius: 18.5px;
+  }
+  .landing-lock-phone {
+    height: 510px;
+  }
+}
