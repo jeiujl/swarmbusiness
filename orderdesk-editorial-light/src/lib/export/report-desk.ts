@@ -1,16 +1,18 @@
 import { BRANCH_BY_ID, BRANCHES } from "@/data/company";
-import { ledgerTotals } from "@/lib/export/ledger";
+import { ledgerTotals, type LedgerFilters } from "@/lib/export/ledger";
 import { lostBecause } from "@/lib/export/lost";
 import { spanShort } from "@/lib/export/period";
 import {
   dollars,
-  middleOf,
   number,
   quoteList,
   said,
   sentence,
   share,
   table,
+  TIMED_TO,
+  timeToAnswer,
+  untimedNote,
   wait,
   waited,
   words,
@@ -22,36 +24,41 @@ import {
 import { grouped, inLedger, personId, type RequestRecord, type Scope } from "@/lib/export/report-records";
 import { clockTime, count, daysBetween, decimal, duration, money, plural } from "@/lib/format";
 import { quoteStatus } from "@/lib/quotes";
-import { isWon, measureDesk, median } from "@/lib/roi-measure";
-import type { Quote, QuoteEvent } from "@/lib/types";
+import { isWon, measureDesk, median, type DeskMeasure } from "@/lib/roi-measure";
+import { sentCounts, whereIs } from "@/lib/sent";
+import type { Quote, QuoteEvent, QuoteStatus } from "@/lib/types";
 
-/** Desk summary: what came in, what went out, and how fast. */
+/** Desk summary: what came in, what was approved, what was sent, and how fast. */
 
 interface Tally {
   quotes: number;
+  sent: number;
   sales: number;
   margin: number;
   kept: number;
   won: number;
   wonSales: number;
-  /** Middle values: half the quotes took less. */
-  minutes: number;
+  /** Middle values: half the quotes took less. No minutes where none was sent. */
+  minutes: number | null;
   seconds: number;
+  desk: DeskMeasure | null;
 }
 
-function tally(quotes: Quote[]): Tally {
+function tally(quotes: Quote[], now: Date): Tally {
   const totals = ledgerTotals(quotes);
   const won = ledgerTotals(quotes.filter(isWon));
-  const middle = measureDesk(quotes);
+  const desk = measureDesk(quotes);
   return {
     quotes: quotes.length,
+    sent: sentCounts(quotes, now).sent,
     sales: totals.subtotal,
     margin: totals.marginPct,
     kept: totals.kept,
     won: won.quotes,
     wonSales: won.subtotal,
-    minutes: middle?.turnaround ?? 0,
-    seconds: middle?.secondsMiddle ?? 0,
+    minutes: desk?.turnaround ?? null,
+    seconds: desk?.secondsMiddle ?? 0,
+    desk,
   };
 }
 
@@ -67,7 +74,7 @@ function parts(scope: Scope, key: "rep" | "branch", groups: { id: string; label:
   return groups
     .filter(({ quotes }) => quotes.length > 0)
     .map(({ id, label, quotes }) => ({
-      ...tally(quotes),
+      ...tally(quotes, scope.now),
       label,
       href: inLedger(scope, { [key]: id }),
       wonHref: inLedger(scope, { [key]: id, status: "won" }),
@@ -88,11 +95,12 @@ const partColumns = (header: string, all: Tally, withBranch = false): Column<Par
       : undefined,
   },
   { header: "Quotes", share: 0.8, right: true, cell: (p) => number(p.quotes), total: number(all.quotes) },
+  { header: "Sent", share: 0.6, right: true, cell: (p) => number(p.sent), total: number(all.sent) },
   { header: "Quoted", share: 1.3, right: true, cell: (p) => dollars(p.sales), total: dollars(all.sales) },
   { header: "Won", share: 0.6, right: true, cell: (p) => number(p.won, p.won > 0 ? { href: p.wonHref } : {}), total: number(all.won) },
   { header: "Won for", share: 1.3, right: true, cell: (p) => dollars(p.wonSales), total: dollars(all.wonSales) },
   { header: "Margin", share: 0.8, right: true, cell: (p) => share(p.margin), total: share(all.margin), csv: [{ header: "Margin %", value: (p) => share(p.margin).raw }] },
-  { header: "Answered in", share: 1.2, right: true, cell: (p) => wait(p.minutes), total: wait(all.minutes), csv: [{ header: "Answered in, minutes", value: (p) => wait(p.minutes).raw }] },
+  { header: "Answered in", share: 1.2, right: true, cell: (p) => wait(p.minutes, "None sent"), total: wait(all.minutes), csv: [{ header: "Answered in, minutes", value: (p) => wait(p.minutes).raw }] },
   { header: "Work on each", share: 1.3, right: true, cell: (p) => work(p.seconds), total: work(all.seconds), csv: [{ header: "Work on each, seconds", value: (p) => work(p.seconds).raw }] },
 ];
 
@@ -133,14 +141,16 @@ function whoAndWhere(scope: Scope, all: Tally, reps: Part[]): Section[] {
 const differs = (by: number, say: (size: number) => string, more: string, less: string): string =>
   say(Math.abs(by)) === say(0) ? "The same" : `${say(Math.abs(by))} ${by > 0 ? more : less}`;
 
-function against({ span, before, requests, quotes }: Scope): Section[] {
+function against({ span, before, requests, quotes, now: today }: Scope): Section[] {
   if (!before || before.quotes.length === 0) return [];
-  const [now, then] = [tally(quotes), tally(before.quotes)];
+  const [now, then] = [tally(quotes, today), tally(before.quotes, today)];
+  const answer = now.minutes !== null && then.minutes !== null ? differs(now.minutes - then.minutes, waited, "slower", "faster") : "";
   const rows = [
     { what: "Requests in", now: number(asked(requests).length), then: number(asked(before.requests).length), change: differs(asked(requests).length - asked(before.requests).length, count, "more", "fewer") },
     { what: "Quotes approved", now: number(now.quotes), then: number(then.quotes), change: differs(now.quotes - then.quotes, count, "more", "fewer") },
+    { what: "Quotes sent", now: number(now.sent), then: number(then.sent), change: differs(now.sent - then.sent, count, "more", "fewer") },
     { what: "Quoted", now: dollars(now.sales), then: dollars(then.sales), change: differs(now.sales - then.sales, money, "more", "less") },
-    { what: "Time to answer", now: wait(now.minutes), then: wait(then.minutes), change: differs(now.minutes - then.minutes, waited, "slower", "faster") },
+    { what: "Time to answer", now: wait(now.minutes, "None sent"), then: wait(then.minutes, "None sent"), change: answer },
     { what: "Work on each", now: work(now.seconds), then: work(then.seconds), change: differs(now.seconds - then.seconds, duration, "more", "less") },
     { what: "Margin", now: share(now.margin), then: share(then.margin), change: differs((now.margin - then.margin) * 100, (points) => `${decimal(points)} points`, "higher", "lower") },
     { what: "Margin kept at the floor", now: dollars(now.kept), then: dollars(then.kept), change: differs(now.kept - then.kept, money, "more", "less") },
@@ -158,6 +168,55 @@ function against({ span, before, requests, quotes }: Scope): Section[] {
           { header: spanShort(span), share: 1.4, right: true, cell: (row) => row.now },
           { header: spanShort(before.span), share: 1.4, right: true, cell: (row) => row.then },
           { header: "Change", share: 1.4, right: true, cell: (row) => words(row.change) },
+        ],
+      }),
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/* Where they stand                                                    */
+/* ------------------------------------------------------------------ */
+
+const STANDS: { status: QuoteStatus; label: string }[] = [
+  { status: "open", label: "Approved, not sent" },
+  { status: "sent", label: "Sent, no answer yet" },
+  { status: "won", label: "Won" },
+  { status: "lost", label: "Lost" },
+  { status: "expired", label: "Ran out" },
+];
+
+/** Every quote once, by where it stands today. What nobody has sent comes first, because it is ours to do. */
+function standings(scope: Scope): Section[] {
+  const { quotes, now } = scope;
+  if (quotes.length === 0) return [];
+  const rows = STANDS.map(({ status, label }) => {
+    const own = quotes.filter((quote) => quoteStatus(quote, now) === status);
+    const never = sentCounts(own, now).lapsed;
+    const filters: Partial<LedgerFilters> = { status };
+    return { label, own, totals: ledgerTotals(own), never, href: inLedger(scope, filters) };
+  }).filter(({ own }) => own.length > 0);
+  const all = ledgerTotals(quotes);
+  return [
+    {
+      title: "Where the quotes stand",
+      table: table({
+        name: "Where the quotes stand",
+        rows,
+        empty: "",
+        columns: [
+          {
+            header: "Today",
+            share: 2,
+            cell: ({ label, href, never }) => words(label, { href, under: never > 0 ? `${count(never)} of them never sent` : undefined }),
+            csv: [
+              { header: "Today", value: ({ label }) => label },
+              { header: "Never sent", value: ({ label, own, never }) => (label === STANDS[0].label ? own.length : never) },
+            ],
+          },
+          { header: "Quotes", share: 0.8, right: true, cell: ({ own }) => number(own.length), total: number(quotes.length) },
+          { header: "Quoted", share: 1.3, right: true, cell: ({ totals }) => dollars(totals.subtotal), total: dollars(all.subtotal) },
+          { header: "With freight and tax", share: 1.5, right: true, cell: ({ totals }) => dollars(totals.total), total: dollars(all.total) },
         ],
       }),
     },
@@ -298,18 +357,33 @@ function lostSection(reasons: ReturnType<typeof whyLost>, lost: Quote[]): Sectio
 
 /* ------------------------------------------------------------------ */
 
-function lead(scope: Scope, all: Tally, reps: Part[], open: RequestRecord[], reasons: ReturnType<typeof whyLost>): string {
-  const { requests, before, now } = scope;
-  const sentences = [
-    `${plural(asked(requests).length, "request")} came in and ${plural(all.quotes, "quote")} went out.`,
+/** "56 requests came in, 42 quotes were approved, 27 were sent.", and what became of the other 15. */
+function movement({ requests, quotes, now }: Scope): string[] {
+  const { approved, sent, shelf, lapsed } = sentCounts(quotes, now);
+  const cameIn = `${plural(asked(requests).length, "request")} came in`;
+  if (approved === 0) return [`${cameIn}, no quote was approved.`];
+  const were = `${cameIn}, ${plural(approved, "quote")} ${approved === 1 ? "was" : "were"} approved`;
+  if (sent === approved) return [approved === 1 ? `${were} and sent.` : `${were}, ${approved === 2 ? "both" : `all ${count(approved)}`} were sent.`];
+  const first = `${were}, ${sent === 0 ? "none" : count(sent)} ${sent < 2 ? "was" : "were"} sent.`;
+  const worth = `worth ${money(ledgerTotals(quotes.filter((quote) => whereIs(quote, now) === "shelf")).total)} with freight and tax`;
+  if (sent === 0 && lapsed === 0) return [first, `${shelf === 1 ? "It is" : "They are"} ${worth}.`];
+  const rest = shelf + lapsed;
+  const others = (size: number) => (size < rest ? `${size === 1 ? "One" : count(size)} of the others` : size === 1 ? "The other one" : `The other ${count(size)}`);
+  const ranOut = (who: string) => `${who} ran out before anybody sent ${lapsed === 1 ? "it" : "them"}.`;
+  return [
+    first,
+    ...(shelf > 0 ? [`${others(shelf)} ${shelf === 1 ? "is" : "are"} not sent yet, ${worth}.`] : []),
+    ...(lapsed > 0 ? [ranOut(shelf > 0 ? (lapsed === 1 ? "One" : count(lapsed)) : others(lapsed))] : []),
   ];
-  if (before && before.quotes.length > 0 && all.quotes > 0) {
-    const then = tally(before.quotes).minutes;
-    if (waited(then) !== waited(all.minutes)) {
-      sentences.push(
-        `Half of them were answered within ${waited(all.minutes)}, ${all.minutes < then ? "down" : "up"} from ${waited(then)} in the days before.`,
-      );
-    }
+}
+
+function lead(scope: Scope, all: Tally, reps: Part[], open: RequestRecord[], reasons: ReturnType<typeof whyLost>): string {
+  const { before, now } = scope;
+  const sentences = movement(scope);
+  const then = before ? tally(before.quotes, now).minutes : null;
+  if (then !== null && all.minutes !== null && waited(then) !== waited(all.minutes)) {
+    const half = all.sent < all.quotes ? "Half of the ones sent" : "Half of them";
+    sentences.push(`${half} went out within ${waited(all.minutes)}, ${all.minutes < then ? "down" : "up"} from ${waited(then)} in the days before.`);
   }
   if (reps.length > 1) sentences.push(`${reps[0].label} quoted the most, ${money(reps[0].sales)}.`);
   const [top, next] = reasons;
@@ -331,7 +405,7 @@ function lead(scope: Scope, all: Tally, reps: Part[], open: RequestRecord[], rea
 
 export function deskSummary(scope: Scope): Pick<Report, "lead" | "figures" | "sections" | "notes" | "empty"> {
   const { quotes, requests, now } = scope;
-  const all = tally(quotes);
+  const all = tally(quotes, now);
   const open = requests.filter(({ standing }) => standing === "todo" || standing === "waiting");
   const noParts = requests.filter(({ standing }) => standing === "no-parts").length;
   const others = requests.length - asked(requests).length;
@@ -342,7 +416,7 @@ export function deskSummary(scope: Scope): Pick<Report, "lead" | "figures" | "se
   return {
     empty:
       quotes.length === 0 && asked(requests).length === 0
-        ? { title: "Nothing came in and nothing went out", body: "There are no requests and no quotes for these days with these filters." }
+        ? { title: "Nothing came in and nothing was quoted", body: "There are no requests and no quotes for these days with these filters." }
         : null,
     lead: lead(scope, all, reps, open, reasons),
     figures: [
@@ -355,13 +429,12 @@ export function deskSummary(scope: Scope): Pick<Report, "lead" | "figures" | "se
       {
         label: "Won so far",
         value: money(all.wonSales),
-        note: `${count(all.won)} won, ${count(lost.length)} lost, ${count(all.quotes - all.won - lost.length)} undecided`,
+        note: all.sent > 0 ? `${count(all.won)} won and ${count(lost.length)} lost of ${count(all.sent)} sent` : "No quote was sent",
       },
-      all.quotes > 0
-        ? { label: "Time to answer", value: waited(all.minutes), note: middleOf(all.quotes, duration(all.seconds)) }
-        : { label: "Time to answer", value: "n/a", note: "No quotes in these days" },
+      timeToAnswer(all.desk, duration(all.seconds)),
     ],
     sections: [
+      ...standings(scope),
       ...against(scope),
       ...whoAndWhere(scope, all, reps),
       ...arrivals(asked(requests)),
@@ -369,7 +442,8 @@ export function deskSummary(scope: Scope): Pick<Report, "lead" | "figures" | "se
       stillToQuote(open, noParts, now),
     ],
     notes: [
-      "A request counts on the day it came in and a quote on the day it was approved. Won, lost and undecided are as of today.",
+      "A request counts on the day it came in and a quote on the day it was approved. Where a quote stands is as of today.",
+      [TIMED_TO, ...untimedNote(all.desk)].join(" "),
       "Work is the time spent on an order, from one action to the next. A gap of more than two minutes counts as two.",
       ...(others > 0 ? [`${plural(others, "other message")} came in that asked for nothing we could quote.`] : []),
     ],

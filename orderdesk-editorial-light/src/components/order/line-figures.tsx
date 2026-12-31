@@ -3,10 +3,11 @@ import { Ban, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
-import { count, percent, unitMoney } from "@/lib/format";
+import { count, percent, quantity, unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import type { WorkingLine } from "@/lib/types";
 import { priceDigits } from "./figure-columns";
+import { atLines } from "./line-view";
 
 /** The figures of a line, each with the detail behind it a hover away. */
 
@@ -38,7 +39,10 @@ export function StockFigure({ line }: { line: WorkingLine }) {
   if (!sku || !stock) return null;
   if (sourced) return <span className="text-ink-2">Special order</span>;
   const label = stockLabel(stock);
-  const byBranch = BRANCHES.map(({ id, city }) => `${city} ${count(sku.stock[id])}`).join(", ");
+  const { taken } = stock;
+  const byBranch =
+    BRANCHES.map(({ id, city }) => `${city} ${count(sku.stock[id])}`).join(", ") +
+    (taken ? `. ${atLines(taken.lines).replace(/^l/, "L")} ${taken.lines.length === 1 ? "takes" : "take"} ${quantity(taken.qty)} of them` : "");
   return (
     <Tooltip text={byBranch}>
       <span className="inline-block">

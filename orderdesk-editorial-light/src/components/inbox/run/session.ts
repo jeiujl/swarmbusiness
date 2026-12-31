@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { LEFT_OFF } from "@/components/order/actions";
 import { findSource, useBench } from "@/components/workbench/bench";
+import { lastingKey, type Before } from "@/lib/decisions";
 import { byNextToDo, isOpen, standingOf } from "@/lib/inbox";
 import { today } from "@/lib/session";
 import { docOf, openOrder, personOf, useDesk, type OpenOrder } from "@/lib/store";
@@ -164,16 +165,16 @@ function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string)
 /** Puts back what these answers changed, latest first. */
 function restore(answers: RunAnswer[]) {
   const desk = useDesk.getState();
-  for (const { docId, lineId, before, others, aside, added = [] } of [...answers].reverse()) {
+  for (const { docId, before, aside, added = [] } of [...answers].reverse()) {
     for (const id of added) desk.dropLine(docId, id);
-    if (lineId) desk.resetLines(docId, { ...others, [lineId]: before });
+    if (Object.keys(before).length > 0) desk.putBack(docId, before);
     if (aside) desk.setAside([docId], false);
   }
 }
 
 /** The lines an answer is about, those it put on the order included. */
-const linesOf = ({ docId, lineId, others = {}, added = [] }: RunAnswer) =>
-  [lineId, ...Object.keys(others), ...added].map((id) => `${docId}:${id}`);
+const linesOf = ({ docId, line, before, added = [] }: RunAnswer) =>
+  [line, ...Object.keys(before), ...added].map((key) => `${docId}:${key}`);
 
 /** These answers, and everything answered since that rests on them. */
 function restingOn(first: RunAnswer[]): RunAnswer[] {
@@ -195,6 +196,8 @@ function takeBack(question: RunQuestion) {
 
 const nextBatch = () => (session().answers.at(-1)?.batch ?? 0) + 1;
 
+const keyOf = ({ view }: RunQuestion): string | null => (view ? lastingKey(view.read) : null);
+
 const entry = (
   question: RunQuestion,
   choice: Choice,
@@ -205,25 +208,19 @@ const entry = (
   questionId: question.id,
   kind: question.kind,
   docId: question.docId,
-  lineId: question.view?.line.id ?? null,
+  line: keyOf(question),
   choiceId: choice.id,
   said: choice.said,
   batch,
-  ...before,
+  before,
   ...did,
 });
 
-type Before = Pick<RunAnswer, "before" | "others">;
-
 /** What was decided so far on the lines an answer is about. */
 function decidedOn({ docId, view }: RunQuestion, { act }: Choice): Before {
-  const decisions = useDesk.getState().work[docId]?.decisions ?? {};
-  const lineId = view?.line.id;
-  const others = ("lineIds" in act && act.lineIds ? act.lineIds : []).filter((id) => id !== lineId);
-  return {
-    before: lineId ? decisions[lineId] : undefined,
-    ...(others.length > 0 && { others: Object.fromEntries(others.map((id) => [id, decisions[id]])) }),
-  };
+  const open = openOrder(useDesk.getState(), docId);
+  const about = new Set([view?.line.id, ...("lineIds" in act ? (act.lineIds ?? []) : [])]);
+  return Object.fromEntries((open?.result.lines ?? []).flatMap((line) => (about.has(line.id) ? [[lastingKey(line), open!.work.decisions[line.id]]] : [])));
 }
 
 /** Records an answer, in place of an earlier one if there was one, and moves on to what is still open. */
@@ -245,11 +242,12 @@ export function orderIn(question: RunQuestion, choice: Choice) {
   if (!question.view) return;
   if (question.answer) takeBack(question);
   const before = decidedOn(question, choice);
+  const key = keyOf(question)!;
   findSource(question.view.line.id);
   const stop = useBench.subscribe(({ dialog }) => {
     if (dialog) return;
     stop();
-    if (decidedOn(question, choice).before === before.before) return;
+    if (decidedOn(question, choice)[key] === before[key]) return;
     set({ answers: [...session().answers, entry(question, choice, before, nextBatch())] });
     set({ at: nextOpen(listNow(), question.id)?.id ?? null });
   });

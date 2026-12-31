@@ -1,21 +1,27 @@
 "use client";
 
 import clsx from "clsx";
-import { Ellipsis, EyeOff, Reply, RotateCcw, TriangleAlert } from "lucide-react";
+import { Ellipsis, EyeOff, History, PencilLine, Reply, RotateCcw, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Fact, Facts, KeyHint, Menu, toast } from "@/components/ui";
-import { selectFact, turnTo, useBench, writeBack } from "@/components/workbench/bench";
+import { editDetails, selectFact, turnTo, useBench, writeBack } from "@/components/workbench/bench";
 import type { FactId } from "@/components/workbench/marks";
 import { BRANCH_BY_ID } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { daysBetween, plural, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { undoable, useDesk, workOf, type OpenOrder } from "@/lib/store";
+import { contactOf, isByHand, lacksAddress, WAY_LABEL, wayOf, type Detail } from "@/lib/order-details";
+import { undoable, useDesk, useMe, useQuote, workOf, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
 import { GUTTER, TextButton } from "./issue-frame";
 import { linesOf } from "./line-view";
 import { NamedQuote, useNamedQuote } from "./named-quote";
 import { somethingToAsk } from "./reply";
+
+const VALUE = clsx(
+  "relative -mx-1 rounded-tag px-1 text-left underline decoration-line-2 underline-offset-4 transition-colors hover:decoration-ink",
+  "touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5",
+);
 
 /** A value with its words in the document. Pressing it lights them up. */
 function Found({ factId, children }: { factId: FactId; children: ReactNode }) {
@@ -29,11 +35,7 @@ function Found({ factId, children }: { factId: FactId; children: ReactNode }) {
         turnTo("document");
         selectFact(factId);
       }}
-      className={clsx(
-        "relative -mx-1 rounded-tag px-1 text-left underline decoration-line-2 underline-offset-4 transition-colors hover:decoration-ink",
-        "touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5",
-        lit && "bg-carbon-wash decoration-carbon",
-      )}
+      className={clsx(VALUE, lit && "bg-carbon-wash decoration-carbon")}
     >
       {children}
     </button>
@@ -48,24 +50,73 @@ function whenLabel(date: string, now: Date): string {
   return `${weekdayDate(date)}, ${when}`;
 }
 
-function HeaderFacts({ open: { doc, result } }: { open: OpenOrder }) {
+/** can: nothing on the order can be set while it is being read, or once it is filed. What goes away then keeps its room. */
+function HeaderFacts({ open: { doc, result, work }, can }: { open: OpenOrder; can: boolean }) {
   const now = useNow();
-  const { contact, po, job, needBy, rush, shipTo, delivery, noSubs } = result.header;
-  const show = (factId: FactId, found: { value: string; span: unknown } | null, text = found?.value) =>
-    found ? found.span ? <Found factId={factId}>{text}</Found> : text : null;
+  const me = useMe();
+  const { header } = result;
+  const { po, job, needBy, rush, shipTo, noSubs } = header;
+  const way = wayOf(header);
+  const who = work.detailsBy && work.detailsBy !== me.name ? work.detailsBy.split(" ")[0] : "you";
+  const byHand = (...fields: Detail[]) =>
+    fields.some((field) => isByHand(header, field)) ? <span className="text-ink-3">, set by {who}</span> : null;
+  /** Null when nobody said anything about it. */
+  const show = (field: FactId & Detail, found: { value: string; span: unknown } | null, text = found?.value) => {
+    if (found?.span) return <Found factId={field}>{text}</Found>;
+    return found || isByHand(header, field) ? (
+      <>
+        {found ? text : "None"}
+        {byHand(field)}
+      </>
+    ) : null;
+  };
+  const [forJob, shipsTo] = [show("job", job), way === "will-call" && isByHand(header, "delivery") ? null : show("shipTo", shipTo)];
   return (
-    <Facts className="mt-4">
-      <Fact label="Contact">{contact ?? doc.from?.name}</Fact>
+    <Facts className="mt-4 gap-x-6!">
+      <Fact label="Contact">
+        {contactOf(header, doc) ?? (isByHand(header, "contact") ? "None" : null)}
+        {byHand("contact")}
+      </Fact>
       <Fact label="PO">{show("po", po)}</Fact>
-      {job ? <Fact label="Job">{show("job", job)}</Fact> : null}
+      {forJob ? <Fact label="Job">{forJob}</Fact> : null}
       <Fact label="Need by">
         {show("needBy", needBy, needBy && now ? whenLabel(needBy.value, now) : undefined) ?? "Not said"}
       </Fact>
-      {rush ? <Fact label="Rush">{show("rush", rush)}</Fact> : null}
-      <Fact label="Delivery">{delivery === "will-call" ? "Will call" : "Our truck"}</Fact>
-      {shipTo ? <Fact label="Ship to">{show("shipTo", shipTo)}</Fact> : null}
+      {rush?.span ? <Fact label="Rush">{show("rush", rush)}</Fact> : null}
+      <Fact label="Delivery">
+        {can ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={`${WAY_LABEL[way]}, change the delivery`}
+            onClick={() => editDetails("delivery")}
+            className={VALUE}
+          >
+            {WAY_LABEL[way]}
+          </button>
+        ) : (
+          WAY_LABEL[way]
+        )}
+        {byHand("delivery", "rush")}
+      </Fact>
+      {shipsTo ? <Fact label="Ship to">{shipsTo}</Fact> : null}
       {noSubs ? <Fact label="Substitutes">Not wanted</Fact> : null}
+      <div className={clsx("-ml-2.5 self-end", !can && "invisible")}>
+        <Button size="sm" variant="quiet" icon={<PencilLine className="size-3.5" />} onClick={() => editDetails()}>
+          Edit details
+        </Button>
+      </div>
     </Facts>
+  );
+}
+
+/** Something to know about the whole order. */
+function Notice({ icon: Icon = TriangleAlert, tone = "text-check", children }: { icon?: LucideIcon; tone?: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-2">
+      <Icon aria-hidden="true" className={clsx("mt-0.5 size-4 shrink-0", tone)} />
+      <span className="min-w-0 text-pretty">{children}</span>
+    </li>
   );
 }
 
@@ -94,6 +145,9 @@ export function startOverWithUndo(docId: string) {
   });
 }
 
+/** Skip, the account and its menu, or the number of the quote: whatever stands there, it is as high. */
+const CONTROLS = "flex min-h-9 items-center max-sm:mt-1 touch:min-h-10";
+
 /** Whose order it is, on what terms, and what the request said about the whole of it. */
 export function OrderHeader({
   open,
@@ -108,29 +162,46 @@ export function OrderHeader({
 }) {
   const { doc, result, order, work } = open;
   const { customer, tier, branch, notices } = order;
+  const { header } = result;
+  const can = !revealing && !locked;
   const named = useNamedQuote(open);
+  const quote = useQuote(work.quoteId);
+  const nowhere = !revealing && lacksAddress(header, order);
   const city = BRANCH_BY_ID[branch].city;
-  const by = result.header.customerMatchedBy;
+  const by = header.customerMatchedBy;
   const how =
     work.customerId !== undefined ? "Chosen by hand" : by ? `Found by ${by[0].toLowerCase()}${by.slice(1)}` : null;
+  const isRevision = quote !== null && (!locked || quote.revision > 1);
+  /** Keeps its room on a filed order, so that nothing moves as it is approved. */
+  const add = (what: string, field: Detail) => (
+    <span className={clsx("whitespace-nowrap", !can && "invisible")}>
+      <TextButton onClick={() => editDetails(field)}>Add {what}</TextButton>
+    </span>
+  );
 
   return (
     <header className={clsx("pt-4 pb-4", GUTTER)}>
       {/* The buttons share a row with the name, and on a phone go under the terms. */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 max-sm:grid-cols-1">
-        <h2 className="text-heading font-semibold text-balance">{customer?.name ?? "No account"}</h2>
+        <h2 className="text-heading font-semibold text-balance">{customer?.name ?? header.company ?? "No account"}</h2>
         <p className="col-span-full row-start-2 text-pretty text-ink-2">
-          {customer ? `${TIER_LABEL[tier]} pricing, ${customer.terms}` : "Counter price, due on receipt"}, from {city}.
-          {customer && how ? <span className="text-ink-3"> {how}.</span> : null}
+          {customer
+            ? `${TIER_LABEL[tier]} pricing, ${customer.terms}`
+            : `${header.company ? "No account, counter price" : "Counter price"}, due on receipt`}
+          , from {city}.{customer && how ? <span className="text-ink-3"> {how}.</span> : null}
         </p>
         {revealing ? (
-          <Button size="sm" className="max-sm:mt-1 max-sm:justify-self-start" onClick={() => useDesk.getState().skip()}>
-            Skip
-            <KeyHint keys="." />
-          </Button>
-        ) : locked ? null : (
+          <div className={CONTROLS}>
+            <Button size="sm" onClick={() => useDesk.getState().skip()}>
+              Skip
+              <KeyHint keys="." />
+            </Button>
+          </div>
+        ) : locked ? (
+          <p className={clsx(CONTROLS, "text-ink-3")}>Filed as {work.quoteId}</p>
+        ) : (
           // Without a border around it, the words of the button stand under the name.
-          <div className={clsx("flex items-center gap-1 max-sm:mt-1", customer && "max-sm:-ml-2.5")}>
+          <div className={clsx(CONTROLS, "gap-1", customer && "max-sm:-ml-2.5")}>
             <AccountPicker docId={doc.id} customer={customer} />
             <Menu
               label="More for this order"
@@ -161,8 +232,8 @@ export function OrderHeader({
           </div>
         )}
       </div>
-      <HeaderFacts open={open} />
-      {notices.length > 0 || work.setAside || named ? (
+      <HeaderFacts open={open} can={can} />
+      {notices.length > 0 || work.setAside || named || nowhere || isRevision ? (
         <ul className="mt-4 flex flex-col gap-1.5">
           {work.setAside ? (
             <li className="flex gap-2 text-ink-2">
@@ -174,12 +245,24 @@ export function OrderHeader({
             </li>
           ) : null}
           {named ? <NamedQuote quote={named} open={open} /> : null}
+          {isRevision ? (
+            <Notice icon={History} tone="text-ink-2">
+              {locked
+                ? `Revision ${quote.revision} of ${quote.id}. The one before it stays on file.`
+                : `Revising ${quote.id}. Approving files revision ${quote.revision + 1}.`}
+            </Notice>
+          ) : null}
           {notices.map(({ kind, note }) => (
-            <li key={kind} className="flex gap-2">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-check" />
-              <span className="min-w-0 text-pretty">{note}</span>
-            </li>
+            <Notice key={kind}>
+              {note} {kind === "po-required" ? add("the PO", "po") : null}
+            </Notice>
           ))}
+          {nowhere ? (
+            <Notice>
+              It goes out {wayOf(header) === "courier" ? "by courier" : "on our truck"} and we have no address for them.{" "}
+              {add("the address", "shipTo")}
+            </Notice>
+          ) : null}
         </ul>
       ) : null}
     </header>

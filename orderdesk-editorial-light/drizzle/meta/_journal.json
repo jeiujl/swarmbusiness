@@ -36,6 +36,13 @@
       "when": 1798727854873,
       "tag": "0004_delivery_counts_and_unknown_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798753830096,
+      "tag": "0005_order_details",
+      "breakpoints": true
     }
   ]
 }

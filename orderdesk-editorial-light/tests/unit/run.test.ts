@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acceptableGroups,
   choicesFor,
+  goingOut,
   heldBack,
   isGoing,
   leaveItOff,
@@ -9,12 +10,14 @@ import {
   nextOpen,
   questionList,
   questionsLeft,
+  resultOf,
   sameAgain,
   sortOut,
   suggestionFor,
   takenFor,
   typedChoice,
   unanswered,
+  whyNothing,
   wordingOf,
   type RunQuestion,
 } from "@/components/inbox/run/questions";
@@ -91,7 +94,7 @@ describe("the answers on offer", () => {
     expect(choicesFor(find("stock"), RENEE).map(({ id }) => id)).toEqual(["sub:TST-PLAIN1", "late"]);
     expect(labels(find("stock"))[1]).toBe("Send 2 now and 8 in 4 days");
 
-    const refused = orders({ lines: [{ mpn: "SHORT1", qty: 10, substitute: { ...STAND_IN, blocked: true } }] });
+    const refused = orders({ lines: [{ mpn: "SHORT1", qty: 10, noSubs: true, substitute: { ...STAND_IN, blocked: true } }] });
     expect(choicesFor(find("stock", RENEE, refused), RENEE).map(({ id }) => id)).toEqual(["late", "sub:TST-PLAIN1"]);
   });
 
@@ -121,6 +124,31 @@ describe("the answers on offer", () => {
       detail: "“Not at this volume.” Our floor is $12.35, 19.0% margin.",
     });
     expect(choicesFor(question, RENEE).map(({ id }) => id)).toEqual(["floor", "usual", "type"]);
+    // His no and his note stay on the line, whatever it is sold at.
+    const changes = [...choicesFor(question, RENEE).slice(0, 2), typedChoice(question, 13, RENEE)!].map(({ act }) => act);
+    expect(changes).toEqual([12.35, 13.52, 13].map((price) => ({ do: "decide", change: { price } })));
+  });
+
+  it("say of a message without parts only what is so, whatever else stands in it", () => {
+    const offer = ["2x4 flat panel ........ $31.40 (MOQ 100)", "", "Do you have 15 minutes?"].join("\n");
+    const [question] = questionList(orders({ text: offer, customerId: null }), [], RENEE);
+    expect(wordingOf(question)).toEqual({ title: "Nothing here to quote", detail: "We read 2 lines, and none of them asks us for a part." });
+    const [short] = questionList(orders({ text: "Thanks!" }), [], RENEE);
+    expect(wordingOf(short).detail).toBe("We read 1 line, and it does not ask us for a part.");
+  });
+
+  it("announce the closest items only as far as there are any to pick from", () => {
+    const near = { code: "no-match", severity: "stop", message: "Nothing in the catalog is quite this. The closest ones are listed." } as const;
+    const details = [[], ["PLAIN1"], ["PLAIN1", "PLAIN2"], ["PLAIN1", "PLAIN2", "SHORT1"]].map((alternatives) => {
+      const [question] = questionList(orders({ lines: [{ mpn: null, text: "2 widgets", alternatives, issues: [near] }] }), [], RENEE);
+      return wordingOf(question).detail;
+    });
+    expect(details).toEqual([
+      "Nothing in the catalog is quite this.",
+      "Nothing in the catalog is quite this. The closest one is listed.",
+      near.message,
+      near.message,
+    ]);
   });
 
   it("let a manager approve, decline, or approve another price", () => {
@@ -180,6 +208,32 @@ describe("saying yes to a whole group", () => {
 });
 
 describe("where the orders of a run stand", () => {
+  it("counts as going out what the press on the button files, and nothing else", () => {
+    const all = orders({ lines: [{}] }, { customerId: "C-3", lines: [{}] }, { customerId: null, lines: [{}] }, { lines: [{ asked: 11 }] });
+    const list = questionList(all, [], RENEE);
+    const ids = (ticks: Record<string, boolean>) => goingOut(sortOut(all).ready, ticks, list).map(({ doc }) => doc.id);
+    expect(ids({})).toEqual(["RFQ-1"]);
+    expect(ids({ "RFQ-1": false, "RFQ-2": true, "RFQ-3": true })).toEqual(["RFQ-2", "RFQ-3"]);
+  });
+
+  it("says why an order has nothing to quote: no parts in it is not the same as every line left off", () => {
+    const off = { decisions: { L1: { removed: true } } };
+    const all = orders({ text: "Two cartons came crushed yesterday" }, { lines: [{}], work: off }, { lines: [{ mpn: null, text: "2 widgets" }] });
+    expect(all.map((order) => whyNothing(order))).toEqual(["No parts in it", "Every line is left off", "Nothing in it that we carry"]);
+  });
+
+  it("says in the first step already what keeps an order from going out", () => {
+    const all = orders({ lines: [{}] }, { customerId: "C-3", lines: [{}] }, { text: "Thanks for the help" }, { lines: [{ asked: 11 }] });
+    const list = questionList(all, [], RENEE);
+    const said = all.map((order) => resultOf(order, list.filter(({ docId }) => docId === order.doc.id)));
+    expect(said).toEqual([
+      { words: "Everything settled", settled: true },
+      { words: "On credit hold", settled: false },
+      { words: "No parts in it", settled: false },
+      { words: "1 under the floor", settled: false },
+    ]);
+  });
+
   it("does not send out one that wants attention, unless somebody ticks it", () => {
     const [plain, held, stranger] = orders({ lines: [{}] }, { customerId: "C-3", lines: [{}] }, { customerId: null, lines: [{}] });
     const going = (ticks: Record<string, boolean>) => [plain, held, stranger].filter((open) => isGoing(open, ticks, [])).map(({ doc }) => doc.id);
@@ -273,6 +327,15 @@ describe("answering", async () => {
     expect(list().map((q) => q.answer?.said)).toEqual(["58 ship later", "Held at $12.35"]);
   });
 
+  it("leaves a manager's no on file when the price is held after it", () => {
+    const declined = { price: 11, reason: "Match a quote", askedBy: "Renee", askedAt: "", status: "declined" as const, decidedBy: "Dale Brandt", note: "Stay at the floor." };
+    const id = put("5 PLAIN1", { L1: { price: 11, exception: declined } });
+    session.begin([id]);
+    expect(take(list()[0], "floor")).toBe(true);
+    expect(openOf(id).work.decisions.L1).toMatchObject({ price: 12.35, exception: { status: "declined", note: "Stay at the floor." } });
+    expect(openOf(id).readiness.kind).toBe("ready");
+  });
+
   it("changes an answer without leaving a trace of the first one", () => {
     const id = put("5 PLAIN1", { L1: { price: 11 } });
     session.begin([id]);
@@ -290,7 +353,7 @@ describe("answering", async () => {
     expect(list()).toHaveLength(2);
     session.answer(list()[0], { id: "off", label: "", act: { do: "decide", change: { removed: true } }, said: "Left off" });
     expect(list().map((q) => q.answer?.said)).toEqual(["Left off"]);
-    expect(openOf(id).work.decisions.L1).toEqual({ price: 5, removed: true });
+    expect(openOf(id).work.decisions.L1).toEqual({ at: expect.anything(), price: 5, removed: true });
   });
 
   it("undoes one answer at a time, and a whole group in one go", () => {
@@ -301,7 +364,7 @@ describe("answering", async () => {
     expect(unanswered(list())).toHaveLength(0);
     undo();
     expect(unanswered(list())).toHaveLength(2);
-    expect(openOf(a).work.decisions.L1).toEqual({ price: 11 });
+    expect(openOf(a).work.decisions.L1).toEqual({ at: expect.anything(), price: 11 });
 
     take(list()[0], "floor");
     take(list()[1], "usual");

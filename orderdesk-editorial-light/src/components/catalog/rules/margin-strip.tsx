@@ -68,7 +68,7 @@ const THUMB = clsx(
   "[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-8 [&::-moz-range-thumb]:w-(--thumb) [&::-moz-range-thumb]:cursor-ew-resize [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-transparent",
 );
 
-/** One kind of account: what went out to it, its floor to drag and its target. */
+/** One kind of account: what it was quoted, its floor to drag and its target. */
 function Lane({
   lines,
   tier,
@@ -275,7 +275,7 @@ function Key({ mark, width = 10, children }: { mark: ReactNode; width?: number; 
 const dot = (look: string, cx = 5) => <circle cx={cx} cy={5} r={R} strokeWidth={1.25} className={look} />;
 
 /**
- * What really went out in one category, one dot for each price on a scale of
+ * What was really quoted in one category, one dot for each price on a scale of
  * margin and one lane for each kind of account, with the floors as handles to
  * drag across them. The same prices are there as a list.
  */
@@ -291,7 +291,7 @@ export function MarginStrip({
   onDrop,
 }: {
   category: Category;
-  /** Every price that went out in this category. */
+  /** Every price quoted in this category. */
   lines: Sold[];
   days: number;
   /** The rule in force, and as it would be. */
@@ -343,7 +343,7 @@ export function MarginStrip({
       <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 pl-2 text-micro text-ink-2">
         <Key mark={<rect x={1} y={0} width={8} height={10} rx={3} className="fill-ink" />}>Floor, drag it</Key>
         <Key mark={<path d="M5 0 V10" className="stroke-ink-3" strokeWidth={1.5} />}>Target</Key>
-        {lines.length > 0 ? <Key mark={dot("fill-ink-2 stroke-ink-2")}>Went out</Key> : null}
+        {lines.length > 0 ? <Key mark={dot("fill-ink-2 stroke-ink-2")}>Quoted</Key> : null}
         {held ? (
           <Key
             width={22}
@@ -360,7 +360,7 @@ export function MarginStrip({
         ) : null}
         {allowed ? <Key mark={dot("fill-paper stroke-ink-2")}>Approved under the floor</Key> : null}
         {fates.includes("stops") ? <Key mark={dot("fill-stop stroke-stop")}>Would have stopped</Key> : null}
-        {fates.includes("passes") ? <Key mark={dot("fill-check stroke-check")}>Would have gone out as asked</Key> : null}
+        {fates.includes("passes") ? <Key mark={dot("fill-check stroke-check")}>Would have been quoted as asked</Key> : null}
       </p>
       {lines.length > 0 ? (
         <Popover

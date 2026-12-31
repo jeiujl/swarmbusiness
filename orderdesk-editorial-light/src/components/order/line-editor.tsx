@@ -15,6 +15,7 @@ import {
   type EditField,
 } from "@/components/workbench/bench";
 import { useOpenRequest } from "@/components/quotes/actions";
+import { isDecided } from "@/lib/decisions";
 import { money, percent, quantity, unitMoney } from "@/lib/format";
 import { docOf, useDesk, useMe } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
@@ -282,7 +283,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
           Cancel
         </Button>
         <span className="ml-auto flex gap-1">
-          {Object.keys(view.decision).length > 0 ? (
+          {isDecided(view.decision) ? (
             <Button
               size="sm"
               variant="quiet"

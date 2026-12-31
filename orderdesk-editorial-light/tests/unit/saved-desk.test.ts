@@ -183,14 +183,14 @@ describe("a tab that has no room to save, beside one that saves", () => {
     here.catchUp();
     expect(here.desk().quotes).toEqual([quote]);
     expect(here.desk().work["RFQ-2041"]).toMatchObject({ approved: true, quoteId: quote.id });
-    expect(here.desk().work["RFQ-2049"].decisions).toEqual({ L1: { qty: 7 } });
-    expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { qty: 3 } });
+    expect(here.desk().work["RFQ-2049"].decisions).toEqual({ L1: { at: expect.anything(), qty: 7 } });
+    expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { at: expect.anything(), qty: 3 } });
     expect(here.desk().events["Q-10431"].map(({ kind }) => kind)).toEqual(["sent", "won"]);
 
     expect(kept().quotes).toHaveLength(1);
     there.catchUp();
     expect(there.desk().quotes.map(({ id }) => id)).toEqual([quote.id]);
-    expect(there.desk().work["RFQ-2049"].decisions).toEqual({ L1: { qty: 7 } });
+    expect(there.desk().work["RFQ-2049"].decisions).toEqual({ L1: { at: expect.anything(), qty: 7 } });
   });
 
   it("goes on holding it while there is still no room, whatever the other tab saves", async () => {
@@ -201,7 +201,7 @@ describe("a tab that has no room to save, beside one that saves", () => {
       local.state.full = true;
       here.catchUp();
       expect(here.desk().quotes).toEqual([quote]);
-      expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { qty } });
+      expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { at: expect.anything(), qty } });
     }
     expect(kept().quotes).toEqual([]);
   });
@@ -226,7 +226,7 @@ describe("a tab that has no room to save, beside one that saves", () => {
     there.desk().decide("RFQ-2037", "L1", { qty: 3 });
     here.backToOwn();
     expect(here.desk().quotes).toEqual([quote]);
-    expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { qty: 3 } });
+    expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { at: expect.anything(), qty: 3 } });
 
     local.state.full = true;
     here.desk().approveOrder("RFQ-2046");
@@ -252,7 +252,7 @@ describe("requests that were pasted", () => {
     expect(ids).toHaveLength(30);
     expect(ids).toContain("paste-1");
     expect(ids).not.toContain("paste-2");
-    expect(desk().work["paste-1"].decisions).toEqual({ L1: { qty: 77 } });
+    expect(desk().work["paste-1"].decisions).toEqual({ L1: { at: expect.anything(), qty: 77 } });
     expect(desk().work["paste-2"]).toBeUndefined();
   });
 });

@@ -126,6 +126,8 @@ test("everything that is new this morning goes through in one run", async ({ des
     await expect(dialog).toBeHidden();
   }
 
+  await expect(desk.main).toContainText(/\d+ orders can go out now/);
+  const canGo = (await desk.main.innerText()).match(/(\d+) orders can go out now/)![1];
   await desk.main.getByRole("button", { name: /^(Go to approval|Approve the \d+)/ }).click();
   const ready = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row");
   expect((await ready.count()) - 1).toBeGreaterThan(requests / 2);
@@ -135,8 +137,43 @@ test("everything that is new this morning goes through in one run", async ({ des
   expect(orders).toBe((await ready.count()) - 3);
   await expect(ready.filter({ hasText: "No account on file" }).getByRole("checkbox")).not.toBeChecked();
   await expect(ready.filter({ hasText: "may be most of the order" }).getByRole("checkbox")).not.toBeChecked();
+  // One number: what the step before said, the heading, the button and the ticks.
+  expect(canGo).toBe(String(orders));
+  await expect(heading(desk, `${orders} orders ready to go out`)).toBeVisible();
+  await expect(desk.main).toContainText("2 more are not ticked, for the reason below each.");
+  await expect(page.getByRole("button", { name: startsWith(`Approve ${orders} orders`) })).toBeEnabled();
   await desk.press("mod+enter");
   await expect(heading(desk, `${orders} quotes filed in`)).toBeVisible();
+  await expect(desk.main).toContainText("2 orders not ticked at approval");
+  await expect(desk.main).not.toContainText("nothing we carry");
+});
+
+test("an opened order adds up to its total, freight and tax included", async ({ desk, page }) => {
+  await startRun(desk);
+  await desk.press("enter");
+  await desk.main.getByRole("button", { name: startsWith("Approve the 1 that is ready") }).click();
+  const table = page.getByRole("table", { name: "Orders ready to approve" });
+  await table.getByRole("button", { expanded: false }).click();
+  const amounts = (words: string) => [...words.matchAll(/\$([\d,]+\.\d\d)/g)].map(([, figure]) => Number(figure.replace(/,/g, "")));
+  const inside = table.getByRole("list").filter({ visible: true });
+  await expect(inside).toContainText("Our truck");
+  const parts = amounts(await inside.innerText());
+  const total = amounts(await table.getByRole("row").nth(1).innerText()).at(-1)!;
+  expect(parts.length).toBeGreaterThan(2);
+  expect(parts.reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(total, 2);
+});
+
+test("a message that never had a line has no parts in it, wherever the run speaks of it", async ({ desk, page }) => {
+  await desk.go("/inbox/run?ids=RFQ-2030,RFQ-2042");
+  const list = page.getByRole("list", { name: "Requests in this run" });
+  await expect(list.getByRole("listitem").filter({ hasText: "LED program" })).toContainText("No parts in it");
+  // Every line of it is settled, and it does not go out by itself all the same.
+  await expect(list.getByRole("listitem").filter({ hasNotText: "LED program" })).toContainText("On credit hold");
+  await desk.press("enter");
+  await expect(desk.main).toContainText(/We read \d+ lines, and none of them asks us for a part\./);
+  await desk.press("mod+enter");
+  await expect(desk.main.getByRole("listitem").filter({ hasText: "LED program" })).toContainText("No parts in it");
+  await expect(desk.main).not.toContainText("Every line is left off");
 });
 
 test("the same as last time, but double the wire: the changed count is looked at before it goes along", async ({ desk, page }) => {
@@ -187,8 +224,10 @@ test("an account on credit hold is not ticked, and goes out once somebody ticks 
   await runOf(desk, "RFQ-2030");
   const held = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row").filter({ hasText: "On credit hold" });
   await expect(held.getByRole("checkbox")).not.toBeChecked();
-  await expect(page.getByRole("button", { name: startsWith("Approve 0 orders") })).toBeDisabled();
+  await expect(heading(desk, "No order is ticked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
   await held.getByRole("checkbox").check();
+  await expect(heading(desk, "1 order ready to go out")).toBeVisible();
   await page.getByRole("button", { name: startsWith("Approve 1 order") }).click();
   await expect(heading(desk, "1 quote filed in")).toBeVisible();
 });

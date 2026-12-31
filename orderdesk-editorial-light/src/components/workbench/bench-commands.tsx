@@ -11,6 +11,7 @@ import {
   Repeat2,
   Reply,
   RotateCcw,
+  Truck,
   Undo2,
   X,
 } from "lucide-react";
@@ -35,7 +36,7 @@ import { useCommands, type Command } from "@/lib/commands";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { nextStepLabel } from "@/lib/labels";
 import { STAGES, useDesk, useQuotes, type OpenOrder } from "@/lib/store";
-import { editLine, selectLine, startLine, writeBack } from "./bench";
+import { editDetails, editLine, selectLine, startLine, writeBack } from "./bench";
 import { copyText } from "./copy";
 
 const ORDER = "This order";
@@ -237,6 +238,16 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
                 keywords: ["missing", "missed", "item", "phone", "also"],
                 disabled: running ? "Still reading" : undefined,
                 run: () => startLine(),
+              },
+              {
+                id: "order.details",
+                label: "Edit details",
+                group: ORDER,
+                keys: "d",
+                icon: Truck,
+                keywords: ["delivery", "freight", "will call", "pickup", "courier", "rush", "need by", "date", "ship to", "address", "po", "job", "contact", "company"],
+                disabled: running ? "Still reading" : undefined,
+                run: () => editDetails(),
               },
               {
                 id: "order.reply",

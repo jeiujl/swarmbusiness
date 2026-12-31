@@ -118,6 +118,7 @@ export function MatchQuestion({ view, issue }: { view: LineView; issue: Matter }
 export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const { line, n } = view;
   const codes = doubtsOn(line).map(({ code }) => code);
+  const isAgain = codes.includes("look-again");
   return (
     <IssueFrame
       tone="ask"
@@ -134,7 +135,7 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }
             Yes, that is right
             <KeyHint keys="a" />
           </Button>
-          {codes.includes("low-confidence") ? (
+          {isAgain || codes.includes("low-confidence") ? (
             <Button size="sm" variant="quiet" aria-label={`Another item on line ${n}`} onClick={() => editLine(line.id, "item")}>
               Another item
             </Button>
@@ -145,6 +146,7 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }
             </Button>
           ) : null}
           <AskWriter n={n} />
+          {isAgain ? <LeaveOff view={view} /> : null}
         </>
       }
     />

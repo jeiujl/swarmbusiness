@@ -1,5 +1,6 @@
 import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
 import type { FloorOverrides } from "@/lib/desk";
+import { plural } from "@/lib/format";
 import type { CategoryId, MarginRules, Tier } from "@/lib/types";
 
 /** Changing margin floors: what someone types, what it means, and what is saved. */
@@ -85,6 +86,18 @@ export function overridesOf(rules: MarginRules): FloorOverrides {
     }
   }
   return floors;
+}
+
+/** What is said once floors are saved: how many, and how many prices on open orders they stop that nothing stopped before. */
+export function floorsSaved(floors: number, stopped: number): { title: string; body: string } {
+  const them = floors === 1 ? "it" : "them";
+  return {
+    title: `${plural(floors, "floor")} saved`,
+    body:
+      stopped > 0
+        ? `${plural(stopped, "price")} on open orders ${stopped === 1 ? "is" : "are"} under ${them} now.`
+        : `Open orders are held to ${them} from now on.`,
+  };
 }
 
 /** Types the original floor over every one that was ever changed. */

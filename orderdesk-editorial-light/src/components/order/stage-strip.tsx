@@ -3,9 +3,10 @@
 import clsx from "clsx";
 import { Check } from "lucide-react";
 import { isAdded } from "@/lib/added-lines";
+import { stagesNow } from "@/lib/stages";
 import { STAGES } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
-import type { EngineResult, StageId } from "@/lib/types";
+import type { EngineResult, StageId, WorkingOrder } from "@/lib/types";
 import { GUTTER } from "./issue-frame";
 
 /** "read in 6 ms". What this browser measured, all five stages together. */
@@ -14,18 +15,19 @@ export const readIn = (ms: number) => `read in ${ms < 1 ? "under 1" : Math.round
 const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
 
 /** What each stage found, in its own words. Fills in left to right as the work is shown. */
-export function StageStrip({ result, stage }: { result: EngineResult; stage: number }) {
-  const { stages: reports, ms } = result;
+export function StageStrip({ result, order, stage }: { result: EngineResult; order: WorkingOrder; stage: number }) {
+  const { ms } = result;
+  const reports = stagesNow(result, order);
   const running = stage < STAGES.length;
   const read = result.lines.filter((line) => !isAdded(line) && !line.leftOff);
-  const matched = read.some((line) => line.match);
+  const priced = order.lines.some(({ sku, removed }) => sku && !removed);
   // Said in one breath, "None needed" and "Nothing to check" mean nothing.
   const saysSomething: Record<StageId, boolean> = {
     read: true,
     match: read.length > 0,
-    stock: matched,
-    substitute: read.some((line) => line.substitute),
-    margin: matched,
+    stock: priced,
+    substitute: order.lines.some(({ offer, substituted, removed }) => (offer || substituted) && !removed),
+    margin: priced,
   };
   const worthSaying = reports.filter(({ id }) => saysSomething[id]);
   const told = `${[...worthSaying.map((r) => r.summary), sentence(readIn(ms))].join(". ")}.`;

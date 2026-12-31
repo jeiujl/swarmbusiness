@@ -1,4 +1,4 @@
-import { INTERNAL, csvRows, pdfText, withoutStyles } from "./support/files";
+import { INTERNAL, csvRows, pdfPages, pdfText, withoutStyles } from "./support/files";
 import { expect, startsWith, test, type Desk } from "./support/app";
 import { ACCOUNT, emailFrom, PLENTY } from "./support/world";
 
@@ -44,6 +44,32 @@ for (const title of REPORTS) {
   });
 }
 
+test("printed, a heading keeps its table and a table its first and last rows, wherever the page ends", async ({ desk, page }) => {
+  await open(desk, "Desk summary");
+  const html = await desk.save(() => page.getByRole("button", { name: "Download HTML" }).click());
+  await page.setContent(html.text);
+  // A page that ends with one of these has cut a table off from its name or its columns.
+  const alone = await page.evaluate(() =>
+    [...document.querySelectorAll("section")].flatMap((section) =>
+      [".heading", ".about", "thead th:last-child"].map((part) => section.querySelector(part)?.textContent?.replace(/\s+/g, " ").trim() ?? ""),
+    ),
+  );
+  expect(alone).toContain("Which ones");
+  const heads = await page.locator("thead").allInnerTexts();
+  for (let room = 0; room < 900; room += 20) {
+    await page.locator("p.lead").evaluate((lead, px) => lead.style.setProperty("margin-top", `${px}px`), room);
+    const pages = await pdfPages(await page.pdf({ preferCSSPageSize: true }));
+    pages.forEach((text, i) => {
+      const foot = `Desk summary, page ${i + 1} of ${pages.length}`;
+      expect(text, `${room}px lower`).toContain(foot);
+      const words = text.replace(foot, "").replace("Pecatonica Supply Co., internal", "").replace(/\s+/g, " ").trim();
+      if (i < pages.length - 1) expect(alone.filter((part) => part && words.endsWith(part)), `${room}px lower, page ${i + 1}`).toEqual([]);
+      const total = heads.filter((head) => words.startsWith(`${plain(head)} All `));
+      expect(total, `${room}px lower, a total alone on page ${i + 1}`).toEqual([]);
+    });
+  }
+});
+
 test("every table of a report leaves as a CSV with all of its rows", async ({ desk, page }) => {
   await open(desk, "Margin protection");
   await page.getByRole("button", { name: "Save as CSV" }).click();
@@ -63,7 +89,7 @@ test("every table of a report leaves as a CSV with all of its rows", async ({ de
 test("a number leads to the quotes behind it, and they are as many", async ({ desk, page }) => {
   await open(desk, "Desk summary");
   const row = sheet(desk, "Desk summary").getByRole("row").filter({ hasText: "Renee Kowalczyk" }).first();
-  const won = Number(await row.getByRole("cell").nth(2).innerText());
+  const won = Number(await row.getByRole("cell").nth(3).innerText());
   expect(won).toBeGreaterThan(0);
   await row.getByRole("link", { name: String(won), exact: true }).click();
   await expect(page).toHaveURL(/\/quotes\?.*status=won/);

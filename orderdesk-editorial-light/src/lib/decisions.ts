@@ -12,6 +12,8 @@ import type { DecidedAt, ExceptionTerms, LineDecision, OrderLine, Person, PriceE
 
 /** Decisions that only make sense for the item they were made about. */
 const FOR_ONE_ITEM: LineDecision = {
+  inPlaceOf: undefined,
+  notCarried: undefined,
   price: undefined,
   exception: undefined,
   acceptShort: undefined,
@@ -20,11 +22,13 @@ const FOR_ONE_ITEM: LineDecision = {
 
 /**
  * Adds a person's choice to what was decided before. A field set to undefined
- * is taken back. Picking another item drops the price agreed for the old one.
+ * is taken back. Picking another item drops the price agreed for the old one,
+ * and so does saying that we carry none.
  */
 export function applyChange(before: LineDecision | undefined, change: LineDecision): LineDecision {
-  const anotherItem = "skuId" in change || "sourced" in change;
-  return { ...before, ...(anotherItem ? FOR_ONE_ITEM : null), ...change };
+  const anotherItem = "skuId" in change || "sourced" in change || "notCarried" in change;
+  const noItem = change.notCarried ? { skuId: undefined, sourced: undefined } : null;
+  return { ...before, ...(anotherItem ? FOR_ONE_ITEM : null), ...noItem, ...change };
 }
 
 export interface Ask {
@@ -113,7 +117,11 @@ export function readAs(line: ReadLine, decision: LineDecision = {}, { book, cust
   return { start: source.start, end: source.end, skuId: match?.skuId ?? null, qty, ...(uom && { uom }), customerId };
 }
 
-const wordsKey = ({ start, end, skuId, qty }: DecidedAt): string => `${start}-${end}:${skuId ?? ""}:${qty}`;
+const wordsKey = ({ start, end, skuId, qty }: Omit<DecidedAt, "customerId">): string => `${start}-${end}:${skuId ?? ""}:${qty}`;
+
+/** What a line is known by from one reading to the next: its words and what they were read as, or its number when it was added by hand. */
+export const lastingKey = (line: ReadLine): string =>
+  isAdded(line) ? line.id : wordsKey({ start: line.source.start, end: line.source.end, skuId: line.match?.skuId ?? null, qty: line.qty });
 
 /** Stands for every line of a text: somebody was done with the order as a whole. */
 const wholeText = (length: number, customerId: string | null): DecidedAt => ({ start: 0, end: length, skuId: null, qty: 0, customerId });
@@ -162,9 +170,10 @@ function whyAgain(line: ReadLine, { at, skuId }: LineDecision, reading: Reading)
 
 /**
  * Puts each decision on the line its words are now. One whose words mean
- * something else stays behind, and the line asks to be looked at again.
+ * something else stays behind, and the line asks to be looked at again. An order
+ * that is filed goes by the words alone, because its quote says what they were.
  */
-export function place(stored: Decisions, reading: Reading): Placed {
+export function place(stored: Decisions, reading: Reading, isFiled = false): Placed {
   const { lines, customerId, added = [] } = reading;
   const bySpan = new Map<string, ReadLine[]>();
   const spanKey = ({ start, end }: Span) => `${start}-${end}`;
@@ -176,7 +185,8 @@ export function place(stored: Decisions, reading: Reading): Placed {
     const { at } = decision;
     if (isAdded({ id: key })) decisions[key] = decision;
     if (!at) continue;
-    const line = bySpan.get(spanKey(at))?.find((one) => !decisions[one.id] && holds(decision, one, reading));
+    const isOn = (line: ReadLine) => (isFiled ? !isWhole(at) : holds(decision, line, reading));
+    const line = bySpan.get(spanKey(at))?.find((one) => !decisions[one.id] && isOn(one));
     if (line) decisions[line.id] = decision;
     else behind.push(decision);
   }
@@ -203,70 +213,85 @@ export function place(stored: Decisions, reading: Reading): Placed {
   return { decisions, behind, again };
 }
 
+type Standing = Pick<Placed, "decisions" | "behind">;
+
 /** Decisions as they are stored: each with the words it is about, and those left behind under theirs. */
-export function kept({ decisions, behind }: Pick<Placed, "decisions" | "behind">, reading: Reading): Decisions {
+export function kept({ decisions, behind }: Standing, reading: Reading): Decisions {
   const lines = new Map(reading.lines.map((line) => [line.id, line]));
-  const own = Object.entries(decisions).flatMap(([id, decision]): [string, LineDecision][] => {
-    if (isAdded({ id })) return [[id, decision]];
+  const own: [string, LineDecision][] = [];
+  const left = [...behind];
+  for (const [id, decision] of Object.entries(decisions)) {
     const line = lines.get(id);
-    if (!line) return [];
+    if (isAdded({ id })) own.push([id, decision]);
+    if (isAdded({ id }) || !line) continue;
     const at = readAs(line, decision, reading);
-    const isKnown = decision.at && wordsKey(decision.at) === wordsKey(at) && decision.at.uom === at.uom && decision.at.customerId === at.customerId;
-    return [[id, isKnown ? decision : { ...decision, at }]];
-  });
+    const was = decision.at;
+    // One from before the words were read as this is not about them.
+    if (was && wordsKey(was) !== wordsKey(at)) left.push(decision);
+    else own.push([id, was && was.uom === at.uom && was.customerId === at.customerId ? decision : { ...decision, at }]);
+  }
   const taken = new Set(own.flatMap(([, { at }]) => (at ? [wordsKey(at)] : [])));
   return Object.fromEntries([
     ...own,
-    ...behind.map((decision): [string, LineDecision] => [wordsKey(decision.at!), decision]).filter(([key]) => !taken.has(key)),
+    ...left.map((decision): [string, LineDecision] => [wordsKey(decision.at!), decision]).filter(([key]) => !taken.has(key)),
   ]);
 }
 
-/** What was decided on some words before somebody answered a question about them. */
-export interface Before {
-  at: DecidedAt;
-  /** Undefined when it was nothing. */
-  decision: LineDecision | undefined;
-}
+/** What was decided on some lines before a question about them was answered, by their lasting keys. Undefined is nothing. */
+export type Before = Record<string, LineDecision | undefined>;
 
-/** Takes back what was decided on these words since, wherever they stand now. */
-export function putBack({ decisions, behind }: Pick<Placed, "decisions" | "behind">, before: Before[], reading: Reading): Pick<Placed, "decisions" | "behind"> {
+/** Takes back what was decided on these lines since, wherever their words stand now. */
+export function putBack({ decisions, behind }: Standing, before: Before, { lines, added = [] }: Reading): Standing {
   const now = { ...decisions };
-  let left = behind;
-  for (const { at, decision } of before) {
-    const line = reading.lines.find((one) => wordsKey(readAs(one, {}, reading)) === wordsKey(at));
-    left = left.filter((one) => wordsKey(one.at!) !== wordsKey(at));
-    if (!line) left = decision ? [...left, { ...decision, at }] : left;
-    else if (decision) now[line.id] = decision;
-    else delete now[line.id];
+  const idOf = new Map([...lines.map((line): [string, string] => [lastingKey(line), line.id]), ...added.map(({ id }): [string, string] => [id, id])]);
+  const left = behind.filter(({ at }) => !(wordsKey(at!) in before));
+  for (const [key, decision] of Object.entries(before)) {
+    const id = idOf.get(key);
+    if (id && decision) now[id] = decision;
+    else if (id) delete now[id];
+    else if (decision?.at) left.push(decision);
   }
   return { decisions: now, behind: left };
 }
 
+/** Somebody signed the order as a whole, all length characters of it. */
+const signedOff = (length: number, customerId: string | null): LineDecision => ({ approved: true, at: wholeText(length, customerId) });
+
 /** The decisions of an order that is filed. What is no line now, and is one when it is revised, was not on the quote. */
 export const keptAsFiled = (decisions: Decisions, reading: Reading, length: number): Decisions =>
-  kept({ decisions, behind: [{ approved: true, at: wholeText(length, reading.customerId) }] }, reading);
+  kept({ decisions, behind: [signedOff(length, reading.customerId)] }, reading);
+
+/** Where decisions come from that were stored before their words were. */
+export interface Undated {
+  /** The reading they were made with, or null when nobody has that any more. */
+  readThen: () => Reading | null;
+  /** How long the text is. */
+  length: number;
+  /** The order has been filed before. */
+  hasQuote: boolean;
+}
 
 /**
- * Decisions from before their words were kept, by the reading they were made
- * with. When nobody has that any more they may be about any line of the text,
- * which is length long.
+ * Gives decisions from before their words were kept the words they are about.
+ * Without the reading they were made with they may be about any line, and then
+ * the whole order is one to look at.
  */
-export function dated(stored: Decisions, readThen: () => Reading | null, length: number): Decisions {
+export function dated(stored: Decisions, { readThen, length, hasQuote }: Undated): Decisions {
   if (Object.entries(stored).every(([id, { at }]) => at || isAdded({ id }))) return stored;
   const then = readThen();
-  return Object.fromEntries(
-    Object.entries(stored).map(([id, decision]): [string, LineDecision] => {
-      if (decision.at || isAdded({ id })) return [id, decision];
-      const line = then?.lines.find((one) => one.id === id);
-      return [id, { ...decision, at: line ? readAs(line, decision, then!) : wholeText(length, then?.customerId ?? null) }];
-    }),
-  );
+  const known = Object.entries(stored).map(([id, decision]): [string, LineDecision] => {
+    if (decision.at || isAdded({ id })) return [id, decision];
+    const line = then?.lines.find((one) => one.id === id);
+    return [id, { ...decision, at: line ? readAs(line, decision, then!) : wholeText(length, then?.customerId ?? null) }];
+  });
+  return Object.fromEntries([...known, ...(hasQuote ? [["", signedOff(length, then?.customerId ?? null)]] : [])]);
 }
 
 /** Past this many, a list of numbers says less than how many there are. */
 const MOST_NAMED = 6;
 
-const linesAt = (at: number[]): string =>
+/** "line 3", "lines 3, 4 and 7", and "9 lines" for more than anybody reads. */
+export const linesAt = (at: number[]): string =>
   at.length === 1 ? `line ${at[0]}` : at.length > MOST_NAMED ? `${at.length} lines` : `lines ${at.slice(0, -1).join(", ")} and ${at.at(-1)}`;
 
 /** The same for the order as a whole. lines are all that are on it, in order. Undefined when there is nothing to look at. */

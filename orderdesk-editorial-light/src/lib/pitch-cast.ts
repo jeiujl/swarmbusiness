@@ -1,7 +1,7 @@
 import { BRANCHES, PEOPLE, PERSON_BY_ID } from "@/data/company";
 import { RFQS } from "@/data/rfqs";
 import { asksOn } from "@/lib/asks";
-import { workingLine } from "@/lib/order";
+import { contextsOf, insteadOf, workingLine } from "@/lib/order";
 import type { Move } from "@/lib/pitch";
 import { called, few } from "@/lib/pitch-speech";
 import { after, PRICE_STOPS, STOCK_STOPS, stops, stopsOn, untouched } from "@/lib/pitch-moves";
@@ -198,12 +198,13 @@ function priceIn(open: OpenOrder): PricePart | null {
 
 /** An item we are short of, with a substitute that is on the shelf. */
 function swapIn(open: OpenOrder): SwapPart | null {
-  const { order, result, ctx } = open;
+  const { order, result, work, ctx } = open;
+  const at = contextsOf(result, work.decisions, ctx);
   for (const [i, line] of order.lines.entries()) {
     const read = result.lines[i];
-    const offer = read.substitute;
+    const { offer } = line;
     if (!offer || offer.blocked || !asksOnly(line, STOCK_STOPS)) continue;
-    const swapped = workingLine(read, { skuId: offer.skuId }, ctx);
+    const swapped = workingLine(read, insteadOf(line.sku!, offer), at(i + 1));
     if (!swapped.stock || stopsOn(swapped, STOCK_STOPS)) continue;
     const { network, short, etaDays } = line.stock!;
     return {

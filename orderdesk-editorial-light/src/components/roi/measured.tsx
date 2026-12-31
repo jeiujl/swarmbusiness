@@ -6,10 +6,10 @@ import { BarChart, ChartFrame, ColumnChart, LineChart, type Position } from "@/c
 import { EmptyState, NumberInput, Segmented } from "@/components/ui";
 import { duration, longDate, money, moneyWhole, plural, shortDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { turnaroundMinutes } from "@/lib/quotes";
 import type { RoiInputs } from "@/lib/roi";
 import { SOURCE_LABEL } from "@/lib/roi-sources";
 import { byRep, byWeek, measureDesk, type DeskMeasure, type Group } from "@/lib/roi-measure";
+import { answerTo } from "@/lib/sent";
 import { useDesk, useQuotes } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 import { setHoursToday, type Roi } from "./roi-state";
@@ -40,6 +40,8 @@ function JustApproved({ quotes }: { quotes: Quote[] }) {
   const latest = quotes[0];
   if (!latest) return null;
   const { recovered } = latest.totals;
+  const answer = answerTo(latest);
+  const approved = Math.max(0, (Date.parse(latest.createdAt) - Date.parse(latest.receivedAt)) / 60_000);
   return (
     <p role="status" className="mb-6 rounded-panel border border-good-line bg-good-wash px-4 py-3 text-body text-pretty">
       <span className="font-medium">
@@ -48,8 +50,8 @@ function JustApproved({ quotes }: { quotes: Quote[] }) {
       <Link href={`/quotes/${latest.id}`} className="font-medium text-carbon hover:underline">
         {latest.id}
       </Link>{" "}
-      for {latest.customer.name}: {plural(latest.lines.length, "line")} in {duration(latest.approval.seconds)}, out{" "}
-      {span(turnaroundMinutes(latest))} after it arrived
+      for {latest.customer.name}: {plural(latest.lines.length, "line")} in {duration(latest.approval.seconds)},{" "}
+      {answer?.isTimed ? `sent ${span(answer.minutes)}` : `approved ${span(approved)}`} after it arrived
       {recovered > 0 ? `, with ${money(recovered)} of margin held` : ""}.
     </p>
   );
@@ -65,14 +67,22 @@ const Behind = ({ report, children }: { report: "margin" | "short"; children: st
   </Link>
 );
 
+/** What the time was measured on: only quotes the customer has got. */
+function timedOver({ quotes, answered, untimed }: DeskMeasure): string {
+  if (answered === 0) return `${plural(quotes, "quote")} approved. The time runs to the moment a quote is sent.`;
+  const which = answered === 1 ? "The one quote that was sent." : `The middle one of ${plural(answered, "quote")} sent: half went out faster.`;
+  if (untimed === 0) return which;
+  return `${which} For ${untimed === 1 ? "one" : untimed} of them nobody wrote down when, so it runs to the approval.`;
+}
+
 function Figures({ desk, roi }: { desk: DeskMeasure; roi: Pick<Roi, "hoursToday" | "inputs"> }) {
   const { held, exceptions, standIns } = desk;
   const byHand = roi.inputs.linesPerRequest * roi.inputs.minutesPerLine;
-  const times = (roi.hoursToday * 60) / Math.max(1, desk.turnaround);
+  const times = desk.turnaround === null ? 0 : (roi.hoursToday * 60) / Math.max(1, desk.turnaround);
   return (
     <dl className="border-b border-line">
-      <FigureRow label="From request to quote" value={span(desk.turnaround)}>
-        <span className="block">The middle one of {plural(desk.quotes, "quote")}: half went out faster.</span>
+      <FigureRow label="From request to quote" value={desk.turnaround === null ? "None sent" : span(desk.turnaround)}>
+        <span className="block">{timedOver(desk)}</span>
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <label htmlFor="roi-hours-today">Today a quote takes you</label>
           <span className="w-24">
@@ -126,10 +136,11 @@ function Figures({ desk, roi }: { desk: DeskMeasure; roi: Pick<Roi, "hoursToday"
 }
 
 type Metric = "turnaround" | "time" | "held";
-const METRICS: Record<Metric, { label: string; note: string; of: (m: DeskMeasure) => number; format: (v: number) => string }> = {
+/** of gives null where there is nothing to measure. */
+const METRICS: Record<Metric, { label: string; note: string; of: (m: DeskMeasure) => number | null; format: (v: number) => string }> = {
   turnaround: {
     label: "Request to quote",
-    note: "The middle quote.",
+    note: "The middle quote of those sent.",
     of: (m) => m.turnaround,
     format: span,
   },
@@ -196,7 +207,10 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
           rows: groups.map(({ label: name, measure }) => [
             name,
             String(measure?.quotes ?? 0),
-            ...METRIC_IDS.map((id) => (measure ? METRICS[id].format(METRICS[id].of(measure)) : "None")),
+            ...METRIC_IDS.map((id) => {
+              const value = measure && METRICS[id].of(measure);
+              return value == null ? "None" : METRICS[id].format(value);
+            }),
           ]),
         }}
       >
@@ -204,12 +218,11 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
           <BarChart
             label={chart}
             format={format}
-            bars={reps.map((group) => ({
-              id: group.id,
-              label: group.label,
-              value: of(group.measure!),
-              note: `on ${count(group)}`,
-            }))}
+            bars={reps.flatMap((group) => {
+              const value = of(group.measure!);
+              const over = metric === "turnaround" ? plural(group.measure!.answered, "quote") : count(group);
+              return value === null ? [] : { id: group.id, label: group.label, value, note: `on ${over}` };
+            })}
           />
         ) : metric === "held" ? (
           <ColumnChart

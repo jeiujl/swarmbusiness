@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { choicesFor, needsALook, questionList, type RunQuestion } from "@/components/inbox/run/questions";
+import * as session from "@/components/inbox/run/session";
 import { CATALOG } from "@/data/catalog";
 import { CUSTOMERS } from "@/data/customers";
 import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
@@ -7,9 +9,10 @@ import { DEMO_BOOK, indexBook, type BookIndex } from "@/lib/book";
 import { dated, kept, place, readAs, type Reading } from "@/lib/decisions";
 import { pastedDoc, rfqToDoc } from "@/lib/documents";
 import { runEngine } from "@/lib/engine";
+import { impactOfCosts, snapshotOf } from "@/lib/impact";
 import { nextStepLabel } from "@/lib/labels";
 import type { Decisions } from "@/lib/order";
-import { allQuotes, openOrder, undoable, useDesk } from "@/lib/store";
+import { allQuotes, openOrder, personOf, undoable, useDesk } from "@/lib/store";
 import type { LineDecision, OrderLine, Sku } from "@/lib/types";
 
 /** A decision belongs to the words of the customer. Another catalog can count the lines differently. */
@@ -94,11 +97,11 @@ describe("decisions from before their words were kept", () => {
 
   it("go by the reading they were made with", () => {
     const now = reading([line("L1", 0, 5, "N"), { ...B, id: "L2", source: { ...A.source, start: 6, end: 10 } }, { ...B, id: "L3" }]);
-    expect(place(dated(old, () => both, 20), now).decisions).toEqual({ L3: { price: 7, at: readAs(B, old.L2, both) } });
+    expect(place(dated(old, { readThen: () => both, length: 20, hasQuote: false }), now).decisions).toEqual({ L3: { price: 7, at: readAs(B, old.L2, both) } });
   });
 
   it("make the whole order one to look at when nobody has that reading any more", () => {
-    const { decisions, again } = place(dated(old, () => null, 20), both);
+    const { decisions, again } = place(dated(old, { readThen: () => null, length: 20, hasQuote: false }), both);
     expect(decisions).toEqual({});
     expect([...again.keys()]).toEqual(["L1", "L2"]);
   });
@@ -111,13 +114,13 @@ describe("decisions from before their words were kept", () => {
 const desk = () => useDesk.getState();
 const NEW_ITEM: Sku = {
   ...DEMO_BOOK.sku("SQD-QO120")!,
-  ...{ id: "SQD-QOB2150VH", mpn: "QOB2150VH", description: "BREAKER 2P 150A 22KAIC BOLT-ON QOB", cost: 210, list: 420, aliases: [], subs: [], replaces: [] },
+  ...{ id: "ZOR-ZORBLATT", mpn: "ZORBLATT", brand: "Zorb", description: "ZORBLATT MOUNTING KIT", cost: 210, list: 420, aliases: [], subs: [], replaces: [] },
 };
 let made = 0;
 const bookOf = (skus: Sku[]): BookIndex => indexBook({ version: `prices-${++made}`, skus, customers: CUSTOMERS, ours: DEMO_BOOK.ours });
 const withNewItem = () => bookOf([...CATALOG, NEW_ITEM]);
 
-const TEXT = "Mike here, need for Friday:\n\nQOB2150VH\n2 rolls 12 thhn blk stranded\n4 ek163s driers\n12 QO120\n\nThx, Mike";
+const TEXT = "Mike here, need for Friday:\n\nZORBLATT\n2 rolls 12 thhn blk stranded\n4 ek163s driers\n12 QO120\n\nThx, Mike";
 const order = (id: string) => openOrder(desk(), id)!;
 const lineOn = (id: string, words: string) => order(id).order.lines.find(({ source }) => source.text.includes(words))!;
 /** What stands on the order for these words, whatever number they have. */
@@ -149,7 +152,7 @@ describe("an order while the catalog changes", () => {
     decide(id, "thhn", { removed: true });
     const before = ["12 QO120", "ek163s", "thhn"].map((words) => stands(id, words));
     desk().setBook(withNewItem());
-    expect(lineOn(id, "QOB2150VH").sku?.mpn).toBe("QOB2150VH");
+    expect(lineOn(id, "ZORBLATT").sku?.mpn).toBe("ZORBLATT");
     expect(["12 QO120", "ek163s", "thhn"].map((words) => stands(id, words))).toEqual(before);
     // And when it is taken back.
     desk().setBook(null);
@@ -163,7 +166,7 @@ describe("an order while the catalog changes", () => {
     const open = order(id);
     const waiting = open.order.lines.filter(({ issues }) => issues.some(({ code }) => code === "awaiting-approval"));
     expect(waiting.map(({ sku }) => sku?.mpn)).toEqual(["QO120"]);
-    expect(open.work.decisions[lineOn(id, "QOB2150VH").id]?.exception).toBeUndefined();
+    expect(open.work.decisions[lineOn(id, "ZORBLATT").id]?.exception).toBeUndefined();
   });
 
   it("asks to look again where the words mean another item now, and files nothing until somebody has", () => {
@@ -220,7 +223,7 @@ describe("an order while the catalog changes", () => {
       expect(stands(id, asWritten)).toMatchObject({ item: mpn, qty, unitPrice, approved: true });
     }
     // The new line was not on the quote, so it does not slip onto the next one.
-    const fresh = lineOn(id, "QOB2150VH");
+    const fresh = lineOn(id, "ZORBLATT");
     expect(open.readiness).toEqual({ kind: "look", lineIds: [fresh.id] });
     desk().decide(id, fresh.id, { removed: true });
     const again = desk().approveOrder(id)!;
@@ -256,16 +259,25 @@ describe("an order while the catalog changes", () => {
     expect(order(id).work.decisions[lineOn(id, "ek163s").id]).toBeUndefined();
   });
 
+  it("says of the right lines what the price file did to them", () => {
+    const id = put();
+    const before = snapshotOf([order(id)]);
+    desk().setBook(withNewItem());
+    const { found, orders, cost } = impactOfCosts(before, [order(id)]);
+    expect(found.map(({ line }) => line.sku!.mpn)).toEqual(["ZORBLATT"]);
+    expect({ orders, cost }).toEqual({ orders: 0, cost: 0 });
+  });
+
   it("asks about words that somebody had added by hand and that are read now", () => {
     const id = put();
-    const start = TEXT.indexOf("QOB2150VH");
+    const start = TEXT.indexOf("ZORBLATT");
     const before = order(id).order.lines.length;
-    if (lineOn(id, "QOB2150VH")) return;
+    if (lineOn(id, "ZORBLATT")) return;
     desk().addLine(id, { skuId: "SQD-QO120", qty: 1, span: { start, end: start + 9 } });
     desk().setBook(withNewItem());
     const open = order(id);
     expect(open.order.lines).toHaveLength(before + 2);
-    const read = open.order.lines.find(({ id: lineId, source }) => lineId.startsWith("L") && source.text.includes("QOB2150VH"))!;
+    const read = open.order.lines.find(({ id: lineId, source }) => lineId.startsWith("L") && source.text.includes("ZORBLATT"))!;
     expect(open.readiness).toEqual({ kind: "look", lineIds: [read.id] });
   });
 
@@ -291,6 +303,37 @@ describe("an order while the catalog changes", () => {
     useDesk.setState({ work: { [id]: { ...old, bookVersion: "long gone" } } });
     expect(order(id).readiness).toMatchObject({ kind: "look", lineIds: order(id).result.lines.map((one) => one.id) });
     expect(order(id).again).toMatch(/^The catalog changed since you worked on this order\. Look at lines 1, 2/);
+  });
+});
+
+describe("a morning run while the catalog changes", () => {
+  const list = () => questionList([order(session.useSession.getState().docIds[0])], session.useSession.getState().answers, personOf(desk()));
+  const about = (words: string) => list().find(({ view }) => view?.read.source.text.includes(words))!;
+  const said = (question: RunQuestion, id: string) => choicesFor(question, personOf(desk())).find((choice) => choice.id === id)!;
+
+  it("keeps each answer with its question, and takes it back there", () => {
+    const id = put();
+    decide(id, "ek163s", { price: 60 });
+    decide(id, "12 QO120", { price: 1 });
+    session.begin([id]);
+    expect(session.answer(about("12 QO120"), said(about("12 QO120"), "floor"))).toBe(true);
+    expect(stands(id, "12 QO120").unitPrice).toBeGreaterThan(1);
+
+    desk().setBook(withNewItem());
+    expect(about("12 QO120")).toMatchObject({ answer: { choiceId: "floor" }, view: { line: { sku: { mpn: "QO120" } } } });
+    expect(session.undoLast()).toMatch(/^Held at/);
+    expect([stands(id, "12 QO120").unitPrice, stands(id, "ek163s").unitPrice]).toEqual([1, 60]);
+    expect(about("12 QO120").answer).toBeNull();
+  });
+
+  it("asks by itself about a line that means something else now", () => {
+    const id = put("4 ek163s driers\n12 QO120");
+    decide(id, "QO120", { price: 9 });
+    const { sku } = lineOn(id, "QO120");
+    desk().setBook(bookOf([...CATALOG.filter((one) => one.id !== sku!.id), { ...sku!, id: "GE-QO120", brand: "GE", cost: 31, list: 62 }]));
+    session.begin([id]);
+    expect(about("QO120")).toMatchObject({ kind: "match", issue: { code: "look-again" }, view: { line: { sku: { id: "GE-QO120" } } } });
+    expect(needsALook(about("QO120"))).not.toBeNull();
   });
 });
 

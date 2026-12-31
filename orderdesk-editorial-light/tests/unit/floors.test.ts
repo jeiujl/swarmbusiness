@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MARGIN_RULES as DEFAULTS } from "@/data/margin-rules";
 import { withFloors } from "@/lib/desk";
-import { backToDefaults, changesIn, floorLabel, overridesOf, readFloor, rulesWith } from "@/lib/floors";
+import { backToDefaults, changesIn, floorLabel, floorsSaved, overridesOf, readFloor, rulesWith } from "@/lib/floors";
 
 describe("reading a floor", () => {
   it("takes it the way people write it", () => {
@@ -61,5 +61,15 @@ describe("a draft of new floors", () => {
     expect(back).toEqual({ "wire.contract": "11%", "belts.key": "23%", "belts.counter": "37%" });
     expect(overridesOf(rulesWith(rules, changesIn(back, rules).changes))).toEqual({});
     expect(backToDefaults(DEFAULTS)).toEqual({});
+  });
+});
+
+describe("what the desk says when floors are saved", () => {
+  it("speaks of one floor as one, and of prices as many as there are", () => {
+    expect(floorsSaved(1, 1)).toEqual({ title: "1 floor saved", body: "1 price on open orders is under it now." });
+    expect(floorsSaved(1, 3).body).toBe("3 prices on open orders are under it now.");
+    expect(floorsSaved(2, 1).body).toBe("1 price on open orders is under them now.");
+    expect(floorsSaved(1, 0).body).toBe("Open orders are held to it from now on.");
+    expect(floorsSaved(4, 0)).toEqual({ title: "4 floors saved", body: "Open orders are held to them from now on." });
   });
 });

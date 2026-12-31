@@ -8,38 +8,18 @@ import { Button, KeyHint, Progress, Quoted, Skeleton } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { count, decimal, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
-import { docOf, useDesk, type OpenOrder } from "@/lib/store";
+import { docOf, useDesk, useQuotes, type OpenOrder } from "@/lib/store";
 import { CHANNEL_ICON, Unread } from "../words";
-import { unanswered, type RunKind, type RunQuestion } from "./questions";
+import { resultOf, unanswered, type RunQuestion } from "./questions";
 import { APPROVE, DECIDE, go } from "./session";
 
 /** Rows land one after the other, so the eye can follow; the reading itself was done long before. */
 const landing = (i: number) => ({ animationDelay: `${Math.min(i, 24) * 40}ms` });
 
-const FOUND: { kinds: RunKind[]; words: string }[] = [
-  { kinds: ["taken-back"], words: "taken back" },
-  { kinds: ["match", "unsaid", "earlier", "unread", "quantity"], words: "to check" },
-  { kinds: ["stock"], words: "short" },
-  { kinds: ["price", "allow"], words: "under the floor" },
-  { kinds: ["no-match"], words: "not in our catalog" },
-];
-
 /** Milliseconds down to a tenth. Under that, a clock in a browser cannot tell. */
 const took = (ms: number) => (ms < 0.1 ? "under 0.1 ms" : `${decimal(ms)} ms`);
 
 const linesIn = ({ result: { lines } }: OpenOrder) => (lines.length > 0 ? plural(lines.length, "line") : null);
-
-/** What came out of one request: "2 to check, 1 short". */
-function resultOf(open: OpenOrder, questions: RunQuestion[]): { words: string; settled: boolean } {
-  if (open.result.lines.length === 0) return { words: "No parts in it", settled: false };
-  if (open.readiness.kind === "waiting" && questions.length === 0) return { words: "Waiting on a manager", settled: false };
-  if (questions.length === 0) return { words: "Everything settled", settled: true };
-  const found = FOUND.flatMap(({ kinds, words }) => {
-    const n = questions.filter(({ kind }) => kinds.includes(kind)).length;
-    return n > 0 ? [`${n} ${words}`] : [];
-  });
-  return { words: found.join(", "), settled: false };
-}
 
 /** Prices the reps wait for are in a manager's run as well, which makes it longer than what the inbox has to do. */
 function askedOfMe(left: RunQuestion[]): string {
@@ -60,6 +40,7 @@ export function ReadStep({
   list: RunQuestion[];
 }) {
   const docs = useDesk((s) => s.docs);
+  const quotes = useQuotes();
   const read = opens.filter((open) => open !== null);
   const reading = read.length < docIds.length;
   const lines = read.reduce((sum, open) => sum + open.result.lines.length, 0);
@@ -126,7 +107,7 @@ export function ReadStep({
             const open = opens[i];
             const doc = open?.doc ?? docOf({ docs }, id);
             const Channel = doc ? CHANNEL_ICON[doc.channel] : null;
-            const result = open ? resultOf(open, left.filter(({ docId }) => docId === id)) : null;
+            const result = open ? resultOf(open, left.filter(({ docId }) => docId === id), quotes) : null;
             return (
               <li
                 key={id}

@@ -21,7 +21,7 @@ import { heldAgainst, priceForMargin, roundCents } from "@/lib/pricing";
 import { isWon, mondayOf } from "@/lib/roi-measure";
 import type { Quote, QuoteLine } from "@/lib/types";
 
-/** Margin protection: what the floor stopped, what that kept, and what went out lower anyway. */
+/** Margin protection: what the floor stopped, what that kept, and what a manager let through. */
 
 /** A line whose price would have gone out under the floor if nobody had stepped in. */
 interface Stop {
@@ -184,7 +184,7 @@ const allowedSection = (allowed: Stop[]): Section => ({
   table: table({
     name: "Let through under the floor",
     rows: [...allowed].sort((a, b) => b.givenUp - a.givenUp),
-    empty: "Nothing went out under the floor in these days.",
+    empty: "Nothing was let through under the floor in these days.",
     columns: [
       ...quoteColumns,
       { header: "Floor", share: 0.8, right: true, cell: ({ floor }) => each(floor) },
@@ -328,7 +328,7 @@ function lead(all: Tally, accounts: Part[], categories: Part[]): string {
       ? `The floor stopped ${plural(all.stopped, "price")}, and ${all.stopped === 1 ? "it was" : "all of them were"} held.`
       : held === 0
         ? `The floor stopped ${plural(all.stopped, "price")}, and a manager let ${all.stopped === 1 ? "it" : "all of them"} through.`
-        : `The floor stopped ${plural(all.stopped, "price")}. ${count(held)} ${held === 1 ? "was" : "were"} held and ${count(all.allowed)} went out lower, with a manager's approval.`;
+        : `The floor stopped ${plural(all.stopped, "price")}. ${count(held)} ${held === 1 ? "was" : "were"} held, and a manager let ${count(all.allowed)} through.`;
   const most = (rows: Part[]) => {
     const [top, next] = [...rows].sort((a, b) => b.stopped - a.stopped);
     return top && next && top.stopped > next.stopped ? top : null;

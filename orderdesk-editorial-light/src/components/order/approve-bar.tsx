@@ -49,7 +49,7 @@ function useFixedTotals({ order, result, work, ctx, readiness }: OpenOrder): Ord
   return useMemo(() => {
     if (readiness.kind !== "fixes") return null;
     const { decisions } = work;
-    const after = readiness.waiting.length > 0 ? acceptFixes(order, result, decisions, ctx) : approveAll(result, decisions, ctx);
+    const after = readiness.waiting.length > 0 ? acceptFixes(result, decisions, ctx) : approveAll(result, decisions, ctx);
     return workingOrder(result, after, ctx).totals;
   }, [order, readiness, result, work, ctx]);
 }

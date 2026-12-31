@@ -127,6 +127,16 @@ const SubstituteLink = z
   .strictObject({ skuId: id, grade: z.enum(GRADES), note: line(300) })
   .meta({ id: "SubstituteLink", description: "Another item of yours that will do the same job." });
 
+const SubstituteOffer = z
+  .strictObject({
+    skuId: id,
+    grade: z.enum(GRADES),
+    note: z.string(),
+    reason: z.string(),
+    blocked: z.boolean(),
+  })
+  .meta({ id: "SubstituteOffer", description: "What to offer instead of an item that is short or late. blocked: they want no substitutes" });
+
 export const Item = z
   .strictObject({
     id: line(60).meta({ description: "Your own item number" }),
@@ -384,16 +394,7 @@ const ReadLine = z
     alternatives: z.array(Candidate),
     band: Band,
     noSubs: z.boolean(),
-    substitute: z
-      .strictObject({
-        skuId: id,
-        grade: z.enum(GRADES),
-        note: z.string(),
-        reason: z.string(),
-        blocked: z.boolean(),
-      })
-      .nullable()
-      .meta({ description: "What to offer instead, because the match is short or late" }),
+    substitute: SubstituteOffer.nullable().meta({ description: "What to offer instead, because the match is short or late" }),
     issues: z.array(Issue),
     leftOff: LeftOff.optional().meta({ description: "Absent on a line they want" }),
     said: z.array(Span).optional().meta({ description: "Where else in the text they speak of the line: a new count, a price, no substitutes" }),
@@ -504,7 +505,9 @@ export const LineDecision = z
           "What it was decided on: where the words stand in the text, the item and the count they were read as, and the account they were read for. A decision follows its words when the lines get other numbers",
       }),
     skuId: id,
+    inPlaceOf: id.meta({ description: "The item it was taken in the place of, because that one was short or late. Absent on an answer to which item they mean" }),
     sourced: SourcedItem,
+    notCarried: z.boolean().meta({ description: "Somebody said that you do not carry it, whatever it was read as" }),
     qty: Quantity,
     price: UnitPrice,
     exception: PriceException,
@@ -533,6 +536,10 @@ const StockCheck = z
     short: z.number(),
     etaDays: z.number(),
     meetsNeedBy: z.boolean().nullable(),
+    taken: z
+      .strictObject({ qty: z.number(), lines: z.array(Count) })
+      .optional()
+      .meta({ description: "What lines before this one take of the same item, counted from 1. It is off the counts above already" }),
   })
   .meta({ id: "StockCheck" });
 
@@ -566,7 +573,10 @@ const OrderLine = z
     price: PriceCheck.nullable(),
     confidence: z.number(),
     band: Band,
-    substituted: SubstituteLink.nullable(),
+    substituted: SubstituteLink.extend({ inPlaceOf: id }).nullable().meta({
+      description: "The item was taken in the place of another one. null when it answers which item they mean",
+    }),
+    offer: SubstituteOffer.nullable().meta({ description: "What could take the place of the item it has now, when that is short or late" }),
     issues: z.array(Issue),
     ready: z.boolean().meta({ description: "It has an item, and nothing about it waits for anybody" }),
     approved: z.boolean().meta({ description: "Somebody signed it off" }),

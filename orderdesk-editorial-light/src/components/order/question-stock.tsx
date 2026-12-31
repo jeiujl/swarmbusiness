@@ -3,7 +3,7 @@
 import { Button, KeyHint } from "@/components/ui";
 import { money, plural, quantity } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
-import { availabilityLabel } from "@/lib/order";
+import { availabilityLabel, insteadOf } from "@/lib/order";
 import { TOUR } from "@/lib/tour";
 import type { SubstituteOffer, WorkingLine } from "@/lib/types";
 import { shipLate, takeSubstitute } from "./actions";
@@ -37,9 +37,9 @@ function Substitute({ offer, line }: { offer: SubstituteOffer; line: WorkingLine
 
 /** We cannot fill the item in time. Offers the stand-in under what it replaces, or the wait. */
 export function StockQuestion({ view, issue }: { view: LineView; issue: Matter }) {
-  const { line, read, n } = view;
-  const offer = read.substitute?.skuId === line.sku!.id ? null : read.substitute;
-  const instead = offer ? whatIf(view, { skuId: offer.skuId }) : null;
+  const { line, n } = view;
+  const { offer } = line;
+  const instead = offer ? whatIf(view, insteadOf(line.sku!, offer)) : null;
   const wait = plural(line.stock!.etaDays, "day");
   const refused = offer?.blocked ?? false;
   const recommended = instead !== null && !refused;

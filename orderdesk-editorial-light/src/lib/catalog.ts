@@ -158,7 +158,7 @@ export const standsInFor = (book: BookIndex, skuId: string): Sku[] =>
 export interface AskedFor {
   open: OpenOrder;
   qty: number;
-  /** The other half of a swap: what went out instead, or what this one stood in for. */
+  /** The other half of a swap: what is quoted instead, or what this one stands in for. */
   swap: { sku: Sku; gone: "out" | "in" } | null;
 }
 

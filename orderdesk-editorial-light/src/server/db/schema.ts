@@ -19,6 +19,7 @@ import {
   uniqueIndex,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import type { DetailsChange } from "@/lib/order-details";
 import type {
   AccountFlag,
   Attrs,
@@ -535,8 +536,13 @@ export const orders = pgTable(
     result: jsonb("result").$type<EngineResult>().notNull(),
     /** The organization's desk_version the result was read against. */
     deskVersion: integer("desk_version").notNull().default(1),
-    /** Price exceptions are left out: they live in price_exceptions. */
+    /**
+     * Each with the words of the customer it is about, because a line can have another number by now:
+     * see src/lib/decisions.ts. Price exceptions are left out: they live in price_exceptions.
+     */
     decisions: jsonb("decisions").$type<Record<string, Omit<LineDecision, "exception">>>().notNull().default({}),
+    /** What a person set about the whole order. The rest is as the customer wrote it. */
+    details: jsonb("details").$type<DetailsChange>(),
     snapshot: jsonb("snapshot").$type<OrderSnapshot>(),
     /** Seconds of attention so far, and when the last of it was. */
     seconds: doublePrecision("seconds").notNull().default(0),
@@ -579,6 +585,7 @@ export const priceExceptions = pgTable(
     organizationId: organizationId(),
     id: text("id").notNull(),
     orderId: text("order_id").notNull(),
+    /** The key its decision has in the order. */
     lineId: text("line_id").notNull(),
     price: money("price").notNull(),
     reason: text("reason").notNull(),

@@ -61,7 +61,7 @@ describe("starting an order over", () => {
 describe("the customer's copy of the account review", () => {
   const review = () => {
     const state = desk();
-    const records = { quotes: allQuotes(state), inHand: state.inHand, requests: [], asks: [], accounts: [account("C-1", "Test Mechanical")] };
+    const records = { quotes: allQuotes(state), earlier: state.earlier, requests: [], asks: [], accounts: [account("C-1", "Test Mechanical")] };
     const report = buildReport(records, { ...REPORT_DEFAULTS, report: "account", account: "C-1", copy: "customer" }, new Date(), "Test");
     return JSON.stringify(report);
   };
@@ -80,6 +80,6 @@ describe("the customer's copy of the account review", () => {
 
     desk().logQuote(quote.id, "sent");
     expect(review()).toContain(newer.totals.total.toFixed(2));
-    expect(desk().inHand).toEqual({});
+    expect(review()).not.toContain(total.toFixed(2));
   });
 });

@@ -423,8 +423,9 @@ describe("a manager's yes on a quote", () => {
     await lou.put("/items", { items: [{ id: BREAKER.id, uom: "CS" }] });
     const { body } = await ana.get<OrderBody>(`/orders/${order.id}`);
     await lou.put("/items", { items: [{ id: BREAKER.id, uom: "EA" }] });
-    expect(body.lines[0].ready).toBe(false);
-    expect(JSON.stringify(body.lines[0].issues)).toContain("Lou Becker allowed $7.00 by the piece. This is by the case.");
+    // Seven dollars was for a piece, so it is no price for a case, whoever allowed it.
+    expect(body.lines[0]).toMatchObject({ ready: false, issues: expect.arrayContaining([expect.objectContaining({ code: "look-again", message: "When this was decided on, the item was sold in another unit." })]) });
+    expect([body.lines[0].unitPrice === 7, body.exceptions, body.readiness.kind]).toEqual([false, [], "look"]);
   });
 });
 

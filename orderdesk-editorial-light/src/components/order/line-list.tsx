@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { Fragment } from "react";
 import { useBench } from "@/components/workbench/bench";
 import { isAdded } from "@/lib/added-lines";
+import { lastingKey } from "@/lib/decisions";
 import { plural } from "@/lib/format";
 import type { OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
@@ -68,7 +69,8 @@ export function LineList({
       ) : null}
       <ol data-tour={TOUR.lines} aria-label="Order lines" className="line-list">
         {lines.map((view, i) => (
-          <Fragment key={view.line.id}>
+          // By its words, so what is being typed on one never turns up on another when they are counted anew.
+          <Fragment key={lastingKey(view.read)}>
             {i === at ? newLine : null}
             <LineRow view={view} stage={stage} locked={locked} />
           </Fragment>

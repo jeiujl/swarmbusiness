@@ -5,7 +5,7 @@ import { Unread } from "@/components/inbox/words";
 import { Button, Drawer, Page, Skeleton, toast } from "@/components/ui";
 import { CATEGORIES, CATEGORY_BY_ID } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
-import { backToDefaults, changesIn, floorKey, floorLabel, overridesOf, rulesWith } from "@/lib/floors";
+import { backToDefaults, changesIn, floorKey, floorLabel, floorsSaved, overridesOf, rulesWith } from "@/lib/floors";
 import { isoDay, money, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { floorsAtWork, impactOnOrders, impactOnSold, soldSince, type Sold } from "@/lib/impact";
@@ -119,11 +119,7 @@ export function MarginRulesView() {
       forgetFloorDraft();
       toast({
         tone: "good",
-        title: `${plural(changes.length, "floor")} saved`,
-        body:
-          stopping > 0
-            ? `${plural(stopping, "price")} on open orders ${stopping === 1 ? "is" : "are"} under them now.`
-            : "Open orders are held to them from now on.",
+        ...floorsSaved(changes.length, stopping),
         action: { label: "Undo", run: () => setFloors(before) },
       });
     },
@@ -191,7 +187,7 @@ export function MarginRulesView() {
   const effect = (
     <Effect changes={tried} desk={onDesk} reading={{ done: read, of: ids.length }} sold={onSold} days={DAYS} />
   );
-  const wentOut = lines.length > 0 ? `${plural(lines.length, "price")} went out in the last ${DAYS} days` : `Nothing went out in the last ${DAYS} days`;
+  const quoted = lines.length > 0 ? `${plural(lines.length, "price")} quoted in the last ${DAYS} days` : `Nothing quoted in the last ${DAYS} days`;
 
   return (
     <Page title="Margin rules" description={<Description sold={sold} />}>
@@ -221,13 +217,13 @@ export function MarginRulesView() {
             className="sticky top-0 -mx-1 max-h-[calc(100dvh-1.25rem)] self-start overflow-y-auto px-1 pt-1 pb-24 @max-[60rem]/page:hidden"
           >
             <h2 className="text-heading font-semibold">{category.label}</h2>
-            <p className="mt-0.5 mb-3 text-ink-2">{sold ? wentOut : <Unread>22 prices went out in the last 45 days</Unread>}</p>
+            <p className="mt-0.5 mb-3 text-ink-2">{sold ? quoted : <Unread>22 prices quoted in the last 45 days</Unread>}</p>
             {strip}
             <div className="mt-6 border-t border-line pt-5">{effect}</div>
           </aside>
         </div>
       </div>
-      <Drawer open={looking} onClose={() => setLooking(false)} title={category.label} description={wentOut}>
+      <Drawer open={looking} onClose={() => setLooking(false)} title={category.label} description={quoted}>
         {strip}
         <div className="mt-6 border-t border-line pt-5">{effect}</div>
       </Drawer>

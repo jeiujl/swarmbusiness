@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useSettling } from "@/lib/settling";
 import { Button } from "./button";
 
@@ -40,8 +40,9 @@ export function useThrowAway({
     forget: () => setAsked(false),
     footer: (buttons: ReactNode) => (
       <div className="flex w-full flex-wrap items-center justify-end gap-2" {...settling}>
+        {/* Keys, so that no button of the one is taken over by the other: the way back would then still submit the form. */}
         {asked && changed ? (
-          <>
+          <Fragment key="asked">
             <p role="alert" className="mr-auto font-medium max-sm:w-full">
               Throw away {what}?
             </p>
@@ -49,9 +50,9 @@ export function useThrowAway({
             <Button variant="primary" autoFocus onClick={keep}>
               Keep editing
             </Button>
-          </>
+          </Fragment>
         ) : (
-          buttons
+          <Fragment key="buttons">{buttons}</Fragment>
         )}
       </div>
     ),

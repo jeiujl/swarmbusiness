@@ -38,6 +38,10 @@ export function namesNothing(line: { issues: Issue[] }): boolean {
   return why === "unsaid" || why === "earlier" || why === "unread";
 }
 
+/** What the engine says of a line without an item, beside this many items to pick from. Only the screen knows how many it lists. */
+export const saidBeside = (message: string, listed: number): string =>
+  listed > 1 ? message : message.replace(/ The closest ones are listed\./, listed === 1 ? " The closest one is listed." : "");
+
 /** "10 contactors": all of it fits, on more items than one. */
 export const fitsSeveral = (line: { issues: Issue[] }): boolean => /items fit/.test(saidIn(line) ?? "");
 

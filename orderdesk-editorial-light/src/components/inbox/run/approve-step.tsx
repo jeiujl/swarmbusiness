@@ -14,8 +14,8 @@ import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { withoutItem } from "@/lib/order";
 import { useMe, useQuotes, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
-import { heldBack, isGoing, type RunQuestion, type Sorted } from "./questions";
-import { approve, showOpen, tick, useSession } from "./session";
+import { heldBack, whyNothing, type RunQuestion, type Sorted } from "./questions";
+import { approve, showOpen, tick } from "./session";
 
 const idOf = (open: OpenOrder) => open.doc.id;
 const sum = (orders: OpenOrder[], of: (open: OpenOrder) => number) => orders.reduce((total, open) => total + of(open), 0);
@@ -30,13 +30,6 @@ function noteOn(line: WorkingLine): string | null {
   return null;
 }
 
-function whyNothing({ order }: OpenOrder): string {
-  if (order.lines.every(({ removed }) => removed)) return "Every line is left off";
-  const lines = withoutItem(order);
-  if (lines.some((line) => noMatchOf(line) === "unread")) return "We could not read what they sent";
-  return lines.some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry";
-}
-
 /** Lines the quote goes out without a price for: "2 to source, 1 to ask about". */
 function unpriced(open: OpenOrder): string | null {
   const lines = withoutItem(open.order);
@@ -48,13 +41,21 @@ function unpriced(open: OpenOrder): string | null {
   return words.length > 0 ? words.join(", ") : null;
 }
 
+const LINE_GRID = "grid grid-cols-[3rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small";
+
+/** What the total beside it is made of: every line, then what comes on top of the goods. */
 function Lines({ open }: { open: OpenOrder }) {
+  const { freight, freightLabel, tax } = open.order.totals;
+  const onTop = [
+    { label: freightLabel, amount: freight },
+    { label: "Sales tax", amount: tax },
+  ].filter(({ amount }) => amount > 0);
   return (
     <ul className="divide-y divide-line">
       {open.order.lines
         .filter((line) => !line.removed)
         .map((line) => (
-          <li key={line.id} className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small">
+          <li key={line.id} className={LINE_GRID}>
             <span className="text-right text-ink-2">{line.sku ? quantity(line.qty) : null}</span>
             {line.sku ? (
               <span title={`${line.sku.mpn} ${line.sku.description}`} className="truncate @max-[40rem]:whitespace-normal">
@@ -79,6 +80,12 @@ function Lines({ open }: { open: OpenOrder }) {
             </span>
           </li>
         ))}
+      {onTop.map(({ label, amount }) => (
+        <li key={label} className={LINE_GRID}>
+          <span className="col-start-2 text-ink-2">{label}</span>
+          <span className="w-20 text-right">{money(amount)}</span>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -211,21 +218,20 @@ function Rest({ title, orders, detail, action }: { title: string; orders: OpenOr
   );
 }
 
-/** The orders that can go out, all in one press. */
-export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted }) {
+/** The orders that can go out, all in one press. going are the ones with a tick. */
+export function ApproveStep({ list, sorted, going }: { list: RunQuestion[]; sorted: Sorted; going: OpenOrder[] }) {
   const me = useMe();
   const goTo = useGoTo();
-  const ticks = useSession((s) => s.ticks);
   const quotes = useQuotes();
   const { ready, waiting, open, nothing } = sorted;
-  const going = useMemo(() => ready.filter((order) => isGoing(order, ticks, list, quotes)), [ready, ticks, list, quotes]);
   const total = sum(going, ({ order }) => order.totals.total);
   const subtotal = sum(going, ({ order }) => order.totals.subtotal);
   const cost = sum(going, ({ order }) => order.totals.cost);
   const kept = sum(going, ({ order }) => order.totals.recovered);
-  const label = `Approve ${plural(going.length, "order")}`;
+  const label = going.length > 0 ? `Approve ${plural(going.length, "order")}` : "Approve";
   const all = going.length === ready.length;
-  const held = ready.filter((order) => heldBack(order, list, quotes) && !isGoing(order, ticks, list, quotes)).length;
+  const doubtful = ready.filter((order) => heldBack(order, list, quotes));
+  const held = doubtful.filter((order) => !going.includes(order)).length;
 
   useCommands(
     useMemo(
@@ -267,7 +273,11 @@ export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sor
     >
       <div className="@container mx-auto w-full max-w-[72rem] px-6 pt-10 pb-12 max-sm:px-4 max-sm:pt-6">
         <Landing>
-          {ready.length === 0 ? "No order is ready yet" : `${plural(ready.length, "order")} ready to go out`}
+          {going.length > 0
+            ? `${plural(going.length, "order")} ready to go out`
+            : ready.length > 0
+              ? "No order is ticked"
+              : "No order is ready yet"}
         </Landing>
         <p className="mt-1.5 max-w-[68ch] text-pretty text-ink-2">
           {ready.length === 0
@@ -275,8 +285,15 @@ export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sor
             : kept > 0
               ? `Approving files a quote for each. Together they keep ${money(kept)} that their asking prices would have given away.`
               : "Approving files a quote for each. Nothing is sent to a customer yet."}
-          {held > 0 ? ` ${held} ${held === 1 ? "is" : "are"} not ticked, for the reason below ${held === 1 ? "it" : "each"}.` : null}
         </p>
+        {/* It stays while there is such an order, so a tick does not move the list. */}
+        {doubtful.length > 0 ? (
+          <p className="max-w-[68ch] text-pretty text-ink-2">
+            {held > 0
+              ? `${held}${going.length > 0 ? " more" : ""} ${held === 1 ? "is" : "are"} not ticked, for the reason below ${held === 1 ? "it" : "each"}.`
+              : "The ones with a remark below them are ticked as well."}
+          </p>
+        ) : null}
         {ready.length > 0 ? (
           <table aria-label="Orders ready to approve" className="mt-6 w-full table-fixed border-separate border-spacing-0">
             <thead>
@@ -303,7 +320,7 @@ export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sor
                 <Ready
                   key={idOf(order)}
                   open={order}
-                  out={!isGoing(order, ticks, list, quotes)}
+                  out={!going.includes(order)}
                   attention={heldBack(order, list, quotes)}
                 />
               ))}

@@ -205,7 +205,7 @@ export const LineRow = memo(function LineRow({
   // Without an item, the only count worth showing is one they wrote.
   const counted = sku !== null || read.written.qty !== null;
   const replaced =
-    swapped && read.substitute !== null && !read.substitute.blocked && questionsOn(view).some((q) => q.kind === "stock");
+    swapped && line.offer !== null && !line.offer.blocked && questionsOn(view).some((q) => q.kind === "stock");
 
   return (
     <li

@@ -2,7 +2,7 @@ import { isAdded, type AddedLine } from "@/lib/added-lines";
 import { listed } from "@/lib/export/quote-sheet";
 import { money, plural, quantity, unitMoney } from "@/lib/format";
 import { declinedWords } from "@/lib/labels";
-import { availabilityLabel, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
+import { availabilityLabel, contextsOf, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
 import type { Issue, IssueCode, LeftOff, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
 
@@ -36,13 +36,14 @@ function repeatsOf({ id, source }: OrderLine, added: AddedLine[]): LineView["rep
 
 export function linesOf({ doc, result, work, order, ctx }: OpenOrder): LineView[] {
   const { added = [], decisions } = work;
+  const at = contextsOf(result, decisions, ctx);
   return order.lines.map((line, i) => ({
     n: i + 1,
     docId: doc.id,
     read: result.lines[i],
     line,
     decision: decisions[line.id] ?? UNDECIDED,
-    ctx,
+    ctx: at(i + 1),
     added: added.find(({ id }) => id === line.id),
     repeats: repeatsOf(result.lines[i], added),
     exact: result.lines[i].noSubs && !result.header.noSubs,
@@ -179,9 +180,11 @@ export function questionsOn({ n, line }: LineView): OpenQuestion[] {
   }
   if (line.removed) return [];
   const [doubt, ...more] = doubtsOn(line);
+  // Until somebody has looked at what it is now, there is no point in asking where else to get it.
+  const isAgain = [doubt, ...more].some((one) => one?.code === "look-again");
   const open: OpenQuestion[] = [
     ...line.issues
-      .filter((issue) => issue.severity === "stop" && QUESTION[issue.code])
+      .filter((issue) => issue.severity === "stop" && QUESTION[issue.code] && !(isAgain && issue.code === "no-match"))
       .map((issue) => ({ kind: QUESTION[issue.code]!, issue })),
     // One yes answers all of them, so they are one question.
     ...(doubt ? [{ kind: "check" as const, issue: { ...doubt, message: [doubt, ...more].map(({ message }) => message).join(" ") } }] : []),
@@ -197,7 +200,7 @@ export function notesOn({ line, read, exact }: LineView): string[] {
   if (line.removed) return [];
   const notes = line.issues.filter((i) => i.severity === "info" && !SHOWN_ELSEWHERE.includes(i.code)).map(({ message }) => message);
   // Where it is short, the question about it says so.
-  return exact && !read.substitute?.blocked ? [...notes, "They want exactly this one, and nothing in its place."] : notes;
+  return exact && !line.offer?.blocked ? [...notes, "They want exactly this one, and nothing in its place."] : notes;
 }
 
 /* ------------------------------------------------------------------ */
@@ -225,9 +228,10 @@ function itemSettled(view: LineView): string | null {
   if (!matched) return "Picked by hand.";
   if (decision.skuId === matched.id) return "You confirmed this item.";
   if (!line.substituted) return `Changed from ${matched.mpn}.`;
-  const { stock } = workingLine(read, { qty: decision.qty }, ctx);
-  const why = stock!.short > 0 ? `which is ${quantity(stock!.short)} short` : "which would come too late";
-  return `In place of ${matched.mpn}, ${why}.`;
+  const original = ctx.book.sku(line.substituted.inPlaceOf)!;
+  const { short, meetsNeedBy } = workingLine(read, { skuId: original.id, qty: decision.qty }, ctx).stock!;
+  const why = short > 0 ? `which is ${quantity(short)} short` : meetsNeedBy === false ? "which would come too late" : "chosen by you";
+  return `In place of ${original.mpn}, ${why}.`;
 }
 
 function priceSettled({ line, decision, ctx }: LineView): string | null {

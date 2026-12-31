@@ -14,6 +14,7 @@ import {
 import { clockTime, count, isoDay, money, plural, quantity, shortDate, unitMoney } from "@/lib/format";
 import { isLiveRelease } from "@/lib/quotes";
 import type { BranchId, Quote, QuoteEventKind, QuoteLine } from "@/lib/types";
+import { filedBy, versionAt, versionHref, versionsOf } from "@/lib/versions";
 
 /** Audit trail: every approval, exception, revision, outcome and ERP file, with who and when. */
 
@@ -54,17 +55,22 @@ export interface Entry {
   detail: string;
 }
 
-function fromQuote(quote: Quote): Entry[] {
-  const about = { account: { id: quote.customer.id, name: quote.customer.name }, branch: quote.branch, about: quote.id, href: `/quotes/${quote.id}` };
-  const filed = quote.events.findLast(({ kind }) => kind === "approved" || kind === "revised");
-  return quote.events.map((event) => ({
-    ...about,
-    at: event.at,
-    kind: event.kind === "released" && isLiveRelease(event) ? "taken" : event.kind,
-    by: event.by,
-    // What an earlier revision came to is not kept, so only the latest one says.
-    detail: event === filed ? `${plural(quote.lines.length, "line")}, ${money(quote.totals.total)}` : (event.note ?? ""),
-  }));
+function fromQuote(quote: Quote, earlier: Quote[] | undefined): Entry[] {
+  const about = { account: { id: quote.customer.id, name: quote.customer.name }, branch: quote.branch, about: quote.id };
+  const versions = versionsOf(quote, earlier);
+  return quote.events.map((event) => {
+    const revision = filedBy(event, quote);
+    const version = revision && versionAt(versions, revision);
+    const sum = version ? `${plural(version.lines.length, "line")}, ${money(version.totals.total)}` : "Its sum was not kept";
+    return {
+      ...about,
+      at: event.at,
+      kind: event.kind === "released" && isLiveRelease(event) ? "taken" : event.kind,
+      by: event.by,
+      detail: revision ? sum : (event.note ?? ""),
+      href: versionHref(quote, version || quote),
+    };
+  });
 }
 
 /** "12 EA of EMT-100 at $14.37" */
@@ -113,10 +119,9 @@ function fromLines(quote: Quote, asks: AskRecord[]): Entry[] {
 }
 
 /** Everything on record, newest first. */
-export function auditEntries({ quotes, asks }: Pick<Records, "quotes" | "asks">): Entry[] {
-  return [...quotes.flatMap((quote) => [...fromQuote(quote), ...fromLines(quote, asks)]), ...asks.flatMap(fromAsk)].sort((a, b) =>
-    b.at.localeCompare(a.at),
-  );
+export function auditEntries({ quotes, earlier, asks }: Pick<Records, "quotes" | "earlier" | "asks">): Entry[] {
+  const onQuotes = quotes.flatMap((quote) => [...fromQuote(quote, earlier[quote.id]), ...fromLines(quote, asks)]);
+  return [...onQuotes, ...asks.flatMap(fromAsk)].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /** The day something happened decides, not the day the quote was approved. */

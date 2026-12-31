@@ -11,6 +11,12 @@ export async function pdfText(bytes: Buffer): Promise<{ text: string; pages: num
   return { text: text.replace(/\s+/g, " "), pages: totalPages };
 }
 
+/** What each page says, one text for each. */
+export async function pdfPages(bytes: Buffer): Promise<string[]> {
+  const { text } = await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: false });
+  return text.map((page) => page.replace(/\s+/g, " ").trim());
+}
+
 /** Rows keyed by column name. Fails when a row has more or fewer cells than the header. */
 export function csvRows(text: string): Record<string, string>[] {
   const [header, ...rows] = parseCsv(text.replace(/^\uFEFF/, ""));

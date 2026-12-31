@@ -224,7 +224,8 @@ export function assemble(
   const customerId = work.customerId === undefined ? read.header.customerId : work.customerId;
   const { result: told, ctx } = readWith(read, work.details, { receivedAt: doc.receivedAt, rules, customerId, book });
   const reading = readingOf({ result: read, ctx, work });
-  const { decisions, behind, again } = place(dated(work.decisions, () => readThen(doc, work, reading, ctx), doc.text.length), reading);
+  const undated = { readThen: () => readThen(doc, work, reading, ctx), length: doc.text.length, hasQuote: work.quoteId !== null };
+  const { decisions, behind, again } = place(dated(work.decisions, undated), reading, work.approved);
   // What is filed stands as it was filed.
   const result = withAdded(work.approved ? told : asking(told, again), work.added, doc.text, ctx);
   const order = workingOrder(result, decisions, ctx);

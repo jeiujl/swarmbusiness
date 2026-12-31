@@ -43,7 +43,7 @@ export const ask = (id: string, more: Partial<Omit<AskRecord, "exception">> & { 
   };
 };
 
-export const recordsOf = (more: Partial<Records>): Records => ({ quotes: [], inHand: {}, requests: [], asks: [], accounts: [], ...more });
+export const recordsOf = (more: Partial<Records>): Records => ({ quotes: [], earlier: {}, requests: [], asks: [], accounts: [], ...more });
 export const reportOf = (records: Partial<Records>, filters: Partial<ReportFilters> = {}): Report =>
   buildReport(recordsOf(records), { ...REPORT_DEFAULTS, ...filters }, NOW, RENEE);
 

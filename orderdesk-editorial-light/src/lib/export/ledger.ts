@@ -5,7 +5,8 @@ import { orderPo } from "@/lib/export/acceptance";
 import { inSpan, spanOf } from "@/lib/export/period";
 import { isoDay } from "@/lib/format";
 import { marginPct } from "@/lib/pricing";
-import { isReleased, QUOTE_STATUS_LABEL, quoteStatus, turnaroundMinutes } from "@/lib/quotes";
+import { isReleased, QUOTE_STATUS_LABEL, quoteStatus, stepsNow } from "@/lib/quotes";
+import { answerTo } from "@/lib/sent";
 import type { Quote, QuoteStatus } from "@/lib/types";
 
 /** Filtering, sorting and adding up the quotes. Pure: the screen keeps the filters in its address. */
@@ -196,7 +197,15 @@ export function ledgerTotals(quotes: Quote[]): LedgerTotals {
 /* ------------------------------------------------------------------ */
 
 const day = (moment: string) => isoDay(new Date(moment));
+/** When the quote as it is now was sent, where that is on record. */
+const sentOn = (quote: Quote) => stepsNow(quote).find(({ kind }) => kind === "sent")?.at;
 const lastNote = (quote: Quote, kind: "lost") => quote.events.findLast((event) => event.kind === kind)?.note;
+
+/** Empty where it is not sent, or where nobody wrote down when. */
+function minutesToAnswer(quote: Quote): number | null {
+  const answer = answerTo(quote);
+  return answer?.isTimed ? Math.round(answer.minutes) : null;
+}
 
 const CSV_COLUMNS = (now: Date): Column<Quote>[] => [
   { header: "Quote", value: (q) => q.id },
@@ -213,6 +222,7 @@ const CSV_COLUMNS = (now: Date): Column<Quote>[] => [
   { header: "Request", value: (q) => q.rfqId },
   { header: "Received", value: (q) => day(q.receivedAt) },
   { header: "Approved", value: (q) => day(q.createdAt) },
+  { header: "Sent", value: (q) => (sentOn(q) ? day(sentOn(q)!) : null) },
   { header: "Good through", value: (q) => day(q.validUntil) },
   { header: "Rush", value: (q) => (q.rush ? "Yes" : "No") },
   { header: "Lines", value: (q) => q.lines.length },
@@ -226,7 +236,7 @@ const CSV_COLUMNS = (now: Date): Column<Quote>[] => [
   { header: "Margin %", value: (q) => (q.totals.marginPct * 100).toFixed(1) },
   { header: "Margin kept", value: (q) => q.totals.recovered.toFixed(2) },
   { header: "Exceptions", value: exceptionsOn },
-  { header: "Minutes to answer", value: (q) => Math.round(turnaroundMinutes(q)) },
+  { header: "Minutes to answer", value: minutesToAnswer },
   { header: "Seconds of work", value: (q) => q.approval.seconds },
   { header: "In the ERP", value: (q) => (isReleased(q) ? "Yes" : "No") },
   { header: "Why lost", value: (q) => (quoteStatus(q, now) === "lost" ? lastNote(q, "lost") : null) },

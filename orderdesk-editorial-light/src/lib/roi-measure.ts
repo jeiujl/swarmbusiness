@@ -1,5 +1,6 @@
 import { marginPct, priceForMargin } from "@/lib/pricing";
-import { quoteStatus, turnaroundMinutes } from "@/lib/quotes";
+import { quoteStatus } from "@/lib/quotes";
+import { answerTo } from "@/lib/sent";
 import type { Quote, QuoteLine } from "@/lib/types";
 
 /** What the quotes on file say about the desk. Nothing here is assumed. */
@@ -12,8 +13,11 @@ export interface Held {
 export interface DeskMeasure {
   quotes: number;
   lines: number;
-  /** Half the quotes went out faster than this. Minutes from the request arriving. */
-  turnaround: number;
+  /** Minutes from the request arriving to its quote being sent: half took less. null when none was sent. */
+  turnaround: number | null;
+  /** How many quotes that was measured on, and for how many of them only the approval is on record. */
+  answered: number;
+  untimed: number;
   /** Attention on a request, in seconds: half took less, and the average. */
   secondsMiddle: number;
   secondsAverage: number;
@@ -84,6 +88,7 @@ export const isWon = (quote: Quote): boolean => outcome(quote) === "won";
 export function measureDesk(quotes: Quote[]): DeskMeasure | null {
   if (quotes.length === 0) return null;
   const lines = quotes.flatMap((quote) => quote.lines);
+  const answers = quotes.flatMap((quote) => answerTo(quote) ?? []);
   const seconds = quotes.map((quote) => quote.approval.seconds);
   const values = quotes.map((quote) => quote.totals.subtotal);
   const held = lines.filter((line) => line.recovered > 0);
@@ -95,7 +100,9 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
   return {
     quotes: quotes.length,
     lines: lines.length,
-    turnaround: median(quotes.map(turnaroundMinutes)),
+    turnaround: answers.length > 0 ? median(answers.map(({ minutes }) => minutes)) : null,
+    answered: answers.length,
+    untimed: answers.filter(({ isTimed }) => !isTimed).length,
     secondsMiddle: median(seconds),
     secondsAverage: average(seconds),
     linesPerQuote: average(quotes.map((quote) => quote.lines.length)),

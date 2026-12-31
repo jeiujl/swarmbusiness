@@ -163,7 +163,7 @@ function Asked({ sku, onOpen }: { sku: Sku; onOpen: (skuId: string) => void }) {
           {quantity(qty)} {sku.uom}
           {swap ? (
             <>
-              , {swap.gone === "out" ? "went out as" : "in place of"} <ItemLink sku={swap.sku} onOpen={onOpen}>{""}</ItemLink>
+              , {swap.gone === "out" ? "quoted as" : "in place of"} <ItemLink sku={swap.sku} onOpen={onOpen}>{""}</ItemLink>
             </>
           ) : null}
         </span>

@@ -48,7 +48,15 @@ describe("the reports, on every quote on file", () => {
       const desk = build("desk", filters);
       expect(figure(desk, "Quoted")?.value, where).toBe(money(totals.subtotal));
       expect(figure(desk, "Won so far")?.value, where).toBe(money(sumMoney([measured?.wonSales ?? 0])));
-      if (measured) expect(figure(desk, "Time to answer")?.value, where).toBe(waited(measured.turnaround));
+      if (measured?.turnaround != null) expect(figure(desk, "Time to answer")?.value, where).toBe(waited(measured.turnaround));
+      if (rows.length > 0) {
+        const stand = tableIn(desk, "Where the quotes stand");
+        const shelf = ledgerRows(rows, { ...LEDGER_DEFAULTS, status: "open" }, now);
+        const [first] = stand.rows;
+        expect(first[0].text === "Approved, not sent" ? [first[1].raw, first[3].text] : [0, money(0)], where).toEqual([shelf.length, money(ledgerTotals(shelf).total)]);
+        const counted = stand.csv.header.indexOf("Quotes");
+        expect(stand.csv.rows.reduce((sum, row) => sum + Number(row[counted]), 0), where).toBe(rows.length);
+      }
 
       const margin = build("margin", filters);
       expect(figure(margin, "Margin kept")?.value, where).toBe(money(totals.kept));

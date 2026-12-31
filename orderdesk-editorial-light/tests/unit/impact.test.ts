@@ -40,7 +40,7 @@ describe("new floors and the orders on the desk", () => {
     expect(passed).toEqual([]);
     expect(stopped).toEqual([
       expect.objectContaining({
-        key: "RFQ-1:L1",
+        key: expect.stringMatching(/^RFQ-1:/),
         href: "/rfq/RFQ-1",
         customer: "Test Mechanical",
         item: "PLAIN1",
@@ -65,8 +65,8 @@ describe("new floors and the orders on the desk", () => {
     });
     const { passed } = impactOnOrders([stopped, asked], drafted(0.13));
     expect(passed.map(({ key, money }) => [key, money])).toEqual([
-      ["RFQ-2:L1", 1.7], // (12.35 - 11.50) x 2
-      ["RFQ-3:L1", 1.7],
+      [expect.stringMatching(/^RFQ-2:/), 1.7], // (12.35 - 11.50) x 2
+      [expect.stringMatching(/^RFQ-3:/), 1.7],
     ]);
   });
 
@@ -87,7 +87,7 @@ describe("new floors and the orders on the desk", () => {
     const few = makeOrder("RFQ-1", { lines: [{ mpn: "PLAIN1", qty: 1, asked: 12.5 }] });
     const many = makeOrder("RFQ-2", { lines: [{ mpn: "PLAIN1", qty: 50, asked: 12.5 }] });
     const { stopped } = impactOnOrders([few, many], drafted(0.22));
-    expect(stopped.map(({ key }) => key)).toEqual(["RFQ-2:L1", "RFQ-1:L1"]);
+    expect(stopped.map(({ docId }) => docId)).toEqual(["RFQ-2", "RFQ-1"]);
     expect(moneyIn(stopped)).toBe(16.83);
   });
 });

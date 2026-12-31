@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { RFQS } from "@/data/rfqs";
 import type { BookIndex } from "@/lib/book";
 import type { Answer } from "@/lib/decisions";
-import { orderTotals, workingLine } from "@/lib/order";
+import { contextsOf, orderTotals, workingLine } from "@/lib/order";
 import { roundCents } from "@/lib/pricing";
 import { useOpenOrders } from "@/lib/reading";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
@@ -126,8 +126,8 @@ export interface AtPrice {
 /** The line and its order with this line at another price. */
 export function askAt({ open, line, seen }: Ask, price: number): AtPrice {
   const { result, order, ctx, work } = open;
-  const read = result.lines.find(({ id }) => id === line.id)!;
-  const at = workingLine(read, { ...work.decisions[line.id], price, exception: undefined }, ctx);
+  const n = result.lines.findIndex(({ id }) => id === line.id);
+  const at = workingLine(result.lines[n], { ...work.decisions[line.id], price, exception: undefined }, contextsOf(result, work.decisions, ctx)(n + 1));
   const lines = order.lines.map((each) => (each.id === line.id ? at : each));
   return {
     line: at,

@@ -12,10 +12,11 @@ import {
   withoutRow,
 } from "@/components/workbench/bench";
 import { isAdded } from "@/lib/added-lines";
+import { isDecided } from "@/lib/decisions";
 import { plural, unitMoney } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
 import { noMatchOf } from "@/lib/no-match";
-import { confirmation, doubtsOn } from "@/lib/order";
+import { confirmation, doubtsOn, insteadOf, picked } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { openOrder, undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
@@ -111,7 +112,7 @@ export function dropLine({ docId, line, n }: LineView) {
   announce(`Line ${n} is gone`);
 }
 
-const isTouched = ({ decision }: LineView) => Object.keys(decision).length > 0;
+const isTouched = ({ decision }: LineView) => isDecided(decision);
 
 /** Whether there is anything to take back on a line. Adding it by hand counts. */
 export const canReset = (view: LineView): boolean => isTouched(view) || isAdded(view.read);
@@ -125,22 +126,23 @@ export function resetLine(view: LineView) {
 }
 
 export function takeSubstitute(view: LineView) {
-  const { substitute } = view.read;
-  if (!substitute) return;
-  decide(view, { skuId: substitute.skuId }, `Line ${view.n} now uses the substitute`);
+  const { sku, offer } = view.line;
+  if (!sku || !offer) return;
+  decide(view, insteadOf(sku, offer), `Line ${view.n} now uses the substitute`);
 }
 
 export const shipLate = (view: LineView) =>
   decide(view, { acceptShort: true }, `Late delivery accepted on line ${view.n}`);
 
-/** Brings the price back to where it clears the floor. A manager's no stays on file, an ask nobody answered goes. */
+/** A price that needs nobody's word. A manager's no stays on file, an ask nobody answered goes. */
+export const pricedAt = ({ decision }: LineView, price: number): LineDecision =>
+  decision.exception?.status === "declined" ? { price } : { price, exception: undefined };
+
+/** Brings the price back to where it clears the floor. */
 export function holdPrice(view: LineView) {
   const { price } = view.line;
   if (!price) return;
-  const { recommended } = price;
-  const isNo = view.decision.exception?.status === "declined";
-  const change = isNo ? { price: recommended } : { price: recommended, exception: undefined };
-  decide(view, change, `Line ${view.n} held at ${unitMoney(recommended)}`);
+  decide(view, pricedAt(view, price.recommended), `Line ${view.n} held at ${unitMoney(price.recommended)}`);
 }
 
 export const withdrawAsk = (view: LineView) =>
@@ -148,7 +150,7 @@ export const withdrawAsk = (view: LineView) =>
 
 export const pickItem = (view: LineView, skuId: string) => {
   const mpn = view.ctx.book.sku(skuId)?.mpn ?? "that item";
-  decide(view, { skuId, sourced: undefined }, `Line ${view.n} is ${mpn}`);
+  decide(view, picked(view.line, skuId), `Line ${view.n} is ${mpn}`);
 };
 
 /** Puts an item on the order that was not read from the document. span is the words it answers, if they wrote any. */
@@ -200,7 +202,7 @@ export const candidatesOn = ({ read }: Pick<LineView, "read">): Candidate[] =>
 
 /** What the S key does. Null when there is nothing to swap in. */
 export const canSubstitute = (view: LineView): boolean =>
-  view.read.substitute !== null && questionsOn(view).some(({ kind }) => kind === "stock");
+  view.line.offer !== null && questionsOn(view).some(({ kind }) => kind === "stock");
 
 /** Goes to the first line that asks something it did not ask before. */
 function showNewQuestion(before: OpenOrder, now: OpenOrder) {

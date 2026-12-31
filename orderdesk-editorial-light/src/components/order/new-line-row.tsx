@@ -12,7 +12,7 @@ import {
   stopLine,
   withoutRow,
 } from "@/components/workbench/bench";
-import { workingLine } from "@/lib/order";
+import { contextsOf, workingLine } from "@/lib/order";
 import { useDesk, type OpenOrder } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
 import { addItem } from "./actions";
@@ -39,7 +39,10 @@ export const AddLine = () => (
 );
 
 /** How many of what. Picking the item puts the line on the order. */
-export function NewLineRow({ open: { doc, ctx }, picked }: { open: OpenOrder; picked: Picked | null }) {
+export function NewLineRow({ open, picked }: { open: OpenOrder; picked: Picked | null }) {
+  const { doc, result, work } = open;
+  // It gets what the lines there are have left.
+  const ctx = contextsOf(result, work.decisions, open.ctx)(result.lines.length + 1);
   const row = useRef<HTMLLIElement>(null);
   const [qty, setQty] = useState<number | null>(picked?.qty ?? 1);
   const [stuck, setStuck] = useState(false);

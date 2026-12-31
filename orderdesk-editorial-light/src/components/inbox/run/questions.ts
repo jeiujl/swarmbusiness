@@ -1,4 +1,4 @@
-import { candidatesOn, LEFT_OFF } from "@/components/order/actions";
+import { candidatesOn, LEFT_OFF, pricedAt } from "@/components/order/actions";
 import { differences } from "@/components/order/attributes";
 import {
   asWritten,
@@ -16,13 +16,13 @@ import {
 import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import { calledOffIn } from "@/lib/called-off";
-import type { Answer } from "@/lib/decisions";
+import { lastingKey, type Answer, type Before } from "@/lib/decisions";
 import { allOf, percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
-import { attentionOn, type Attention } from "@/lib/inbox";
+import { attentionOn, hasParts, type Attention } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
 import { quoteNamed } from "@/lib/named-quote";
-import { fitsSeveral, noMatchOf } from "@/lib/no-match";
-import { outgrown, quotable, workingLine } from "@/lib/order";
+import { fitsSeveral, isUnclear, noMatchOf, saidBeside } from "@/lib/no-match";
+import { contextsOf, insteadOf, outgrown, quotable, withoutItem, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { needsStandIn } from "@/lib/stock";
 import type { OpenOrder } from "@/lib/store";
@@ -102,15 +102,13 @@ export interface RunAnswer {
   questionId: string;
   kind: RunKind;
   docId: string;
-  /** Null for a question about the whole message. */
-  lineId: string | null;
+  /** The line it was about, by the key that lasts when a new price file counts the lines differently. Null for the whole message. */
+  line: string | null;
   choiceId: string;
   /** The answer in a few words: "Held at $12.35". */
   said: string;
-  /** Every decision on the line before this answer. */
-  before: LineDecision | undefined;
-  /** The same for other lines it was about as well, by their ids. */
-  others?: Record<string, LineDecision | undefined>;
+  /** Every decision there was on the lines it changed, by those keys. */
+  before: Before;
   /** It took the whole message out of the queue. */
   aside?: boolean;
   /** Lines the answer put on the order. */
@@ -134,10 +132,11 @@ const KIND_OF: Record<Exclude<Question, "check">, RunKind> = {
 };
 
 /** A line without an item is one of five things, and each is asked about in its own way. */
-function kindOf({ read }: LineView, { kind: question, issue }: OpenQuestion): RunKind {
+function kindOf({ read, line }: LineView, { kind: question, issue }: OpenQuestion): RunKind {
+  const isAgain = issue.code === "look-again";
   // Not certain: of the item, or of how many.
-  if (question === "check") return issue.code === "low-confidence" ? "match" : "quantity";
-  if (question !== "no-match") return KIND_OF[question];
+  if (question === "check" && (line.sku || !isAgain)) return isAgain || issue.code === "low-confidence" ? "match" : "quantity";
+  if (question !== "no-match" && question !== "check") return KIND_OF[question];
   const why = noMatchOf(read);
   if (fitsSeveral(read)) return "match";
   return why === "unsaid" || why === "earlier" || why === "unread" ? why : "no-match";
@@ -147,7 +146,7 @@ const isManager = (me: Pick<Person, "role">) => me.role === "manager";
 
 /** The item is part of it: a stand-in that is short as well is a new question. */
 const idFor = (docId: string, view: LineView | null, kind: RunKind) =>
-  [docId, view?.line.id ?? "all", kind, view?.line.sku?.id ?? ""].join(":");
+  [docId, view ? lastingKey(view.read) : "all", kind, view?.line.sku?.id ?? ""].join(":");
 
 function ask(open: OpenOrder, view: LineView | null, kind: RunKind, issue: Matter | null, taken: TakenBack | null = null): RunQuestion {
   const docId = open.doc.id;
@@ -167,29 +166,33 @@ export function openQuestions(open: OpenOrder, me: Pick<Person, "role">): RunQue
   });
 }
 
-/** The line as it stood before an answer. */
-export function viewBefore(open: OpenOrder, lineId: string, before: LineDecision = {}): LineView | null {
-  const at = open.result.lines.findIndex((line) => line.id === lineId);
+/** The line as it stood before an answer. Null when its words are no line any more, or mean something else. */
+export function viewBefore(open: OpenOrder, key: string, before: LineDecision = {}): LineView | null {
+  const at = open.result.lines.findIndex((line) => lastingKey(line) === key);
   if (at < 0) return null;
   const read = open.result.lines[at];
-  const line = workingLine(read, before, open.ctx);
-  return { n: at + 1, docId: open.doc.id, read, line, decision: before, ctx: open.ctx };
+  const ctx = contextsOf(open.result, open.work.decisions, open.ctx)(at + 1);
+  return { n: at + 1, docId: open.doc.id, read, line: workingLine(read, before, ctx), decision: before, ctx };
 }
 
 function answered(open: OpenOrder, answer: RunAnswer): RunQuestion[] {
-  const { kind, docId, lineId, questionId } = answer;
+  const { kind, docId, line, questionId } = answer;
   const base = { id: questionId, kind, group: GROUP_OF[kind], docId, open, answer };
-  if (lineId === null) return [{ ...base, view: null, issue: null, taken: null }];
-  const view = viewBefore(open, lineId, answer.before);
+  if (line === null) return [{ ...base, view: null, issue: null, taken: null }];
+  const view = viewBefore(open, line, answer.before[line]);
   if (!view) return [];
   const issue = questionsOn(view).find((question) => kindOf(view, question) === kind)?.issue ?? null;
   return [{ ...base, view, issue, taken: view.line.leftOff && takenBackOn(view.line, linesBefore(open, answer)) }];
 }
 
 /** The lines of the order as they stood before an answer that was about several. */
-function linesBefore(open: OpenOrder, { lineId, before, others }: RunAnswer): WorkingLine[] {
-  const then: RunAnswer["others"] = { ...others, [lineId!]: before };
-  return open.order.lines.map((line, i) => (line.id in then ? workingLine(open.result.lines[i], then[line.id], open.ctx) : line));
+function linesBefore(open: OpenOrder, { before }: RunAnswer): WorkingLine[] {
+  const at = contextsOf(open.result, open.work.decisions, open.ctx);
+  return open.order.lines.map((line, i) => {
+    const read = open.result.lines[i];
+    const key = lastingKey(read);
+    return key in before ? workingLine(read, before[key], at(i + 1)) : line;
+  });
 }
 
 /** Every question of the run, answered ones included, in the order they are gone through. */
@@ -298,18 +301,21 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
     case "quantity":
       return { title: "How many do they want?", detail: issue?.message ?? null };
     case "stock": {
-      const { short, network, etaDays } = line!.stock!;
+      const { short, network, etaDays, taken } = line!.stock!;
       const { mpn } = line!.sku!;
       const wait = plural(etaDays, "day");
       if (short === 0) {
         return { title: `${mpn} would come too late`, detail: `It is ready in ${wait}, after the date they need it.` };
       }
+      const first = taken && atLines(taken.lines);
       if (network === 0) {
-        return { title: `${mpn} is out`, detail: `No branch has any. The vendor takes ${wait}.` };
+        return first
+          ? { title: `${mpn} is ${quantity(short)} short`, detail: `What we have goes to ${first}. The vendor takes ${wait}.` }
+          : { title: `${mpn} is out`, detail: `No branch has any. The vendor takes ${wait}.` };
       }
       return {
         title: `${mpn} is ${quantity(short)} short`,
-        detail: `All branches together have ${quantity(network)} of the ${quantity(line!.qty)}. The vendor takes ${wait} for the rest.`,
+        detail: `${first ? `After ${first} we have` : "All branches together have"} ${quantity(network)} of the ${quantity(line!.qty)}. The vendor takes ${wait} for the rest.`,
       };
     }
     case "price":
@@ -322,13 +328,15 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
       };
     }
     case "no-match":
-      return { title: "We do not carry this", detail: issue?.message ?? null };
+      return { title: "We do not carry this", detail: issue && saidBeside(issue.message, itemChoices(view!, CLOSEST).length) };
     case "empty": {
       const off = calledOffIn(open);
       if (off) return { title: CALLS_OFF, detail: `\u201c${off.words}\u201d` };
+      // It may well be full of parts and prices: a vendor who offers his own.
+      const read = linesOfText(open.doc.text);
       return {
         title: "Nothing here to quote",
-        detail: `We read ${plural(linesOfText(open.doc.text), "line")} and found no quantities, part numbers or descriptions of parts.`,
+        detail: `We read ${plural(read, "line")}, and ${read === 1 ? "it does not ask" : "none of them asks"} us for a part.`,
       };
     }
   }
@@ -360,9 +368,12 @@ export function briefOf({ kind, view, open, taken }: RunQuestion): string {
     case "no-match":
       return "No match";
     case "empty":
-      return calledOffIn(open) ? CALLS_OFF : "No parts in it";
+      return whatItIs(open);
   }
 }
+
+/** What a message without parts is, in the words the inbox has for it. */
+const whatItIs = (open: OpenOrder): string => (calledOffIn(open) ? CALLS_OFF : "No parts in it");
 
 /** Their words, short enough for a list. For several lines at once, the words that took them off. */
 export const wordsOf = ({ view, open, taken }: RunQuestion): string =>
@@ -417,6 +428,9 @@ export interface Choice {
   /** The answer in a few words, for the list. */
   said: string;
 }
+
+/** How many of the closest items are listed for a line that is none of them. */
+const CLOSEST = 2;
 
 function itemChoices(view: LineView, limit = 4): Choice[] {
   const known = candidatesOn(view).flatMap((candidate) => {
@@ -575,8 +589,8 @@ function lateChoice(view: LineView): Choice {
 
 function stockChoices(view: LineView): Choice[] {
   const { read, line, ctx } = view;
-  const offered = read.substitute?.skuId;
-  const refused = read.noSubs || (read.substitute?.blocked ?? false);
+  const offered = line.offer?.skuId;
+  const refused = read.noSubs || (line.offer?.blocked ?? false);
   const standIns = line
     .sku!.subs.flatMap((link) => {
       const sku = ctx.book.sku(link.skuId);
@@ -589,6 +603,7 @@ function stockChoices(view: LineView): Choice[] {
     .map(({ link, choice }): Choice => ({
       ...choice,
       id: `sub:${link.skuId}`,
+      act: { do: "decide", change: insteadOf(line.sku!, link) },
       why: refused ? `They wrote no substitutions, so ask them first. ${link.note}` : `${GRADE_LABEL[link.grade]}. ${link.note}`,
       said: `${choice.item!.mpn} instead`,
     }));
@@ -598,14 +613,15 @@ function stockChoices(view: LineView): Choice[] {
 /** A price that clears the floor again, and what that keeps. */
 function hold(view: LineView, price: number): Choice {
   const { floorPrice } = view.line.price!;
-  const after = whatIf(view, { price, exception: undefined });
+  const change = pricedAt(view, price);
+  const after = whatIf(view, change);
   return {
     id: price === floorPrice ? "floor" : "usual",
     label: `Hold at ${unitMoney(price)}`,
     why: price === floorPrice ? "Our floor for this account." : "Our price for this account today.",
     after,
     keeps: after.extended - view.line.extended,
-    act: { do: "decide", change: { price, exception: undefined } },
+    act: { do: "decide", change },
     said: `Held at ${unitMoney(price)}`,
   };
 }
@@ -689,7 +705,7 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
           act: { do: "decide", change: { approved: true } },
           said: "Not stocked",
         },
-        ...itemChoices(view!, 2),
+        ...itemChoices(view!, CLOSEST),
         {
           id: "source",
           label: "Order it in",
@@ -720,7 +736,8 @@ export function typedChoice({ kind, view }: RunQuestion, value: number | null, m
     };
   }
   const price = view.line.price!;
-  const after = whatIf(view, { price: value, exception: undefined });
+  const change = pricedAt(view, value);
+  const after = whatIf(view, change);
   const base = { id: "type", after, keeps: Math.max(0, after.extended - view.line.extended) };
   if (kind === "allow" && value < price.floorPrice) {
     return {
@@ -737,7 +754,7 @@ export function typedChoice({ kind, view }: RunQuestion, value: number | null, m
       act:
         kind === "allow"
           ? { do: "answer", answer: { approved: false }, hold: value }
-          : { do: "decide", change: { price: value, exception: undefined } },
+          : { do: "decide", change },
       said: `Priced at ${unitMoney(value)}`,
     };
   }
@@ -756,9 +773,10 @@ const CLEAR_LEAD = 15;
  * Whether the first choice can be ticked for someone who accepts a whole group.
  * Null when it can; otherwise why this one is better looked at by itself.
  */
-export function needsALook({ kind, view, taken }: RunQuestion): string | null {
+export function needsALook({ kind, view, issue, taken }: RunQuestion): string | null {
   if (taken?.leavesNothing) return "It is the whole message";
   if (kind === "allow") return "Someone asked for this price";
+  if (issue?.code === "look-again") return "It read differently when it was decided on";
   if (kind === "unsaid" || kind === "earlier") return "Only they can say";
   if (kind === "unread") return "Somebody has to open it";
   if (kind === "quantity" && view!.line.qty <= 0) return "No quantity to go on";
@@ -850,6 +868,44 @@ export function heldBack(open: OpenOrder, list: RunQuestion[], quotes: Quote[] =
 /** What goes out with one press: everything that is ready and not held back. A tick by hand has the last word. */
 export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>, list: RunQuestion[], quotes: Quote[] = []): boolean =>
   ticks[open.doc.id] ?? heldBack(open, list, quotes) === null;
+
+/** The orders one press files. Every screen of the run counts these and no others. */
+export const goingOut = (ready: OpenOrder[], ticks: Record<string, boolean>, list: RunQuestion[], quotes: Quote[] = []): OpenOrder[] =>
+  ready.filter((open) => isGoing(open, ticks, list, quotes));
+
+/** Why there is nothing to quote on an order. */
+export function whyNothing(open: OpenOrder): string {
+  if (!hasParts(open)) return whatItIs(open);
+  const { order } = open;
+  if (order.lines.every(({ removed }) => removed)) return "Every line is left off";
+  const lines = withoutItem(order);
+  if (lines.some((line) => noMatchOf(line) === "unread")) return "We could not read what they sent";
+  return lines.some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry";
+}
+
+const FOUND: { kinds: RunKind[]; words: string }[] = [
+  { kinds: ["taken-back"], words: "taken back" },
+  { kinds: ["match", "unsaid", "earlier", "unread", "quantity"], words: "to check" },
+  { kinds: ["stock"], words: "short" },
+  { kinds: ["price", "allow"], words: "under the floor" },
+  { kinds: ["no-match"], words: "not in our catalog" },
+];
+
+/** What came out of one request: "2 to check, 1 short". questions are the open ones about it. */
+export function resultOf(open: OpenOrder, questions: RunQuestion[], quotes: Quote[] = []): { words: string; settled: boolean } {
+  if (!hasParts(open)) return { words: whatItIs(open), settled: false };
+  if (questions.length > 0) {
+    const found = FOUND.flatMap(({ kinds, words }) => {
+      const n = questions.filter(({ kind }) => kinds.includes(kind)).length;
+      return n > 0 ? [`${n} ${words}`] : [];
+    });
+    return { words: found.join(", "), settled: false };
+  }
+  if (open.readiness.kind === "waiting") return { words: "Waiting on a manager", settled: false };
+  // Its lines are settled. Whether it goes out is another matter.
+  const held = heldBack(open, questions, quotes);
+  return { words: held?.label ?? "Everything settled", settled: held === null };
+}
 
 /** How many questions are open on these orders. A part to source is asked about on orders that are ready as well. */
 export const questionsLeft = (list: RunQuestion[], orders: OpenOrder[]): number =>

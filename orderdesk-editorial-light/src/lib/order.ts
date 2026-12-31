@@ -3,7 +3,7 @@ import { isAdded, isAnswered } from "@/lib/added-lines";
 import { beyond, type Offer } from "@/lib/allowance";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { chargesOn, goodThrough } from "@/lib/charges";
-import { applyChange, isDecided } from "@/lib/decisions";
+import { applyChange, isDecided, linesAt } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
 import { substituteFor } from "@/lib/engine/substitutes";
 import { ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
@@ -13,7 +13,8 @@ import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { onFile } from "@/lib/on-file";
 import { contactOf, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
 import { checkPrice, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
-import { checkStock, needsStandIn } from "@/lib/stock";
+import { emptyShelf, leftOf, type Shelf } from "@/lib/shelf";
+import { checkStock, needsStandIn, networkStock } from "@/lib/stock";
 import { soldAlike, soldQty } from "@/lib/units-sold";
 import type {
   AccountFlag,
@@ -37,6 +38,7 @@ import type {
   SourceDoc,
   SourcedItem,
   StockCheck,
+  SubstituteOffer,
   Tier,
   WorkingLine,
   WorkingOrder,
@@ -58,6 +60,8 @@ export interface OrderContext {
   /** Days from the day the request arrived to the day it is needed. */
   needByDays: number | null;
   rules: MarginRules;
+  /** For one line of an order: where it stands, from 1, and the shelf it shares with the others. */
+  beside?: { n: number; shelf: Shelf };
 }
 
 export function orderContext(
@@ -156,11 +160,13 @@ const asSeen = (issue: Issue, { qty, approved }: LineDecision): Issue =>
     ? { ...issue, severity: "info" }
     : issue;
 
-/** "8 in Rockford, 5 in Madison". The branch it would ship from comes first. */
-function whereItIs(sku: Sku, from: BranchId): string {
-  const near = [BRANCH_BY_ID[from], ...BRANCHES.filter(({ id }) => id !== from)];
-  const have = near.filter(({ id }) => sku.stock[id] > 0);
-  return have.map(({ id, city }) => `${quantity(sku.stock[id])} in ${city}`).join(", ") || "None on hand at any branch";
+/** "8 in Rockford, 5 in Madison". The branch it would ship from comes first. "after line 1" where that takes the rest. */
+function whereItIs(sku: Sku, { branch, taken }: StockCheck): string {
+  const near = [BRANCH_BY_ID[branch], ...BRANCHES.filter(({ id }) => id !== branch)];
+  const { stock } = leftOf(sku, branch, taken?.qty);
+  const have = near.filter(({ id }) => stock[id] > 0).map(({ id, city }) => `${quantity(stock[id])} in ${city}`).join(", ");
+  if (!taken || networkStock(sku) === 0) return have || "None on hand at any branch";
+  return `${have || "None left"} after ${linesAt(taken.lines)}`;
 }
 
 function stockIssue(sku: Sku, stock: StockCheck, decision: LineDecision): Issue | null {
@@ -170,13 +176,13 @@ function stockIssue(sku: Sku, stock: StockCheck, decision: LineDecision): Issue 
     return {
       code: "short-stock",
       severity,
-      message: `${whereItIs(sku, stock.branch)}, ${quantity(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
+      message: `${whereItIs(sku, stock)}, ${quantity(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
     };
   }
   return {
     code: "late",
     severity,
-    message: `${whereItIs(sku, stock.branch)}. Ready in ${BRANCH_BY_ID[stock.branch].city} in ${plural(stock.etaDays, "day")}, after the date they need it.`,
+    message: `${whereItIs(sku, stock)}. Ready in ${BRANCH_BY_ID[stock.branch].city} in ${plural(stock.etaDays, "day")}, after the date they need it.`,
   };
 }
 
@@ -312,8 +318,68 @@ function askedOf(line: OrderLine, matched: Sku | null, sku: Sku): Asked {
 }
 
 /** The item a line has after these choices. */
-const itemOn = (line: OrderLine, { skuId, sourced }: LineDecision, book: BookIndex): Sku | null =>
-  sourced ? sourcedSku(line.id, sourced, book) : (book.sku(skuId) ?? book.sku(line.match?.skuId));
+function itemOn(line: OrderLine, { skuId, sourced, notCarried }: LineDecision, book: BookIndex): Sku | null {
+  if (notCarried) return null;
+  return sourced ? sourcedSku(line.id, sourced, book) : (book.sku(skuId) ?? book.sku(line.match?.skuId));
+}
+
+/** Which item it is and how many, before anybody asks whether we have them. */
+function goodsOn(line: OrderLine, decision: LineDecision, book: BookIndex): { sku: Sku | null; qty: number; asked: Asked } {
+  const sku = itemOn(line, decision, book);
+  const asked = sku ? askedOf(line, book.sku(line.match?.skuId), sku) : { qty: line.qty, requested: null, issues: line.issues };
+  const wanted = decision.qty ?? asked.qty;
+  return { sku, qty: sku ? soldQty(sku.uom, wanted) : wanted, asked };
+}
+
+const isOff = (line: OrderLine, decision: LineDecision): boolean => decision.removed ?? line.leftOff !== undefined;
+
+/** What a line takes from the shelf. A part that is bought in is not on it. */
+function takenBy(line: OrderLine, decision: LineDecision, book: BookIndex): { skuId: string; qty: number } | null {
+  const { sku, qty } = goodsOn(line, decision, book);
+  return sku && !decision.sourced && !isOff(line, decision) ? { skuId: sku.id, qty } : null;
+}
+
+function shelfOf({ lines }: Pick<EngineResult, "lines">, decisions: Decisions, book: BookIndex): Shelf {
+  const shelf = emptyShelf();
+  lines.forEach((line, i) => shelf.put(i + 1, takenBy(line, decisions[line.id] ?? {}, book)));
+  return shelf;
+}
+
+/**
+ * The terms for each line of an order by its place, from 1. Stock goes to the
+ * lines in the order they stand, so whoever asks about one line needs these.
+ */
+export function contextsOf(result: Pick<EngineResult, "lines">, decisions: Decisions, ctx: OrderContext): (n: number) => OrderContext {
+  const shelf = shelfOf(result, decisions, ctx.book);
+  return (n) => ({ ...ctx, beside: { n, shelf } });
+}
+
+/** Whether nobody has to ask which item they mean. */
+const isCertain = ({ match, issues }: OrderLine): boolean => match !== null && !issues.some(({ code }) => code === "low-confidence" || code === "no-match");
+
+/**
+ * What the item on this line is a substitute for. Only where it was certain what
+ * they asked for, or a person had settled that before they took another one:
+ * the answer to "which one?" is what they meant, and takes nobody's place.
+ */
+function substitutedOn(line: OrderLine, decision: LineDecision, sku: Sku, book: BookIndex): WorkingLine["substituted"] {
+  const original = book.sku(decision.inPlaceOf ?? (isCertain(line) ? line.match!.skuId : null));
+  const link = original && original.id !== sku.id ? original.subs.find(({ skuId }) => skuId === sku.id) : undefined;
+  return link ? { ...link, inPlaceOf: original!.id } : null;
+}
+
+/** The best item to put in its place, out of what nobody else on the order asks for. */
+function offerFor(sku: Sku, qty: number, { noSubs }: OrderLine, { book, branch, needByDays, beside }: OrderContext): SubstituteOffer | null {
+  const freeOf = (id: string) => {
+    const other = book.sku(id);
+    return other ? leftOf(other, branch, beside?.shelf.others(id, beside.n)) : undefined;
+  };
+  const own = leftOf(sku, branch, beside?.shelf.before(sku.id, beside.n)?.qty);
+  return substituteFor({ sku: own, qty, branch, needByDays, noSubs }, freeOf);
+}
+
+/** As the engine says it of a line that nothing fits, so that the quote says the same of both. */
+const NOT_CARRIED: Issue = { code: "no-match", severity: "stop", message: "We do not carry this." };
 
 /**
  * Adds a person's choice to what was decided on a line. A count typed for one
@@ -328,29 +394,28 @@ export function decided(line: OrderLine, before: LineDecision | undefined, chang
   return from && to && !countsAlike(line, from, to) ? { ...after, qty: undefined } : after;
 }
 
+/** One line as it stands. ctx is the one for this line, from contextsOf, wherever it is part of an order. */
 export function workingLine(
   line: OrderLine,
   decision: LineDecision = {},
   ctx: OrderContext,
 ): WorkingLine {
-  const matched = ctx.book.sku(line.match?.skuId);
   const sourced = decision.sourced ?? null;
-  const sku = itemOn(line, decision, ctx.book);
-  const asked = sku ? askedOf(line, matched, sku) : { qty: line.qty, requested: null, issues: line.issues };
-  const wanted = decision.qty ?? asked.qty;
-  const qty = sku ? soldQty(sku.uom, wanted) : wanted;
+  const { sku, qty, asked } = goodsOn(line, decision, ctx.book);
 
   const base = {
     id: line.id,
     source: line.source,
     qty,
     sourced,
-    confidence: line.match?.confidence ?? 0,
-    band: line.band,
-    removed: decision.removed ?? line.leftOff !== undefined,
+    confidence: decision.notCarried ? 0 : (line.match?.confidence ?? 0),
+    band: decision.notCarried ? ("none" as const) : line.band,
+    removed: isOff(line, decision),
     leftOff: decision.removed == null ? (line.leftOff ?? null) : null,
   };
-  const issues = asked.issues.filter((issue) => !settled(issue, decision)).map((issue) => asSeen(issue, decision));
+  const issues = decision.notCarried
+    ? [NOT_CARRIED]
+    : asked.issues.filter((issue) => !settled(issue, decision)).map((issue) => asSeen(issue, decision));
 
   if (!sku) {
     return {
@@ -362,6 +427,7 @@ export function workingLine(
       stock: null,
       price: null,
       substituted: null,
+      offer: null,
       issues,
       ready: false,
       approved: false,
@@ -369,7 +435,12 @@ export function workingLine(
     };
   }
 
-  const stock = checkStock({ sku, qty, branch: ctx.branch, needByDays: ctx.needByDays });
+  const taken = ctx.beside?.shelf.before(sku.id, ctx.beside.n);
+  const stock: StockCheck = {
+    ...checkStock({ sku: leftOf(sku, ctx.branch, taken?.qty), qty, branch: ctx.branch, needByDays: ctx.needByDays }),
+    ...(taken && { taken }),
+  };
+  const substituted = substitutedOn(line, decision, sku, ctx.book);
   const price = checkPrice({
     sku,
     qty,
@@ -398,10 +469,9 @@ export function workingLine(
     marginPct: margin,
     stock,
     price,
-    substituted:
-      matched && sku.id !== matched.id
-        ? (matched.subs.find((s) => s.skuId === sku.id) ?? null)
-        : null,
+    substituted,
+    // One that stands in already is what we have. If that is short too, it ships late.
+    offer: substituted || sourced || !needsStandIn(stock) ? null : offerFor(sku, qty, line, ctx),
     issues,
     ready,
     approved: ready && decision.approved === true,
@@ -455,7 +525,8 @@ export function workingOrder(
   decisions: Decisions,
   ctx: OrderContext,
 ): WorkingOrder {
-  const lines = result.lines.map((line) => workingLine(line, decisions[line.id], ctx));
+  const at = contextsOf(result, decisions, ctx);
+  const lines = result.lines.map((line, i) => workingLine(line, decisions[line.id], at(i + 1)));
   return {
     customer: ctx.customer,
     tier: ctx.tier,
@@ -466,26 +537,30 @@ export function workingOrder(
   };
 }
 
+/** Taking what we offer in the place of an item that is short or late. */
+export const insteadOf = (item: Sku, { skuId }: Pick<SubstituteOffer, "skuId">): LineDecision => ({ skuId, inPlaceOf: item.id });
+
+/**
+ * What picking an item says. Once nobody doubts which one they mean, the one we
+ * offer for it takes its place. Anything else says what they meant.
+ */
+export const picked = ({ sku, offer, issues }: WorkingLine, skuId: string): LineDecision =>
+  sku && offer?.skuId === skuId && !issues.some(({ code }) => code === "low-confidence") ? insteadOf(sku, offer) : { skuId, sourced: undefined };
+
 /**
  * The decision we would make for this line: take the stand-in when stock falls
  * short, then bring the price back to where it clears the floor. Confidence
  * questions are left alone, because only a person can answer those.
  */
-export function recommendedDecision(
-  line: OrderLine,
-  decision: LineDecision = {},
-  ctx: OrderContext,
-): LineDecision {
+function recommendedDecision(line: OrderLine, decision: LineDecision, ctx: OrderContext): LineDecision {
   let next: LineDecision = { ...decision };
   let current = workingLine(line, next, ctx);
   // Nothing needs mending on a line they took back.
   if (!current.sku || current.leftOff) return next;
 
   if (current.stock && needsStandIn(current.stock) && !next.acceptShort && !next.sourced) {
-    const offer = line.substitute;
-    // The offer is for the item we matched, whether or not someone confirmed that match.
-    const asMatched = next.skuId == null || next.skuId === line.match?.skuId;
-    if (offer && !offer.blocked && asMatched) next = { ...decided(line, next, { skuId: offer.skuId }, ctx.book), price: next.price, exception: next.exception };
+    const { offer } = current;
+    if (offer && !offer.blocked) next = { ...decided(line, next, insteadOf(current.sku, offer), ctx.book), price: next.price, exception: next.exception };
     else next.acceptShort = true;
     current = workingLine(line, next, ctx);
     // A stand-in that is itself short is quoted at its lead time.
@@ -497,6 +572,12 @@ export function recommendedDecision(
   );
   if (underFloor && current.price) next.price = current.price.recommended;
   return next;
+}
+
+/** The decision we would make for one line of an order, after what the other lines take. */
+export function recommendedFor(result: Pick<EngineResult, "lines">, decisions: Decisions, lineId: string, ctx: OrderContext): LineDecision {
+  const at = result.lines.findIndex(({ id }) => id === lineId);
+  return recommendedDecision(result.lines[at], decisions[lineId] ?? {}, contextsOf(result, decisions, ctx)(at + 1));
 }
 
 const stops = (line: WorkingLine, ...codes: Issue["code"][]) =>
@@ -545,35 +626,38 @@ export function readiness(order: WorkingOrder): Readiness {
 export const canApprove = (state: Readiness): boolean =>
   state.kind === "ready" || state.kind === "partial" || (state.kind === "fixes" && state.waiting.length === 0);
 
-/** Accepts the open recommendations and nothing else. What a manager has to answer stays as it is. */
-export function acceptFixes({ lines }: WorkingOrder, result: EngineResult, decisions: Decisions, ctx: OrderContext): Decisions {
-  const open = new Set(quotable(lines).filter(hasFix).map((line) => line.id));
-  return {
-    ...decisions,
-    ...Object.fromEntries(
-      result.lines
-        .filter(({ id }) => open.has(id))
-        .map((line) => [line.id, { ...recommendedDecision(line, decisions[line.id], ctx), approved: true }]),
-    ),
-  };
-}
-
-/** Accepts every open recommendation and signs off every line that can be sold. */
-export function approveAll(
+/** Decides line by line, because what one line takes or gives up changes what is left for the next. */
+function lineByLine(
   result: EngineResult,
   decisions: Decisions,
   ctx: OrderContext,
+  decide: (line: OrderLine, decision: LineDecision, ctx: OrderContext) => LineDecision,
 ): Decisions {
+  const shelf = shelfOf(result, decisions, ctx.book);
   return Object.fromEntries(
-    result.lines.map((line) => {
-      const decision = decisions[line.id] ?? {};
-      if ((decision.removed ?? line.leftOff) || !(decision.skuId ?? decision.sourced ?? line.match)) {
-        return [line.id, decision];
-      }
-      return [line.id, { ...recommendedDecision(line, decision, ctx), approved: true }];
+    result.lines.map((line, i) => {
+      const decision = decide(line, decisions[line.id] ?? {}, { ...ctx, beside: { n: i + 1, shelf } });
+      shelf.put(i + 1, takenBy(line, decision, ctx.book));
+      return [line.id, decision];
     }),
   );
 }
+
+/** Accepts the open recommendations and nothing else. What a manager has to answer stays as it is. */
+export function acceptFixes(result: EngineResult, decisions: Decisions, ctx: OrderContext): Decisions {
+  const after = lineByLine(result, decisions, ctx, (line, decision, at) => {
+    const now = workingLine(line, decision, at);
+    return quotable([now]).some(hasFix) ? { ...recommendedDecision(line, decision, at), approved: true } : decision;
+  });
+  // A line nobody has touched stays that way.
+  return Object.fromEntries(Object.entries({ ...decisions, ...after }).filter(([id, decision]) => id in decisions || Object.keys(decision).length > 0));
+}
+
+/** Accepts every open recommendation and signs off every line that can be sold. */
+export const approveAll = (result: EngineResult, decisions: Decisions, ctx: OrderContext): Decisions =>
+  lineByLine(result, decisions, ctx, (line, decision, at) =>
+    isOff(line, decision) || !itemOn(line, decision, at.book) ? decision : { ...recommendedDecision(line, decision, at), approved: true },
+  );
 
 export function availabilityLabel(stock: StockCheck): string {
   const city = BRANCH_BY_ID[stock.branch].city;
@@ -603,16 +687,16 @@ function toQuoteLine(
   position: number,
 ): QuoteLine {
   const sku = line.sku!;
-  const original = ctx.book.sku(source.match?.skuId);
   // Confirming our match by hand does not change that they named another maker's number.
-  const asMatched = decision.skuId == null || decision.skuId === original?.id;
+  const asMatched = decision.skuId == null || decision.skuId === source.match?.skuId;
   const crossed = asMatched && !line.sourced ? source.crossedFrom : null;
   const { exception } = decision;
   const allowed = exception?.status === "approved" && outgrown(line, exception, ctx) === null ? exception : null;
-  const substitution: QuoteLine["substitution"] = line.substituted
+  const original = ctx.book.sku(line.substituted?.inPlaceOf);
+  const substitution: QuoteLine["substitution"] = original
     ? {
         kind: "stand-in",
-        note: `In place of ${original!.brand} ${original!.mpn}. ${line.substituted.note}`,
+        note: `In place of ${original.brand} ${original.mpn}. ${line.substituted!.note}`,
       }
     : crossed
       ? { kind: "cross-reference", note: `In place of ${crossed.brand} ${crossed.mpn}.` }

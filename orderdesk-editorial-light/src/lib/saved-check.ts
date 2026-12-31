@@ -117,7 +117,9 @@ const isDecision = shaped<LineDecision>({
     shaped<DecidedAt>({ start: isNumber, end: isNumber, skuId: orNull(isText), qty: isNumber, uom: maybe(isUom), customerId: orNull(isText) }),
   ),
   skuId: maybe(isText),
+  inPlaceOf: maybe(isText),
   sourced: maybe(isSourced),
+  notCarried: maybe(isFlag),
   qty: maybe(isNumber),
   price: maybe(isNumber),
   exception: maybe(isException),
@@ -305,6 +307,15 @@ function brandIn(value: unknown): Brand {
   return { ...DEFAULT_BRAND, ...Object.fromEntries(usable.map(([field]) => [field, said[field]])) };
 }
 
+/** Before every version was kept, only the one a customer still had was, in a field of its own. */
+function earlierIn({ earlier, inHand }: Record<string, unknown>): Record<string, Quote[]> {
+  const all = recordOf(earlier, (quotes) => {
+    const usable = listOf(quotes, isQuote);
+    return usable.length > 0 ? usable : null;
+  });
+  return { ...recordOf(inHand, (quote) => (isQuote(quote) ? [quote] : null)), ...all };
+}
+
 /** Everything saved that can be used. What was never saved comes back empty. */
 export function usableDesk(value: unknown): Saved {
   const saved = isRecord(value) ? value : {};
@@ -327,7 +338,7 @@ export function usableDesk(value: unknown): Saved {
     }),
     quotes,
     events: recordOf(saved.events, (events) => (Array.isArray(events) ? listOf(events, isEvent) : null)),
-    inHand: recordOf(saved.inHand, (quote) => (isQuote(quote) ? quote : null)),
+    earlier: earlierIn(saved),
     renumbered,
     lastNumber: Math.max(...[saved.lastNumber, ...numbers].filter(isNumber) as number[], 0),
     floors: floorsIn(saved.floors),

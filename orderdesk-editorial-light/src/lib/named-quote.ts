@@ -1,17 +1,27 @@
 import type { OpenOrder } from "@/lib/desk";
 import { money, shortDate } from "@/lib/format";
-import { quoteStatus } from "@/lib/quotes";
-import type { Quote, QuoteStatus } from "@/lib/types";
+import { answerIn, numbersIn, type AnswerKind, type QuoteAnswer } from "@/lib/quote-answer";
+import { isReleased, quoteStatus, stepsNow } from "@/lib/quotes";
+import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
 
-/** "Q-10432", "quote #10432", "your quotation no. 10432". */
-const NUMBER = /\b(?:q[- ]?|quot(?:e|ation)\s{1,2}(?:(?:#|no\.?|number)\s?)?(?:q[- ]?)?)(\d{4,9})(?![\w-])/gi;
+const numbers = new WeakMap<SourceDoc, string[]>();
 
-/** The quote of ours that a request names, the first of several. The one made of the request itself does not count. */
-export function quoteNamed({ doc, work }: Pick<OpenOrder, "doc" | "work">, quotes: Quote[]): Quote | null {
-  const ids = new Set(Array.from(doc.text.matchAll(NUMBER), ([, digits]) => `Q-${digits}`));
-  const isNamed = ({ id, formerIds = [] }: Quote) => [id, ...formerIds].some((one) => ids.has(one));
-  return quotes.find((quote) => quote.id !== work.quoteId && quote.rfqId !== doc.id && isNamed(quote)) ?? null;
+/** Every number of a quote in a message, read once: the inbox asks for it on every row. */
+function numbersOn(doc: SourceDoc): string[] {
+  const known = numbers.get(doc) ?? numbersIn(doc.text);
+  numbers.set(doc, known);
+  return known;
 }
+
+/** The quotes of ours that a request names, the newest first. The one made of the request itself does not count. */
+export function quotesNamed({ doc, work }: Pick<OpenOrder, "doc" | "work">, quotes: Quote[]): Quote[] {
+  const ids = numbersOn(doc);
+  if (ids.length === 0) return [];
+  const isNamed = ({ id, formerIds = [] }: Quote) => [id, ...formerIds].some((one) => ids.includes(one));
+  return quotes.filter((quote) => quote.id !== work.quoteId && quote.rfqId !== doc.id && isNamed(quote));
+}
+
+export const quoteNamed = (open: Pick<OpenOrder, "doc" | "work">, quotes: Quote[]): Quote | null => quotesNamed(open, quotes)[0] ?? null;
 
 const WHERE_IT_STANDS: Record<QuoteStatus, (quote: Quote) => string> = {
   open: () => "not marked as sent",
@@ -29,3 +39,59 @@ export function aboutQuote(quote: Quote, accountId: string | null, now: Date): s
 
 /** Whether a customer can still say yes to it. */
 export const isUndecided = (quote: Quote, now: Date): boolean => !["won", "lost"].includes(quoteStatus(quote, now));
+
+/** What a person can record about a quote once the customer has written. */
+export type AnswerStep = "won" | "lost" | "revise";
+
+const STEPS: Record<AnswerKind, AnswerStep[]> = {
+  yes: ["won"],
+  no: ["lost"],
+  // A yes with a change in it closes nothing: what they do not want would go out with the rest.
+  changes: ["revise", "won"],
+  asks: ["won", "lost"],
+};
+
+/** What their words call for, the likeliest first. Nothing where that has been done already. */
+export function stepsAfter(kind: AnswerKind, quote: Quote, now: Date): AnswerStep[] {
+  const status = quoteStatus(quote, now);
+  if (kind === "asks" && !isUndecided(quote, now)) return [];
+  return STEPS[kind].filter((step) => step !== status);
+}
+
+/** What a no from them stops. An order only goes on where somebody has placed one. */
+export function afterNo(quote: Quote, now: Date): string {
+  const status = quoteStatus(quote, now);
+  if (status === "lost") return `Quote ${quote.id} is marked as lost, so nothing goes on.`;
+  if (status !== "won") return "Nobody has ordered it yet, so there is nothing to stop.";
+  const released = isReleased(quote) ? stepsNow(quote).findLast(({ kind }) => kind === "released") : null;
+  return released
+    ? `It is an order, and went to the ERP on ${shortDate(released.at)}. It goes on there until somebody stops it.`
+    : "It is an order by now, and goes on until somebody stops it.";
+}
+
+export interface NamedAnswer extends QuoteAnswer {
+  quote: Quote;
+}
+
+/** What a message says about each quote on file that it names. */
+export const answersIn = (open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[]): NamedAnswer[] =>
+  quotesNamed(open, quotes).map((quote) => ({ ...answerIn(open, quote), quote }));
+
+const IN_THE_LIST: Record<AnswerKind, string> = {
+  yes: "Said yes",
+  no: "Called off",
+  changes: "Wants changes",
+  asks: "Names a quote",
+};
+
+/**
+ * The same in the words of the inbox, or null when the message names no quote on
+ * file. A question about one says nothing about parts that are on the list as well.
+ */
+export function answerLabel(open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[]): { label: string; detail: string } | null {
+  const [first, ...others] = answersIn(open, quotes);
+  if (!first) return null;
+  const { kind, words, quote } = others.find((one) => one.kind !== "asks" && first.kind === "asks") ?? first;
+  if (kind === "asks" && open.result.lines.length > 0) return null;
+  return { label: IN_THE_LIST[kind], detail: words ? `\u201c${words}\u201d` : `${quote.id} is on file already` };
+}

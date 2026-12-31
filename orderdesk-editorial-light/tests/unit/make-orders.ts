@@ -81,6 +81,8 @@ export interface LineSpec {
   crossedFrom?: OrderLine["crossedFrom"];
   substitute?: OrderLine["substitute"];
   issues?: Issue[];
+  /** They wrote that they want no substitutes. */
+  noSubs?: boolean;
   /** Their words that took it off again. */
   leftOff?: OrderLine["leftOff"];
 }
@@ -146,7 +148,7 @@ export function makeOrder(id: string, spec: OrderSpec = {}): OpenOrder {
       crossedFrom: line.crossedFrom ?? null,
       alternatives: (line.alternatives ?? []).map((part) => candidate(part, 45)),
       band,
-      noSubs: false,
+      noSubs: line.noSubs ?? false,
       substitute: line.substitute ?? null,
       issues: line.issues ?? uncertain,
       ...(line.leftOff && { leftOff: line.leftOff }),

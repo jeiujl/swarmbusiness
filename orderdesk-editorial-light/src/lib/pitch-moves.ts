@@ -1,5 +1,5 @@
 import { applyChange } from "@/lib/decisions";
-import { orderContext, readiness, recommendedDecision, workingOrder, type Decisions } from "@/lib/order";
+import { insteadOf, orderContext, readiness, recommendedFor, workingOrder, type Decisions } from "@/lib/order";
 import type { Move } from "@/lib/pitch";
 import { openOrder, type DeskState, type OpenOrder } from "@/lib/store";
 import type { IssueCode, LineDecision, WorkingLine } from "@/lib/types";
@@ -31,18 +31,15 @@ export function decisionsFor(
     if (waiting.length > 0) return order.lines.filter(({ id }) => waiting.includes(id)).flatMap(hold);
     if (state.kind !== "look") return [];
     return state.lineIds.map((id) => {
-      const read = result.lines.find((line) => line.id === id)!;
       if (order.lines.find((line) => line.id === id)?.leftOff) return [id, { removed: true }];
-      return [id, { ...recommendedDecision(read, work.decisions[id], ctx), approved: true }];
+      return [id, { ...recommendedFor(result, work.decisions, id, ctx), approved: true }];
     });
   }
 
-  const at = order.lines.findIndex(({ id }) => id === lineId);
-  const line = order.lines[at];
+  const line = order.lines.find(({ id }) => id === lineId);
   if (!line) return [];
   if (verb === "hold") return stopsOn(line, [...PRICE_STOPS, "awaiting-approval"]) ? hold(line) : [];
-  const offer = result.lines[at].substitute;
-  return verb === "swap" && offer && stopsOn(line, STOCK_STOPS) ? [[line.id, { skuId: offer.skuId }]] : [];
+  return verb === "swap" && line.offer && stopsOn(line, STOCK_STOPS) ? [[line.id, insteadOf(line.sku!, line.offer)]] : [];
 }
 
 const withDecisions = (open: OpenOrder, decisions: Decisions): OpenOrder => {

@@ -65,7 +65,7 @@ function withOwnNumbers(saved: Saved, mine: Saved, theirs: Saved): Saved {
     lastNumber,
     quotes: mine.quotes.map((quote) => (moved.has(quote.id) ? { ...quote, id: now(quote.id), formerIds: [...(quote.formerIds ?? []), quote.id] } : quote)),
     events: under(mine.events),
-    inHand: under(mine.inHand),
+    earlier: under(mine.earlier),
     work: Object.fromEntries(
       Object.entries(mine.work).map(([docId, work]) => [docId, work.quoteId && moved.has(work.quoteId) ? { ...work, quoteId: now(work.quoteId) } : work]),
     ),
@@ -90,7 +90,7 @@ export function withUnsaved(saved: Saved, mine: Saved, theirs: Saved): Saved {
     work,
     quotes: lists(saved.quotes, own.quotes, theirs.quotes),
     events: histories(saved.events, own.events, theirs.events),
-    inHand: records(saved.inHand, own.inHand, theirs.inHand),
+    earlier: records(saved.earlier, own.earlier, theirs.earlier),
     renumbered: records(saved.renumbered, own.renumbered, theirs.renumbered),
     lastNumber: Math.max(own.lastNumber, theirs.lastNumber),
     floors: records(saved.floors, own.floors, theirs.floors),

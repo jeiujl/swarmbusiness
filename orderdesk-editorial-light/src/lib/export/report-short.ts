@@ -178,7 +178,7 @@ const lateSection = (rows: ReturnType<typeof only<"short">>, now: Date): Section
   table: table({
     name: "Quoted short",
     rows: [...rows].sort((a, b) => b.line.extended - a.line.extended),
-    empty: "No line went out short in these days.",
+    empty: "No line was quoted short in these days.",
     columns: [
       { header: "Quote", share: 0.9, cell: ({ quote }) => words(quote.id, { href: `/quotes/${quote.id}` }) },
       { header: "Account", share: 2, cell: ({ quote }) => words(quote.customer.name) },
@@ -225,7 +225,7 @@ export function shortAndSubstituted(scope: Scope): Pick<Report, "lead" | "figure
         ? { title: "Nothing was quoted", body: "There are no quotes from these days with these filters, so nothing could run short." }
         : wanting.length === 0
           ? {
-              title: "Everything went out as asked",
+              title: "Everything was quoted as asked",
               body:
                 lines.length === 1
                   ? "The one line from these days was in stock at one of the branches."
@@ -233,7 +233,7 @@ export function shortAndSubstituted(scope: Scope): Pick<Report, "lead" | "figure
             }
           : null,
     lead: [
-      `${count(full.length)} of ${plural(lines.length, "line")} went out as asked.`,
+      `${count(full.length)} of ${plural(lines.length, "line")} ${full.length === 1 ? "was" : "were"} quoted as asked.`,
       substituted.length > 0 && `Substitutes kept ${money(kept)} on quotes that would have had to wait for stock.`,
       top && top.rows.length > 1 && top.rows.length > (next?.rows.length ?? 0) && `${top.name} ran short most often, ${count(top.rows.length)} times.`,
     ]

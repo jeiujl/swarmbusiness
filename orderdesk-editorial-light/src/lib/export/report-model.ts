@@ -1,5 +1,6 @@
 import type { Cell as CsvCell } from "@/lib/csv";
 import { count, duration, isoDay, money, percent, plural, quantity, shortDate, unitMoney, unitPlain } from "@/lib/format";
+import type { DeskMeasure } from "@/lib/roi-measure";
 
 /**
  * What a report says, before anyone decides how it looks. The sheet on screen,
@@ -117,8 +118,9 @@ export const share = (fraction: number, more: More = {}): Cell => ({
 });
 /** Work, in seconds. */
 export const work = (seconds: number): Cell => ({ text: duration(seconds), raw: Math.round(seconds) });
-/** A wait, in minutes. */
-export const wait = (minutes: number): Cell => ({ text: waited(minutes), raw: Math.round(minutes) });
+/** A wait, in minutes. null where there was none, and none says why. */
+export const wait = (minutes: number | null, none = ""): Cell =>
+  minutes === null ? { text: none, raw: null } : { text: waited(minutes), raw: Math.round(minutes) };
 export const day = (moment: string): Cell => ({ text: shortDate(moment), raw: isoDay(new Date(moment)) });
 export const quoteList = (ids: string[]): Cell => ({ text: shortList(ids), raw: ids.join(" "), quotes: ids });
 export const BLANK: Cell = { text: "", raw: null };
@@ -130,9 +132,24 @@ export function waited(minutes: number): string {
   return minutes < 1 ? "under 1 min" : duration(Math.round(minutes) * 60);
 }
 
-/** Under a middle time: what it says, and how much of it was work. */
-export const middleOf = (quotes: number, work?: string): string =>
-  [quotes > 1 ? "Half took less" : "From message to quote", work && `with ${work} of work`].filter(Boolean).join(", ");
+/** The middle time from a request to its quote being sent, what it says, and how much of it was work. */
+export function timeToAnswer(desk: Pick<DeskMeasure, "turnaround" | "answered"> | null, work?: string): Figure {
+  const label = "Time to answer";
+  if (!desk) return { label, value: "n/a", note: "No quotes in these days" };
+  if (desk.turnaround === null) return { label, value: "n/a", note: "No quote was sent" };
+  const what = desk.answered > 1 ? "Half took less" : "From the request to sending it";
+  return { label, value: waited(desk.turnaround), note: [what, work && `with ${work} of work`].filter(Boolean).join(", ") };
+}
+
+/** What that time runs to, for the small print. */
+export const TIMED_TO = "Time to answer runs from the request coming in to the quote being sent. A quote that is not sent has none yet.";
+
+/** What it is where nobody wrote down when a quote went out. */
+export function untimedNote(desk: Pick<DeskMeasure, "untimed"> | null): string[] {
+  if (!desk || desk.untimed === 0) return [];
+  const its = desk.untimed === 1 ? "its" : "their";
+  return [`${plural(desk.untimed, "quote")} got ${its} answer without being marked as sent, so ${its} time runs to the approval.`];
+}
 
 /** How many quotes a row names before it only counts the rest. */
 export const NAMED = 3;

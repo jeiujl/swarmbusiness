@@ -17,11 +17,11 @@ import {
 } from "@/lib/export/report-records";
 import { shortAndSubstituted } from "@/lib/export/report-short";
 import { longDate } from "@/lib/format";
-import { seenByCustomer } from "@/lib/quotes";
+import { inHandOf, versionsOf } from "@/lib/versions";
 
 /** The six reports, in the order an owner would read them on a Monday. */
 export const REPORTS: { id: ReportId; title: string; about: string }[] = [
-  { id: "desk", title: "Desk summary", about: "What came in, what went out, how fast" },
+  { id: "desk", title: "Desk summary", about: "What came in, what was sent, how fast" },
   { id: "margin", title: "Margin protection", about: "What the floor stopped and let through" },
   { id: "not-carried", title: "Asked for, not carried", about: "What they want that we do not stock" },
   { id: "short", title: "Short and substituted", about: "What ran out, and what was saved" },
@@ -79,7 +79,7 @@ export function buildReport(records: Records, filters: ReportFilters, now: Date,
 /** What an account has seen of us: its quotes in the last revision that went out, and nothing of our own work on them. */
 const asTheyKnowIt = (records: Records): Records => ({
   ...records,
-  quotes: records.quotes.flatMap((quote) => (seenByCustomer(quote) ? quote : (records.inHand[quote.id] ?? []))),
+  quotes: records.quotes.flatMap((quote) => inHandOf(versionsOf(quote, records.earlier[quote.id])) ?? []),
   requests: [],
 });
 

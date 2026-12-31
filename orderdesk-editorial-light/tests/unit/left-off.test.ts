@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptFixes, approveAll, buildQuote, canApprove, quotable, readiness, recommendedDecision, workingOrder, type Decisions } from "@/lib/order";
+import { acceptFixes, approveAll, buildQuote, canApprove, quotable, readiness, recommendedFor, workingOrder, type Decisions } from "@/lib/order";
 import type { LeftOff } from "@/lib/types";
 import { makeOrder, NOW, type LineSpec } from "./make-orders";
 
@@ -60,11 +60,11 @@ describe("a line they took back", () => {
     const short: LineSpec[] = [{ mpn: "SHORT1", qty: 6 }, { mpn: "SHORT1", qty: 9, leftOff: scratched }];
     const { result, order, ctx } = stand(short);
     expect(order.lines[1].issues).not.toEqual([]);
-    expect(acceptFixes(order, result, {}, ctx)).not.toHaveProperty("L2");
+    expect(acceptFixes(result, {}, ctx)).not.toHaveProperty("L2");
     expect(approveAll(result, {}, ctx).L2).toEqual({});
     expect(approveAll(result, { L2: { removed: false } }, ctx).L2).toMatchObject({ approved: true });
     // What we would do about it is nothing, as long as they do not want it.
-    expect(recommendedDecision(result.lines[1], {}, ctx)).toEqual({});
+    expect(recommendedFor(result, {}, "L2", ctx)).toEqual({});
   });
 });
 

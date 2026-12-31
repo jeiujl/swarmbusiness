@@ -128,7 +128,7 @@ describe("fixes beside a line that waits for a manager", () => {
     expect(canApprove(state)).toBe(false);
     expect(nextStepLabel(state, order)).toBe("Accept 1 fix");
 
-    const decisions = acceptFixes(order, result, work.decisions, ctx);
+    const decisions = acceptFixes(result, work.decisions, ctx);
     expect(decisions.L1).toEqual(waiting);
     const now = workingOrder(result, decisions, ctx);
     expect(now.lines[1]).toMatchObject({ approved: true, ready: true });

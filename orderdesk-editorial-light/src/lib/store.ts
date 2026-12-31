@@ -41,15 +41,16 @@ import {
 } from "@/lib/desk";
 import { asFiled } from "@/lib/filed";
 import { useNow } from "@/lib/hooks";
-import { acceptFixes, approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
+import { acceptFixes, approveAll, buildQuote, canApprove, decided, recommendedFor, termsOf } from "@/lib/order";
 import { changeTo, type DetailsChange } from "@/lib/order-details";
-import { reachesCustomer, seenByCustomer } from "@/lib/quotes";
 import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
 import { usableDesk } from "@/lib/saved-check";
 import { checkDay } from "@/lib/session";
 import { tooLong, type TooLong } from "@/lib/too-long";
+import { keepTyped } from "@/lib/typed";
 import { withUnsaved } from "@/lib/unsaved";
+import { versionsOf } from "@/lib/versions";
 import type {
   Brand,
   CategoryId,
@@ -119,8 +120,8 @@ export interface Saved {
   quotes: Quote[];
   /** What happened to each quote after it was filed, keyed by quote id. */
   events: Record<string, QuoteEvent[]>;
-  /** The revision a customer still has, keyed by quote id, while the one that replaces it has not gone out. */
-  inHand: Record<string, Quote>;
+  /** Every revision that a newer one has replaced, keyed by quote id: whole, as it stood until then, the oldest first. */
+  earlier: Record<string, Quote[]>;
   /** Numbers that turned out to be somebody else's, and what those quotes are called now. */
   renumbered: Record<string, string>;
   /** The highest number a quote was ever given here. None is given twice, whatever became of the quote. */
@@ -196,7 +197,7 @@ interface Actions {
   /** The same for several lines of an order, in one step. */
   resetLines: (docId: string, to: Record<string, LineDecision | undefined>) => void;
   /** The same for an answer given some time ago: goes by the words, because the lines may have other numbers since. */
-  putBack: (docId: string, before: Before[]) => void;
+  putBack: (docId: string, before: Before) => void;
   /** One click on one line: takes the recommended fix, if any, and signs it off. */
   approveLine: (docId: string, lineId: string) => void;
   /** Picks the account by hand. undefined goes back to the engine's answer. */
@@ -277,7 +278,7 @@ const EMPTY_SAVED: Saved = {
   work: {},
   quotes: [],
   events: {},
-  inHand: {},
+  earlier: {},
   renumbered: {},
   lastNumber: 0,
   floors: {},
@@ -349,12 +350,12 @@ const filedFrom = ({ quotes }: Pick<Saved, "quotes">, docId: string, quoteId: st
 
 const KEY = "orderdesk-pro";
 
-const savedPart = ({ docs, work, quotes, events, inHand, renumbered, lastNumber, floors, brand, personId, views }: Saved): Saved => ({
+const savedPart = ({ docs, work, quotes, events, earlier, renumbered, lastNumber, floors, brand, personId, views }: Saved): Saved => ({
   docs,
   work,
   quotes,
   events,
-  inHand,
+  earlier,
   renumbered,
   lastNumber,
   floors,
@@ -521,20 +522,20 @@ export const useDesk = create<DeskState>()(
         const { doc, result, work, ctx } = open;
         const signed = approveAll(result, work.decisions, ctx);
         const approvedAt = new Date();
-        const earlier = quoteOnFile(state, work.quoteId);
+        const replaced = quoteOnFile(state, work.quoteId);
         const clock = spend(work, approvedAt.getTime());
         const seconds = share === undefined ? clock.seconds : work.seconds + share;
         const built = buildQuote(result, signed, ctx, {
-          id: earlier?.id ?? nextNumber(state),
-          revision: (earlier?.revision ?? 0) + 1,
+          id: replaced?.id ?? nextNumber(state),
+          revision: (replaced?.revision ?? 0) + 1,
           doc,
           approvedAt,
           by: personOf(state).name,
           seconds: Math.round(seconds),
           touches: work.touches + 1,
-          history: earlier?.events,
+          history: replaced?.events,
         });
-        const quote = earlier?.formerIds ? { ...built, formerIds: earlier.formerIds } : built;
+        const quote = replaced?.formerIds ? { ...built, formerIds: replaced.formerIds } : built;
         const events = { ...state.events };
         delete events[quote.id]; // Folded into the quote's own history above.
         return {
@@ -543,7 +544,7 @@ export const useDesk = create<DeskState>()(
             ...state,
             quotes: [quote, ...state.quotes.filter((q) => q.id !== quote.id)],
             events,
-            inHand: earlier && seenByCustomer(earlier) ? { ...state.inHand, [quote.id]: earlier } : state.inHand,
+            earlier: replaced ? { ...state.earlier, [quote.id]: versionsOnFile(state, replaced) } : state.earlier,
             lastNumber: Math.max(state.lastNumber, numberOf(quote.id)),
             work: {
               ...state.work,
@@ -677,14 +678,17 @@ export const useDesk = create<DeskState>()(
             const line = result.lines.find((l) => l.id === lineId);
             // A line they took back is put back or left off, and never signed.
             if (!line || order.lines.find(({ id }) => id === lineId)?.leftOff) return null;
-            const decision = recommendedDecision(line, work.decisions[lineId], ctx);
+            const decision = recommendedFor(result, work.decisions, lineId, ctx);
             return { decisions: { ...work.decisions, [lineId]: { ...decision, approved: true } } };
           }),
 
         acceptFixes: (docId) =>
-          change(docId, ({ order, result, work, ctx }) => ({ decisions: acceptFixes(order, result, work.decisions, ctx) })),
+          change(docId, ({ result, work, ctx }) => ({ decisions: acceptFixes(result, work.decisions, ctx) })),
 
-        setCustomer: (docId, customerId) => change(docId, () => ({ customerId })),
+        setCustomer: (docId, customerId) => {
+          keepTyped();
+          change(docId, () => ({ customerId }));
+        },
 
         setDetails: (docId, wanted) => {
           const { name } = personOf(get());
@@ -775,10 +779,10 @@ export const useDesk = create<DeskState>()(
           const seeded = quote.rfqId ? seedFor(quote.rfqId)?.work : null;
           const work = seeded ? { [quote.rfqId!]: seeded, ...state.work } : state.work;
           const { [quoteId]: happened, ...events } = state.events;
-          const { [quoteId]: theirs, ...inHand } = state.inHand;
+          const { [quoteId]: before, ...earlier } = state.earlier;
           set({
-            // What the customer has keeps the number that is printed on it.
-            inHand: theirs ? { ...inHand, [id]: theirs } : inHand,
+            // Paper the customer has keeps the number that is printed on it.
+            earlier: before ? { ...earlier, [id]: before } : earlier,
             lastNumber: Math.max(state.lastNumber, numberOf(id)),
             quotes: [
               { ...quote, id, formerIds: [...(quote.formerIds ?? []), quoteId] },
@@ -806,18 +810,14 @@ export const useDesk = create<DeskState>()(
         },
 
         logQuote: (quoteId, kind, note) => {
-          const { events, inHand } = get();
+          const { events } = get();
           const event: QuoteEvent = {
             kind,
             at: new Date().toISOString(),
             by: personOf(get()).name,
             note,
           };
-          const { [quoteId]: replaced, ...others } = inHand;
-          set({
-            events: { ...events, [quoteId]: [...(events[quoteId] ?? []), event] },
-            ...(replaced && reachesCustomer(event) ? { inHand: others } : {}),
-          });
+          set({ events: { ...events, [quoteId]: [...(events[quoteId] ?? []), event] } });
         },
 
         setFloor: (category, tier, floor) => {
@@ -835,6 +835,8 @@ export const useDesk = create<DeskState>()(
         setBrand: (brand) => set({ brand: { ...get().brand, ...brand } }),
         setPerson: (personId) => set({ personId }),
         setBook: (book) => {
+          // What is being typed belongs to a line as it is counted now.
+          keepTyped();
           if (book) rememberBook(book);
           set({ book: book ?? DEMO_BOOK });
         },
@@ -938,6 +940,17 @@ function quoteOnFile(state: OnFile, id: string | null): Quote | null {
   return (id ? allQuotes(state).find((q) => q.id === id) : null) ?? null;
 }
 
+/**
+ * Every version of a quote, the oldest first. The first one of a quote that was here when
+ * the demo opened can be worked out again. Any other that was not kept is not there.
+ */
+export function versionsOnFile({ earlier }: Pick<Saved, "earlier">, quote: Quote): Quote[] {
+  const kept = earlier[quote.id] ?? [];
+  const seed = quote.revision > 1 && quote.rfqId ? seedFor(quote.rfqId)?.quote : null;
+  const isFirst = seed && [quote.id, ...(quote.formerIds ?? [])].includes(seed.id) && !kept.some(({ revision }) => revision === 1);
+  return versionsOf(quote, isFirst ? [seed, ...kept] : kept);
+}
+
 /** Default rules with this browser's floor edits applied. */
 export const useRules = (): MarginRules => withFloors(useDesk((s) => s.floors));
 
@@ -972,6 +985,12 @@ export function useQuotes(): Quote[] {
     () => (now ? allQuotes({ quotes, events, renumbered }) : []),
     [quotes, events, renumbered, now],
   );
+}
+
+/** Every version of a quote there is, the oldest first and the one that counts last. */
+export function useVersions(quote: Quote): Quote[] {
+  const earlier = useDesk((s) => s.earlier);
+  return useMemo(() => versionsOnFile({ earlier }, quote), [earlier, quote]);
 }
 
 /** One quote, by its number or by one it had before. */

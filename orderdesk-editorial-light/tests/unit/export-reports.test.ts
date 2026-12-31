@@ -4,7 +4,7 @@ import { asksOn } from "@/lib/asks";
 import { ledgerTotals } from "@/lib/export/ledger";
 import { askRecord, requestRecord } from "@/lib/export/report-gather";
 import { weeksIn } from "@/lib/export/report-margin";
-import { dollars, each, listed, middleOf, number, quoteList, table, waited, words } from "@/lib/export/report-model";
+import { dollars, each, listed, number, quoteList, table, timeToAnswer, waited, words } from "@/lib/export/report-model";
 import type { Records, ReportFilters, RequestRecord } from "@/lib/export/report-records";
 import { fillingOf } from "@/lib/export/report-short";
 import { money } from "@/lib/format";
@@ -28,7 +28,7 @@ describe("desk summary", () => {
     event("lost", at(1, 13), "Price: 4% over"),
   );
   const sent = filed("Q-10502", at(1, 8, 11), { receivedAt: at(1, 8, 10), customer: KETTLE, branch: "MSN", approval: TOMAS }, event("sent", at(1, 8, 12)));
-  const earlier = filed("Q-10501", at(0, 10, 11), { receivedAt: at(0, 10, 9) });
+  const earlier = filed("Q-10501", at(0, 10, 10, 30), { receivedAt: at(0, 10, 9) }, event("sent", at(0, 10, 11)));
   const records = {
     quotes: [won, lost, sent, earlier],
     requests: [
@@ -43,7 +43,50 @@ describe("desk summary", () => {
 
   it("answers the owner's questions in its first sentences", () => {
     expect(report.lead).toBe(
-      "4 requests came in and 3 quotes went out. Half of them were answered within 40 min, down from 2 h in the days before. Renee Kowalczyk quoted the most, $298.72. One request still needs a quote. It came in today at 10:30 AM.",
+      "4 requests came in, 3 quotes were approved, all 3 were sent. Half of them went out within 1 h, down from 2 h in the days before. Renee Kowalczyk quoted the most, $298.72. One request still needs a quote. It came in today at 10:30 AM.",
+    );
+  });
+
+  it("does not call a quote sent that lies on the shelf, and says what lies there", () => {
+    const shelf = filed("Q-10506", at(1, 14, 10), { receivedAt: at(1, 14, 8), approval: TOMAS });
+    const lapsed = filed("Q-10507", at(1, 4, 10), { receivedAt: at(1, 4, 8), validUntil: at(1, 9) });
+    const some = reportOf({ ...records, quotes: [...records.quotes, shelf] });
+    expect(some.lead).toContain("4 requests came in, 4 quotes were approved, 3 were sent. The other one is not sent yet, worth $143.05 with freight and tax. ");
+    expect(reportOf({ ...records, quotes: [...records.quotes, shelf, lapsed] }).lead).toContain(
+      "5 quotes were approved, 3 were sent. One of the others is not sent yet, worth $143.05 with freight and tax. One ran out before anybody sent it. ",
+    );
+    expect(reportOf({ quotes: [shelf, { ...shelf, id: "Q-10508" }] }).lead).toContain(
+      "2 quotes were approved, none was sent. They are worth $286.10 with freight and tax.",
+    );
+    // A quote nobody has sent has not answered anybody.
+    expect(some.figures.find(({ label }) => label === "Time to answer")?.value).toBe("1 h");
+    expect(reportOf({ quotes: [shelf] }).figures.find(({ label }) => label === "Time to answer")).toEqual({
+      label: "Time to answer",
+      value: "n/a",
+      note: "No quote was sent",
+    });
+  });
+
+  it("shows where every quote stands, with a way to each of them, and it adds up", () => {
+    const shelf = filed("Q-10506", at(1, 14, 10), { receivedAt: at(1, 14, 8), approval: TOMAS });
+    const lapsed = filed("Q-10507", at(1, 4, 10), { receivedAt: at(1, 4, 8), validUntil: at(1, 9) });
+    const standing = tableIn(reportOf({ ...records, quotes: [...records.quotes, shelf, lapsed] }), "Where the quotes stand");
+    expect(texts(standing)).toEqual([
+      ["Approved, not sent", "1", "$99.36", "$143.05"],
+      ["Sent, no answer yet", "1", "$99.36", expect.any(String)],
+      ["Won", "1", "$99.36", "$143.05"],
+      ["Lost", "1", "$199.36", expect.any(String)],
+      ["Ran out / 1 of them never sent", "1", "$99.36", "$143.05"],
+    ]);
+    expect(standing.rows.map(([cell]) => cell.href)).toEqual(["open", "sent", "won", "lost", "expired"].map((status) => `/quotes?status=${status}&period=30`));
+    expect(standing.total?.map(({ text }) => text).slice(0, 3)).toEqual(["All", "5", "$596.80"]);
+  });
+
+  it("says what the time runs to where nobody wrote down when a quote went out", () => {
+    expect(report.notes).toContain("Time to answer runs from the request coming in to the quote being sent. A quote that is not sent has none yet.");
+    const untimed = filed("Q-10508", at(1, 12, 10), { receivedAt: at(1, 12, 9, 30) }, event("won", at(1, 13)));
+    expect(reportOf({ ...records, quotes: [...records.quotes, untimed] }).notes).toContain(
+      "Time to answer runs from the request coming in to the quote being sent. A quote that is not sent has none yet. 1 quote got its answer without being marked as sent, so its time runs to the approval.",
     );
   });
 
@@ -51,16 +94,16 @@ describe("desk summary", () => {
     expect(report.figures).toEqual([
       { label: "Requests in", value: "4", note: "1 still to be quoted" },
       { label: "Quoted", value: "$398.08", note: "3 quotes, before freight and tax" },
-      { label: "Won so far", value: "$99.36", note: "1 won, 1 lost, 1 undecided" },
-      { label: "Time to answer", value: "40 min", note: "Half took less, with 1 min 30 s of work" },
+      { label: "Won so far", value: "$99.36", note: "1 won and 1 lost of 3 sent" },
+      { label: "Time to answer", value: "1 h", note: "Half took less, with 1 min 30 s of work" },
     ]);
     expect(report.notes).toContain("1 other message came in that asked for nothing we could quote.");
   });
 
   it("puts reps and branches in one table when they are the same people, and in two when they are not", () => {
-    expect(texts(tableIn(report, "By rep and branch")).map(([who, quotes, sales]) => [who, quotes, sales])).toEqual([
-      ["Renee Kowalczyk / Rockford", "2", "$298.72"],
-      ["Tomas Reyes / Madison", "1", "$99.36"],
+    expect(texts(tableIn(report, "By rep and branch")).map(([who, quotes, sent, sales]) => [who, quotes, sent, sales])).toEqual([
+      ["Renee Kowalczyk / Rockford", "2", "2", "$298.72"],
+      ["Tomas Reyes / Madison", "1", "1", "$99.36"],
     ]);
     const both = reportOf({ ...records, quotes: [...records.quotes, filed("Q-10505", at(1, 13), { approval: TOMAS })] });
     expect(tableIn(both, "By rep").rows).toHaveLength(2);
@@ -68,11 +111,15 @@ describe("desk summary", () => {
   });
 
   it("compares with as many days before, and says nothing when nobody knows what happened then", () => {
-    const [requests, quotes, sales, answer] = texts(tableIn(report, "Compared with the days before"));
+    const [requests, quotes, went, sales, answer] = texts(tableIn(report, "Compared with the days before"));
     expect(requests).toEqual(["Requests in", "4", "1", "3 more"]);
     expect(quotes).toEqual(["Quotes approved", "3", "1", "2 more"]);
+    expect(went).toEqual(["Quotes sent", "3", "1", "2 more"]);
     expect(sales).toEqual(["Quoted", "$398.08", "$99.36", "$298.72 more"]);
-    expect(answer).toEqual(["Time to answer", "40 min", "2 h", "1 h 20 min faster"]);
+    expect(answer).toEqual(["Time to answer", "1 h", "2 h", "1 h faster"]);
+    // Nothing sent then, so there is nothing to be faster than.
+    const quiet = reportOf({ ...records, quotes: [won, lost, { ...earlier, events: earlier.events.slice(0, 1) }] });
+    expect(texts(tableIn(quiet, "Compared with the days before"))[4]).toEqual(["Time to answer", "1 h", "None sent", ""]);
     // The first record is ten days old: a quiet month before it is not a quiet month.
     const young = reportOf({ quotes: [won, lost, sent] });
     expect(young.sections.map(({ title }) => title)).not.toContain("Compared with the days before");
@@ -106,7 +153,7 @@ describe("desk summary", () => {
   it("explains an empty period instead of showing a page of zeros", () => {
     const { empty } = reportOf({ quotes: [earlier] }, { period: "today" });
     expect(empty).toEqual({
-      title: "Nothing came in and nothing went out",
+      title: "Nothing came in and nothing was quoted",
       body: "There are no requests and no quotes for these days with these filters.",
     });
   });
@@ -134,7 +181,7 @@ describe("margin protection", () => {
       { label: "Given up", value: "$4.10", note: "2 lines, allowed by Dale Brandt" },
     ]);
     expect(report.lead).toBe(
-      "The floor stopped 3 prices. 1 was held and 2 went out lower, with a manager's approval. Kettle Valley Refrigeration is behind 2 of them. Circuit breakers came up most often.",
+      "The floor stopped 3 prices. 1 was held, and a manager let 2 through. Kettle Valley Refrigeration is behind 2 of them. Circuit breakers came up most often.",
     );
   });
 
@@ -231,7 +278,7 @@ describe("short and substituted", () => {
 
   it("judges the shelf only by what belongs on it", () => {
     expect(report.lead).toBe(
-      "2 of 4 lines went out as asked. Substitutes kept $99.36 on quotes that would have had to wait for stock. Packard PRCFD455A ran short most often, 2 times.",
+      "2 of 4 lines were quoted as asked. Substitutes kept $99.36 on quotes that would have had to wait for stock. Packard PRCFD455A ran short most often, 2 times.",
     );
     expect(report.figures).toEqual([
       { label: "Filled as asked", value: "50.0%", note: "2 of 4 lines" },
@@ -249,7 +296,7 @@ describe("short and substituted", () => {
 
   it("is glad to have nothing to say", () => {
     expect(reportOf({ quotes: [filed("Q-10504", at(1, 12))] }, { report: "short" }).empty).toEqual({
-      title: "Everything went out as asked",
+      title: "Everything was quoted as asked",
       body: "The one line from these days was in stock at one of the branches.",
     });
   });
@@ -316,7 +363,7 @@ describe("account review", () => {
   it("says what to bring up, in the order it matters", () => {
     const { points, lead } = review();
     expect(lead).toBe(
-      "Dorsey Mechanical got 4 quotes in these days. 2 quotes are open today, worth $339.22. The first runs out on February 3, 2027.",
+      "4 quotes for Dorsey Mechanical were approved in these days, 3 were sent. 2 quotes are open today, worth $339.22. The first runs out on February 3, 2027.",
     );
     expect(points?.items).toEqual([
       "Q-10502, $143.05 for Tower B, went out 10 days ago. It is good through February 3.",
@@ -351,17 +398,21 @@ describe("account review", () => {
       "Dorsey Mechanical got 3 quotes in these days. One quote is open today, worth $143.05. It runs out on February 3, 2027.",
     );
     // The figure and the list beside it are two sides of the same count.
-    expect(copy.figures.at(-1)).toEqual({ label: "Supplied as asked", value: "75.0%", note: "3 of 4 lines" });
-    expect(texts(tableIn(copy, "Not supplied as asked"))).toEqual([["Square D C25BNB230", "Short, 6 days", "Jan 11"]]);
+    expect(copy.figures.at(-1)).toEqual({ label: "Quoted as asked", value: "75.0%", note: "3 of 4 lines" });
+    expect(texts(tableIn(copy, "Not quoted as asked"))).toEqual([["Square D C25BNB230", "Short, 6 days", "Jan 11"]]);
     expect(texts(tableIn(copy, "Ordered"))).toEqual([["Q-10504", "Harlem Road school", "DM-7781", "Jan 11", "$197.43"]]);
   });
 
   it("leaves a revision they have not been sent out of their copy", () => {
     const revised = { ...sent, revision: 2, events: [...sent.events, event("revised", at(1, 13))] };
-    const copy = (quote: Quote) => JSON.stringify(reportOf({ ...records, quotes: [won, quote] }, { report: "account", account: DORSEY.id!, copy: "customer" }));
+    const copy = (quote: Quote, earlier: Records["earlier"] = {}) =>
+      JSON.stringify(reportOf({ ...records, earlier, quotes: [won, quote] }, { report: "account", account: DORSEY.id!, copy: "customer" }));
     expect(copy(sent)).toContain("Q-10502");
     expect(copy(revised)).not.toContain("Q-10502");
     expect(copy({ ...revised, events: [...revised.events, event("sent", at(1, 13, 9))] })).toContain("Q-10502");
+    // What they have is the one that went out, and it was kept.
+    expect(copy(revised, { "Q-10502": [sent] })).toContain("Q-10502");
+    expect(copy(revised, { "Q-10502": [{ ...sent, events: sent.events.slice(0, 1) }] })).not.toContain("Q-10502");
   });
 
   it("shows as many rows as a page has room for, and the CSV has them all", () => {
@@ -433,6 +484,20 @@ describe("audit trail", () => {
     expect(trail({ quotes: [late] }, { period: "today" }).rows).toHaveLength(1);
   });
 
+  it("gives every approval the sum it was for, and says so where that was not kept", () => {
+    const one = filed("Q-10506", at(1, 11, 9), { lines: [line(1), line(2, { qty: 4 })] }, event("sent", at(1, 11, 10)));
+    const two: Quote = { ...filed("Q-10506", at(1, 12, 9)), revision: 2, events: [...one.events, event("revised", at(1, 12, 9))] };
+    const approvals = (earlier: Records["earlier"]) => {
+      const { report, rows } = trail({ quotes: [two], earlier }, { kind: "approvals" });
+      const { header } = tableIn(report, "Audit trail").csv;
+      const links = tableIn(report, "Audit trail").rows.map((row) => row.map(({ href }) => href).find(Boolean));
+      return rows.map((row, i) => [row[header.indexOf("What")], row[header.indexOf("Details")], links[i]]);
+    };
+    const newest = ["Approved a revision", `1 line, ${money(two.totals.total)}`, "/quotes/Q-10506"];
+    expect(approvals({ "Q-10506": [one] })).toEqual([newest, ["Approved the quote", `2 lines, ${money(one.totals.total)}`, "/quotes/Q-10506?revision=1"]]);
+    expect(approvals({})).toEqual([newest, ["Approved the quote", "Its sum was not kept", "/quotes/Q-10506"]]);
+  });
+
   it("filters by the kind of entry and by who did it", () => {
     const all = { quotes: [quote], asks: [granted, waiting] };
     expect(trail(all, { kind: "erp" }).rows).toHaveLength(1);
@@ -485,7 +550,11 @@ describe("the parts reports are made of", () => {
     const ids = Array.from({ length: 6 }, (_, i) => `Q-${i}`);
     expect(quoteList(ids.slice(0, 4)).text).toBe("Q-0, Q-1, Q-2, Q-3");
     expect(quoteList(ids)).toEqual({ text: "Q-0, Q-1, Q-2 and 3 more", raw: "Q-0 Q-1 Q-2 Q-3 Q-4 Q-5", quotes: ids });
-    expect(middleOf(1, "40 seconds")).toBe("From message to quote, with 40 seconds of work");
+    expect(timeToAnswer({ turnaround: 12, answered: 1 }, "40 seconds")).toEqual({
+      label: "Time to answer",
+      value: "12 min",
+      note: "From the request to sending it, with 40 seconds of work",
+    });
   });
 
   it("adds a total only where there is something to add up", () => {

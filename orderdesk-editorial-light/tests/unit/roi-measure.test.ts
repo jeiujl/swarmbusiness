@@ -49,8 +49,15 @@ describe("measureDesk", () => {
   });
 
   it("is not moved by one request that waited all weekend", () => {
-    const desk = measureDesk([quote({ waited: 10 }), quote({ waited: 20 }), quote({ waited: 4000 })])!;
-    expect(desk.turnaround).toBe(20);
+    // Each was sent an hour after it was approved.
+    const desk = measureDesk([quote({ waited: 10, then: ["sent"] }), quote({ waited: 20, then: ["sent"] }), quote({ waited: 4000, then: ["sent"] })])!;
+    expect(desk.turnaround).toBe(80);
+  });
+
+  it("times only what the customer has got", () => {
+    const desk = measureDesk([quote({ waited: 10, then: ["sent"] }), quote({ waited: 20 }), quote({ waited: 30, then: ["won"] })])!;
+    expect(desk).toMatchObject({ quotes: 3, answered: 2, untimed: 1, turnaround: 50 });
+    expect(measureDesk([quote({})])).toMatchObject({ quotes: 1, answered: 0, turnaround: null });
   });
 
   it("gives the time a person spent as an average, because a year is made of all of them", () => {

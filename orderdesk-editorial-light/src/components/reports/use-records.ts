@@ -14,13 +14,13 @@ const isKnown = <T>(record: T | null): record is T => record !== null;
 export function useRecords(): Records | null {
   const now = useNow();
   const quotes = useQuotes();
-  const inHand = useDesk((s) => s.inHand);
+  const earlier = useDesk((s) => s.earlier);
   const inbox = useInbox();
   const { asks, done } = useAsks();
   const { customers } = useBook();
   return useMemo(() => {
     const requests = inbox.map(requestRecord);
     if (!now || !done || !requests.every(isKnown)) return null;
-    return { quotes, inHand, requests, asks: asks.map(askRecord), accounts: customers };
-  }, [now, quotes, inHand, inbox, asks, done, customers]);
+    return { quotes, earlier, requests, asks: asks.map(askRecord), accounts: customers };
+  }, [now, quotes, earlier, inbox, asks, done, customers]);
 }

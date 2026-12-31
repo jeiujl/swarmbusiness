@@ -242,7 +242,7 @@ const TAKES = any(
   good to go(?: (?:with|on))?
   green light(?: (?:on|for))?
   let'?s (?:do|go with|roll with|roll|run with|order|book|get)
-  approved?(?: (?:for|on))?
+  approved?(?! ?:| by\b)(?: (?:for|on))?
   (?:my|our) (?:approval|authorization|go[- ]ahead|ok|okay)(?: (?:for|of|on))?
   (?:said|says|gave (?:us |me )?|got) (?:yes|ok|okay|the (?:ok|okay|go[- ]ahead|green light))(?: (?:for|to|on))?
   accept(?:ed|ing)?
@@ -417,7 +417,8 @@ function readOne({ text: said }: Said, mine: Set<string>): Reading {
   found.later = NOT_YET.test(said) || IF.test(said);
 
   const sayNo = (about: About, at: number, no: "dear" | "no" = "no") => {
-    if (about === "other") return;
+    // "Cancel my last order" is about another one, unless they name none at all.
+    if (about === "other" && mine.size > 0) return;
     if (about === "part") found.changes ||= !found.asks;
     else if (!inQuestion && at >= found.noAt) [found.no, found.noAt] = [no === "dear" && found.no === "no" ? "no" : no, at];
   };
@@ -608,12 +609,23 @@ export const numbersIn = (text: string): string[] => Array.from(text.matchAll(NU
  * themselves: under it stands our own "To order, reply with a go-ahead".
  */
 export function answerIn(open: Pick<OpenOrder, "doc" | "result">, quote: Quote | null = null): QuoteAnswer {
+  const last = read.get(open.result);
+  if (last && last.text === open.doc.text && last.id === quote?.id && last.lines === quote?.lines) return last.answer;
+  const answer = readAnswer(open, quote);
+  read.set(open.result, { text: open.doc.text, id: quote?.id, lines: quote?.lines, answer });
+  return answer;
+}
+
+/** The last answer read from each message. A page asks for it every time it is drawn. */
+const read = new WeakMap<object, { text: string; id?: string; lines?: Quote["lines"]; answer: QuoteAnswer }>();
+
+function readAnswer(open: Pick<OpenOrder, "doc" | "result">, quote: Quote | null): QuoteAnswer {
   const text = plain(open.doc.text);
   const [newest, below] = splitMessages(open.doc.text, textRows(text, atomize(text)));
-  const read = (rows: TextRow[]) => (rows.length > 0 ? answerFrom(open, text, rows, quote) : null);
-  const top = newest ? read(ownRows(newest.body)) : null;
+  const said = (rows: TextRow[]) => (rows.length > 0 ? answerFrom(open, text, rows, quote) : null);
+  const top = newest ? said(ownRows(newest.body)) : null;
   // "FYI" above a message somebody handed on: what they handed on is the answer.
-  if (below?.kind === "forwarded" && (!top || (top.kind === "asks" && !/\?/.test(top.words)))) return read(ownRows(below.body)) ?? top ?? NOTHING;
+  if (below?.kind === "forwarded" && (!top || (top.kind === "asks" && !/\?/.test(top.words)))) return said(ownRows(below.body)) ?? top ?? NOTHING;
   return top ?? NOTHING;
 }
 

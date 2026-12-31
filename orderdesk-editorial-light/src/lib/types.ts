@@ -415,6 +415,8 @@ export interface StockCheck {
   etaDays: number;
   /** null when no need-by date was given. */
   meetsNeedBy: boolean | null;
+  /** What lines before this one on the order take of the same item. It is off the counts above already. Absent when they take none. */
+  taken?: { qty: number; lines: number[] };
 }
 
 export type PriceBasis =
@@ -673,8 +675,12 @@ export interface LineDecision {
   /** Kept with every decision, because a line can have another number the next time the text is read: see decisions.ts. */
   at?: DecidedAt;
   skuId?: string;
+  /** The item that one was taken in the place of, because it was short or late. Absent on an answer to "which one?". */
+  inPlaceOf?: string;
   /** Takes the place of a catalog item on a line we could not match. */
   sourced?: SourcedItem;
+  /** Somebody said that we do not carry it, whatever it was read as. */
+  notCarried?: boolean;
   qty?: number;
   price?: number;
   exception?: PriceException;
@@ -701,8 +707,10 @@ export interface WorkingLine {
   price: PriceCheck | null;
   confidence: number;
   band: ConfidenceBand;
-  /** The item differs from the engine's match because a stand-in was taken. */
-  substituted: SubstituteLink | null;
+  /** The item was taken in the place of another one, and nobody doubted that they asked for that one. */
+  substituted: (SubstituteLink & { inPlaceOf: string }) | null;
+  /** What could take the place of the item it has now, when that is short or late. */
+  offer: SubstituteOffer | null;
   /** Engine issues still open, plus stock and margin issues at the current item and price. */
   issues: Issue[];
   /** No "stop" issue is open. */

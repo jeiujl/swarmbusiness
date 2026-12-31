@@ -4,8 +4,15 @@ import {
   answeredDecision,
   applyChange,
   askedException,
+  asking,
+  dated,
+  kept,
+  keptAsFiled,
+  place,
+  sayAgain,
   type Answer,
   type Ask,
+  type Reading,
 } from "@/lib/decisions";
 import { spend } from "@/lib/desk";
 import { runEngine } from "@/lib/engine";
@@ -16,9 +23,10 @@ import {
   buildQuote,
   canApprove,
   decided,
-  orderContext,
+  picked,
   readiness,
-  recommendedDecision,
+  readWith,
+  recommendedFor,
   termsOf,
   workingOrder,
   type Decisions,
@@ -71,8 +79,16 @@ const NOT_ONE_FILE: Record<string, string> = {
   [MORE_ATTACHMENTS]: "More attachments were not read.",
 };
 
+/** An ask that nothing has overtaken, under the key its decision is stored by. */
+interface Asked {
+  id: string;
+  key: string;
+  exception: PriceException;
+}
+
 export interface StoredException {
   id: string;
+  /** The line it is on now. */
   lineId: string;
   exception: PriceException;
 }
@@ -83,8 +99,18 @@ export interface StoredOrder {
   /** The mail it came in with. */
   message: MessageRow | null;
   quoteId: string | null;
+  /** What was read, before anybody touched it. This is what is stored. */
+  read: EngineResult;
+  /** The same with what a person set about the whole order, and a question on every line to look at again. */
   result: EngineResult;
+  /** By the numbers the lines have now. */
   decisions: Decisions;
+  /** About words that are no line now, or that mean something else. */
+  behind: LineDecision[];
+  /** Which lines somebody has to look at again, in a sentence. */
+  again?: string;
+  asked: Asked[];
+  /** Those of the asks that are on a line. */
   exceptions: StoredException[];
   ctx: OrderContext;
   order: WorkingOrder;
@@ -99,51 +125,78 @@ export interface StoredOrder {
 /** Where an order stands once nobody has to do anything about it any more. */
 export const ENDED = { approved: "Approved", closed: "Closed" } as const;
 
-const read = (
-  doc: SourceDoc,
-  customerId: string | null | undefined,
-  { book, rules }: DeskBook,
-): EngineResult =>
-  runEngine(
-    { text: doc.text, from: doc.from, subject: doc.title, receivedAt: doc.receivedAt, customerId, rules },
-    book,
-  );
+/** How many lines are kept in memory of what was read, all organizations together. */
+const MOST_KEPT = 20_000;
+
+const readings = new Map<string, EngineResult>();
+
+/**
+ * Reads a request with one catalog, once. Every open order is read again after
+ * the catalog has changed, and stays that way until somebody works on it.
+ */
+function readDoc(doc: SourceDoc, customerId: string | null | undefined, { book, rules }: DeskBook): EngineResult {
+  const key = [book.version, doc.id, customerId === undefined ? "detect" : customerId].join("|");
+  const result =
+    readings.get(key) ??
+    runEngine(
+      { text: doc.text, from: doc.from, subject: doc.title, receivedAt: doc.receivedAt, customerId, rules },
+      book,
+    );
+  // The one that was asked for last goes last.
+  readings.delete(key);
+  readings.set(key, result);
+  let lines = 0;
+  for (const kept of readings.values()) lines += kept.lines.length + 1;
+  for (const [oldest, kept] of readings) {
+    if (lines <= MOST_KEPT) break;
+    readings.delete(oldest);
+    lines -= kept.lines.length + 1;
+  }
+  return result;
+}
+
+const readingOf = ({ read, ctx }: Pick<StoredOrder, "read" | "ctx">): Reading => ({
+  lines: read.lines,
+  book: ctx.book,
+  customerId: ctx.customer?.id ?? null,
+});
 
 /** Puts the parts of an order together: from the catalog while open, from its snapshot once approved. */
 async function assemble(
   { caller, desk }: Pick<Desk, "caller" | "desk">,
   { row, doc, message, quoteId }: Pick<StoredOrder, "row" | "doc" | "message" | "quoteId">,
-  exceptions: StoredException[],
+  asked: Asked[],
 ): Promise<StoredOrder> {
-  const using: DeskBook = row.snapshot
+  const { book, rules }: DeskBook = row.snapshot
     ? { book: indexBook(row.snapshot.book), rules: row.snapshot.rules }
     : await desk();
+  const isFiled = row.status === "approved";
+  const isOpen = row.status === "open";
   const chosen = row.customerChosen ? row.customerId : undefined;
-  const current = row.status === "approved" || row.deskVersion === caller.organization.deskVersion;
-  const result = current ? row.result : read(doc, chosen, using);
-  const customerId = chosen === undefined ? result.header.customerId : chosen;
+  const isCurrent = isFiled || row.deskVersion === caller.organization.deskVersion;
+  const read = isCurrent ? row.result : readDoc(doc, chosen, { book, rules });
+  const customerId = chosen === undefined ? read.header.customerId : chosen;
+  const { result: told, ctx } = readWith(read, row.details ?? undefined, { receivedAt: doc.receivedAt, rules, customerId, book });
 
-  const decisions: Decisions = { ...row.decisions };
-  for (const { lineId, exception } of exceptions) {
-    decisions[lineId] = { ...decisions[lineId], exception };
-  }
-  for (const [lineId, { skuId }] of Object.entries(decisions)) {
-    // Somebody picked an item that has left the catalog since. What was agreed for it goes too.
-    if (skuId && !using.book.sku(skuId)) decisions[lineId] = applyChange(decisions[lineId], { skuId: undefined });
-  }
-  const ctx = orderContext(result, doc.receivedAt, using.rules, customerId, using.book);
+  const stored: Decisions = { ...row.decisions };
+  for (const { key, exception } of asked) stored[key] = { ...stored[key], exception };
+  const reading = readingOf({ read, ctx });
+  // Whatever is stored with a reading was decided on it.
+  const readThen = () => ({ ...reading, lines: row.result.lines });
+  const undated = { readThen, length: doc.text.length, hasQuote: quoteId !== null };
+  const { decisions, behind, again } = place(dated(stored, undated), reading, isFiled);
+  const lineIds = new Map(Object.entries(decisions).map(([lineId, { exception }]) => [exception, lineId]));
+  const exceptions = asked.flatMap(({ id, exception }) => {
+    const lineId = lineIds.get(exception);
+    return lineId ? [{ id, lineId, exception }] : [];
+  });
+
+  const result = isOpen ? asking(told, again) : told;
   const order = workingOrder(result, decisions, ctx);
   const state = readiness(order);
   return {
-    row,
-    doc,
-    message,
-    quoteId,
-    result,
-    decisions,
-    exceptions,
-    ctx,
-    order,
+    ...{ row, doc, message, quoteId, read, result, decisions, behind, asked, exceptions, ctx, order },
+    again: isOpen ? sayAgain(again, result.lines) : undefined,
     readiness: state,
     nextStep: row.status === "open" ? nextStepLabel(state, order) : ENDED[row.status],
   };
@@ -195,7 +248,7 @@ export async function readOrders(
       if (!found) return [];
       const own = exceptions
         .filter((e) => e.orderId === id)
-        .map((e) => ({ id: e.id, lineId: e.lineId, exception: exceptionFromRow(e) }));
+        .map((e) => ({ id: e.id, key: e.lineId, exception: exceptionFromRow(e) }));
       const { order: row, document, message, quoteId } = found;
       return [assemble(desk, { row, doc: documentFromRow(document), message, quoteId }, own)];
     }),
@@ -211,8 +264,13 @@ export async function readOrder(
   return order;
 }
 
-/** What a person should know before answering a request that came by mail, in whole sentences. */
-export function warningsOn({ row, message }: Pick<StoredOrder, "row" | "message">): string[] {
+/** What a person should know before answering a request, in whole sentences. */
+export const warningsOn = (order: Pick<StoredOrder, "row" | "message" | "again">): string[] => [
+  ...aboutMail(order),
+  ...(order.again ? [order.again] : []),
+];
+
+function aboutMail({ row, message }: Pick<StoredOrder, "row" | "message">): string[] {
   if (!message) return [];
   const { senderVerified, unread } = message;
   const recognized = row.customerId !== null && !row.customerChosen;
@@ -275,8 +333,7 @@ export async function fileDocument(
   { messageId = null, customerId }: { messageId?: string | null; customerId?: string | null } = {},
 ): Promise<StoredOrder> {
   const organizationId = desk.caller.organization.id;
-  const using = await desk.desk();
-  const result = read(doc, customerId, using);
+  const result = readDoc(doc, customerId, await desk.desk());
   await desk.db.insert(documents).values(documentToRow(organizationId, doc, messageId));
   const orderId = newId("ord");
   await desk.db.insert(orders).values({
@@ -299,10 +356,23 @@ export async function fileDocument(
 }
 
 /** Exceptions have a table of their own, so that every ask and answer is kept. */
-const withoutExceptions = (decisions: Decisions): OrderRow["decisions"] =>
-  Object.fromEntries(
-    Object.entries(decisions).map(([lineId, { exception: _, ...decision }]) => [lineId, decision]),
-  );
+const withoutExceptions = (stored: Decisions): OrderRow["decisions"] =>
+  Object.fromEntries(Object.entries(stored).map(([key, { exception: _, ...decision }]) => [key, decision]));
+
+/**
+ * Keeps every ask under the key of the decision it belongs to. An ask is for one
+ * item at one price: once no decision has it any more, it is kept as history.
+ */
+async function moveAsks(desk: Desk, { row, asked }: Pick<StoredOrder, "row" | "asked">, stored: Decisions): Promise<void> {
+  const keys = new Map(Object.entries(stored).map(([key, { exception }]) => [exception, key]));
+  const dropped = asked.filter(({ exception }) => !keys.has(exception)).map(({ id }) => id);
+  if (dropped.length > 0) await supersede(desk, dropped);
+  const moved = asked.filter(({ exception, key }) => (keys.get(exception) ?? key) !== key);
+  const its = (id: string) => and(eq(priceExceptions.organizationId, row.organizationId), eq(priceExceptions.id, id));
+  // Two can trade places, and no two may have the same key at any moment.
+  for (const { id } of moved) await desk.db.update(priceExceptions).set({ lineId: id }).where(its(id));
+  for (const { id, exception } of moved) await desk.db.update(priceExceptions).set({ lineId: keys.get(exception) }).where(its(id));
+}
 
 interface Saved {
   decisions?: Decisions;
@@ -319,6 +389,7 @@ async function saveOrder(
 ): Promise<StoredOrder> {
   const { row, doc } = before;
   await keepTerms(desk, before);
+  const stored = kept({ decisions, behind: before.behind }, readingOf(before));
   const own = and(
     eq(orders.organizationId, row.organizationId),
     eq(orders.id, row.id),
@@ -331,13 +402,13 @@ async function saveOrder(
   };
   // Another account can mean other prices and other substitutes, so it is read again.
   const result = customer
-    ? read(doc, chosen ? customerId : undefined, await desk.desk())
-    : before.result;
+    ? readDoc(doc, chosen ? customerId : undefined, await desk.desk())
+    : before.read;
 
   await desk.db
     .update(orders)
     .set({
-      decisions: withoutExceptions(decisions),
+      decisions: withoutExceptions(stored),
       customerId: chosen ? customerId : result.header.customerId,
       customerChosen: chosen,
       result,
@@ -348,11 +419,7 @@ async function saveOrder(
       updatedAt: desk.now,
     })
     .where(own);
-
-  // An exception belongs to one item at one price. Once the line no longer has
-  // it, the old one is kept as history.
-  const dropped = before.exceptions.filter((e) => !decisions[e.lineId]?.exception).map((e) => e.id);
-  if (dropped.length > 0) await supersede(desk, dropped);
+  await moveAsks(desk, before, stored);
   return readOrder(desk, row.id);
 }
 
@@ -423,7 +490,8 @@ export async function decideLine(
   const ours = sourced && onFile(book, sourced)?.item;
   // An item from the catalog takes the place of a part to be bought in, and the other way round.
   const change = {
-    ...(given.skuId && { sourced: undefined }),
+    // Taking the substitute on offer is no answer to which item they mean.
+    ...(given.skuId && { sourced: undefined, ...picked(before.order.lines.find(({ id }) => id === lineId)!, given.skuId) }),
     ...(sourced && { skuId: undefined }),
     ...given,
     // One we have on file has the category that sets its floor, and is called what our file calls it.
@@ -471,7 +539,7 @@ export async function acceptLine(desk: Desk, orderId: string, lineId: string): P
       errors: [{ path: "lineId", message: "Pick an item for the line first" }],
     });
   }
-  const decision = recommendedDecision(line, before.decisions[lineId], before.ctx);
+  const decision = recommendedFor(before.result, before.decisions, lineId, before.ctx);
   const after = await saveOrder(desk, before, {
     decisions: { ...before.decisions, [lineId]: { ...decision, approved: true } },
   });
@@ -507,16 +575,15 @@ export async function askForPrice(
 
   const by = { name: desk.caller.by, role: desk.caller.person?.role ?? ("rep" as const) };
   const exception = askedException(by, ask, desk.now.toISOString(), termsOf(line, before.ctx));
-  const earlier = before.exceptions.filter((e) => e.lineId === lineId).map((e) => e.id);
-  if (earlier.length > 0) await supersede(desk, earlier);
   const id = newId("exc");
+  // Under its own number until the decision is stored, and has a key.
   await desk.db
     .insert(priceExceptions)
-    .values(exceptionToRow(desk.caller.organization.id, id, orderId, lineId, exception));
+    .values(exceptionToRow(desk.caller.organization.id, id, orderId, id, exception));
 
   const order = await saveOrder(
     desk,
-    { ...before, exceptions: before.exceptions.filter((e) => e.lineId !== lineId) },
+    { ...before, asked: [...before.asked, { id, key: id, exception }] },
     {
       decisions: {
         ...before.decisions,
@@ -554,24 +621,35 @@ export async function answerPrice(
     );
   }
 
+  const waiting = before.exceptions.find(({ id }) => id === exceptionId);
+  if (!waiting) {
+    throw new ApiProblem(
+      "exception-answered",
+      "The catalog has changed since, and the line reads as something else now. This ask no longer stands.",
+    );
+  }
+
+  const { lineId } = waiting;
   const decision = answeredDecision(
-    { ...before.decisions[now.lineId], exception: exceptionFromRow(now) },
+    { ...before.decisions[lineId], exception: waiting.exception },
     answer,
     manager.name,
     desk.now.toISOString(),
-    termsOn(before, now.lineId),
+    termsOn(before, lineId),
   );
+  const exception = decision.exception!;
   await desk.db
     .update(priceExceptions)
-    .set(exceptionToRow(organizationId, exceptionId, asked.orderId, now.lineId, decision.exception!))
+    .set(exceptionToRow(organizationId, exceptionId, asked.orderId, now.lineId, exception))
     .where(mine);
-  const after = await saveOrder(desk, before, {
-    decisions: { ...before.decisions, [now.lineId]: decision },
-    countTime: false,
-  });
+  const after = await saveOrder(
+    desk,
+    { ...before, asked: before.asked.map((one) => (one.id === exceptionId ? { ...one, exception } : one)) },
+    { decisions: { ...before.decisions, [lineId]: decision }, countTime: false },
+  );
   await desk.audit(answer.approved ? "exception.approved" : "exception.declined", exceptionId, {
     orderId: asked.orderId,
-    lineId: now.lineId,
+    lineId,
     price: now.price,
     granted: answer.granted,
   });
@@ -586,11 +664,13 @@ export async function answerPrice(
 function snapshotOf({ ctx, result, order }: StoredOrder, decisions: Decisions): OrderSnapshot {
   const used = new Set(
     result.lines.flatMap((line) => {
-      const { skuId, sourced } = decisions[line.id] ?? {};
+      const { skuId, inPlaceOf, sourced } = decisions[line.id] ?? {};
       // A part bought in goes by our own cost and category when it is in the catalog after all.
-      return [line.match?.skuId, skuId, ...(sourced ? allOnFile(ctx.book, sourced).map(({ item }) => item.id) : [])];
+      const ours = sourced ? allOnFile(ctx.book, sourced).map(({ item }) => item.id) : [];
+      return [line.match?.skuId, line.substitute?.skuId, skuId, inPlaceOf, ...ours];
     }),
   );
+  order.lines.forEach(({ offer }) => used.add(offer?.skuId));
   return {
     book: {
       version: ctx.book.version,
@@ -608,7 +688,7 @@ export async function approveOrder(
   orderId: string,
 ): Promise<{ quote: Quote; order: StoredOrder }> {
   const before = await holdOpenOrder(desk, orderId);
-  const { row, doc, result, ctx } = before;
+  const { row, doc, read, result, ctx } = before;
   if (!canApprove(before.readiness)) {
     throw new ApiProblem("order-not-ready", `${before.nextStep}.`, {
       extra: { readiness: before.readiness, nextStep: before.nextStep },
@@ -633,12 +713,14 @@ export async function approveOrder(
   if (!desk.caller.person) quote.approval.by = "";
   await fileQuote(desk, organizationId, quote, { orderId, eventsOnFile: earlier?.events.length ?? 0 });
 
+  const stored = keptAsFiled(signed, readingOf(before), doc.text.length);
+  await moveAsks(desk, before, stored);
   await desk.db
     .update(orders)
     .set({
       status: "approved",
-      decisions: withoutExceptions(signed),
-      result,
+      decisions: withoutExceptions(stored),
+      result: read,
       deskVersion: desk.caller.organization.deskVersion,
       snapshot: snapshotOf(before, signed),
       seconds: clock.seconds,
@@ -683,15 +765,19 @@ export async function reviseOrder(desk: Desk, orderId: string): Promise<StoredOr
     throw new ApiProblem("order-open", "This order is open already, so there is nothing to reopen.");
   }
   const chosen = before.row.customerChosen ? before.row.customerId : undefined;
+  await keepTerms(desk, before);
+  const stored = kept(before, readingOf(before));
+  await moveAsks(desk, before, stored);
   await desk.db
     .update(orders)
     .set({
       status: "open",
+      decisions: withoutExceptions(stored),
       snapshot: null,
       closedBy: null,
       closedAt: null,
       closedReason: null,
-      result: read(before.doc, chosen, await desk.desk()),
+      result: readDoc(before.doc, chosen, await desk.desk()),
       deskVersion: desk.caller.organization.deskVersion,
       activeAt: desk.now,
       updatedAt: desk.now,

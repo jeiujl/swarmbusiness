@@ -194,9 +194,12 @@ export const reportSheetHtml = (report: Report, brand: Brand): string =>
   }</div></article>`;
 
 /** A complete HTML file. Give it the fonts from html-fonts.ts and it looks the same everywhere. */
-export const reportHtml = (report: Report, brand: Brand, fontCss = ""): string =>
-  htmlFile({
-    title: [report.subject, report.title, report.period].filter(Boolean).join(", "),
-    css: fontCss + reportCss(formInks(brand.accent)),
+export function reportHtml(report: Report, brand: Brand, fontCss = ""): string {
+  const name = [report.subject, report.title].filter(Boolean).join(", ");
+  const foot = { left: report.forCustomer ? brand.name : `${brand.name}, internal`, title: name };
+  return htmlFile({
+    title: [name, report.period].filter(Boolean).join(", "),
+    css: fontCss + reportCss(formInks(brand.accent), foot),
     body: `<main class="report"><div class="sheet">${sheet(report, { brand, links: false, top: 1 }).text}</div></main>`,
   });
+}

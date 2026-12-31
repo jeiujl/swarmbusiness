@@ -149,16 +149,27 @@ const onPrint = `
 .notes{margin-top:14px;padding-top:8px;line-height:17px}
 .notes p+p{margin-top:2px}
 .report tr,.figures,.chart,.pair,.notes{break-inside:avoid}
-.report .heading,.about,.report thead{break-after:avoid}
+.report .heading,.about{break-after:avoid}
+.report tbody tr:first-child,.report tfoot tr{break-before:avoid}
 }
 `;
 
 /** For a report shown inside another page, which brings its own background. */
 export const reportSheetCss = (inks: FormInks): string => onPaper(inks) + onPhone + inContrast + onPrint;
 
-/** For the HTML file: a white sheet on a grey desk, and plain pages when it is printed. */
-export const reportCss = (inks: FormInks): string => `
-@page{size:letter;margin:.55in ${(SHEET.side / 96).toFixed(3)}in .6in}
+/** Any text as a string in a style sheet. Whatever could end it, or the style sheet, goes in by its number. */
+const cssText = (text: string) =>
+  `"${text.replace(/[^\p{L}\p{N} ,.]/gu, (sign) => `\\${sign.codePointAt(0)!.toString(16)} `)}"`;
+
+/** At the foot of every printed page: whose it is, what it is, and which page. */
+export interface Foot {
+  left: string;
+  title: string;
+}
+
+/** For the HTML file: a white sheet on a grey desk, and plain pages with numbers when it is printed. */
+export const reportCss = (inks: FormInks, { left, title }: Foot): string => `
+@page{size:letter;margin:.55in ${(SHEET.side / 96).toFixed(3)}in .6in;font:400 12px/16px "Public Sans",${FALLBACK};color:#5c6b82;@bottom-left{content:${cssText(left)}}@bottom-right{content:${cssText(`${title}, page `)} counter(page) " of " counter(pages);font-variant-numeric:tabular-nums}}
 html{background:#eef2f6}
 body{margin:0;padding:24px 0}
 ${onPaper(inks)}

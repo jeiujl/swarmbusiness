@@ -7,11 +7,11 @@ import {
   dollars,
   each,
   howMany,
-  middleOf,
   number,
   said,
   table,
-  waited,
+  timeToAnswer,
+  untimedNote,
   words,
   type Cell,
   type Figure,
@@ -25,6 +25,7 @@ import { toBringUp } from "@/lib/export/report-visit";
 import { count, duration, longDate, money, percent, plural } from "@/lib/format";
 import { quoteStatus } from "@/lib/quotes";
 import { isWon, measureDesk } from "@/lib/roi-measure";
+import { sentCounts } from "@/lib/sent";
 import type { Quote, QuoteLine } from "@/lib/types";
 
 /**
@@ -144,7 +145,7 @@ function missesIn(quotes: Quote[]): Miss[] {
     did: special ? "Bought it in" : "Not in our catalog",
   }));
   const short = fillings(quotes).flatMap(({ quote, line, filling }): Miss[] => {
-    if (filling.how === "substitute") return [{ what: words(filling.asked), at: quote.receivedAt, did: `Sent ${nameOf(line)}` }];
+    if (filling.how === "substitute") return [{ what: words(filling.asked), at: quote.receivedAt, did: `Quoted ${nameOf(line)}` }];
     if (filling.how === "short") return [{ what: words(nameOf(line)), at: quote.receivedAt, did: `Short, ${plural(filling.days, "day")}` }];
     return [];
   });
@@ -152,13 +153,13 @@ function missesIn(quotes: Quote[]): Miss[] {
 }
 
 const notAsAsked = (misses: Miss[], room: number): Section => ({
-  title: "Not supplied as asked",
+  title: "Not quoted as asked",
   half: true,
   table: table({
-    name: "Not supplied as asked",
+    name: "Not quoted as asked",
     rows: misses,
     room,
-    empty: "Everything went out as asked.",
+    empty: "Everything was quoted as asked.",
     columns: [
       { header: "Asked for", share: 1.7, cell: ({ what }) => what },
       { header: "What we did", share: 1.6, cell: ({ did }) => words(did) },
@@ -200,10 +201,20 @@ function facts(account: Party, records: Records, quotes: Quote[], forCustomer: b
   ].filter(({ value }) => value !== "");
 }
 
-function lead(name: string, quotes: Quote[], open: Quote[]): string {
+/** "Dorsey Mechanical got 3 quotes in these days.", unless some of them are still with us. */
+function gotOrApproved(name: string, quotes: Quote[], now: Date): string {
+  const { approved, sent } = sentCounts(quotes, now);
+  if (approved === 0) return `Nothing was quoted for ${name} in these days.`;
+  if (sent === approved) return `${name} got ${plural(approved, "quote")} in these days.`;
+  return approved === 1
+    ? `One quote for ${name} was approved in these days, and it was not sent.`
+    : `${count(approved)} quotes for ${name} were approved in these days, ${sent === 0 ? "none was" : sent === 1 ? "1 was" : `${count(sent)} were`} sent.`;
+}
+
+function lead(name: string, quotes: Quote[], open: Quote[], now: Date): string {
   const first = open[0];
   return [
-    quotes.length === 0 ? `Nothing was quoted for ${name} in these days.` : `${name} got ${plural(quotes.length, "quote")} in these days.`,
+    gotOrApproved(name, quotes, now),
     open.length === 1 && `One quote is open today, worth ${money(first.totals.total)}. It runs out on ${longDate(first.validUntil)}.`,
     open.length > 1 &&
       `${count(open.length)} quotes are open today, worth ${money(ledgerTotals(open).total)}. The first runs out on ${longDate(first.validUntil)}.`,
@@ -222,7 +233,7 @@ export function accountReview(
   const { quotes, now } = scope;
   const all = ledgerTotals(quotes);
   const won = quotes.filter(isWon);
-  const middle = measureDesk(quotes);
+  const desk = measureDesk(quotes);
   const every = records.quotes.filter(({ customer }) => customer.id === account.id);
   const open = openNow(every, now, forCustomer);
   const misses = missesIn(quotes);
@@ -235,7 +246,7 @@ export function accountReview(
       quotes.length === 0 && scope.requests.length === 0 && open.length === 0
         ? { title: `Nothing from ${account.name}`, body: "They asked for nothing in these days, and no quote is open. Try a longer period." }
         : null,
-    lead: lead(account.name, quotes, open),
+    lead: lead(account.name, quotes, open, now),
     facts: facts(account, records, every, forCustomer),
     figures: [
       {
@@ -248,14 +259,10 @@ export function accountReview(
         value: money(ledgerTotals(won).subtotal),
         note: won.length > 0 ? `${count(won.length)} of ${plural(all.quotes, "quote")}` : "No orders so far",
       },
-      {
-        label: "Time to answer",
-        value: middle ? waited(middle.turnaround) : "n/a",
-        note: middle ? middleOf(quotes.length, forCustomer ? undefined : duration(middle.secondsMiddle)) : undefined,
-      },
+      timeToAnswer(desk, forCustomer || !desk ? undefined : duration(desk.secondsMiddle)),
       forCustomer
         ? {
-            label: "Supplied as asked",
+            label: "Quoted as asked",
             value: percent(full / asked),
             note: asked > 0 ? `${count(full)} of ${plural(asked, "line")}` : undefined,
           }
@@ -277,6 +284,6 @@ export function accountReview(
       notAsAsked(misses, room.half),
       ...(forCustomer ? [orderedSection(won, room.open)] : []),
     ],
-    notes: ["Open quotes are all that are open today. Everything else is about quotes approved in these days."],
+    notes: ["Open quotes are all that are open today. Everything else is about quotes approved in these days.", ...untimedNote(desk)],
   };
 }

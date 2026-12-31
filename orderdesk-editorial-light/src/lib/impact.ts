@@ -1,3 +1,4 @@
+import { isAdded } from "@/lib/added-lines";
 import type { BookIndex } from "@/lib/book";
 import { floorKey, type FloorChange } from "@/lib/floors";
 import { accountName } from "@/lib/inbox-filters";
@@ -7,8 +8,8 @@ import type { OpenOrder } from "@/lib/store";
 import type { CategoryId, IssueCode, MarginRules, Quote, Tier, WorkingLine } from "@/lib/types";
 
 /**
- * What a change to costs or floors does to work that is already on the desk and
- * to quotes that already went out. Pure: nothing is changed by asking.
+ * What a change to costs or floors does to work that is already on the desk, and
+ * would have done to quotes that are approved. Pure: nothing is changed by asking.
  */
 
 const isOpen = ({ work, order }: OpenOrder): boolean =>
@@ -34,10 +35,12 @@ interface LineBefore {
   stopped: boolean;
 }
 
-/** How the lines on open orders stood, by "RFQ-2050:L3". */
+/** How the lines on open orders stood, by where their words are: "RFQ-2050:112-131". */
 export type Snapshot = ReadonlyMap<string, LineBefore>;
 
-const keyOf = (open: OpenOrder, line: WorkingLine) => `${open.doc.id}:${line.id}`;
+/** The number of a line is no use here: a new item can make a line of a row that was none, and then the rest are counted anew. */
+const keyOf = ({ doc }: OpenOrder, { id, source: { start, end } }: WorkingLine) =>
+  `${doc.id}:${isAdded({ id }) ? id : `${start}-${end}`}`;
 
 export const snapshotOf = (orders: (OpenOrder | null)[]): Snapshot =>
   new Map(
@@ -68,7 +71,7 @@ export interface CostImpact {
   stopped: MovedLine[];
   /** Lines that were under it and are not any more. */
   freed: number;
-  /** Lines that had no item and now have one. */
+  /** Lines that had no item and now have one, and rows that are lines only now. */
   found: MovedLine[];
   /** Open orders with a line whose cost moved. */
   orders: number;
@@ -79,20 +82,21 @@ export interface CostImpact {
 /** What new costs did to the orders that are still open. */
 export function impactOfCosts(before: Snapshot, orders: (OpenOrder | null)[]): CostImpact {
   const impact: CostImpact = { stopped: [], freed: 0, found: [], orders: 0, cost: 0 };
+  const known = new Set([...before.keys()].map((key) => key.slice(0, key.lastIndexOf(":"))));
   for (const open of orders) {
     if (!open || !isOpen(open)) continue;
     let moved = false;
     for (const line of open.order.lines) {
       const key = keyOf(open, line);
       const then = before.get(key);
-      if (!then || !line.sku || line.removed) continue;
+      if (!line.sku || line.removed || (!then && !known.has(open.doc.id))) continue;
       const short = roundCents(((line.price?.floorPrice ?? 0) - line.unitPrice) * line.qty);
       const lapsed = outgrown(line, open.work.decisions[line.id]?.exception, open.ctx);
-      const entry: MovedLine = { key, open, line, was: then.marginPct, short, lapsed };
-      if (!then.skuId) impact.found.push(entry);
-      if (isStopped(line) && !then.stopped) impact.stopped.push(entry);
-      if (then.stopped && !isStopped(line)) impact.freed += 1;
-      if (then.skuId === line.sku.id && line.sku.cost !== then.cost) {
+      const entry: MovedLine = { key, open, line, was: then?.marginPct ?? 0, short, lapsed };
+      if (!then?.skuId) impact.found.push(entry);
+      if (isStopped(line) && !then?.stopped) impact.stopped.push(entry);
+      if (then?.stopped && !isStopped(line)) impact.freed += 1;
+      if (then?.skuId === line.sku.id && line.sku.cost !== then.cost) {
         moved = true;
         impact.cost += (line.sku.cost - then.cost) * line.qty;
       }
@@ -108,7 +112,7 @@ export function impactOfCosts(before: Snapshot, orders: (OpenOrder | null)[]): C
 /* New floors                                                          */
 /* ------------------------------------------------------------------ */
 
-/** A line as it went out on a quote. */
+/** A line as it was quoted. */
 export interface Sold {
   /** "Q-10431:3" */
   key: string;
@@ -137,7 +141,7 @@ const isUnder = (price: number, cost: number, floorPct: number): boolean => {
 /** The price that met the floor: what they had asked for, or what a manager approved. */
 const wantedPrice = ({ asked, allowed, price }: Sold): number | null => asked ?? (allowed ? price : null);
 
-/** What another floor would have done to a line that went out. */
+/** What another floor would have done to a line that was quoted. */
 export function heldTo(line: Sold, floorPct: number): "stops" | "passes" | null {
   const { cost, price } = line;
   if (!isUnder(price, cost, line.floorPct) && isUnder(price, cost, floorPct)) return "stops";
@@ -186,7 +190,7 @@ export interface Shift {
   customer: string;
   item: string;
   qty: number;
-  /** The price it went out at, or is about to, or that they had asked for. */
+  /** The price it was quoted at, or is about to be, or that they had asked for. */
   price: number;
   marginPct: number;
   /** The floor it would be held to. */
@@ -231,7 +235,7 @@ export function impactOnOrders(orders: (OpenOrder | null)[], draft: MarginRules)
   return biggestFirst(impact);
 }
 
-/** What changed floors would have done to lines that already went out. */
+/** What changed floors would have done to lines that are quoted already. */
 export function impactOnSold(sold: Sold[], changes: FloorChange[]): Impact {
   const impact: Impact = { stopped: [], passed: [] };
   const next = new Map(changes.map(({ key, to }) => [key, to]));

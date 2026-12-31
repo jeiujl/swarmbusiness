@@ -27,12 +27,15 @@ export interface FieldAria {
 /** A visible label tied to one control. Spread the second argument on the control to tie its error to it. */
 export function Field({
   label,
+  aside,
   hint,
   error,
   children,
   className,
 }: {
   label: string;
+  /** At the end of the label's row, where it moves nothing when it comes: a way back to what was there. */
+  aside?: ReactNode;
   hint?: ReactNode;
   /** What is wrong and what to do. Replaces the hint. */
   error?: ReactNode;
@@ -43,9 +46,12 @@ export function Field({
   const about = `${id}-about`;
   return (
     <div className={clsx("flex min-w-0 flex-col gap-1.5", className)}>
-      <label htmlFor={id} className="text-small font-medium text-ink">
-        {label}
-      </label>
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="shrink-0 text-small font-medium text-ink">
+          {label}
+        </label>
+        {aside}
+      </div>
       {children(id, {
         "aria-describedby": error || hint ? about : undefined,
         "aria-invalid": error ? true : undefined,

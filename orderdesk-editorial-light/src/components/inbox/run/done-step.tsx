@@ -127,7 +127,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
             <ul className="mt-2 border-t border-line">
               {ready.length > 0 ? (
                 <Left action={<Button size="sm" onClick={() => go(APPROVE)}>Go back to {ready.length === 1 ? "it" : "them"}</Button>}>
-                  {plural(ready.length, "order")} ready, not approved
+                  {plural(ready.length, "order")} not ticked at approval
                 </Left>
               ) : null}
               {open.length > 0 ? (
@@ -142,7 +142,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
               ) : null}
               {nothing.length > 0 ? (
                 <Left action={<LinkButton size="sm" href="/inbox">See the inbox</LinkButton>}>
-                  {plural(nothing.length, "request")} with nothing we carry
+                  {plural(nothing.length, "request")} with nothing to quote
                 </Left>
               ) : null}
               {aside.length > 0 ? (

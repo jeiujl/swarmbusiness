@@ -63,19 +63,16 @@ export interface ListedException {
   askedAt: string;
 }
 
-/** Prices asked for, the longest wait first. An ask that has been overtaken is not in the list. */
-export async function listExceptions(
-  desk: Desk,
-  { status, mark, limit }: { status: ExceptionStatus; mark: Mark; limit: number },
-): Promise<ListedException[]> {
-  const { id, orderId, lineId, askedAt, organizationId, supersededAt } = priceExceptions;
-  const rows = await desk.db
-    .select({ id, orderId, lineId, askedAt })
+/** Asks that nothing has overtaken, the longest wait first. */
+function asksAfter({ db, caller }: Desk, status: ExceptionStatus, mark: Mark, most: number) {
+  const { id, orderId, askedAt, organizationId, supersededAt } = priceExceptions;
+  return db
+    .select({ id, orderId, askedAt })
     .from(priceExceptions)
     .innerJoin(orders, and(eq(orders.organizationId, organizationId), eq(orders.id, orderId)))
     .where(
       and(
-        eq(organizationId, desk.caller.organization.id),
+        eq(organizationId, caller.organization.id),
         eq(priceExceptions.status, status),
         isNull(supersededAt),
         // A line that was left off can take its question along into an approved order.
@@ -84,15 +81,32 @@ export async function listExceptions(
       ),
     )
     .orderBy(asc(askedAt), asc(id))
-    .limit(limit + 1);
-  const found = await readOrders(desk, [...new Set(rows.map((row) => row.orderId))]);
-  const byId = new Map(found.map((order) => [order.row.id, order]));
-  return rows.map((row) => ({
-    id: row.id,
-    order: byId.get(row.orderId)!,
-    lineId: row.lineId,
-    askedAt: row.askedAt.toISOString(),
-  }));
+    .limit(most);
+}
+
+/**
+ * Prices asked for, the longest wait first. One that is about words that mean
+ * something else by now has no line to show, so it is passed over.
+ */
+export async function listExceptions(
+  desk: Desk,
+  { status, mark, limit }: { status: ExceptionStatus; mark: Mark; limit: number },
+): Promise<ListedException[]> {
+  const most = Math.max(limit + 1, 25);
+  const listed: ListedException[] = [];
+  for (let from = mark; ; ) {
+    const rows = await asksAfter(desk, status, from, most);
+    const found = await readOrders(desk, [...new Set(rows.map((row) => row.orderId))]);
+    const byId = new Map(found.map((order) => [order.row.id, order]));
+    for (const { id, orderId, askedAt } of rows) {
+      const order = byId.get(orderId)!;
+      const on = order.exceptions.find((one) => one.id === id);
+      if (on) listed.push({ id, order, lineId: on.lineId, askedAt: askedAt.toISOString() });
+    }
+    const last = rows.at(-1);
+    if (listed.length > limit || !last || rows.length < most) return listed.slice(0, limit + 1);
+    from = [last.askedAt.toISOString(), last.id];
+  }
 }
 
 /** The same answer as quoteStatus in src/lib/quotes.ts, worked out by the database. */
