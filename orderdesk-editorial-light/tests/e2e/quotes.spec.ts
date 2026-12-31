@@ -74,11 +74,11 @@ test("a quote goes from filed to sent to won, and its history survives a reload"
   const dialog = desk.dialog(`${ACCOUNT.name} said yes`);
   await dialog.getByRole("textbox", { name: "PO number" }).fill("PO-8841");
   await dialog.getByRole("button", { name: "Mark as won" }).click();
-  await expect(desk.main).toContainText("on PO PO-8841");
+  await expect(desk.main).toContainText("on PO-8841");
 
   await page.reload();
   await desk.ready();
-  await expect(desk.main).toContainText("on PO PO-8841");
+  await expect(desk.main).toContainText("on PO-8841");
   await expect(desk.main).toContainText("Sent to the customer");
 
   const { text } = await desk.save(async () => {

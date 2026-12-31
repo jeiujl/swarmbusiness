@@ -5,7 +5,7 @@ import { ledgerTotals } from "@/lib/export/ledger";
 import { askRecord, requestRecord } from "@/lib/export/report-gather";
 import { weeksIn } from "@/lib/export/report-margin";
 import { listed, middleOf, number, quoteList, table, waited, words } from "@/lib/export/report-model";
-import type { Records, ReportFilters } from "@/lib/export/report-records";
+import type { Records, ReportFilters, RequestRecord } from "@/lib/export/report-records";
 import { fillingOf } from "@/lib/export/report-short";
 import { money } from "@/lib/format";
 import { availabilityLabel } from "@/lib/order";
@@ -33,7 +33,7 @@ describe("desk summary", () => {
     quotes: [won, lost, sent, earlier],
     requests: [
       ...[won, lost, sent, earlier].map((quote, i) => request(`RFQ-${i}`, quote.receivedAt)),
-      request("RFQ-7", at(1, 14, 10, 30), { standing: "open", title: "Harlem Rd rooftops", href: "/rfq/RFQ-7" }),
+      request("RFQ-7", at(1, 14, 10, 30), { standing: "todo", title: "Harlem Rd rooftops", href: "/rfq/RFQ-7" }),
       request("RFQ-8", at(1, 14, 11), { standing: "aside", title: "Thanks!" }),
       // Goes back far enough for the days before to be known.
       request("RFQ-9", new Date(2026, 9, 1).toISOString()),
@@ -84,12 +84,23 @@ describe("desk summary", () => {
 
   it("lists who is still waiting, longest first", () => {
     const waiting = reportOf({
-      requests: [request("RFQ-1", at(1, 14, 11), { standing: "open", title: "Second" }), request("RFQ-2", at(1, 13, 8), { standing: "open", title: "First" })],
+      requests: [request("RFQ-1", at(1, 14, 11), { standing: "todo", title: "Second" }), request("RFQ-2", at(1, 13, 8), { standing: "todo", title: "First" })],
     });
     expect(texts(tableIn(waiting, "Still to be quoted")).map(([title, , , wait]) => [title, wait])).toEqual([
       ["First", "28 h"],
       ["Second", "1 h"],
     ]);
+  });
+
+  it("says whose move it is on what is still to be quoted, and why the inbox shows another number", () => {
+    const day = (id: string, standing: RequestRecord["standing"]) => request(id, at(1, 14, 9), { standing });
+    const both = reportOf({ requests: [day("RFQ-1", "todo"), day("RFQ-2", "todo"), day("RFQ-3", "waiting"), day("RFQ-4", "no-parts")] });
+    expect(both.lead).toContain("3 requests still need a quote: 2 to do, 1 waiting on a manager. The oldest came in today");
+    expect(both.sections.find(({ title }) => title === "Still to be quoted")?.note).toBe(
+      "2 to do, 1 waiting on a manager. The inbox also counts 1 message that asks for no parts, and shows each rep only their own.",
+    );
+    const waiting = reportOf({ requests: [day("RFQ-3", "waiting"), day("RFQ-5", "waiting")] });
+    expect(waiting.lead).toContain("2 requests still need a quote: all waiting on a manager.");
   });
 
   it("explains an empty period instead of showing a page of zeros", () => {
@@ -427,13 +438,14 @@ describe("what the reports read", () => {
       rep: RENEE,
       branch: "RFD",
       account: { id: "C-1", name: "Test Mechanical" },
-      standing: "open",
+      standing: "todo",
       href: "/rfq/RFQ-1",
     });
   });
 
   it("does not wait for a quote for a thank-you note, and has no address for text that was pasted", () => {
-    expect(requestRecord(makeRow("RFQ-1", { lines: [] }))?.standing).toBe("aside");
+    expect(requestRecord(makeRow("RFQ-1", { lines: [] }))?.standing).toBe("no-parts");
+    expect(requestRecord(makeRow("RFQ-1", { lines: [{}], work: { setAside: true } }))?.standing).toBe("aside");
     expect(requestRecord(makeRow("DOC-1", { customerId: null, lines: [{}] }))).toMatchObject({ href: undefined, account: { id: null, name: "Counter sale" } });
     expect(requestRecord({ ...makeRow("RFQ-1"), open: null })).toBeNull();
   });

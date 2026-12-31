@@ -18,7 +18,7 @@ describe("the reports, on every quote on file", () => {
   const requests = [
     ...quotes.map(({ id, rfqId, receivedAt, approval, branch, customer }) => request(rfqId ?? id, receivedAt, { rep: approval.by, branch, account: customer })),
     ...quotes.slice(0, 9).map(({ receivedAt, approval, branch, customer }, i) =>
-      request(`RFQ-${i}`, receivedAt, { rep: approval.by, branch, account: customer, standing: i % 4 === 3 ? "aside" : "open" }),
+      request(`RFQ-${i}`, receivedAt, { rep: approval.by, branch, account: customer, standing: i % 4 === 3 ? "aside" : "todo" }),
     ),
   ];
   const records = recordsOf({ quotes, requests, accounts: CUSTOMERS });

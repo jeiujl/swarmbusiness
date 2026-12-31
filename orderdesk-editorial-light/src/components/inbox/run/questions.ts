@@ -6,7 +6,7 @@ import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
 import { count, money, percent, plural, shortDate, weekdayDate } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
-import { noMatchOf } from "@/lib/no-match";
+import { fitsSeveral, noMatchOf } from "@/lib/no-match";
 import { workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { needsStandIn } from "@/lib/stock";
@@ -105,10 +105,11 @@ const KIND_OF: Record<Question, RunKind> = {
   waiting: "allow",
 };
 
-/** A line without an item is one of three things, and each is asked about in its own way. */
+/** A line without an item is one of four things, and each is asked about in its own way. */
 function kindOf({ read }: LineView, question: Question): RunKind {
   if (question !== "no-match") return KIND_OF[question];
   const why = noMatchOf(read);
+  if (fitsSeveral(read)) return "match";
   return why === "unsaid" || why === "earlier" ? why : "no-match";
 }
 

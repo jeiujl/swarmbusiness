@@ -145,7 +145,7 @@ export function Letterhead({
         </Text>
         <Text style={paper.quiet}>{contact}</Text>
       </View>
-      <View style={{ width: 200, alignItems: "flex-end" }}>
+      <View style={{ width: 200 }}>
         <Text style={[paper.title, { textAlign: "right" }]}>{printable(title)}</Text>
         {lines.map((line) => (
           <Text key={line} style={[paper.quiet, { textAlign: "right" }]}>

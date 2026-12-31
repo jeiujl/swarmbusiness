@@ -1,4 +1,5 @@
 import type { Reader, Token } from "@/lib/engine/tokens";
+import { SUPPLIES } from "@/lib/engine/figures";
 import { NEW_ROW, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { TIMES, type Unit } from "@/lib/engine/units";
 import { isNotForSale, isNumbered, singular } from "@/lib/engine/words";
@@ -47,8 +48,6 @@ const WHOSE = new Set(["my", "your", "our", "their", "his", "her", "mi", "su", "
 const WHEN = new Set(["at", "by", "before", "after", "until", "till", "since"]);
 /** In front of these, a "one" at the end counts: "from a 90 percent furnace, need one". */
 const WANTING = new Set(["need", "needs", "want", "wants", "get", "send", "take", "give", "me", "us", "order", "grab", "just", "only", "qty", "quantity", "x"]);
-/** What comes out of the wall or stands on a capacitor. At the end of the words such a figure is hardly a count. */
-const SUPPLIES = new Set([110, 115, 120, 208, 220, 230, 240, 277, 347, 370, 440, 460, 480, 575, 600]);
 /** A run of dots or dashes that leads the eye across to the count. */
 export const isLeader = (sign: string) => /^([._=~-])\1+$/.test(sign);
 
@@ -61,7 +60,7 @@ const isBare = (token: Token) => token.kind === "number" && !Number.isNaN(token.
 const isCount = (token: Token) => isBare(token) && Number.isInteger(token.n) && token.n > 0 && token.n < 200_000;
 /** Lengths and weights are counts only when nothing better is in sight. */
 const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
-const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
+export const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
 
 const reading = (prior: number, qty: number | null, unit: Unit | null, used: [number, number][], more: Partial<Reading> = {}): Reading => ({
   qty, unit, prior, used, aside: [], each: false, how: null, vague: null, inEach: null, ...more,

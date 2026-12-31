@@ -27,7 +27,7 @@ const desk: Records = recordsOf({
   quotes: seeds,
   requests: [
     ...seeds.map(({ id, receivedAt, approval, branch, customer }) => request(id, receivedAt, { rep: approval.by, branch, account: customer })),
-    request("RFQ-1", new Date(now.getTime() - 7_200_000).toISOString(), { standing: "open", title: "Harlem Rd rooftops" }),
+    request("RFQ-1", new Date(now.getTime() - 7_200_000).toISOString(), { standing: "todo", title: "Harlem Rd rooftops" }),
   ],
   asks: [ask("RFQ-1:L1", { exception: { askedAt: now.toISOString(), status: "declined", decidedBy: "Dale Brandt", decidedAt: now.toISOString(), note: "Not on breakers." } })],
   accounts: CUSTOMERS,
@@ -191,7 +191,7 @@ describe("who may read it", () => {
       },
       event("lost", at(1, 13), nasty),
     );
-    const records = { quotes: [quote], requests: [request("RFQ-1", at(1, 14), { standing: "open", title: nasty })] };
+    const records = { quotes: [quote], requests: [request("RFQ-1", at(1, 14), { standing: "todo", title: nasty })] };
     for (const { id } of REPORTS) {
       const report = reportOf(records, { report: id });
       for (const html of [reportHtml(report, BRAND), reportSheetHtml(report, BRAND)]) {

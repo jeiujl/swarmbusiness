@@ -8,7 +8,7 @@ import { EmptyState, LinkButton, Skeleton, toast } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { newIds, runHref } from "@/lib/inbox";
+import { runIds, runHref } from "@/lib/inbox";
 import { useOpenOrders } from "@/lib/reading";
 import { useDesk, useMe } from "@/lib/store";
 import { ApproveStep } from "./approve-step";
@@ -32,7 +32,7 @@ export function RunView() {
   useEffect(() => {
     if (asked === null) {
       // The address names the requests, so a reload or the back button finds the same run.
-      const ids = newIds(useDesk.getState());
+      const ids = runIds(useDesk.getState());
       if (ids.length > 0) {
         router.replace(runHref(ids));
         return;

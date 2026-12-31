@@ -50,7 +50,7 @@ export function Drawer({
               className="-mr-2"
             />
           </header>
-          <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-5">
+          <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-6 py-5 focus-visible:-outline-offset-2 max-sm:px-5">
             {children}
           </div>
           {footer ? <footer className="border-t border-line px-6 py-4 max-sm:px-5">{footer}</footer> : null}

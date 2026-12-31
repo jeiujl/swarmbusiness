@@ -77,6 +77,8 @@ const COIL_VOLTS = /^(?:12|24|48|110|115|120|208|220|230|240|277|480)$/;
 
 /** "5 5/8 dia" and "7/8 bore" are inches without saying so. */
 const ACROSS_IT = /^(?:dia|diam|diameter|od|bore|shaft)$/;
+/** What comes out of the wall or stands on a capacitor. At the end of the words such a figure is hardly a count. */
+export const SUPPLIES = new Set([110, 115, 120, 208, 220, 230, 240, 277, 347, 370, 440, 460, 480, 575, 600]);
 const INCHES = new Set(['"', "inch", "inches", "pulgada", "pulgadas", "pulg"]);
 const ACROSS = new Set(["x", "by", "*"]);
 const MACHINE_THREADS = new Set(["4/40", "6/32", "8/32", "10/24", "10/32", "12/24"]);
@@ -195,6 +197,8 @@ function dimensionsAt(atoms: Atom[], first: string, after: number, raw: string, 
     next = pastInches(atoms, side.next, side.value);
   }
   if (sides.length < 2) return null;
+  // "7.5 mfd oval 440 x 4" is four of them. Nothing measures 440 by 4.
+  if (sides.length === 2 && SUPPLIES.has(Number(first)) && Number.isInteger(Number(sides[1]))) return null;
   const value = sides.join("x");
   const turned = [sides[1], sides[0], ...sides.slice(2)].join("x");
   const means = [attribute("dims", value), attribute("dims", turned)];

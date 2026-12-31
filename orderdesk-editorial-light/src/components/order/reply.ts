@@ -1,5 +1,5 @@
 import { isAdded } from "@/lib/added-lines";
-import { noMatchOf, type NoMatch } from "@/lib/no-match";
+import { fitsSeveral, noMatchOf, type NoMatch } from "@/lib/no-match";
 import type { OpenOrder } from "@/lib/store";
 import type { Brand, SourceDoc } from "@/lib/types";
 import { candidatesOn } from "./actions";
@@ -48,8 +48,8 @@ export function whatToAsk(view: LineView): string | null {
   if (isAdded(view.read)) return null;
   const open = new Set(questionsOn(view).map(({ kind }) => kind));
   const questions = [
-    open.has("no-match") && WHICH_ITEM[noMatchOf(view.line) ?? "none"],
-    open.has("match") && whichOne(view),
+    open.has("no-match") && !fitsSeveral(view.line) && WHICH_ITEM[noMatchOf(view.line) ?? "none"],
+    (open.has("match") || (open.has("no-match") && fitsSeveral(view.line))) && whichOne(view),
     open.has("quantity") && "how many do you need?",
   ].filter((question) => question !== false);
   return questions.length > 0 ? `"${asWritten(view.read)}": ${questions.join(" And ")}` : null;

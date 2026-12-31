@@ -111,7 +111,7 @@ export function daysLeft(open: OpenOrder, now: Date): number | null {
 /** Lines were found in it. False for a thank-you note or an invoice question. */
 export const hasParts = ({ result }: OpenOrder): boolean => result.lines.length > 0;
 
-/** The morning run's address. Without ids it takes everything that is new. */
+/** The morning run's address. Without ids it takes what is to do for whoever opens it. */
 export const runHref = (ids: string[] = []): string =>
   ids.length > 0 ? `/inbox/run?ids=${ids.join(",")}` : "/inbox/run";
 
@@ -269,7 +269,7 @@ export const openIds = (state: Pick<DeskState, "docs" | "work">): string[] =>
   everyId(state.docs).filter((id) => isOpen(state, id));
 
 /** Everything still open for whoever is signed in, longest wait first. Reads nothing, so it costs nothing. */
-export function newIds(state: DeskState): string[] {
+function newIds(state: DeskState): string[] {
   const me = personOf(state);
   return openIds(state)
     .map((id) => rowFor(state, id, null))
@@ -288,6 +288,17 @@ export function queueIds(state: DeskState, now: Date): string[] {
     .filter((row) => row.standing === "todo")
     .sort(byNextToDo(now))
     .map((row) => row.id);
+}
+
+/**
+ * What a run without a list of its own takes: every request whose next move is
+ * this person's. A rep cannot move one that waits on a manager, so theirs is the
+ * count beside Inbox. A manager is the one it waits for. Browser only.
+ */
+export function runIds(state: DeskState): string[] {
+  const ids = newIds(state);
+  if (personOf(state).role === "manager") return ids;
+  return ids.filter((id) => rowFor(state, id, openOrder(state, id)).standing === "todo");
 }
 
 /** Opens any document where it lives: a seed request at its own address, a pasted one on the workbench. */

@@ -24,8 +24,12 @@ export interface RequestRecord {
   rep: string;
   branch: BranchId;
   account: Party;
-  /** aside: there was nothing to quote in it. */
-  standing: "open" | "quoted" | "aside";
+  /**
+   * todo and waiting are still to be quoted: the next move is the desk's, or a
+   * manager's. no-parts asks for nothing we could quote, and nobody has said so
+   * yet. aside is the same after somebody has.
+   */
+  standing: "todo" | "waiting" | "quoted" | "no-parts" | "aside";
   /** Where to open it. Requests pasted into this browser have no address of their own. */
   href?: string;
 }

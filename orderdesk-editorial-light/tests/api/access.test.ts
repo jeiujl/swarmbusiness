@@ -159,6 +159,7 @@ describe("two organizations on one server", () => {
     decideLine: { qty: 999 },
     askForPrice: { lineId: "L1", price: 6.5, reason: "Match" },
     answerPrice: { approved: true },
+    closeOrder: { reason: "Taken on elsewhere" },
     addQuoteEvent: { kind: "lost" },
     sendQuote: { to: ["someone@elsewhere.example"] },
   };

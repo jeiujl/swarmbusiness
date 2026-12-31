@@ -13,7 +13,6 @@ const partyOf = ({ order }: OpenOrder): Party =>
 /** Null until the request has been read. */
 export function requestRecord({ id, doc, owner, standing, open }: InboxRow): RequestRecord | null {
   if (!open) return null;
-  const waits = standing === "todo" || standing === "waiting";
   return {
     id,
     title: doc.title,
@@ -21,7 +20,7 @@ export function requestRecord({ id, doc, owner, standing, open }: InboxRow): Req
     rep: PERSON_BY_ID[owner]?.name ?? owner,
     branch: open.order.branch,
     account: partyOf(open),
-    standing: standing === "approved" ? "quoted" : waits && hasParts(open) ? "open" : "aside",
+    standing: standing === "approved" ? "quoted" : standing === "todo" && !hasParts(open) ? "no-parts" : standing,
     href: doc.origin === "rfq" ? `/rfq/${id}` : undefined,
   };
 }

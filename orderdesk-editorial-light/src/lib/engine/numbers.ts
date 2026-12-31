@@ -75,14 +75,29 @@ export const isSize = (value: string): boolean =>
 const startsFraction = (atoms: Atom[], at: number) =>
   /^(?:three|five|seven)$/.test(atoms[at].text) && /^(?:quarters?|eighths?|sixteenths?)$/.test(atoms[at + 1]?.text ?? "") && atoms[at + 1].gap <= SPACED;
 
+/**
+ * Where the rest of "a hundred and twenty" starts, or 0. A hundred with nothing
+ * behind it is left to the units, as a dozen is.
+ */
+function afterOneHundred(atoms: Atom[], at: number): number {
+  const article = /^(?:a|an|one)$/.test(atoms[at].text) ? at + 1 : at;
+  const isSpaced = (i: number) => i === at || atoms[i]?.gap === SPACED;
+  if (!/^(?:hundred|thousand)$/.test(atoms[article]?.text ?? "") || !isSpaced(article)) return 0;
+  const rest = atoms[article + 1]?.text === "and" ? article + 2 : article + 1;
+  const word = atoms[rest]?.text ?? "";
+  // "a hundred two pole breakers" may be a hundred of them, and "a hundred and two" may not.
+  return isSpaced(article + 1) && isSpaced(rest) && (isTens(word) || (isUnit(word) && (UNITS[word] >= 10 || rest > article + 1))) ? article : 0;
+}
+
 /** "twenty five" is 25, "one twenty" is 120, "two hundred fifty" is 250. */
 function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
+  const hundred = afterOneHundred(atoms, at);
   let digits = "";
   let total = 0;
-  let current = 0;
-  let next = at;
+  let current = hundred ? 1 : 0;
+  let next = hundred || at;
   let scaled = false;
-  let last: "unit" | "teen" | "tens" | null = null;
+  let last: "unit" | "teen" | "tens" | null = hundred ? "unit" : null;
   while (next < atoms.length) {
     const { kind, text, gap } = atoms[next];
     if (next > at && text === "-" && gap === TOUCHING && isNumberWord(atoms[next + 1]?.text ?? "")) {
@@ -127,7 +142,7 @@ function spokenNumber(atoms: Atom[], at: number): NumberRead | null {
   return { value: scaled ? String(n) : digits || String(n), n, next, spoken: true, loose: false };
 }
 
-/** "half a dozen" is 6, and "a dozen and a half" is 18. */
+/** "half a dozen" is 6, "a dozen and a half" is 18 and "two and a half dozen" is 30. */
 export function brokenDozen(atoms: Atom[], at: number): NumberRead | null {
   const word = (i: number) => (atoms[i] && (i === at || atoms[i].gap <= SPACED) ? atoms[i].text : "");
   const isDozen = (i: number) => /^(?:dozen|doz|dz|docena)$/.test(word(i));
@@ -135,7 +150,11 @@ export function brokenDozen(atoms: Atom[], at: number): NumberRead | null {
   const past = (i: number) => (word(i) === "a" ? i + 1 : i);
   const count = (n: number, next: number): NumberRead => ({ value: String(n), n, next, spoken: true, loose: false });
   if (isHalf(at) && isDozen(past(at + 1))) return count(6, past(at + 1) + 1);
-  return isDozen(at) && word(at + 1) === "and" && isHalf(past(at + 2)) ? count(18, past(at + 2) + 1) : null;
+  const article = word(at) === "a" && isDozen(at + 1) ? at + 1 : at;
+  if (isDozen(article) && word(article + 1) === "and" && isHalf(past(article + 2))) return count(18, past(article + 2) + 1);
+  const whole = isUnit(word(at)) ? UNITS[word(at)] : /^\d$/.test(word(at)) ? Number(word(at)) : 0;
+  const half = whole > 0 ? past(word(at + 1) === "and" ? at + 2 : at + 1) : at;
+  return half > at && isHalf(half) && isDozen(half + 1) ? count(whole * 12 + 6, half + 2) : null;
 }
 
 const DIGIT_WORDS: Record<string, string> = {

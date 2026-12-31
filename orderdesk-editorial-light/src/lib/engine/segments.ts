@@ -1,4 +1,4 @@
-import { GROUPS, isLeader, readingsOf } from "@/lib/engine/amounts";
+import { GROUPS, isLeader, isSupply, readingsOf } from "@/lib/engine/amounts";
 import { moodOf } from "@/lib/engine/asking";
 import type { CatalogIndex } from "@/lib/engine/book-index";
 import { CUE_START, cueIn, type Cue } from "@/lib/engine/changes";
@@ -342,7 +342,8 @@ export class Grouper {
       segments[segments.length - 1].tokens.push(token);
       if (names) name = k;
       if (token.kind === "part") part = k;
-      if (isCount(token) || token.unit === "FT") count = k;
+      // The 440 of "45/5 round 440 cap x 6" counts nothing, and what follows it is no new item.
+      if ((isCount(token) && !(isSupply(token) && !token.unit && name >= 0)) || token.unit === "FT") count = k;
       else if (tells(token)) told = k;
     });
     return segments.filter((segment) => segment.tokens.length > 0 || segment.price);

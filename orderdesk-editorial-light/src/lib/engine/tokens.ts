@@ -1,4 +1,5 @@
 import { figureAt, gasOf, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engine/figures";
+import { isNumberWord } from "@/lib/engine/numbers";
 import { isWeakKey, type PartHit, type PartNumbers } from "@/lib/engine/part-numbers";
 import { atomize, bare, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { unitOf, type Unit } from "@/lib/engine/units";
@@ -86,6 +87,11 @@ const SPELLED_OUT: Record<string, string> = { homeline: "HOM", homelite: "HOM" }
 
 /** What follows the type of a copper pipe: "3/4 L copper", "10 sticks 1/2 M". */
 const COPPER_BEHIND = /^(?:copper|cu|pipe|pipes|tube|tubes|tubing|hard|soft|sticks?|[,;.)])$/;
+
+/** Between a count and the part number it counts: "2 ea 5462", "(3) 5460", "2 x 5462". */
+const COUNT_LINKS = new Set(["ea", "each", "pc", "pcs", "x", "-", ")", "of", "the"]);
+/** Nobody asks for thousands of what they have just counted. */
+const PART_FROM = 1000;
 
 const PRONOUNS = new Set(["i", "we", "you", "he", "she", "they", "it", "someone", "somebody", "anyone", "anybody", "that", "this", "who"]);
 
@@ -209,11 +215,24 @@ export class Reader {
     // "3/4 lb" and "3 LB 3/4 threaded" are conduit bodies. "25 lb" is a weight.
     const body = unit === "LB" && (value.includes("/") || (near(atoms[next + 1], SPACED) && atoms[next + 1].text.includes("/")));
     if (!unit || Number.isNaN(n) || body) {
-      return this.make("number", at, next, { means, value, n, spoken, loose });
+      const isPart = n >= PART_FROM && means.some((m) => m.startsWith("p:")) && this.isCounted(at);
+      return this.make("number", at, next, { means, value, n: isPart ? NaN : n, spoken, loose });
     }
     const measured = unit === "FT" || unit === "LB";
     if (measured) means.unshift(attribute(unit === "FT" ? "lengthFt" : "weightLb", value));
     return this.make("number", at, measured ? next + 1 : next, { means, value, n, spoken, loose, unit, unitNext: next + 1 });
+  }
+
+  /** "one 5462", "2 ea 5462": how many has been said, so the next figure is what they want. */
+  private isCounted(at: number): boolean {
+    const { atoms } = this;
+    let j = at;
+    while (at - j < 2 && near(atoms[j], SPACED) && COUNT_LINKS.has(atoms[j - 1]?.text ?? "")) j--;
+    const [count, before] = [atoms[j - 1], atoms[j - 2]];
+    if (!count || !near(atoms[j], SPACED)) return false;
+    // The 2 of "T8 2 5462" counts. The 8 of "T8 5462" does not.
+    if (count.kind === "number") return /^\d{1,3}$/.test(count.text) && !(near(count, TOUCHING) && before !== undefined && before.kind !== "sign");
+    return isNumberWord(count.text);
   }
 
   /** "2 jugs of 22", "2 22 jugs": refrigerant goes by its number alone. */

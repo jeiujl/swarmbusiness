@@ -169,7 +169,8 @@ function against({ span, before, requests, quotes }: Scope): Section[] {
 /* ------------------------------------------------------------------ */
 
 /** Messages that asked for something. Thank-you notes and invoice questions do not count. */
-const asked = (requests: RequestRecord[]) => requests.filter(({ standing }) => standing !== "aside");
+const asked = (requests: RequestRecord[]) =>
+  requests.filter(({ standing }) => standing !== "aside" && standing !== "no-parts");
 
 const hourName = (hour: number) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
 
@@ -208,11 +209,29 @@ function arrivals(requests: RequestRecord[]): Section[] {
 /** The oldest ones. The inbox and the CSV have the rest. */
 const ENOUGH_TO_CHASE = 10;
 
-function stillToQuote(open: RequestRecord[], now: Date): Section {
+/** "11 to do, 3 waiting on a manager". The words of the inbox, so the two can be laid side by side. */
+function whoseMove(open: RequestRecord[]): string {
+  const waiting = open.filter(({ standing }) => standing === "waiting").length;
+  if (waiting === 0) return "";
+  const todo = open.length - waiting;
+  const wait = `${todo > 0 ? count(waiting) : "all"} waiting on a manager`;
+  return todo > 0 ? `${count(todo)} to do, ${wait}` : wait;
+}
+
+/** Why this number and the one beside Inbox differ. */
+function besideTheInbox(open: RequestRecord[], noParts: number): string | undefined {
+  const move = whoseMove(open);
+  const split = move ? `${move[0].toUpperCase()}${move.slice(1)}. ` : "";
+  const extra = noParts > 0 ? `also counts ${plural(noParts, "message")} that ${noParts === 1 ? "asks" : "ask"} for no parts, and ` : "";
+  return open.length + noParts > 0 ? `${split}The inbox ${extra}shows each rep only their own.` : undefined;
+}
+
+function stillToQuote(open: RequestRecord[], noParts: number, now: Date): Section {
   const oldestFirst = [...open].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
   const minutes = ({ receivedAt }: RequestRecord) => Math.max(0, (now.getTime() - Date.parse(receivedAt)) / 60_000);
   return {
     title: "Still to be quoted",
+    note: besideTheInbox(open, noParts),
     table: table({
       name: "Still to be quoted",
       rows: oldestFirst,
@@ -304,7 +323,7 @@ function lead(scope: Scope, all: Tally, reps: Part[], open: RequestRecord[], rea
     sentences.push(
       open.length === 1
         ? `One request still needs a quote. It came in ${since}.`
-        : `${plural(open.length, "request")} still need a quote. The oldest came in ${since}.`,
+        : `${plural(open.length, "request")} still need a quote${whoseMove(open) && `: ${whoseMove(open)}`}. The oldest came in ${since}.`,
     );
   }
   return sentences.join(" ");
@@ -313,7 +332,8 @@ function lead(scope: Scope, all: Tally, reps: Part[], open: RequestRecord[], rea
 export function deskSummary(scope: Scope): Pick<Report, "lead" | "figures" | "sections" | "notes" | "empty"> {
   const { quotes, requests, now } = scope;
   const all = tally(quotes);
-  const open = requests.filter(({ standing }) => standing === "open");
+  const open = requests.filter(({ standing }) => standing === "todo" || standing === "waiting");
+  const noParts = requests.filter(({ standing }) => standing === "no-parts").length;
   const others = requests.length - asked(requests).length;
   const lost = quotes.filter((quote) => quoteStatus(quote, now) === "lost");
   const reasons = whyLost(lost);
@@ -346,7 +366,7 @@ export function deskSummary(scope: Scope): Pick<Report, "lead" | "figures" | "se
       ...whoAndWhere(scope, all, reps),
       ...arrivals(asked(requests)),
       lostSection(reasons, lost),
-      stillToQuote(open, now),
+      stillToQuote(open, noParts, now),
     ],
     notes: [
       "A request counts on the day it came in and a quote on the day it was approved. Won, lost and undecided are as of today.",

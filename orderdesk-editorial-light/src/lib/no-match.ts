@@ -6,27 +6,36 @@ export type NoMatch =
   | "unsaid"
   /** They mean something they bought before: "same as last time". */
   | "earlier"
-  /** Nothing is quite it, and the closest items are worth a look. */
+  /** Several items fit, or nothing is quite it. Either way the closest are worth a look. */
   | "near"
   /** We do not carry it. */
   | "none";
 
 /** The engine says which in words. tests/unit/no-match.test.ts holds the two together. */
 const SAID: [RegExp, NoMatch][] = [
-  [/do not say/, "unsaid"],
   [/order from before/, "earlier"],
-  [/closest/, "near"],
+  [/closest|items fit/, "near"],
+  [/do not say/, "unsaid"],
 ];
 
+const saidIn = ({ issues }: { issues: Issue[] }): string | undefined =>
+  issues.find(({ code }) => code === "no-match")?.message;
+
 /** Null when the line has an item. */
-export function noMatchOf({ issues }: { issues: Issue[] }): NoMatch | null {
-  const issue = issues.find(({ code }) => code === "no-match");
-  if (!issue) return null;
-  return SAID.find(([words]) => words.test(issue.message))?.[1] ?? "none";
+export function noMatchOf(line: { issues: Issue[] }): NoMatch | null {
+  const said = saidIn(line);
+  if (!said) return null;
+  return SAID.find(([words]) => words.test(said))?.[1] ?? "none";
 }
 
-/** Only the person who wrote it can say which item they mean. That is not the same as something we do not carry. */
-export function isUnclear(line: { issues: Issue[] }): boolean {
+/** Their words name no item at all, so there is nothing to look for in them. */
+export function namesNothing(line: { issues: Issue[] }): boolean {
   const why = noMatchOf(line);
   return why === "unsaid" || why === "earlier";
 }
+
+/** "10 contactors": all of it fits, on more items than one. */
+export const fitsSeveral = (line: { issues: Issue[] }): boolean => /items fit/.test(saidIn(line) ?? "");
+
+/** Only the person who wrote it can say which item they mean. That is not the same as something we do not carry. */
+export const isUnclear = (line: { issues: Issue[] }): boolean => namesNothing(line) || fitsSeveral(line);
