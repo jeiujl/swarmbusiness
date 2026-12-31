@@ -1,6 +1,7 @@
 import { coolantValues, voltValues } from "@/lib/engine/figures";
 import { LOOSE_NOUNS, NAMED_BY } from "@/lib/engine/lexicon";
 import { asFraction, pairKind } from "@/lib/engine/numbers";
+import { OwnWords } from "@/lib/engine/own-words";
 import { isWeakKey, PartNumbers } from "@/lib/engine/part-numbers";
 import { Speller } from "@/lib/engine/speller";
 import { atomize, bare, plain, type Atom } from "@/lib/engine/text";
@@ -40,6 +41,8 @@ export interface Alias {
 
 export interface Item {
   sku: Sku;
+  /** What it says it is not: the "programmable" of "non-programmable". */
+  lacking: Set<string>;
   /** Everything it answers to, and how plainly it says so. */
   keys: Map<Meaning, number>;
   /** Attributes with every value that is right for it. Anything else contradicts it. */
@@ -69,6 +72,10 @@ export interface CatalogIndex extends Knowledge {
   nouns: Set<Meaning>;
   /** What the things of one maker are called, by brand. */
   madeBy: Map<Meaning, Set<Meaning>>;
+  /** What some items say they are not. */
+  lacking: Set<string>;
+  /** What we call each item, for the papers of ours that come back. */
+  ownWords: OwnWords;
 }
 
 const loose = new Map<string, string[]>(
@@ -124,6 +131,9 @@ export const literalOf = (atoms: Atom[]): string =>
 /** A word that says something about an item, as against an attribute, a brand, a number or padding. */
 const isTelling = (key: Meaning) => key.length > 1 && !/^(?:@|#|n:|c:|p:)/.test(key) && (isTrade(key) || (!isFiller(key) && !isEveryday(key)));
 
+/** Plain words for goods that have a closer name on file. */
+const OPENS = new Set<Meaning>(["cable", "wire", "cord", "pipe", "conduit"]);
+
 class ItemReader {
   private readonly keys = new Map<Meaning, number>();
   private readonly facts = new Map<string, Set<string>>();
@@ -160,6 +170,12 @@ class ItemReader {
     }
   }
 
+  /** The "DP" of a one pole contactor is "definite purpose" and not "double pole". */
+  private isRuledOut(key: Meaning, stated: ReadonlySet<string>): boolean {
+    const name = key.startsWith("@") ? key.slice(1, key.indexOf("=")) : "";
+    return stated.has(name) && !this.facts.get(name)?.has(key.slice(key.indexOf("=") + 1));
+  }
+
   /** What a stretch of catalog text says. Attributes on file outrank what the description repeats. */
   private describe(text: string, how: number, stated: ReadonlySet<string>): Token[] {
     const reader = new Reader(text, null);
@@ -173,7 +189,7 @@ class ItemReader {
     const tokens = reader.tokens(0, atoms.length);
     for (const token of tokens) {
       if (token.kind === "word" && !token.means.some(isTelling)) continue;
-      for (const key of token.means) this.answer(key, how);
+      for (const key of token.means) if (token.kind !== "word" || !this.isRuledOut(key, stated)) this.answer(key, how);
       // A word with two meanings states neither for sure.
       const sure = new Set(token.means.filter((m) => m.startsWith("@")).map((m) => m.slice(1, m.indexOf("="))));
       if (token.kind !== "fact" || how < DESCRIBED || (sure.size > 1 && !sure.has("volts"))) continue;
@@ -211,6 +227,14 @@ class ItemReader {
       literal: literalOf(atomize(plain(text))),
     }));
 
+    // "120/240" is what most people write for a transformer that takes 208 as well.
+    const [low, mid, high] = String(sku.attrs.volts ?? "").split("/");
+    if (high) for (const pair of [`${low}/${high}`, `${low}/${mid}`, `${mid}/${high}`]) {
+      this.answer(numberKey(pair), STATED);
+      this.answer(attribute("volts", pair), STATED);
+      this.fact("volts", pair);
+    }
+
     const nouns = new Set((kind.filter((t) => t.means.some(isTelling)).at(-1)?.means ?? []).filter(isTelling));
     const names = new Set(nouns);
     for (const noun of nouns) for (const other of loose.get(noun) ?? []) names.add(other);
@@ -218,19 +242,26 @@ class ItemReader {
       const name = tokens.flat().filter((key) => isTelling(key) && !isDescribing(key)).at(-1);
       if (name) names.add(name);
     }
+    // "CABLE SER 4/0" and "WIRE THHN": the word our description opens with says what it is, too.
+    const [opening] = described;
+    if (opening?.kind === "word" && /(?:cable|wire|cord|pipe|conduit)$/.test(sku.kind)) for (const key of opening.means) if (OPENS.has(key)) names.add(key);
+    // Romex is wire to most people, and THHN is no cable to anybody.
+    if (/cable$/.test(sku.kind)) names.add("wire");
     for (const name of names) this.answer(name, CALLED);
     const words = [...described, ...kind].filter((t) => t.kind === "word").flatMap((t) => t.means);
     const features = [...new Set(words)].filter((key) => isTelling(key) && !nouns.has(key));
     const onHand = Object.values(sku.stock).reduce((sum, n) => sum + n, 0);
     return {
       sku,
+      lacking: new Set([...sku.description.matchAll(/\bNON[- ]?([A-Z]{3,20})\b/g)].map(([, word]) => word.toLowerCase())),
       keys: this.keys,
       facts: this.facts,
       nouns,
       names,
       namedBy: [...nouns].flatMap((noun) => namedBy.get(noun) ?? []),
       features: features.filter((key) => !SPECIAL.has(key)),
-      special: features.filter((key) => SPECIAL.has(key)),
+      // Iron makes a pipe fitting a special one. Conduit bodies are as often iron as PVC.
+      special: features.filter((key) => SPECIAL.has(key) && !(key === "iron" && nouns.has("conduitbody"))),
       aliases,
       pairs: [...this.keys].flatMap(([key, how]) => (how > CALLED && key.startsWith("n:") && pairKind(key.slice(2)) ? [key.slice(2)] : [])),
       usual: Math.min(1, Math.log(1 + Math.max(0, onHand)) / Math.log(500)),
@@ -254,12 +285,15 @@ function build(skus: Sku[]): CatalogIndex {
   });
   const words = [...postings.keys()].filter((key) => /^[a-z]{4,}$/.test(key));
   const speller = new Speller(new Set([...tradeVocabulary(), ...words]));
+  const parts = new PartNumbers(skus);
   return {
     items,
     postings,
     nouns,
     madeBy,
-    parts: new PartNumbers(skus),
+    lacking: new Set(items.flatMap((item) => [...item.lacking])),
+    parts,
+    ownWords: new OwnWords(skus, parts),
     answers: (meaning) => postings.has(meaning),
     correct: (word) => speller.correct(word),
   };

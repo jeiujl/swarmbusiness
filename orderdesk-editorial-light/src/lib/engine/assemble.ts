@@ -1,4 +1,5 @@
 import type { Reading } from "@/lib/engine/amounts";
+import { isEither } from "@/lib/engine/choices";
 import { pricePerSellingUnit, toSellingUnits, type Converted } from "@/lib/engine/convert";
 import { countDoubt } from "@/lib/engine/doubts";
 import type { Draft } from "@/lib/engine/lines";
@@ -64,13 +65,23 @@ function packNamed({ uom, pack }: Sku, { tokens }: Piece, qty: number): Unit | n
 
 const isPlural = (word: string) => /[^s]s$/.test(word);
 
+/** "One half inch whip" and "50' 3/8 x 7/8 lineset" say one of it, in other words than a count. */
+function saysOne(reader: Reader, { tokens }: Piece, { item: { sku } }: Found): boolean {
+  const [first] = tokens;
+  if (!first) return false;
+  if (reader.atoms[first.at].text === "one" && first.kind !== "number") return true;
+  return sku.uom !== "FT" && sku.attrs.lengthFt !== undefined && ((first.unit === "FT" && first.n === sku.attrs.lengthFt) || stated(first).get("lengthFt")?.has(String(sku.attrs.lengthFt)) === true);
+}
+
 /** What is unclear about the count, or null. */
-function countIssue(reader: Reader, { piece, shared, changed }: Draft, converted: Converted, match: Found | null): Issue | null {
+function countIssue(reader: Reader, { piece, shared, changed, told }: Draft, converted: Converted, match: Found | null): Issue | null {
   const reading = shared ?? piece.reading;
   // "3 ton goodman condenser" and "5 lbs duct seal": only they know what the figure is.
   const [figure] = piece.tokens.filter(({ kind, n }) => (kind === "fact" || kind === "number") && !Number.isNaN(n));
   if (reading.qty === null) {
+    if (reading.ask) return { code: "qty-unclear", severity: "stop", message: reading.ask };
     if (reading.vague) return { code: "qty-unclear", severity: "stop", message: `They wrote "${reading.vague}". How many is that?` };
+    if (match && saysOne(reader, piece, match)) return null;
     const size = match === null && figure ? reader.raw.slice(reader.atoms[figure.at].start, reader.atoms[figure.next - 1].end) : null;
     if (size) return { code: "qty-unclear", severity: "stop", message: `They wrote "${size}". Is that how many, or what size?` };
     const noun = piece.ask.words.findLast(({ role }) => role === "noun")?.token;
@@ -79,10 +90,11 @@ function countIssue(reader: Reader, { piece, shared, changed }: Draft, converted
       ? { code: "qty-unclear", severity: "check", message: "No quantity given, so this is set to 1." }
       : { code: "qty-unclear", severity: "stop", message: "No quantity given. How many do they need?" };
   }
-  if (changed) return { code: "qty-unclear", severity: "check", message: changed };
+  if (changed) return { code: "qty-unclear", severity: told ? "info" : "check", message: changed };
   if (reading.denied) return { code: "qty-unclear", severity: "check", message: `They wrote ${reading.qty}, ${reading.denied}.` };
   if (converted.doubt) return { code: "qty-unclear", severity: "stop", message: converted.doubt };
-  if (reading.how) return { code: "qty-unclear", severity: "check", message: `${reading.how} makes ${converted.qty}.` };
+  if (reading.ask) return { code: "qty-unclear", severity: "check", message: reading.ask };
+  if (reading.how) return { code: "qty-unclear", severity: "check", message: `${reading.how} makes ${converted.conversion ? reading.qty : converted.qty}.` };
   if (reading.vague && reading.vague !== "a couple") {
     return { code: "qty-unclear", severity: "check", message: `They wrote ${reading.vague}, so this is the larger number.` };
   }
@@ -101,7 +113,9 @@ function matchIssue({ match, others, rivals }: Answer, confidence: number, piece
   }
   if (confidence >= 90) return null;
   const severity = confidence < 70 ? "stop" : "check";
-  const fits = [match, ...rivals].map((found) => found.item.sku);
+  // The same thing from two makers is a choice of ours, and no difference to ask about.
+  const apart = [match, ...rivals].filter(({ item }, i, all) => !all.slice(0, i).some((other) => isEither(item, other.item)));
+  const fits = apart.map(({ item }) => item.sku);
   const difference = rivals.length > 0 ? differenceBetween(fits) : null;
   if (difference) {
     const many = fits.length > 4 ? "Several items fit" : `${["", "", "Two", "Three", "Four"][fits.length]} items fit`;
@@ -119,7 +133,7 @@ export function convertedFor(sku: Sku, piece: Piece, reading: Reading): { unit: 
 }
 
 export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean): OrderLine {
-  const { piece, shared, riddle } = draft;
+  const { piece, shared, riddle, leftOff } = draft;
   const { answer, loan, price } = piece;
   const reading = shared ?? piece.reading;
   const trusted = (found: Found) => Math.round(found.confidence * (loan?.trust ?? 1));
@@ -138,6 +152,7 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   else {
     add(matchIssue(answer, confidence, piece));
     add(countIssue(reader, draft, converted, found));
+    if (found && answer.choice) add({ code: "low-confidence", severity: "info", message: answer.choice });
   }
   const crossed = crossedFrom(found);
   if (crossed && sku) add({ code: "cross-referenced", severity: "info", message: `They asked for ${crossed.brand} ${crossed.mpn}. We stock ${sku.brand} ${sku.mpn} in its place.` });
@@ -160,16 +175,47 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
     noSubs,
     substitute: null,
     issues,
+    ...(leftOff && { leftOff }),
   };
 }
 
-/** Points out lines that ask for the same item twice. */
-export function flagDuplicates(lines: OrderLine[]) {
+/** What a delivery or an order of its own is called at the start of a row: "Van 2: 1x 45/5", "PO 3302". */
+const PLACE = /^[ \t>*-]{0,8}((?:van|truck|bldg|building|site|job|unit|floor|phase|po|p\.o\.|order|lot|house|apt|suite|release|room|panel|address|ship to)\b[^:\n]{0,30})/i;
+/** "(second building)", and not "(4)". */
+const NOTE = /\(([^()\n]{0,40}[a-z]{3}[^()\n]{0,20})\)[ \t.]{0,4}$/i;
+/** Rows above a line in which such a name may stand. */
+const ROWS_ABOVE = 12;
+const LONGEST_ROW = 300;
+
+/** What sets a line apart from the same goods on another line, in their own words. */
+function placeOf(text: string, { start, end }: LineSource): string | null {
+  let to = text.indexOf("\n", end);
+  if (to < 0) to = text.length;
+  let from = text.lastIndexOf("\n", start) + 1;
+  const own = text.slice(from, Math.min(to, from + LONGEST_ROW));
+  const note = NOTE.exec(own) ?? PLACE.exec(own);
+  if (note) return note[1].trim().toLowerCase();
+  for (let above = 0; above < ROWS_ABOVE && from > 0; above++) {
+    to = from - 1;
+    from = text.lastIndexOf("\n", to - 1) + 1;
+    const heading = to - from <= 40 ? PLACE.exec(text.slice(from, to)) : null;
+    if (heading) return heading[1].trim().toLowerCase();
+  }
+  return null;
+}
+
+/**
+ * Points out lines that ask for the same item twice. "QO120 - 100" and "QO120 - 50
+ * (second building)" are two on purpose, and without such a word one may be a slip.
+ */
+export function flagDuplicates(lines: OrderLine[], text = "") {
   const first = new Map<string, OrderLine>();
   for (const line of lines) {
-    if (!line.match) continue;
+    if (!line.match || line.leftOff) continue;
     const before = first.get(line.match.skuId);
-    if (before) line.issues.push({ code: "duplicate", severity: "check", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. Is this one on top of that?` });
+    const place = before && placeOf(text, line.source);
+    if (before && place && place !== placeOf(text, before.source)) line.issues.push({ code: "duplicate", severity: "info", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. They keep the two apart: ${place}.` });
+    else if (before) line.issues.push({ code: "duplicate", severity: "check", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. Is this one on top of that?` });
     else first.set(line.match.skuId, line);
   }
 }

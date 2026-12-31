@@ -120,7 +120,7 @@ describe("what was decided on a line", () => {
   it("says what the substitute stands in for, and takes it back", () => {
     const line = view({ mpn: "SHORT1", qty: 10, substitute: STAND_IN }, { skuId: "TST-PLAIN1" });
     expect(texts(line)).toEqual(["In place of SHORT1, which is 8 short."]);
-    const undone = whatIf(line, settledOn(line)[0].undo);
+    const undone = whatIf(line, settledOn(line)[0].undo!);
     expect(undone.sku?.mpn).toBe("SHORT1");
     expect(undone.substituted).toBeNull();
   });
@@ -130,7 +130,7 @@ describe("what was decided on a line", () => {
     const line = view({ mpn: "SHORT1", qty: 3 }, { acceptShort: true }, 2);
     expect(kinds(line)).toEqual([]);
     expect(texts(line)[0]).toMatch(/^Late delivery accepted\./);
-    expect(whatIf(line, settledOn(line)[0].undo).ready).toBe(false);
+    expect(whatIf(line, settledOn(line)[0].undo!).ready).toBe(false);
   });
 
   it("tells a confirmed item from a changed one", () => {
@@ -158,7 +158,7 @@ describe("what was decided on a line", () => {
     const line = view({ mpn: "PLAIN1", qty: 4 }, { qty: 6, price: 20 });
     expect(settledOn(line).map(({ id }) => id)).toEqual(["quantity", "price"]);
     const [quantity] = settledOn(line);
-    const undone = whatIf(line, quantity.undo);
+    const undone = whatIf(line, quantity.undo!);
     expect([undone.qty, undone.unitPrice]).toEqual([4, 20]);
   });
 });

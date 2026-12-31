@@ -203,13 +203,15 @@ function scoreHeader({ input, customerId, expected }: Case, { header }: EngineRe
 export function scoreCase(c: Case, result: EngineResult, ms: number, book: Book): CaseScore {
   const ids = new Set(book.skus.map((sku) => sku.id));
   const spans = locate(c.input.text, c.expected.lines);
-  const paired = pair(spans, c.expected.lines, result.lines);
+  // What they took back is shown to a person and not ordered.
+  const read = result.lines.filter(({ leftOff }) => !leftOff);
+  const paired = pair(spans, c.expected.lines, read);
   const lines = c.expected.lines.map((line, i) => scoreLine(line, paired[i], (id) => ids.has(id)));
   return {
     id: c.id,
     kind: c.kind,
     lines,
-    extra: result.lines.filter((line) => !paired.includes(line)),
+    extra: read.filter((line) => !paired.includes(line)),
     header: scoreHeader(c, result),
     notInText: c.expected.lines.filter((_, i) => !spans[i]).map((line) => line.text),
     ms,
@@ -229,7 +231,7 @@ export interface Summary {
   requests: number;
   /** Of the lines a person would read, how many the engine read. */
   found: Ratio;
-  /** Of the lines the engine returned, how many answer to nothing. */
+  /** Of the lines the engine returned, how many answer to nothing. One it strikes through as taken back is none of them, and counts as missed where they did want it. */
   falseLines: Ratio;
   /** Item, list and quantity count a missed line as wrong. */
   item: Ratio;

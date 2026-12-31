@@ -13,6 +13,8 @@ const PATTERNS = [
   // "[Attached: 12 QO120 breakers.csv]", as the intake writes it.
   /^\[(?:attached|picture in the message): [^\]\n]{1,300}\]/gm,
   /(?:https?:\/\/|www\.)[^\s<>"]{1,300}/g,
+  // A quote of ours: "Q-10432". No part number has that many figures behind a Q.
+  /(?<![a-z\d/-])q-\d{5,9}(?![a-z\d/-])/g,
   // 815-555-0113, (815) 555-0113 x204, +1 815.555.0113
   /(?:\+?1[ .-])?\(?(?<!\d)\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4}(?!\d)(?: ?(?:x|ext\.?|#) ?\d{1,5}(?!\d))?/g,
   /\b555-\d{4}(?!\d)/g,

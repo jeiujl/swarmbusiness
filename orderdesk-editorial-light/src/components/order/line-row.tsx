@@ -294,7 +294,7 @@ export const LineRow = memo(function LineRow({
             </span>
           </>
         ) : null}
-        {line.removed && !view.repeats ? (
+        {matched && line.removed && !view.repeats ? (
           <span className="text-right text-small whitespace-nowrap text-ink-2 [grid-area:amount]">Left off</span>
         ) : null}
 

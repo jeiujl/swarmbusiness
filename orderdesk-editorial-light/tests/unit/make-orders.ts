@@ -81,6 +81,8 @@ export interface LineSpec {
   crossedFrom?: OrderLine["crossedFrom"];
   substitute?: OrderLine["substitute"];
   issues?: Issue[];
+  /** Their words that took it off again. */
+  leftOff?: OrderLine["leftOff"];
 }
 
 export interface OrderSpec {
@@ -147,6 +149,7 @@ export function makeOrder(id: string, spec: OrderSpec = {}): OpenOrder {
       noSubs: false,
       substitute: line.substitute ?? null,
       issues: line.issues ?? uncertain,
+      ...(line.leftOff && { leftOff: line.leftOff }),
     };
   });
 

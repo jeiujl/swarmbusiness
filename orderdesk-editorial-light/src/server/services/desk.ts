@@ -1,10 +1,10 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { inTransaction, type Db } from "@/server/db/client";
 import { TO_CHANGE } from "@/server/db/locks";
 import { organizations } from "@/server/db/schema";
 import type { Caller } from "@/server/http/auth";
 import { auditor, type Auditor } from "@/server/services/audit";
-import { loadBook, type DeskBook } from "@/server/services/book";
+import { loadBook, raiseVersion, type DeskBook } from "@/server/services/book";
 
 /** Who is at work, for which organization, and when. */
 export interface Shift {
@@ -54,12 +54,6 @@ export async function changeDesk<T>(
     .where(eq(organizations.id, id))
     .for(TO_CHANGE);
   const { changed, answer } = await change(await loadBook(db, { id, ...held }, now));
-  if (changed) {
-    // Every order and every cached book is checked against this number.
-    await db
-      .update(organizations)
-      .set({ deskVersion: sql`${organizations.deskVersion} + 1` })
-      .where(eq(organizations.id, id));
-  }
+  if (changed) await raiseVersion(db, id);
   return answer;
 }

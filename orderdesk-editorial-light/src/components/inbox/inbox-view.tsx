@@ -170,7 +170,6 @@ function NothingShown({ filters, change }: { filters: InboxFilters; change: Chan
   }
 }
 
-/** The list before it is read, at the size it will have. */
 /** The controls and the list in outline, until the browser says who is looking and what day it is. */
 const Opening = () => (
   <div aria-hidden="true">
@@ -180,6 +179,7 @@ const Opening = () => (
   </div>
 );
 
+/** The list before it is read, at the size it will have. */
 function Placeholder() {
   return (
     <div aria-hidden="true" className="mt-10 divide-y divide-line border-y border-line">

@@ -1,5 +1,6 @@
 import { isMeasure } from "@/lib/engine/amounts";
 import { countedBy, evidenceOf } from "@/lib/engine/asking";
+import type { Found } from "@/lib/engine/match";
 import type { Loan, Piece, Weigher } from "@/lib/engine/pieces";
 import type { Token } from "@/lib/engine/tokens";
 import { stated } from "@/lib/engine/traits";
@@ -16,6 +17,9 @@ const CLEAR = 80;
 const CLEAR_WITHOUT_FIGURE = 90;
 /** How much of our certainty is left after taking words from there. Only a heading leaves a line nearly sure. */
 const TRUST = { heading: 0.97, sentence: 0.91, above: 0.88 };
+/** Everything they wrote and everything they said a moment before fits one item, so there is nothing left to ask. */
+const NOTHING_OPEN = 1;
+const SURE = 90;
 /** Borrowing has to make this much more sense than going without. */
 const BETTER = 8;
 /** This sure of an item, a line under a heading is that item: "1/2 90s" under "Copper fittings" are the copper ones. */
@@ -49,6 +53,8 @@ function wordsOf(giver: Piece, taker: Piece): Token[] {
       case "noun":
         return !taker.ask.hasNoun && !inSticks;
       case "feature":
+        // "10 straight connectors & 10 90s": the bend takes the place of the straight.
+        if (token.means.includes("straight") && taker.tokens.some((other) => other.means.some((m) => BENDS.has(m)))) return false;
         return !taker.tokens.some((other) => other.means.some((m) => token.means.includes(m)));
       case "brand":
         return !taker.tokens.some((other) => other.kind === "brand");
@@ -66,6 +72,7 @@ function wordsOf(giver: Piece, taker: Piece): Token[] {
   return inSticks && !taker.ask.hasNoun && tokens.length > 0 ? [...tokens, { ...first, kind: "word", means: SOLD_IN_STICKS, value: "", hits: [], n: NaN }] : tokens;
 }
 
+const BENDS = new Set(["elbow", "angle"]);
 const SOLD_IN_STICKS = ["conduit", "pipe", "threadedrod", "strut"];
 const CARRIED = ["family", "material", "stranding"] as const;
 
@@ -134,8 +141,81 @@ function loansFor(piece: Piece, { beside, above }: Neighbours): Loan[] {
 const hasPart = ({ ask, answer }: Piece): boolean =>
   answer.match !== null && ask.words.some(({ lent, role }, k) => !lent && role !== "support" && /^(?:matches|covers)$/.test(answer.match!.comparison.verdicts[k]));
 
+/** What two things have in common when nobody says so: the PVC of the fittings around "10 sticks 3/4 sch 40". */
+const SHARED = ["material", "merv", "stranding", "family"] as const;
+/** And what only goods of the same kind share: the 15 amps of the switches in the row above. */
+const OF_A_KIND = ["amps", "volts"] as const;
+
+/** Pipe and what goes on it come in one of these, and nobody mixes them without a word. */
+const PIPING = new Set(["EMT", "RMC", "PVC"]);
+/** The likelier of two that differ in it, and still a question. */
+const UNSETTLED = 80;
+
+/** Fits their words as well as the one we would take, in another material. */
+const isAlsoSaid = (other: Found, match: Found): boolean =>
+  other.comparison.fit >= match.comparison.fit && other.comparison.verdicts.every((verdict, k) => verdict === match.comparison.verdicts[k]) &&
+  [...other.item.nouns].some((noun) => match.item.nouns.has(noun));
+
+/**
+ * "4 1in LBs" under a row of rigid conduit: the rigid one, however many more of
+ * the plastic ones we sell. When we have none in the material of the list, it is a question.
+ */
+function ofOneMaterial(piece: Piece, { beside, above }: Neighbours, weigher: Weigher, prose: boolean): Piece | null {
+  const { match, rivals, others } = piece.answer;
+  const own = match?.item.sku.attrs.material;
+  if (!match || rivals.length > 0 || piece.ask.parts.length > 0 || typeof own !== "string" || !PIPING.has(own) || statedBy(piece.tokens).has("material")) return null;
+  const around = [...beside, ...above.slice(-NEAR)].filter((other) => other !== piece);
+  const said = new Set(around.flatMap(({ answer }) => answer.match?.item.sku.attrs.material ?? []).filter((value) => PIPING.has(String(value))));
+  const [value] = said;
+  if (said.size !== 1 || value === own) return null;
+  const [other] = others.filter((one) => one.item.sku.attrs.material !== own && isAlsoSaid(one, match));
+  if (!other) return null;
+  if (other.item.sku.attrs.material !== value) return { ...piece, answer: { ...piece.answer, match: { ...match, confidence: Math.min(match.confidence, UNSETTLED) }, rivals: [other] } };
+  const token: Token = { ...piece.tokens[0], kind: "fact", means: [`@material=${value}`], value: "", hits: [], n: NaN };
+  const helped = weigher.weigh(piece.ranges, piece.price, { loan: { tokens: [token], from: "the lines around it", trust: NOTHING_OPEN }, prose });
+  return isSettled(helped) ? helped : null;
+}
+
+/**
+ * Two items fit and one thing sets them apart. When everything around that says
+ * something about it says the same, that is the one they mean.
+ */
+function settledAround(piece: Piece, { beside, above }: Neighbours, weigher: Weigher, prose: boolean): Piece | null {
+  const { match, rivals } = piece.answer;
+  if (!match || rivals.length === 0 || piece.ask.parts.length > 0) return null;
+  const own = statedBy(piece.tokens);
+  const fits = [match, ...rivals].map(({ item }) => item);
+  const around = [...beside, ...above.slice(-NEAR)].filter((other) => other !== piece);
+  for (const name of [...SHARED, ...OF_A_KIND]) {
+    const values = new Set(fits.map(({ sku }) => sku.attrs[name]));
+    if (own.has(name) || values.size !== fits.length || values.has(undefined)) continue;
+    const isAlike = (other: Piece) => SHARED.some((shared) => shared === name) || [...(other.answer.match?.item.nouns ?? [])].some((noun) => match.item.nouns.has(noun));
+    const said = new Set(around.filter((other) => isAlike(other) && (statedBy(other.tokens).has(name) || SHARED.some((shared) => shared === name))).flatMap((other) => other.answer.match?.item.sku.attrs[name] ?? []));
+    const [value] = said;
+    if (said.size !== 1 || !values.has(value)) continue;
+    const [first] = piece.tokens;
+    const token: Token = { ...first, kind: "fact", means: [`@${name}=${value}`], value: "", hits: [], n: NaN };
+    const helped = weigher.weigh(piece.ranges, piece.price, { loan: { tokens: [token], from: "the lines around it", trust: NOTHING_OPEN }, prose });
+    if (isSettled(helped)) return helped;
+  }
+  return null;
+}
+
+/** How many lines further up still belong to the same part of a list. */
+const NEAR = 3;
+
+/** Whether all the words, their own and the borrowed ones, are true of one item and of no other. */
+const isSettled = ({ answer: { match, rivals }, ask }: Piece): boolean =>
+  match !== null && match.confidence >= SURE && rivals.length === 0 &&
+  match.comparison.verdicts.every((verdict, k) => verdict === "matches" || ask.words[k].role === "support" || ask.words[k].role === "unknown");
+
+/** A row of its own that has a name of its own may start something new. In one sentence it goes on. */
+const goesOn = ({ ask }: Piece, loan: Loan): boolean => loan.trust >= TRUST.sentence || !ask.words.some(({ role, lent }) => role === "noun" && !lent);
+
 /** The piece, completed with the words that make the most sense of it. */
 export function completed(piece: Piece, around: Neighbours, weigher: Weigher, prose: boolean): Piece {
+  const settled = settledAround(piece, around, weigher, prose) ?? ofOneMaterial(piece, around, weigher, prose);
+  if (settled) return settled;
   const under = [...loanFrom(around.colon, piece, "the words before the colon", TRUST.heading), ...loanFrom(around.heading, piece, "the heading", TRUST.heading)];
   const meant = meantBy(piece, under, (loan) => weigher.weigh(piece.ranges, piece.price, { loan, prose }));
   if (meant) return meant;
@@ -143,7 +223,8 @@ export function completed(piece: Piece, around: Neighbours, weigher: Weigher, pr
   const sense = (one: Piece) => one.answer.quality * (one.loan?.trust ?? 1);
   let best = piece;
   for (const loan of [...under, ...loansFor(piece, around)]) {
-    const helped = weigher.weigh(piece.ranges, piece.price, { loan, prose });
+    const read = weigher.weigh(piece.ranges, piece.price, { loan, prose });
+    const helped = isSettled(read) && goesOn(piece, loan) ? { ...read, loan: { ...loan, trust: NOTHING_OPEN } } : read;
     if (hasPart(helped) && sense(helped) > sense(best) + BETTER) best = helped;
   }
   if (piece.ask.hasNoun) return best;

@@ -70,7 +70,7 @@ const leftOpen = (line: WorkingLine): WorkingLine =>
 
 function filedNow(open: OpenOrder, quote: Quote): OpenOrder {
   const { order, work } = open;
-  const signed = order.lines.filter(({ id }) => work.decisions[id]?.approved && !work.decisions[id].removed);
+  const signed = order.lines.filter(({ id, removed }) => work.decisions[id]?.approved && !removed);
   const alike =
     signed.length === quote.lines.length &&
     signed.every((line, i) => line.source.text.trim() === quote.lines[i].asWritten || line.sku?.id === quote.lines[i].skuId);

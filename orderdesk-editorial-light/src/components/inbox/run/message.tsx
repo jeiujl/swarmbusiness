@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { OrderLink } from "@/components/shell/order-link";
 import { Sheet } from "@/components/workbench/sheet";
+import { lineAt } from "@/components/workbench/source-marks";
 import { buttonClass } from "@/components/ui";
 import { clockTime, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -43,8 +44,7 @@ export function Message({
       className="@container/source"
       onPointerLeave={() => setActiveLine(lineId)}
       onClick={(event) => {
-        const mark = (event.target as Element).closest("[data-line-mark], [data-line-mark-more]");
-        const id = mark?.getAttribute("data-line-mark") ?? mark?.getAttribute("data-line-mark-more");
+        const id = lineAt(event.target);
         if (id) onLine(doc.id, id);
       }}
     >

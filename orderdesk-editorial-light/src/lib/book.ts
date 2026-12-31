@@ -1,5 +1,7 @@
 import { CATALOG } from "@/data/catalog";
+import { DEFAULT_BRAND, PEOPLE } from "@/data/company";
 import { CUSTOMERS } from "@/data/customers";
+import { oursFrom } from "@/lib/ours";
 import type { Book, Customer, Sku } from "@/lib/types";
 
 /** A book with constant-time lookups. Everything that needs a SKU or an account asks one of these. */
@@ -19,4 +21,4 @@ export function indexBook(book: Book): BookIndex {
 }
 
 /** The catalog and accounts that ship with the demo. */
-export const DEMO_BOOK = indexBook({ version: "demo", skus: CATALOG, customers: CUSTOMERS });
+export const DEMO_BOOK = indexBook({ version: "demo", skus: CATALOG, customers: CUSTOMERS, ours: oursFrom([DEFAULT_BRAND.email], PEOPLE.map(({ name }) => name)) });

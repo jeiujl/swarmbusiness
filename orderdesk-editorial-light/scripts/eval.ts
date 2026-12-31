@@ -109,7 +109,7 @@ function timed<T>(run: () => T): [result: T, ms: number] {
 const [, indexMs] = timed(() =>
   runEngine(
     { text: "", receivedAt: NOW.toISOString() },
-    indexBook({ version: "timing", skus: DEMO_BOOK.skus, customers: DEMO_BOOK.customers }),
+    indexBook({ version: "timing", skus: DEMO_BOOK.skus, customers: DEMO_BOOK.customers, ours: DEMO_BOOK.ours }),
   ),
 );
 

@@ -48,6 +48,9 @@ function whyLocked(open: OpenOrder, stage: number): string | undefined {
   return open.order.lines.length === 0 ? "There are no lines" : undefined;
 }
 
+/** A line that only their words took off is not off yet. */
+const isOff = ({ line }: LineView) => line.removed && !line.leftOff;
+
 function lineCommands(
   lines: LineView[],
   active: LineView | undefined,
@@ -87,7 +90,7 @@ function lineCommands(
     },
     {
       id: "line.accept",
-      label: active ? `Accept line ${active.n}` : "Accept the line",
+      label: active?.line.leftOff ? `Leave off line ${active.n}, as they wrote` : active ? `Accept line ${active.n}` : "Accept the line",
       group: LINE,
       keys: "a",
       icon: Check,
@@ -118,13 +121,13 @@ function lineCommands(
     },
     {
       id: "line.leaveOff",
-      label: active?.line.removed ? `Put back line ${active.n}` : "Leave the line off",
+      label: active && isOff(active) ? `Put back line ${active.n}` : "Leave the line off",
       group: LINE,
       keys: "x",
       icon: X,
       keywords: ["remove", "delete"],
       disabled: why,
-      run: on((view) => (view.line.removed ? putBack(view) : leaveOff(view))),
+      run: on((view) => (isOff(view) ? putBack(view) : leaveOff(view))),
     },
     {
       id: "line.undo",

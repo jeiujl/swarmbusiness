@@ -17,6 +17,7 @@ import { APPROVE, DECIDE, go } from "./session";
 const landing = (i: number) => ({ animationDelay: `${Math.min(i, 24) * 40}ms` });
 
 const FOUND: { kinds: RunKind[]; words: string }[] = [
+  { kinds: ["taken-back"], words: "taken back" },
   { kinds: ["match", "unsaid", "earlier", "unread", "quantity"], words: "to check" },
   { kinds: ["stock"], words: "short" },
   { kinds: ["price", "allow"], words: "under the floor" },

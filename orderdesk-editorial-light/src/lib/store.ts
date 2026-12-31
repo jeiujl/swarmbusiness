@@ -129,8 +129,10 @@ interface Memory {
 interface Actions {
   /* The workbench */
 
-  /** Puts a document on the workbench. The first time, its stages are revealed one by one. */
-  /** Null once it is open. A new document that is too long for one order is not opened, and nothing changes. */
+  /**
+   * Puts a document on the workbench. The first time, its stages are revealed one by one. Null
+   * once it is open. A new one that is too long for one order is not opened, and nothing changes.
+   */
   open: (doc: SourceDoc) => TooLong | null;
   /** Reveals the next stage; the last one hands over to review. */
   advance: () => void;
@@ -159,6 +161,8 @@ interface Actions {
    * back. Changing the item drops the price that was agreed for the old one.
    */
   decide: (docId: string, lineId: string, change: LineDecision) => void;
+  /** The same choice on several lines of an order, in one step. */
+  decideAll: (docId: string, lineIds: string[], change: LineDecision) => void;
   /**
    * Puts a line on the order that we did not read: words we passed over (give
    * their span), or something they asked for on the phone. Returns its id, and
@@ -175,6 +179,8 @@ interface Actions {
   dropLine: (docId: string, lineId: string) => void;
   /** Drops every decision on one line, or puts it back to exactly what it was before. */
   resetLine: (docId: string, lineId: string, to?: LineDecision) => void;
+  /** The same for several lines of an order, in one step. */
+  resetLines: (docId: string, to: Record<string, LineDecision | undefined>) => void;
   /** One click on one line: takes the recommended fix, if any, and signs it off. */
   approveLine: (docId: string, lineId: string) => void;
   /** Picks the account by hand. undefined goes back to the engine's answer. */
@@ -457,11 +463,25 @@ export const useDesk = create<DeskState>()(
         set({ work: next });
       };
 
-      const decideLine = (docId: string, lineId: string, line: LineDecision) =>
+      const decideAll = (docId: string, lineIds: string[], line: LineDecision) =>
         change(docId, ({ result, ctx, work: { decisions } }) => {
-          const read = result.lines.find(({ id }) => id === lineId);
-          const next = read ? decided(read, decisions[lineId], line, ctx.book) : applyChange(decisions[lineId], line);
-          return { decisions: { ...decisions, [lineId]: next } };
+          const read = new Map(result.lines.map((one) => [one.id, one]));
+          const next = lineIds.map((id): [string, LineDecision] => [
+            id,
+            read.has(id) ? decided(read.get(id)!, decisions[id], line, ctx.book) : applyChange(decisions[id], line),
+          ]);
+          return { decisions: { ...decisions, ...Object.fromEntries(next) } };
+        });
+      const decideLine = (docId: string, lineId: string, line: LineDecision) => decideAll(docId, [lineId], line);
+
+      const resetLines = (docId: string, to: Record<string, LineDecision | undefined>) =>
+        change(docId, ({ work }) => {
+          const decisions = { ...work.decisions };
+          for (const [lineId, before] of Object.entries(to)) {
+            if (before) decisions[lineId] = before;
+            else delete decisions[lineId];
+          }
+          return { decisions };
         });
 
       /**
@@ -580,6 +600,7 @@ export const useDesk = create<DeskState>()(
         setAside: (docIds, setAside) => sort(docIds, { setAside }),
 
         decide: decideLine,
+        decideAll,
 
         addLine: (docId, line) => {
           let id: string | null = null;
@@ -617,18 +638,14 @@ export const useDesk = create<DeskState>()(
             return { added: added.filter(({ id }) => id !== lineId), decisions: rest };
           }),
 
-        resetLine: (docId, lineId, to) =>
-          change(docId, ({ work }) => {
-            const decisions = { ...work.decisions };
-            if (to) decisions[lineId] = to;
-            else delete decisions[lineId];
-            return { decisions };
-          }),
+        resetLine: (docId, lineId, to) => resetLines(docId, { [lineId]: to }),
+        resetLines,
 
         approveLine: (docId, lineId) =>
-          change(docId, ({ result, work, ctx }) => {
+          change(docId, ({ order, result, work, ctx }) => {
             const line = result.lines.find((l) => l.id === lineId);
-            if (!line) return null;
+            // A line they took back is put back or left off, and never signed.
+            if (!line || order.lines.find(({ id }) => id === lineId)?.leftOff) return null;
             const decision = recommendedDecision(line, work.decisions[lineId], ctx);
             return { decisions: { ...work.decisions, [lineId]: { ...decision, approved: true } } };
           }),

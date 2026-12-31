@@ -1,5 +1,5 @@
 import type { Token } from "@/lib/engine/tokens";
-import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import { NEW_BLOCK, NEW_ROW, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { unitOf, type Unit } from "@/lib/engine/units";
 
 /** Finds the price a line names: "@ 4.10", "4.10 ea", "need to be at 95/roll", "paid 11 last time". */
@@ -10,6 +10,8 @@ export interface Price {
   per: Unit | null;
   /** Atoms it was read from. */
   used: [from: number, to: number];
+  /** Set when nobody asks us for it: what others want or it cost before, or what all of it may come to. */
+  mention?: "theirs" | "total";
 }
 
 /** What stands in front of a price. Longer ways of saying it come first. */
@@ -27,6 +29,50 @@ const WEAK_CUES = new Set(["around", "about", "at", "under", "max", "match", "pr
 const AFTERWARDS = /^(?:last|time|before|previously|now|then|or|better|less|max|tops|this|week|month|order|from|you|guys|them|other|graybar|elsewhere|today|la|ultima|vez|cada|uno)$/;
 /** Money for the whole order, or for something that is not a part. */
 const NOT_A_LINE = /^(?:total|budget|freight|shipping|minimum|credit|invoice|balance|limit|subtotal|tax|deposit|order)$/;
+
+const words = (list: string) => list.trim().split(/\s*\n\s*/).join("|");
+const THEM = "(?:me|us|it|them|em|these|those|this|that|one|all of (?:it|them|these)|the same(?: [a-z]{1,10})?|the [a-z\\d]{2,10})";
+/** "Menards has them for", "the guy across town sells it at". What we or they themselves say is no such thing. */
+const RIVAL = new RegExp(
+  String.raw`(?<!\b(?:you|u|ya|yall|y'all|guys|i|we|to|who|price|budget|target|cost|only|just|and|me|us|please)) ?\b(?!(?:you|u|ya|yall|y'all|guys|i|we|to|who|price|budget|target|cost|only|just|and|me|us|please)\b)[a-z][a-z'&]{1,20} (?:has|have|had|got|gets|sells?|sold|selling|lists?|quoted?|quotes|offers?|offered|gave|(?:can|will|could|would) do|(?:is|are|was|were) (?:at|selling|asking|charging)|charges|charged|beats?|asks|does|said|told)(?: ${THEM})?(?: [a-z]{1,8}[\d/-]{1,8})?(?: (?:listed|on sale|down|priced|there))?(?: (?:at|for|around|about))? ?$|\b(?:me |te |nos )?(?:lo|la|los|las) (?:tienen?|venden?|dan|cobran?)(?: (?:a|en|por))? ?$`,
+);
+const STORES = "home depot|the depot|depot|hd|lowe'?s|menards|ace|graybar|rexel|grainger|wesco|ced|city electric|sonepar|johnstone|ferguson|crescent|supply ?house(?:\\.com)?|amazon|zoro|ebay|walmart|(?:the|my|our|an) ?other (?:guys?|house|place|supplier|vendor|store)|(?:my|our) (?:regular|usual|old) (?:guy|supplier|house|vendor)|the (?:web|internet)|crosstown|across town|competitors?|online|elsewhere";
+const ITS_STORE = new RegExp(String.raw`\b(?:${STORES}) (?:is |are |was |has |had |at |for |said |says |wants |price |pricing )?(?:it |them |these |at |for )?(?:at |for )?$`);
+/** "Last time I paid", "was", "used to be". */
+const BEFORE = new RegExp(
+  String.raw`\b(?:${words(String.raw`
+    (?:last|other) (?:time|order|year|month|week|job|one|price|invoice|batch|go(?: ?round)?|ones)
+    paid
+    was paying|been paying|been getting (?:it|them|these|those)|been buying (?:it|them|these|those)
+    used to (?:be|pay|get|run|cost)(?: (?:it|them|these|those))?
+    (?<!\byou )(?<!\bu )(?:was|were|cost(?: me| us)?|ran(?: me| us)?)
+    (?:i|we) (?:got|get|bought|had) (?:it|them|em|these|those)
+    bought (?:it|them|em|these|those)
+    normally|usually|previously
+    pagamos|pague|antes|la ultima vez
+  `)})(?: (?:[a-z]{1,10}|[\d/-]{1,6})){0,3}(?: (?:at|for|about|around|like|a|en))? ?$`,
+);
+const LATER_ON = new RegExp(
+  String.raw`^(?: ?(?:each|ea|apiece|\/ ?[a-z]{1,6}|(?:a|per) [a-z]{2,8}))?,? ?(?:(?:on |in |for )?(?:the |my |our )?(?:last|other|previous) (?:time|order|year|month|week|job|one|invoice|batch|wing|house|phase)|before\b(?! (?:tax|tariff|freight|ship|discount))|previously|(?:at|from|over at|down at) (?:the )?(?:${STORES})\b|online\b|elsewhere\b|a year ago|in (?:20\d\d|january|february|march|april|may|june|july|august|september|october|november|december)\b)`,
+);
+/** What turns any of these into a price they want: "can you match it", "need to stay there". */
+const ASKS_FOR_IT = new RegExp(
+  String.raw`\b(?:${words(String.raw`
+    (?:can|could|will|would|any chance|think|able) (?:you|u|ya|y'?all|to)(?: guys)? (?:still |also |please |maybe |at least )?(?:do|match|beat|meet|get|hold|honor|come|give|go|work|make|keep|sell|touch|be)
+    match|beat|meet (?:it|that|them|this)|honor|price match
+    (?:need|needs|want|wants|like|love|has|have|got|gotta|trying|hoping|looking|hope)(?: [a-z]{1,6})? (?:to )?(?:be|stay|get|hit|come|pay|keep)(?: [a-z]{1,8}){0,2} (?:at|under|below|there|close|near|around|that|it|this|lower)
+    if (?:you|u) (?:can|could)
+    same (?:price|pricing|deal|number|cost)|the same\b(?! (?:thing|one|stuff))
+    (?:do|hold|keep) (?:that|it|this|me|us|those) (?:price|there|again|at|for|to)
+    respetar|mismo precio|igualar?|puedes?|puede[ns]?|podrias?|me los? (?:deja|dejas|das|da)
+  `)})\b`,
+);
+
+/** "Call me if it's more than $200", "the PO is only good for $200". */
+const IN_ALL = /\b(?:if|when|unless|call|once)\b[^,.;:]{0,30}\b(?:(?:more|less) than|over|above|past|under|exceeds?)$|\b(?:good for|comes? to|adds? up to|spend|spending)$/;
+
+/** "Keep it under 150 bucks". With cents to it, that is what one may cost. */
+const KEEP_UNDER = /\b(?:keep|stay|hold|bring|get) (?:it|this|that|everything|us|all of it|the whole thing) (?:under|below)$/;
 
 const PER_WORDS = new Set(["/", "per", "a", "an", "the", "el", "la", "por"]);
 const LARGE: Record<string, Unit> = { m: "THOUSAND", mft: "THOUSAND", k: "THOUSAND", c: "HUNDRED", cft: "HUNDRED", cwt: "HUNDRED" };
@@ -65,6 +111,34 @@ function cueBefore(atoms: Atom[], from: number, at: number): { start: number; we
 
 const amount = (text: string) => Number(text.replaceAll(",", ""));
 
+/** Some atoms as words with one space between them, no further than the paragraph goes. */
+function wordsFrom(atoms: Atom[], at: number, most: number): string {
+  let said = "";
+  for (let i = at; i < Math.min(atoms.length, at + most) && (i === at || atoms[i].gap < NEW_BLOCK); i++) said += (i > at && atoms[i].gap > TOUCHING ? " " : "") + atoms[i].text;
+  return said;
+}
+
+/** Somebody else's price, or an old one: whether they mention it, and whether they want it from us all the same. */
+function mentionedAt(atoms: Atom[], start: number, end: number): { isTheirs: boolean; isAsked: boolean } {
+  let from = start;
+  while (from > 0 && start - from < 16 && atoms[from].gap < NEW_ROW && !/^[.;!?]$/.test(atoms[from - 1].text)) from--;
+  const said = from === start ? "" : ` ${wordsFrom(atoms, from, start - from)} `;
+  const clause = said.split(/[,:()]/).at(-1)!.replace(/[$@]/g, "").trimEnd();
+  const isTheirs = RIVAL.test(clause) || ITS_STORE.test(`${clause} `) || BEFORE.test(clause) || LATER_ON.test(wordsFrom(atoms, end, 8));
+  return { isTheirs, isAsked: !isTheirs || ASKS_FOR_IT.test(said) || ASKS_FOR_IT.test(wordsFrom(atoms, end, 60)) };
+}
+
+/** "Total should be under $200" sets a limit. The total at the foot of a form only adds up. */
+const LIMITS = /\b(?:under|over|max(?:imum)?|budget|limit(?:ed)?|(?:more|less) than|below|keep|good for|exceed|cap(?:ped)?|tops|spend|stay|only|have|got|can'?t|should|must|has to|needs? to)\b/;
+/** Whether a price in some words is one that nobody asks us for, and that somebody has to read all the same. */
+export const isMentioned = ({ mention }: Price, said: string): boolean => mention === "theirs" || (mention === "total" && LIMITS.test(said));
+
+/** The price between two atoms, when everything around it says that it is one. */
+export function priceIn(atoms: Atom[], from: number, to: number): Price | null {
+  const at = atoms.slice(from, to).findIndex(({ kind, text }) => kind === "number" && amount(text) > 0) + from;
+  return at < from ? null : { value: amount(atoms[at].text), per: perAt(atoms, at + 1).per, used: [from, to] };
+}
+
 /** Every price named between two atoms, in order. */
 export function pricesIn(atoms: Atom[], tokens: Token[], from: number, to: number): Price[] {
   const prices: Price[] = [];
@@ -94,15 +168,22 @@ export function pricesIn(atoms: Atom[], tokens: Token[], from: number, to: numbe
     // "for 91 a roll" is a price, and "for 12 ea" is a count.
     const likely = cue !== null && (looksLikeMoney || (per !== null && (linked || cue.words !== "for")));
     // "QO120  12  4.10": two decimals at the end of a row that already has its count.
-    const last = next >= to || /^[,;|]$/.test(atoms[next].text);
+    const last = next >= to || atoms[next].gap >= NEW_ROW || /^[,;|]$/.test(atoms[next].text);
     const closing = looksLikeMoney && last && at > from + 1;
-    if (!sure && !likely && !closing) continue;
+    // "18.50 max", "18.50 last time", "it was 18.50 on the web".
+    const { isTheirs, isAsked } = looksLikeMoney || sure || likely ? mentionedAt(atoms, start, next) : { isTheirs: false, isAsked: true };
+    const isTold = looksLikeMoney && (isTheirs || /^(?:max|tops)$/.test(atoms[next]?.text ?? ""));
+    if (!sure && !likely && !closing && !isTold) continue;
 
     let end = next;
     while (end < to && AFTERWARDS.test(atoms[end].text) && atoms[end].gap <= SPACED) end++;
-    const around = atoms.slice(Math.max(from, start - 4), Math.min(to, end + 3));
-    if (around.some((a) => NOT_A_LINE.test(a.text)) && !/^(?:last|unit)$/.test(atoms[start - 1]?.text ?? "") && per === null) continue;
-    prices.push({ value: cents ? value / 100 : value, per, used: [cue && (!cue.weak || likely) ? cue.start : start, end] });
+    const below = atoms.slice(end, end + 3).findIndex((a) => a.gap >= NEW_ROW);
+    const around = atoms.slice(Math.max(from, start - 4), Math.min(to, end + (below < 0 ? 3 : below)));
+    const ahead = wordsFrom(atoms, Math.max(from, start - 9), start - Math.max(from, start - 9));
+    // Money for all of it is no price of one thing, and no count either.
+    const isForAll = per === null && ((around.some((a) => NOT_A_LINE.test(a.text)) && !/^(?:last|unit)$/.test(atoms[start - 1]?.text ?? "")) || IN_ALL.test(ahead) || (!looksLikeMoney && KEEP_UNDER.test(ahead)));
+    if (isForAll && !dollar && !spoken && !looksLikeMoney) continue;
+    prices.push({ value: cents ? value / 100 : value, per, used: [cue && (!cue.weak || likely) ? cue.start : start, end], ...(isForAll ? { mention: "total" } : isAsked ? {} : { mention: "theirs" }) });
     at = end - 1;
   }
   return prices;

@@ -1,19 +1,24 @@
 import { recordsAt } from "@/lib/engine/fields";
 import type { TextRow } from "@/lib/engine/rows";
-import { APART, type Atom, CELL_END } from "@/lib/engine/text";
-import { unitOf, type Unit } from "@/lib/engine/units";
+import { APART, type Atom, CELL_END, TOUCHING } from "@/lib/engine/text";
+import { printedUnit, unitOf, type Unit } from "@/lib/engine/units";
 import type { Span } from "@/lib/types";
 
 /** Finds tables, however they are drawn: tabs, pipes, commas or columns lined up with spaces. */
 
-/** "rival" is a second column of bare numbers, with nothing to say which of the two counts. */
-export type Role = "qty" | "rival" | "unit" | "part" | "item" | "price" | "note" | "skip";
+/**
+ * "rival" is a second column of bare numbers, with nothing to say which of the two counts.
+ * "held" is what a stock sheet says they have, when no column says how many they want.
+ */
+export type Role = "qty" | "rival" | "held" | "unit" | "part" | "item" | "price" | "note" | "skip";
 
 export interface Cell extends Span {
   /** Atoms in the cell. */
   from: number;
   to: number;
   role: Role;
+  /** What the column is called, where a question has to name it. */
+  heading?: string;
 }
 
 export interface TableRow {
@@ -30,9 +35,9 @@ export interface Table {
 
 export type Block = { table: Table } | { rows: TextRow[] };
 
-const HEADINGS: Record<Exclude<Role, "rival">, string> = {
-  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs,order,to order,buy,reorder,cases,boxes,rolls,pieces,cartons,bags,sticks",
-  unit: "uom,u/m,um,unit,units,unit of measure,unit of meas,u of m,unidad",
+const HEADINGS: Record<Exclude<Role, "rival" | "held">, string> = {
+  qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs,order,to order,to buy,buy,reorder,restock,need,short,shortage,cases,boxes,rolls,pieces,cartons,bags,sticks",
+  unit: "uom,u/m,um,unit,units,unit of measure,unit of meas,u of m,unidad,per",
   part: "part,part #,part no,part no.,part num,part number,part numbers,p/n,pn,item #,item no,item no.,item number,catalog,catalog #,catalog no,catalog no.,catalog number,cat,cat #,cat no,cat no.,cat. no.,model,model #,model no,model number,mfr #,mfg #,mfr part,mfg part,mfr part #,mfg part #,mfr part no,mfg part no,mfr p/n,mfg p/n,sku,sku #,stock #,stock no,item code,vendor part,vendor part #,numero de parte,no. de parte,parte",
   item: "description,desc,item,items,item description,product,product description,material,materials,material description,details,descripcion,articulo,size,color,type,mfr,mfg,manufacturer,brand,make,marca,spec,name,merv",
   price: "price,unit price,unit cost,cost,target,target price,your price,price ea,price each,price/ea,net price,net,each,ea price,precio,$ ea,$/ea,bid price,budget",
@@ -41,7 +46,12 @@ const HEADINGS: Record<Exclude<Role, "rival">, string> = {
 };
 /** Longer headings, by the word that gives them away: "Qty to order", "Budget (each)", "Mfr. catalog no". */
 const TELLTALE: [RegExp, Role][] = [
+  // "Qty per box" says how many are in one.
+  [/\b(?:qty|quantity|count) ?(?:per|\/) ?(?:box|bx|case|cs|carton|ctn|pack|pk|pkg|bag|bg|roll|reel|bundle|skid|pallet)\b|\b(?:pack|pk|box|case) (?:qty|quantity)\b/, "skip"],
+  // "12 per floor" beside "3 floors".
+  [/^(?:no\. of |# of |number of )?(?:floors|houses|buildings|bldgs|apartments|apts|homes|lots|rooms|systems)$/, "rival"],
   [/\b(?:on hand|in stock|avail\w{0,6}|section|ext(?:ended)?|total|date|last|on order|back ?order\w{0,3})\b/, "skip"],
+  [/\b(?:stock|shelf|current) (?:qty|quantity|count|level)\b|\b(?:qty|quantity|count) (?:in|on) (?:the )?(?:stock|shelf|truck|van)\b/, "skip"],
   [/\b(?:qty|quantity|quan|cant|cantidad)\b/, "qty"],
   [/\b(?:part|catalog|cat|model|mfr|mfg|sku|item|stock)\b.{0,2}(?:#|\bno\b|\bnum(?:ber)?\b|\bcode\b)/, "part"],
   [/\bdesc\w{0,8}\b/, "item"],
@@ -56,6 +66,32 @@ const roleNamed = (text: string, exact = false): Role | null => {
   if (known || exact || name.length > 30 || name.split(" ").length > 4) return known ?? null;
   return TELLTALE.find(([words]) => words.test(name))?.[1] ?? null;
 };
+
+/** What a stock sheet says of a part, and none of it is how many they want. */
+const ON_SHELF = /^(?:(?:qty|quantity|count) )?(?:on hand|in stock|on (?:the )?(?:shelf|truck|van)|o\/?h|qoh|stock|shelf|current|avail\w{0,6}|min(?:imum)?|max(?:imum)?|par)(?: (?:qty|quantity|count|level|stock))?$/;
+/** "Qty on hand", "stock qty": two headings by their words, and one by what they say. */
+const HELD = /\b(?:on hand|in stock|avail\w{0,6}|stock|on order|back ?order\w{0,3}|shipped|total|last|used|min|max|par|per)\b/;
+const MONEY = /^\$? ?[\d,]{1,9}\.\d{2,4}$/;
+/** Rows looked at to tell how many columns there are. */
+const LOOKED_AT = 8;
+/** No table people send has more columns than this. */
+const MOST_COLUMNS = 16;
+/** More atoms than this in a row are a sentence. */
+const LONGEST_HEADER = 20;
+/** What stands in a column that holds no words. */
+const FIGURES: Partial<Record<Role, RegExp>> = {
+  qty: /^\(?\d{1,3}(?:,?\d{3})?\)?(?:[a-z]{2,4})?$/,
+  rival: /^\d{1,6}$/,
+  unit: /^[a-z]{1,8}\.?$/,
+  price: /^\$?\d{1,3}(?:,?\d{3}){0,2}(?:\.\d{1,4})?$/,
+  skip: /^[$#]?\d[\d,./-]{0,11}\.?\)?$/,
+};
+
+/** "24", "(24)", "24 bx", "24ctn", "1,200 ea". */
+function isCounted(words: string): boolean {
+  const [, unit] = /^\(?(?:\d{1,5}|\d{1,3},\d{3})\)?(?: ?([a-z]{1,8}))?\.?$/.exec(words) ?? [null, null];
+  return unit !== null && (unit === undefined || printedUnit(unit) !== null);
+}
 
 type Mark = "\t" | "|" | "," | ";";
 
@@ -103,6 +139,22 @@ function areLineNumbers(numbers: number[]): boolean {
   return numbers.every((number, i) => number === first * (i + 1)) ? [1, 10, 100].includes(first) : numbers.every((number) => number > 0 && number % 10 === 0);
 }
 
+/** A heading, in characters from the edge of the page. */
+interface Column extends Span {
+  role: Role;
+  heading?: string;
+}
+
+/** Characters between a cell and a column, or 0 where one stands over the other. */
+const gapTo = (cell: Span, column: Span, origin: number) => Math.max(column.start - (cell.end - origin), cell.start - origin - column.end, 0);
+
+/** Whether a row was set under its headings, edge under edge. Then the place of a cell tells more than its number. */
+function isLinedUp(cells: Span[], columns: Span[], row: TextRow): boolean {
+  const origin = row.start - row.indent;
+  const flush = cells.filter((cell) => columns.some(({ start, end }) => cell.start - origin === start || cell.end - origin === end));
+  return flush.length > 1 && flush.length * 3 >= cells.length * 2;
+}
+
 export class TableFinder {
   constructor(
     private readonly text: string,
@@ -142,7 +194,7 @@ export class TableFinder {
       if (mark && !rows[i].text.includes(mark)) continue;
       const cells = this.split(rows[i], mark);
       if (cells.length < 2 && !(mark === null && rows[i].to - rows[i].from > 1)) continue;
-      const headed = this.headed(rows, i, mark, cells) ?? this.headedTightly(rows, i, mark);
+      const headed = this.headed(rows, i, mark, cells) ?? this.headedTightly(rows, i, mark) ?? this.ranTogether(rows, i, mark, cells);
       if (headed) return headed;
       const bare = this.unheaded(rows, i, mark, cells.length);
       if (bare) return bare;
@@ -165,7 +217,7 @@ export class TableFinder {
   /** A table that lost its columns on the way: "Qty", "Part", "Description" and then every cell on a row of its own. */
   private stacked(rows: TextRow[], i: number): { table: Table; rows: number } | null {
     const roles: Role[] = [];
-    for (let role = roleNamed(rows[i].text); role; role = rows[i + roles.length] ? roleNamed(rows[i + roles.length].text) : null) roles.push(role);
+    for (let role = roleNamed(rows[i].text); role && roles.length < MOST_COLUMNS; role = rows[i + roles.length] ? roleNamed(rows[i + roles.length].text) : null) roles.push(role);
     const width = roles.length;
     const count = roles.indexOf("qty");
     if (width < 2 || count < 0 || !roles.some((role) => role === "part" || role === "item")) return null;
@@ -185,17 +237,110 @@ export class TableFinder {
     const known = roles.filter((role) => role !== null);
     const useful = new Set(known);
     const names = useful.has("part") || useful.has("item");
-    return known.length >= 2 && known.length * 3 >= cells.filter((cell) => this.words(cell)).length * 2 && names && useful.has("qty") ? roles : null;
+    if (!names || known.length < 2 || known.length * 3 < cells.filter((cell) => this.words(cell)).length * 2) return null;
+    if (useful.has("qty")) return roles;
+    const held = roles.map((role, c) => (role === "skip" && ON_SHELF.test(this.words(cells[c])) ? "held" : role));
+    return held.includes("held") ? held : null;
   }
 
   private headed(rows: TextRow[], i: number, mark: Mark | null, cells: Span[]) {
-    const roles = this.roles(cells);
-    return roles ? this.body(rows, i, mark, cells, roles) : null;
+    const apart = cells.flatMap((cell) => this.headingsIn(cell) ?? [cell]);
+    const header = apart.length > cells.length && this.standsOver(rows, i, mark, cells) ? apart : cells;
+    const roles = this.roles(header);
+    return roles ? this.body(rows, i, mark, header, roles) : null;
+  }
+
+  /** "QTY UM", "LN QTY", "QTY UNIT PRICE": the headings in one cell, when one space is all that parts them. */
+  private headingsIn(cell: Span): Span[] | null {
+    const words = this.words(cell);
+    if (roleNamed(words, true) || (HELD.test(words) && /\b(?:qty|quantity|quan|count)\b/.test(words))) return null;
+    const found: Span[] = [];
+    const roles = new Set<Role>();
+    const { from, to } = this.cell(cell, "skip");
+    for (let at = from; at < to; ) {
+      let next = Math.min(to, at + 4);
+      const named = () => roleNamed(this.text.slice(this.atoms[at].start, this.atoms[next - 1].end), true);
+      while (next > at && !named()) next--;
+      if (next === at) return null;
+      roles.add(named()!);
+      found.push({ start: this.atoms[at].start, end: this.atoms[next - 1].end });
+      at = next;
+    }
+    return roles.size > 1 ? found : null;
+  }
+
+  /** Whether the rows below a header have more columns than it has cells. */
+  private standsOver(rows: TextRow[], i: number, mark: Mark | null, header: Span[]): boolean {
+    const origin = rows[i].start - rows[i].indent;
+    const below = rows.slice(i + 1, i + 1 + LOOKED_AT).map((row) => ({ row, cells: this.split(row, mark) })).filter(({ cells }) => cells.length > 1);
+    const wider = below.filter(({ row, cells }) => {
+      if (cells.length > header.length || mark) return cells.length > header.length;
+      const from = row.start - row.indent;
+      return header.some((head) => cells.filter((cell) => cell.start - from < head.end - origin && cell.end - from > head.start - origin).length > 1);
+    });
+    return wider.length * 2 > below.length;
+  }
+
+  /** Every column of the table came out one space apart: "LN QTY UM DESCRIPTION" over "1 24 BX 9V BATTERY". */
+  private ranTogether(rows: TextRow[], i: number, mark: Mark | null, cells: Span[]): { table: Table; rows: number } | null {
+    if (mark !== null || rows[i].to - rows[i].from > LONGEST_HEADER) return null;
+    const header = cells.flatMap((cell) => this.headingsIn(cell) ?? [cell]);
+    const roles = header.map((cell) => roleNamed(this.words(cell), true));
+    const known = roles.filter((role) => role !== null);
+    const says = (words: RegExp) => header.some((cell) => words.test(this.words(cell)));
+    // "Items needed" over a plain list heads no columns.
+    if (known.length < roles.length || !this.roles(header) || (known.length < 3 && !says(/^(?:qty|quantity|quan|cant|cantidad)\b/))) return null;
+    const taken: TableRow[] = [];
+    let passed: TableRow[] = [];
+    let next = i + 1;
+    for (let j = next; j < rows.length && passed.length < 3; j++) {
+      const row = rows[j];
+      const own = this.inOrder(row, known);
+      if (own) {
+        this.priced(own);
+        taken.push(...passed, { row, cells: own });
+        [passed, next] = [[], j + 1];
+      } else if (/\b(?:need|needs|want|also|send|add|plus|please|thanks|thank|we|i|you|can)\b/.test(row.text)) break;
+      // A description that ran over, or "SECOND FLOOR" between the rows.
+      else if (/[a-z]/.test(row.text)) passed.push({ row, cells: [this.cell({ start: row.start, end: row.end }, "item")] });
+    }
+    return taken.length > 0 ? { table: { header: rows[i], rows: taken }, rows: next - i } : null;
+  }
+
+  /** The cells of a row by the order of the headings: figures and units from either end, and the goods in the middle. */
+  private inOrder(row: TextRow, roles: Role[]): Cell[] | null {
+    const isName = (role: Role) => role === "part" || role === "item" || role === "note";
+    const [first, last] = [roles.findIndex(isName), roles.findLastIndex(isName)];
+    if (first < 0 || roles.slice(first, last).some((role) => !isName(role))) return null;
+    const words: Span[] = [];
+    for (let at = row.from; at < row.to; at++) {
+      const { start, end, gap } = this.atoms[at];
+      if (gap === TOUCHING && words.length > 0 && at > row.from) words[words.length - 1].end = end;
+      else words.push({ start, end });
+    }
+    const cells: Cell[] = [];
+    const take = (role: Role, word: Span | undefined): boolean => {
+      const fits = word !== undefined && FIGURES[role]!.test(this.words(word)) && (role !== "unit" || printedUnit(this.words(word)) !== null);
+      if (fits) cells.push(this.cell(word, role));
+      return fits;
+    };
+    let [from, to] = [0, words.length];
+    for (const role of roles.slice(0, first)) {
+      if (take(role, words[from])) from++;
+      else if (role === "qty") return null;
+    }
+    for (const role of roles.slice(last + 1).reverse()) {
+      if (take(role, words[to - 1])) to--;
+      else if (role === "qty") return null;
+    }
+    if (from >= to || !cells.some(({ role }) => role === "qty")) return null;
+    cells.push(this.cell({ start: words[from].start, end: words[to - 1].end }, "item"));
+    return cells.sort((a, b) => a.start - b.start);
   }
 
   /** "QTY PART DESCRIPTION" with single spaces, over columns that are lined up. */
   private headedTightly(rows: TextRow[], i: number, mark: Mark | null) {
-    if (mark !== null || rows[i].to - rows[i].from > 9) return null;
+    if (mark !== null || rows[i].to - rows[i].from > LONGEST_HEADER) return null;
     const cells: Span[] = [];
     for (let at = rows[i].from; at < rows[i].to; ) {
       let next = at + 1;
@@ -217,18 +362,22 @@ export class TableFinder {
 
   private body(rows: TextRow[], i: number, mark: Mark | null, header: Span[], named: (Role | null)[]): { table: Table; rows: number } | null {
     const origin = rows[i].start - rows[i].indent;
-    const columns = header.map((cell, c) => ({ start: cell.start - origin, end: cell.end - origin, role: named[c] ?? ("item" as Role) }));
+    const columns = header.map((cell, c) => ({ start: cell.start - origin, end: cell.end - origin, role: named[c] ?? ("item" as Role), heading: named[c] === "held" ? this.words(cell) : undefined }));
     const taken: TableRow[] = [];
     let j = i + 1;
     for (; j < rows.length; j++) {
       const row = rows[j];
       // Rules drawn under the header.
       if (/^[-=_+|\s:]{3,}$/.test(row.text)) continue;
-      if (this.roles(this.split(row, mark))) continue;
       const cells = this.split(row, mark);
+      if (this.roles(cells)) {
+        // On the next page the columns may stand elsewhere.
+        if (mark === null && taken.length > 0) break;
+        continue;
+      }
       // A sentence under the table ends it.
       if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t"))) break;
-      taken.push({ row, cells: mark || cells.length === columns.length ? this.byOrder(cells, columns) : this.byPlace(cells, columns, row) });
+      taken.push({ row, cells: mark !== null ? this.byOrder(cells, columns) : this.inColumns(cells, columns, row) });
     }
     if (taken.length === 0) return null;
     this.demote(taken);
@@ -237,7 +386,7 @@ export class TableFinder {
     return { table: { header: rows[i], rows: taken, unit: counted ? unitOf(this.words(counted).toLowerCase()) : null }, rows: j - i };
   }
 
-  private cell(span: Span, role: Role): Cell {
+  private cell(span: Span, role: Role, heading?: string): Cell {
     let from = this.atomAt(span.start);
     let to = this.atomAt(span.end);
     // The quotes a spreadsheet puts around a cell are not inch marks.
@@ -245,7 +394,7 @@ export class TableFinder {
       from++;
       if (from < to && this.atoms[to - 1].text === CELL_END) to--;
     }
-    return { ...span, from, to, role };
+    return { ...span, from, to, role, ...(heading && { heading }) };
   }
 
   /** Index of the first atom that starts at or after a position. */
@@ -260,33 +409,56 @@ export class TableFinder {
     return low;
   }
 
-  private byOrder(cells: Span[], columns: { role: Role }[]): Cell[] {
-    return cells.map((cell, c) => this.cell(cell, columns[c]?.role ?? "note")).filter((cell) => cell.to > cell.from);
+  /** The cells of a row lined up with spaces: by their order when there is one for every heading, unless the page itself says otherwise. */
+  private inColumns(cells: Span[], columns: Column[], row: TextRow): Cell[] {
+    const placed = this.byPlace(cells, columns, row);
+    if (cells.length !== columns.length) return placed;
+    const ordered = this.byOrder(cells, columns);
+    const counts = (some: Cell[]) => some.some((cell) => cell.role === "qty" && isCounted(this.words(cell)));
+    // "1  QO120 Square D  In stock  12 EA": a line number without a heading moves every cell on by one.
+    return counts(placed) && (!counts(ordered) || isLinedUp(cells, columns, row)) ? placed : ordered;
+  }
+
+  private byOrder(cells: Span[], columns: { role: Role; heading?: string }[]): Cell[] {
+    return cells.map((cell, c) => this.cell(cell, columns[c]?.role ?? "note", columns[c]?.heading)).filter((cell) => cell.to > cell.from);
   }
 
   /** Puts a cell under the heading it stands below, or the nearest one. */
-  private byPlace(cells: Span[], columns: { start: number; end: number; role: Role }[], row: TextRow): Cell[] {
+  private byPlace(cells: Span[], columns: Column[], row: TextRow): Cell[] {
     const origin = row.start - row.indent;
     return cells.map((cell) => {
-      const [start, end] = [cell.start - origin, cell.end - origin];
-      const apart = (c: { start: number; end: number }) => Math.max(c.start - end, start - c.end, 0) + Math.abs(c.start - start) / 100;
-      const column = columns.reduce((a, b) => (apart(b) < apart(a) ? b : a));
-      return this.cell(cell, column.role);
+      const apart = (column: Span) => gapTo(cell, column, origin) + Math.abs(column.start - (cell.start - origin)) / 100;
+      // "24  9V BATTERY" under "QTY UM  DESCRIPTION" leaves out the unit, and the battery is neither unit nor count.
+      const holding = columns.filter(({ role }) => (role === "unit" ? this.isUnit(cell) : role !== "qty" || !this.isGoods(cell)));
+      const column = (holding.length > 0 ? holding : columns).reduce((a, b) => (apart(b) < apart(a) ? b : a));
+      return this.cell(cell, column.role, column.heading);
     });
+  }
+
+  /** "EA", "BX/100" or "per C", and the money that stands under UNIT as often. */
+  private isUnit(cell: Span): boolean {
+    const words = this.words(cell);
+    return MONEY.test(words) || (words.length < 14 && words.split(/[ ./]{1,3}/).some((word) => printedUnit(word) !== null));
+  }
+
+  /** "QO120" and "wire nut red box" are never a count, however close they stand to its heading. */
+  private isGoods(cell: Span): boolean {
+    const words = this.words(cell);
+    return !isCounted(words) && (/^[a-z]{1,6}-?\d/.test(words) || (/^[^\d(]/.test(words) && words.split(" ").length > 2));
   }
 
   /** UNIT stands over EA or over 412.00, and only the second is a price. */
   private priced(cells: Cell[]) {
     if (cells.some((cell) => cell.role === "price")) return;
-    const money = cells.find((cell) => cell.role === "unit" && /^\$? ?[\d,]{1,9}\.\d{2,4}$/.test(this.words(cell)));
+    const money = cells.find((cell) => cell.role === "unit" && MONEY.test(this.words(cell)));
     if (money) money.role = "price";
   }
 
   /** A column headed ITEM that only counts the rows is a line number. */
   private demote(rows: TableRow[]) {
-    const numbers = rows.map(({ cells }) => (cells[0] ? this.numberIn(cells[0]) : NaN));
-    if (!areLineNumbers(numbers) || rows.every(({ cells }) => cells.filter((cell) => cell.role === "qty").length === 0)) return;
-    if (rows.every(({ cells }) => cells.some((cell, c) => c > 0 && cell.role === "qty"))) for (const { cells } of rows) cells[0].role = "skip";
+    // Without the rows a description ran over onto.
+    const counted = rows.filter(({ cells }) => cells.some((cell, c) => c > 0 && cell.role === "qty"));
+    if (areLineNumbers(counted.map(({ cells }) => this.numberIn(cells[0])))) for (const { cells } of counted) cells[0].role = "skip";
   }
 
   /** "3." and "3)" are line numbers, too. */
@@ -304,14 +476,14 @@ export class TableFinder {
       j++;
     }
     if (split.length < (mark === "," ? 3 : 2)) return null;
-    const share = (c: number, pattern: RegExp) => split.filter((cells) => pattern.test(this.words(cells[c]))).length / split.length;
+    const share = (c: number, pattern: { test: (words: string) => boolean }) => split.filter((cells) => pattern.test(this.words(cells[c]))).length / split.length;
     const columns = split[0].map((_, c): { role: Role } => {
       const isCounting = split.length > 2 && split.every((cells, r) => this.numberIn(cells[c]) === r + 1);
       const role: Role =
         isCounting && c === 0 ? "skip"
         : share(c, /^\$ ?[\d,.]{1,12}$|^\d{1,6}\.\d{2}$/) > 0.7 ? "price"
-        : share(c, /^\(?\d{1,5}\)?(?: ?(?:ea|each|pcs?|ft|rolls?|rl|bx|box(?:es)?|cs|cases?|sticks?))?$/) > 0.7 ? "qty"
-        : share(c, /^(?:ea|each|pcs?|ft|rolls?|rl|bx|box|cs|case|pk|cyl)$/) > 0.7 ? "unit"
+        : share(c, { test: isCounted }) > 0.7 ? "qty"
+        : share(c, { test: (words) => printedUnit(words) !== null }) > 0.7 ? "unit"
         : "item";
       return { role };
     });

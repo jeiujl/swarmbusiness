@@ -37,7 +37,7 @@ import { invalid, problemsWith } from "@/server/http/body";
 import { ApiProblem, notFound, type FieldError } from "@/server/http/problem";
 import { same } from "@/server/same";
 import type { Change } from "@/server/services/audit";
-import { readCustomers, readItems, writeCustomers, writeItems, writeRules } from "@/server/services/book";
+import { raiseVersion, readCustomers, readItems, writeCustomers, writeItems, writeRules } from "@/server/services/book";
 import { changeDesk, type Desk } from "@/server/services/desk";
 import {
   byManager,
@@ -503,6 +503,8 @@ export async function changePeople(desk: Desk, wanted: Person[]): Promise<Person
       was ? { from: { name: was.name, role: was.role }, to: { name, role } } : { name, role },
     );
   }
+  // Their names tell our own replies in a thread from an order.
+  if (changed.some(({ id, name }) => before.get(id)?.name !== name)) await raiseVersion(desk.db, organizationId);
   return listPeople(desk);
 }
 
@@ -524,6 +526,7 @@ export async function removePerson(desk: Desk, id: string): Promise<void> {
     .returning({ id: apiKeys.id });
   await desk.db.update(apiKeys).set({ personId: null }).where(theirs);
   await desk.db.delete(people).where(and(eq(people.organizationId, organizationId), eq(people.id, id)));
+  await raiseVersion(desk.db, organizationId);
   const { name, role } = person;
   await desk.audit("people.removed", id, { name, role, keysRevoked: revoked.map((key) => key.id) });
 }

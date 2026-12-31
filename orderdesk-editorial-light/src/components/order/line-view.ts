@@ -3,7 +3,7 @@ import { listed } from "@/lib/export/quote-sheet";
 import { money, plural, quantity, unitMoney } from "@/lib/format";
 import { availabilityLabel, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
-import type { Issue, IssueCode, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
+import type { Issue, IssueCode, LeftOff, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
 
 /** One line of the order with everything its row, its questions and its editors need. */
 export interface LineView {
@@ -79,6 +79,8 @@ export const METHOD_LABEL: Record<MatchMethod, string> = {
 /* ------------------------------------------------------------------ */
 
 export type Question =
+  /** Their own words took it off again. */
+  | "taken-back"
   | "match"
   | "no-match"
   | "quantity"
@@ -99,18 +101,62 @@ const QUESTION: Partial<Record<IssueCode, Question>> = {
   "awaiting-approval": "waiting",
 };
 
+/** What is the matter: an issue of ours, or words of theirs that took the line off. */
+export type Matter = Pick<Issue, "message" | "severity"> & { code: IssueCode | "taken-back" };
+
 export interface OpenQuestion {
   kind: Question;
-  issue: Issue;
+  issue: Matter;
 }
 
 /** Which item, then how many, then whether we have it, then at what price. */
-const ORDER: Question[] = ["no-match", "match", "quantity", "check", "stock", "price", "waiting"];
+const ORDER: Question[] = ["taken-back", "no-match", "match", "quantity", "check", "stock", "price", "waiting"];
 
 /** Until these are answered, stock and price may be for the wrong item or count. */
 const FIRST: Question[] = ["no-match", "match", "check"];
 
-export function questionsOn({ line }: LineView): OpenQuestion[] {
+/** What came of their words, up to the words themselves: "They took lines 2 and 4 back". */
+function tookBack({ how }: LeftOff, at: number[]): string {
+  if (how === "cancelled") return `They cancel ${atLines(at)}`;
+  const which = at.length === 1 ? "it" : at.length <= 4 ? atLines(at) : `${at.length} lines`;
+  return how === "marked" ? `They marked ${which}` : `They took ${which} back`;
+}
+
+/** Words of theirs that took something off again, while nobody has decided about it. */
+export interface TakenBack {
+  /** Every line those words are about. The first of them asks for all. */
+  lineIds: string[];
+  /** Their places on the order, from 1. */
+  at: number[];
+  /** "They took lines 2 and 4 back" */
+  title: string;
+  words: string;
+  /** Every line that waits for an answer like this one, where a yes to these words leaves nothing to quote. */
+  leavesNothing: string[] | null;
+}
+
+/** Null for a line they want, or one that is decided. lines are all of the order. */
+export function takenBackOn({ leftOff }: WorkingLine, lines: WorkingLine[]): TakenBack | null {
+  if (!leftOff) return null;
+  const open = lines.flatMap((line, i) => (line.leftOff ? [{ id: line.id, by: line.leftOff, n: i + 1 }] : []));
+  const taken = open.filter(({ by }) => by.start === leftOff.start && by.end === leftOff.end);
+  const at = taken.map(({ n }) => n);
+  const isLast = lines.every(({ removed }) => removed) && (leftOff.how === "cancelled" || taken.length === open.length);
+  return {
+    lineIds: taken.map(({ id }) => id),
+    at,
+    title: taken.length === lines.length ? "They want none of it any more" : tookBack(leftOff, at),
+    words: leftOff.text,
+    leavesNothing: isLast ? open.map(({ id }) => id) : null,
+  };
+}
+
+export function questionsOn({ n, line }: LineView): OpenQuestion[] {
+  // Which item and how many are of no interest on a line that may not be wanted.
+  if (line.leftOff) {
+    const message = `${tookBack(line.leftOff, [n])}: \u201c${line.leftOff.text}\u201d.`;
+    return [{ kind: "taken-back", issue: { code: "taken-back", severity: "check", message } }];
+  }
   if (line.removed) return [];
   const [doubt, ...more] = doubtsOn(line);
   const open: OpenQuestion[] = [
@@ -137,10 +183,10 @@ export const notesOn = ({ line }: LineView): Issue[] =>
 /* ------------------------------------------------------------------ */
 
 export interface Settled {
-  id: "item" | "quantity" | "stock" | "price";
+  id: "words" | "item" | "quantity" | "stock" | "price";
   text: string;
-  /** The change that takes it back. */
-  undo: LineDecision;
+  /** The change that takes it back. Null where the row has a button for that. */
+  undo: LineDecision | null;
 }
 
 function itemSettled(view: LineView): string | null {
@@ -185,9 +231,17 @@ function priceSettled({ line, decision, ctx }: LineView): string | null {
 
 /** Every choice made on the line, each with the way back. */
 export function settledOn(view: LineView): Settled[] {
-  const { line, decision } = view;
-  if (line.removed) return [];
+  const { read, line, decision } = view;
   const settled: Settled[] = [];
+  if (read.leftOff && !line.leftOff) {
+    const words = `\u201c${read.leftOff.text}\u201d`;
+    settled.push(
+      line.removed
+        ? { id: "words", text: `${tookBack(read.leftOff, [view.n])}: ${words}.`, undo: null }
+        : { id: "words", text: `Kept, though they wrote ${words}.`, undo: { removed: undefined } },
+    );
+  }
+  if (line.removed) return settled;
 
   const item = itemSettled(view);
   if (item) {
@@ -213,6 +267,7 @@ export function settledOn(view: LineView): Settled[] {
 
 /** Why a line cannot be accepted as it stands. Null when one click will do it. */
 export function cannotAccept({ line }: LineView): string | null {
+  if (line.leftOff) return null;
   if (line.removed) return "This line is left off";
   if (!line.sku) return "Pick an item first";
   if (line.issues.some((i) => i.code === "awaiting-approval")) return "Waiting on a manager";

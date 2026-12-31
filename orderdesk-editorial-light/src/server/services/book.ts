@@ -2,7 +2,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
 import { indexBook, type BookIndex } from "@/lib/book";
 import { isoDay } from "@/lib/format";
-import type { Customer, MarginRule, MarginRules, Sku } from "@/lib/types";
+import { oursFrom } from "@/lib/ours";
+import type { Customer, MarginRule, MarginRules, Ours, Sku } from "@/lib/types";
 import { inSlices, type Db } from "@/server/db/client";
 import {
   customerFromRows,
@@ -18,12 +19,14 @@ import {
   customerFlags,
   customerPrices,
   customers,
+  inboundAddresses,
   itemCrossReferences,
   items,
   itemStock,
   itemSubstitutes,
   marginRules,
   organizations,
+  people,
 } from "@/server/db/schema";
 
 /**
@@ -87,9 +90,10 @@ async function readBook(
   today: Date,
 ): Promise<DeskBook> {
   for (let version = deskVersion, attempt = 1; ; attempt++) {
-    const [skus, accounts, rules] = await Promise.all([
+    const [skus, accounts, ours, rules] = await Promise.all([
       readItems(db, id),
       readCustomers(db, id, today),
+      readOurs(db, id),
       db.select().from(marginRules).where(eq(marginRules.organizationId, id)),
     ]);
     const [after] = await db
@@ -98,12 +102,27 @@ async function readBook(
       .where(eq(organizations.id, id));
     if (after?.version === version || attempt === 3) {
       return {
-        book: indexBook({ version: `${id}.${version}.${isoDay(today)}`, skus, customers: accounts }),
+        book: indexBook({ version: `${id}.${version}.${isoDay(today)}`, skus, customers: accounts, ours }),
         rules: rulesFromRows(rules, DEFAULT_MARGIN_RULES),
       };
     }
     version = after?.version ?? version;
   }
+}
+
+/** The addresses quotes and requests go by, and the names of everybody on the desk. */
+async function readOurs(db: Db, id: string): Promise<Ours> {
+  const [[organization], addresses, staff] = await Promise.all([
+    db.select({ brand: organizations.brand }).from(organizations).where(eq(organizations.id, id)),
+    db.select({ address: inboundAddresses.address }).from(inboundAddresses).where(eq(inboundAddresses.organizationId, id)).orderBy(inboundAddresses.address),
+    db.select({ name: people.name }).from(people).where(eq(people.organizationId, id)).orderBy(people.id),
+  ]);
+  return oursFrom([organization?.brand.email ?? "", ...addresses.map(({ address }) => address)], staff.map(({ name }) => name));
+}
+
+/** Books read before this are out of date. Every order and every cached book is checked against the number. */
+export async function raiseVersion(db: Db, organizationId: string): Promise<void> {
+  await db.update(organizations).set({ deskVersion: sql`${organizations.deskVersion} + 1` }).where(eq(organizations.id, organizationId));
 }
 
 /** Items in order of their numbers. Give ids to read only those. */

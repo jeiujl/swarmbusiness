@@ -32,6 +32,7 @@ export function decisionsFor(
     if (state.kind !== "look") return [];
     return state.lineIds.map((id) => {
       const read = result.lines.find((line) => line.id === id)!;
+      if (order.lines.find((line) => line.id === id)?.leftOff) return [id, { removed: true }];
       return [id, { ...recommendedDecision(read, work.decisions[id], ctx), approved: true }];
     });
   }

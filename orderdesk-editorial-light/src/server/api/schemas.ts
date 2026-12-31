@@ -357,6 +357,17 @@ const Issue = z
   })
   .meta({ id: "Issue" });
 
+const LeftOff = z
+  .strictObject({
+    ...span,
+    text: z.string().meta({ description: 'Those words: "scratch the HOM250"' }),
+    how: z.enum(["taken-back", "marked", "cancelled"]).meta({
+      description:
+        'taken-back is a sentence that takes the line back, marked a mark on its row ("(skip)", "- NO"), cancelled that they cancel the whole order',
+    }),
+  })
+  .meta({ id: "LeftOff", description: "The customer's own words that take a line off the order again" });
+
 const ReadLine = z
   .strictObject({
     id: z.string().meta({ description: '"L1", "L2" and so on, in the order of the document' }),
@@ -383,6 +394,7 @@ const ReadLine = z
       .nullable()
       .meta({ description: "What to offer instead, because the match is short or late" }),
     issues: z.array(Issue),
+    leftOff: LeftOff.optional().meta({ description: "Absent on a line they want" }),
   })
   .meta({ id: "ReadLine", description: "One line as the engine read it" });
 
@@ -479,7 +491,9 @@ export const LineDecision = z
     exception: PriceException,
     acceptShort: z.boolean().meta({ description: "Quote the item at its lead time instead of taking the substitute" }),
     approved: z.boolean(),
-    removed: z.boolean().meta({ description: "Left off the quote" }),
+    removed: z.boolean().meta({
+      description: "true leaves the line off the quote, false puts back one that the customer's own words took off",
+    }),
   })
   .partial()
   .meta({ id: "LineDecision", description: "Only what a person changed. Whatever is absent stands as it was read." });
@@ -538,6 +552,9 @@ const OrderLine = z
     ready: z.boolean().meta({ description: "It has an item, and nothing about it waits for anybody" }),
     approved: z.boolean().meta({ description: "Somebody signed it off" }),
     removed: z.boolean(),
+    leftOff: LeftOff.nullable().meta({
+      description: "Their words that took it off, until somebody agrees (removed: true) or puts the line back (removed: false)",
+    }),
     recovered: z.number().meta({ description: "Margin kept by holding the price, in dollars" }),
   })
   .meta({ id: "OrderLine", description: "One line at the item, quantity and price that stand now" });
@@ -568,7 +585,7 @@ export const Readiness = z
   .meta({
     id: "Readiness",
     description:
-      "ready, partial and fixes can be approved: approving accepts the open fixes. Only when fixes names lines under waiting does a manager have to answer those first. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means that which item or how many is not certain on those lines, so a person has to say yes to them (approved: true on the line) or change them. waiting means that a manager has to answer, empty that there is nothing to sell.",
+      "ready, partial and fixes can be approved: approving accepts the open fixes. Only when fixes names lines under waiting does a manager have to answer those first. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means that which item or how many is not certain on those lines, so a person has to say yes to them (approved: true on the line) or change them. It also names the lines that the customer's own words took off (leftOff on the line): agree with removed: true, or put the line back with removed: false. waiting means that a manager has to answer, empty that there is nothing to sell.",
   });
 
 /** What was read and what people decided, at today's stock and prices. */

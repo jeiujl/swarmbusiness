@@ -119,7 +119,8 @@ function lined(rows: Row[]): string[] {
     let out = "";
     let at = -1;
     for (const cell of row.cells) {
-      const column = Math.max(at, columns.findIndex((one) => overlaps(cell, one)));
+      // "12,348.00" reaches over the price beside it, and stands in the column behind.
+      const column = Math.max(at, columns.findIndex((one, c) => c > at && overlaps(cell, one)));
       if (out) out = column === at ? `${out} ` : `${out}  `.padEnd(starts[column] ?? 0);
       else out = "".padEnd(starts[column] ?? 0);
       out += cell.text;
@@ -139,10 +140,17 @@ function opens(rows: Row[], i: number): boolean {
   return room > 1.7 * rows[i].size && (usual === Infinity ? room > 2.6 * rows[i].size : room > 1.25 * usual);
 }
 
-/** Two rows of cells that stand under each other, as the heading and the first row of a table do. */
+/** Edges no further apart than this were set as one, in points. */
+const FLUSH = 2;
+const isFlush = (a: number, b: number) => Math.abs(a - b) < FLUSH;
+
+/**
+ * Two rows whose cells stand edge under edge or centred, as the heading and the
+ * first row of a table do. Any two rows that fill a page overlap somewhere.
+ */
 function sameColumns(a: Row, b: Row): boolean {
-  const shared = b.cells.filter((cell) => a.cells.some((other) => Math.min(cell.x1, other.x1) > Math.max(cell.x0, other.x0))).length;
-  return shared > 1 && Math.abs(a.cells.length - b.cells.length) < 3;
+  const shared = b.cells.filter((cell) => a.cells.some(({ x0, x1 }) => isFlush(cell.x0, x0) || isFlush(cell.x1, x1) || isFlush((cell.x0 + cell.x1) / 2, (x0 + x1) / 2))).length;
+  return shared > 1 && shared * 2 >= Math.min(a.cells.length, b.cells.length) && Math.abs(a.cells.length - b.cells.length) < 3;
 }
 
 /** Where a table ends. A row of one cell is part of it when the table goes on below, or when it hangs under a later column. */

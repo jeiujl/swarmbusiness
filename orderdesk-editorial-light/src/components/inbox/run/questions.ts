@@ -1,6 +1,18 @@
-import { candidatesOn } from "@/components/order/actions";
+import { candidatesOn, LEFT_OFF } from "@/components/order/actions";
 import { differences } from "@/components/order/attributes";
-import { asWritten, linesOf, questionsOn, whatIf, type LineView, type OpenQuestion, type Question } from "@/components/order/line-view";
+import {
+  asWritten,
+  atLines,
+  linesOf,
+  questionsOn,
+  takenBackOn,
+  whatIf,
+  type LineView,
+  type Matter,
+  type OpenQuestion,
+  type Question,
+  type TakenBack,
+} from "@/components/order/line-view";
 import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
@@ -13,7 +25,7 @@ import { outgrown, quotable, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { needsStandIn } from "@/lib/stock";
 import type { OpenOrder } from "@/lib/store";
-import type { Issue, LineDecision, Person, Quote, Sku, WorkingLine } from "@/lib/types";
+import type { LineDecision, Person, Quote, Sku, WorkingLine } from "@/lib/types";
 
 /**
  * Everything a set of orders needs from a person, gathered and put in the order
@@ -22,6 +34,8 @@ import type { Issue, LineDecision, Person, Quote, Sku, WorkingLine } from "@/lib
  */
 
 export type RunKind =
+  /** Their own words took it off again: "scratch the HOM250". */
+  | "taken-back"
   | "match"
   /** They point at something without naming it: "2 of these". */
   | "unsaid"
@@ -40,9 +54,10 @@ export type RunKind =
 
 export type RunGroup = "items" | "stock" | "price" | "sourcing" | "no-parts";
 
-const KINDS: RunKind[] = ["match", "unsaid", "earlier", "unread", "quantity", "stock", "price", "allow", "no-match", "empty"];
+const KINDS: RunKind[] = ["taken-back", "match", "unsaid", "earlier", "unread", "quantity", "stock", "price", "allow", "no-match", "empty"];
 
 const GROUP_OF: Record<RunKind, RunGroup> = {
+  "taken-back": "items",
   match: "items",
   unsaid: "items",
   earlier: "items",
@@ -74,7 +89,9 @@ export interface RunQuestion {
   open: OpenOrder;
   /** The line as it stood when the question came up. Null when the message has no lines. */
   view: LineView | null;
-  issue: Issue | null;
+  issue: Matter | null;
+  /** Everything the same words of theirs took off. The question is about all of it. */
+  taken: TakenBack | null;
   /** What was answered, or null while it is open. */
   answer: RunAnswer | null;
 }
@@ -91,6 +108,10 @@ export interface RunAnswer {
   said: string;
   /** Every decision on the line before this answer. */
   before: LineDecision | undefined;
+  /** The same for other lines it was about as well, by their ids. */
+  others?: Record<string, LineDecision | undefined>;
+  /** It took the whole message out of the queue. */
+  aside?: boolean;
   /** Lines the answer put on the order. */
   added?: string[];
   /** Answers given in one go are taken back in one go. */
@@ -102,6 +123,7 @@ export interface RunAnswer {
 /* ------------------------------------------------------------------ */
 
 const KIND_OF: Record<Exclude<Question, "check">, RunKind> = {
+  "taken-back": "taken-back",
   match: "match",
   "no-match": "no-match",
   quantity: "quantity",
@@ -126,9 +148,9 @@ const isManager = (me: Pick<Person, "role">) => me.role === "manager";
 const idFor = (docId: string, view: LineView | null, kind: RunKind) =>
   [docId, view?.line.id ?? "all", kind, view?.line.sku?.id ?? ""].join(":");
 
-function ask(open: OpenOrder, view: LineView | null, kind: RunKind, issue: Issue | null): RunQuestion {
+function ask(open: OpenOrder, view: LineView | null, kind: RunKind, issue: Matter | null, taken: TakenBack | null = null): RunQuestion {
   const docId = open.doc.id;
-  return { id: idFor(docId, view, kind), kind, group: GROUP_OF[kind], docId, open, view, issue, answer: null };
+  return { id: idFor(docId, view, kind), kind, group: GROUP_OF[kind], docId, open, view, issue, taken, answer: null };
 }
 
 /** What is open on one order: at most one question a line, because the next depends on the answer. */
@@ -137,7 +159,10 @@ export function openQuestions(open: OpenOrder, me: Pick<Person, "role">): RunQue
   if (open.result.lines.length === 0) return [ask(open, null, "empty", null)];
   return linesOf(open).flatMap((view) => {
     const next = questionsOn(view).find(({ kind }) => kind !== "waiting" || isManager(me));
-    return next ? [ask(open, view, kindOf(view, next), next.issue)] : [];
+    const taken = takenBackOn(view.line, open.order.lines);
+    // The first of the lines that the same words took off asks for all of them.
+    if (!next || (taken && taken.lineIds[0] !== view.line.id)) return [];
+    return [ask(open, view, kindOf(view, next), next.issue, taken)];
   });
 }
 
@@ -153,11 +178,17 @@ export function viewBefore(open: OpenOrder, lineId: string, before: LineDecision
 function answered(open: OpenOrder, answer: RunAnswer): RunQuestion[] {
   const { kind, docId, lineId, questionId } = answer;
   const base = { id: questionId, kind, group: GROUP_OF[kind], docId, open, answer };
-  if (lineId === null) return [{ ...base, view: null, issue: null }];
+  if (lineId === null) return [{ ...base, view: null, issue: null, taken: null }];
   const view = viewBefore(open, lineId, answer.before);
   if (!view) return [];
   const issue = questionsOn(view).find((question) => kindOf(view, question) === kind)?.issue ?? null;
-  return [{ ...base, view, issue }];
+  return [{ ...base, view, issue, taken: view.line.leftOff && takenBackOn(view.line, linesBefore(open, answer)) }];
+}
+
+/** The lines of the order as they stood before an answer that was about several. */
+function linesBefore(open: OpenOrder, { lineId, before, others }: RunAnswer): WorkingLine[] {
+  const then: RunAnswer["others"] = { ...others, [lineId!]: before };
+  return open.order.lines.map((line, i) => (line.id in then ? workingLine(open.result.lines[i], then[line.id], open.ctx) : line));
 }
 
 /** Every question of the run, answered ones included, in the order they are gone through. */
@@ -228,10 +259,19 @@ function priceWording({ line, decision, ctx }: LineView): Wording {
   return { title: `${sku!.mpn} would go out at ${unitMoney(unitPrice)}`, detail: `That is what they last paid${ago}. ${detail}` };
 }
 
+/** "6 QO120, 2 QO230 and 3 more": the lines those words are about, the way they were ordered. */
+function severalOf({ result }: OpenOrder, { at }: TakenBack, most = 5): string {
+  const named = at.slice(0, at.length > most + 1 ? most : at.length).map((n) => asWritten(result.lines[n - 1]));
+  const more = at.length - named.length;
+  return more > 0 ? `${named.join(", ")} and ${more} more` : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`;
+}
+
 /** The question in words: what is the matter, and what there is to know about it. quotes are all that were filed. */
-export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quote[] = []): Wording {
+export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quotes: Quote[] = []): Wording {
   const line = view?.line;
   switch (kind) {
+    case "taken-back":
+      return { title: taken!.title, detail: taken!.at.length > 1 ? severalOf(open, taken!) : `\u201c${taken!.words}\u201d` };
     case "match":
       return {
         title: candidatesOn(view!).length > 1 && issue?.severity !== "check" ? "Which of these is it?" : "Is it this one?",
@@ -288,9 +328,11 @@ export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quot
 }
 
 /** What is open about it in a few words, for a list. */
-export function briefOf({ kind, view }: RunQuestion): string {
+export function briefOf({ kind, view, taken }: RunQuestion): string {
   const line = view?.line;
   switch (kind) {
+    case "taken-back":
+      return taken!.at.length > 1 ? taken!.title : `${taken!.title}: \u201c${taken!.words}\u201d`;
     case "match": {
       const known = candidatesOn(view!);
       return known.length > 1 ? `${known.length} could fit` : `Perhaps ${line!.sku?.mpn}`;
@@ -315,21 +357,27 @@ export function briefOf({ kind, view }: RunQuestion): string {
   }
 }
 
-/** Their words, short enough for a list. */
-export const wordsOf = ({ view, open }: RunQuestion): string => (view ? asWritten(view.read) : open.doc.title);
+/** Their words, short enough for a list. For several lines at once, the words that took them off. */
+export const wordsOf = ({ view, open, taken }: RunQuestion): string =>
+  taken && taken.at.length > 1 ? taken.words : view ? asWritten(view.read) : open.doc.title;
+
+/** Which lines of the order it is about: "line 2", "lines 1, 2 and 4". Null for the whole message. */
+export const placeOf = ({ view, taken }: RunQuestion): string | null =>
+  taken && taken.at.length > 4 ? `${taken.at.length} lines` : view && atLines(taken?.at ?? [view.n]);
 
 /* ------------------------------------------------------------------ */
 /* What can be answered                                                */
 /* ------------------------------------------------------------------ */
 
 export type Act =
-  | { do: "decide"; change: LineDecision }
+  /** lineIds are all it goes for, when that is more than the line in question. */
+  | { do: "decide"; change: LineDecision; lineIds?: string[] }
   /** Goes to a manager with a reason. A manager's own is granted at once. */
   | { do: "ask"; price: number }
   /** A manager's answer to a rep, and the price to quote after a no. */
   | { do: "answer"; answer: Answer; hold?: number }
-  /** Not a request: out of the queue. */
-  | { do: "aside" }
+  /** Not a request, or not any more: out of the queue. lineIds are the lines that are left off with it. */
+  | { do: "aside"; lineIds?: string[] }
   /** Leaves everything as it is. */
   | { do: "keep" }
   /** Needs a figure first. */
@@ -390,9 +438,35 @@ export const pick = (view: LineView, sku: Sku): Choice => ({
 export const leaveItOff: Choice = {
   id: "off",
   label: "Leave it off",
-  act: { do: "decide", change: { removed: true, approved: undefined } },
+  act: { do: "decide", change: LEFT_OFF },
   said: "Left off",
 };
+
+const setAside: Choice = {
+  id: "aside",
+  label: "It is not a request",
+  why: "Takes it out of the queue. It stays under Set aside.",
+  act: { do: "aside" },
+  said: "Set aside",
+};
+
+/** They took it back. A yes to that is what we would say, and it is theirs to say otherwise. */
+function takenBackChoices(open: OpenOrder, { lineIds, leavesNothing }: TakenBack): Choice[] {
+  const { length: n } = lineIds;
+  return [
+    leavesNothing
+      ? { ...setAside, label: "Set the message aside", act: { do: "aside", lineIds: leavesNothing } }
+      : { ...leaveItOff, label: n > 1 ? `Leave all ${n} off` : leaveItOff.label, act: { do: "decide", change: LEFT_OFF, lineIds } },
+    {
+      id: "back",
+      label: n > 1 ? `Keep all ${n}` : "Keep it",
+      why: `${n > 1 ? "They go" : "It goes"} on the quote all the same.`,
+      act: { do: "decide", change: { removed: false }, lineIds },
+      said: "Kept",
+    },
+    writeBack(open, `Ask ${writerOf(open) ?? "them"} first`),
+  ];
+}
 
 const keepIt: Choice = {
   id: "keep",
@@ -580,8 +654,10 @@ function allowChoices(view: LineView): Choice[] {
 
 /** Every way to answer, the one we would take first. quotes are all that were filed, for words about an earlier one. */
 export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quotes: Quote[] = []): Choice[] {
-  const { kind, view, open } = question;
+  const { kind, view, open, taken } = question;
   switch (kind) {
+    case "taken-back":
+      return takenBackChoices(open, taken!);
     case "match":
       return itemChoices(view!);
     case "unsaid":
@@ -616,16 +692,9 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
         },
       ];
     case "empty": {
-      const aside: Choice = {
-        id: "aside",
-        label: "It is not a request",
-        why: "Takes it out of the queue. It stays under Set aside.",
-        act: { do: "aside" },
-        said: "Set aside",
-      };
       const ask = writeBack(open, "Ask what they need");
       // What an account writes about is for somebody to answer, parts or not.
-      return open.ctx.customer ? [keepIt, ask, aside] : [aside, ask, keepIt];
+      return open.ctx.customer ? [keepIt, ask, setAside] : [setAside, ask, keepIt];
     }
   }
 }
@@ -678,7 +747,8 @@ const CLEAR_LEAD = 15;
  * Whether the first choice can be ticked for someone who accepts a whole group.
  * Null when it can; otherwise why this one is better looked at by itself.
  */
-export function needsALook({ kind, view }: RunQuestion): string | null {
+export function needsALook({ kind, view, taken }: RunQuestion): string | null {
+  if (taken?.leavesNothing) return "It is the whole message";
   if (kind === "allow") return "Someone asked for this price";
   if (kind === "unsaid" || kind === "earlier") return "Only they can say";
   if (kind === "unread") return "Somebody has to open it";
@@ -705,7 +775,8 @@ export interface TakenFor {
 }
 
 /** What their words come to with this answer: the item, how many, and what is not certain about it. */
-export function takenFor({ view, issue }: RunQuestion, choice: Choice): TakenFor {
+export function takenFor({ view, issue, taken }: RunQuestion, choice: Choice): TakenFor {
+  if (taken && taken.at.length > 1) return { item: null, qty: null, doubt: `${taken.title}.` };
   if (!view) return { item: null, qty: null, doubt: null };
   const item = choice.item ?? view.line.sku;
   return {
@@ -746,6 +817,8 @@ export function sortOut(orders: OpenOrder[]): Sorted {
     else if (work.setAside) sorted.aside.push(open);
     else if (readiness.kind === "ready" || readiness.kind === "partial") sorted.ready.push(open);
     else if (readiness.kind === "waiting") sorted.waiting.push(open);
+    // They took all of it back, and nobody has said yes to that.
+    else if (order.lines.some(({ leftOff }) => leftOff)) sorted.open.push(open);
     else if (quotable(order.lines).length === 0) sorted.nothing.push(open);
     else sorted.open.push(open);
   }

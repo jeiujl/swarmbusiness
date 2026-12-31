@@ -34,6 +34,8 @@ export interface Run {
   others: string[];
   /** The first words of that line in the document. */
   first: boolean;
+  /** Not the line itself, but the words that took it off again. */
+  back: boolean;
   pieces: Piece[];
 }
 
@@ -49,6 +51,7 @@ export interface TextRow {
   /** The order line this row belongs to, when it belongs to just one. */
   lineId: string | null;
   others: string[];
+  back: boolean;
 }
 
 export interface TextBlock {
@@ -70,6 +73,7 @@ export const isBlank = (row: TextRow): boolean => row.cells.every((cell) => word
 
 interface Mark extends Span {
   lineId?: string;
+  back?: true;
   part?: SourcePartKind;
   fact?: FactId;
   remark?: RemarkId;
@@ -89,8 +93,11 @@ function marksOf(result: EngineResult | null): Mark[] {
     { start: source.start, end: source.end, lineId: id },
     ...source.parts.map(({ start, end, kind }) => ({ start, end, part: kind })),
   ]);
+  const taken = result.lines.flatMap(({ id, leftOff }): Mark[] =>
+    leftOff ? [{ start: leftOff.start, end: leftOff.end, lineId: id, back: true }] : [],
+  );
   const remarks = result.remarks.map(({ start, end }): Mark => ({ start, end, remark: `said-${start}` }));
-  return [...facts, ...lines, ...remarks];
+  return [...facts, ...lines, ...taken, ...remarks];
 }
 
 /** Every row of the text with its line break, so nothing is lost between them. */
@@ -115,6 +122,7 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
     // Words added by hand can stand inside a longer line. They are the closer fit.
     const [owner, ...more] = here.filter((mark) => mark.lineId).sort((a, b) => size(a) - size(b));
     const lineId = owner?.lineId ?? null;
+    const back = owner?.back ?? false;
     const piece: Piece = {
       start,
       text: text.slice(start, cuts[i + 1]),
@@ -123,11 +131,12 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
       remark: here.find((mark) => mark.remark)?.remark ?? null,
     };
     const last = runs.at(-1);
-    if (last?.lineId === lineId) last.pieces.push(piece);
+    if (last?.lineId === lineId && last.back === back) last.pieces.push(piece);
     else {
       const others = more.filter((mark) => size(mark) === size(owner)).map((mark) => mark.lineId!);
-      runs.push({ start, lineId, others, first: lineId !== null && !seen.has(lineId), pieces: [piece] });
-      if (lineId) seen.add(lineId);
+      const first = lineId !== null && !back && !seen.has(lineId);
+      runs.push({ start, lineId, others, first, back, pieces: [piece] });
+      if (first) seen.add(lineId);
     }
   }
   return runs;
@@ -197,6 +206,7 @@ export function layOut(
       cells,
       lineId: one?.lineId ?? null,
       others: one?.others ?? [],
+      back: one !== null && owned.every((run) => run.back),
     };
     if (last && last.kind === kind && last.table === table && last.ignored === ignored) {
       last.rows.push(drawn);

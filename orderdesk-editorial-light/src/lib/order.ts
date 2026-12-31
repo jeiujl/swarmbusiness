@@ -309,7 +309,8 @@ export function workingLine(
     sourced,
     confidence: line.match?.confidence ?? 0,
     band: line.band,
-    removed: decision.removed === true,
+    removed: decision.removed ?? line.leftOff !== undefined,
+    leftOff: decision.removed == null ? (line.leftOff ?? null) : null,
   };
   const issues = asked.issues.filter((issue) => !settled(issue, decision)).map((issue) => asSeen(issue, decision));
 
@@ -439,7 +440,8 @@ export function recommendedDecision(
 ): LineDecision {
   let next: LineDecision = { ...decision };
   let current = workingLine(line, next, ctx);
-  if (!current.sku) return next;
+  // Nothing needs mending on a line they took back.
+  if (!current.sku || current.leftOff) return next;
 
   if (current.stock && needsStandIn(current.stock) && !next.acceptShort && !next.sourced) {
     const offer = line.substitute;
@@ -480,16 +482,18 @@ export function withoutItem({ lines }: Pick<WorkingOrder, "lines">): WorkingLine
 
 const isWaiting = (line: WorkingLine) => stops(line, "awaiting-approval");
 const hasFix = (line: WorkingLine) => !line.ready && !isWaiting(line);
+const isDoubtful = (line: WorkingLine) => stops(line, "low-confidence", "qty-unclear") || doubtsOn(line).length > 0;
 
 export function readiness(order: WorkingOrder): Readiness {
   const lines = quotable(order.lines);
   const bare = withoutItem(order);
   const unclear = bare.filter(isUnclear);
   // "2 of these, see pic" is an order as soon as somebody finds out what it is.
-  if (lines.length === 0 && unclear.length > 0) return { kind: "look", lineIds: unclear.map((l) => l.id) };
-  if (lines.length === 0) return { kind: "empty" };
-  const look = lines.filter((l) => stops(l, "low-confidence", "qty-unclear") || doubtsOn(l).length > 0);
+  const open = lines.length > 0 ? lines.filter(isDoubtful) : unclear;
+  // A line they took back waits for somebody who agrees or puts it back.
+  const look = order.lines.filter((line) => line.leftOff !== null || open.includes(line));
   if (look.length > 0) return { kind: "look", lineIds: look.map((l) => l.id) };
+  if (lines.length === 0) return { kind: "empty" };
   const waiting = lines.filter(isWaiting).map((l) => l.id);
   const fixes = lines.filter(hasFix);
   if (fixes.length > 0) return { kind: "fixes", count: fixes.length, waiting };
@@ -524,7 +528,7 @@ export function approveAll(
   return Object.fromEntries(
     result.lines.map((line) => {
       const decision = decisions[line.id] ?? {};
-      if (decision.removed || !(decision.skuId ?? decision.sourced ?? line.match)) {
+      if ((decision.removed ?? line.leftOff) || !(decision.skuId ?? decision.sourced ?? line.match)) {
         return [line.id, decision];
       }
       return [line.id, { ...recommendedDecision(line, decision, ctx), approved: true }];
@@ -661,7 +665,9 @@ export function buildQuote(
       .map((l) => ({
         text: l.source.text.trim(),
         reason: l.removed
-          ? "Left off at approval"
+          ? sourceById.get(l.id)!.leftOff
+            ? "You took this off"
+            : "Left off at approval"
           : noMatchOf(l) === "unread"
             ? "Could not be read"
             : isUnclear(l)

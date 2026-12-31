@@ -214,6 +214,15 @@ export interface Book {
   version: string;
   skus: Sku[];
   customers: Customer[];
+  /** Who we are, so that our own replies in a thread are never read as an order. */
+  ours?: Ours;
+}
+
+export interface Ours {
+  /** "pecatonicasupply.example". One with an "@" in it is a whole address, for those who write from a free mailbox. */
+  domains: string[];
+  /** Names of the staff, because mail programs often show a name without its address. */
+  people: string[];
 }
 
 /** Reps build orders. Managers also decide on prices below the floor. */
@@ -469,6 +478,19 @@ export interface Issue {
   message: string;
 }
 
+/** Their own words that take a line off the order again. It starts struck out, and a person agrees or puts it back. */
+export interface LeftOff extends Span {
+  /** Those words: "scratch the HOM250". */
+  text: string;
+  how:
+    /** A sentence takes it back. */
+    | "taken-back"
+    /** A mark on the row says no: "(skip)", "- NO", an empty box among ticked ones. */
+    | "marked"
+    /** They cancel the whole order. */
+    | "cancelled";
+}
+
 export interface OrderLine {
   /** "L1", "L2" ... in document order. */
   id: string;
@@ -496,6 +518,8 @@ export interface OrderLine {
   substitute: SubstituteOffer | null;
   /** Issues found while reading and matching. Stock and price issues are derived later. */
   issues: Issue[];
+  /** Absent on a line they want. */
+  leftOff?: LeftOff;
 }
 
 /** A header field and the words it was read from. */
@@ -636,7 +660,7 @@ export interface LineDecision {
   /** Ship the original late instead of taking the substitute. */
   acceptShort?: boolean;
   approved?: boolean;
-  /** Left off the quote. */
+  /** true: left off the quote. false: a person put back what their own words had taken off. */
   removed?: boolean;
 }
 
@@ -665,6 +689,8 @@ export interface WorkingLine {
   /** Signed off by a person, and nothing has come up since. */
   approved: boolean;
   removed: boolean;
+  /** Their words that took it off, while nobody has agreed or put it back. Null on every other line. */
+  leftOff: LeftOff | null;
   /** Margin kept by holding price instead of letting the offer stand. */
   recovered: number;
 }

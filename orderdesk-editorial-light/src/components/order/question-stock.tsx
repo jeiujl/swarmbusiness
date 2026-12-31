@@ -5,12 +5,12 @@ import { money, plural, quantity } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
 import { availabilityLabel } from "@/lib/order";
 import { TOUR } from "@/lib/tour";
-import type { Issue, SubstituteOffer, WorkingLine } from "@/lib/types";
+import type { SubstituteOffer, WorkingLine } from "@/lib/types";
 import { shipLate, takeSubstitute } from "./actions";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { MarginFigure, StockFigure, UnitPrice } from "./line-figures";
-import { whatIf, type LineView } from "./line-view";
+import { whatIf, type LineView, type Matter } from "./line-view";
 
 /** The stand-in in the same columns as the line it would replace. */
 function Substitute({ offer, line }: { offer: SubstituteOffer; line: WorkingLine }) {
@@ -36,7 +36,7 @@ function Substitute({ offer, line }: { offer: SubstituteOffer; line: WorkingLine
 }
 
 /** We cannot fill the item in time. Offers the stand-in under what it replaces, or the wait. */
-export function StockQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+export function StockQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const { line, read, n } = view;
   const offer = read.substitute?.skuId === line.sku!.id ? null : read.substitute;
   const instead = offer ? whatIf(view, { skuId: offer.skuId }) : null;

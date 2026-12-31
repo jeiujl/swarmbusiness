@@ -25,10 +25,26 @@ const SENT_FROM = /^(?:sent from my |sent via |get outlook for |enviado desde mi
 const DISCLAIMER =
   /^\W{0,5}(?:confidential(?:ity)?\b|this (?:e-?mail|message|communication|transmission)\b.{0,60}\b(?:confidential|intended|privileged|contain|may)|the information (?:contained|in this)|if you (?:are not the intended|have received this|received this)|notice:|disclaimer|please consider the environment|unsubscribe\b|to unsubscribe|virus.free|caution: (?:this|external)|\[external\]|external (?:email|sender))/;
 /** Things only a signature has. */
-const CONTACT_MARK = /[a-z0-9]@[a-z0-9]|\bwww\.|\.example\b|\.com\b|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}|\b555-\d{4}|\b[a-z]{2}\.? \d{5}(?:-\d{4})?$/;
+const CONTACT_MARK = /[a-z0-9]@[a-z0-9]|\bwww\.|\.example\b|\.com\b|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}|\b555-\d{4}|\b(?!po\b)[a-z]{2}\.? \d{5}(?:-\d{4})?$/;
 const TITLE_MARK =
   /\b(?:inc|llc|l\.l\.c|corp|co\.|company|ltd|services|contractors?|contracting|electric|electrical|mechanical|heating|cooling|plumbing|hvac|refrigeration|manager|foreman|superintendent|supervisor|buyer|purchasing|procurement|estimator|owner|president|project manager|technician|tech|engineer|maintenance|facilities|operations|office|cell|mobile|phone|fax|direct)\b/;
 const NAME_ROW = /^[-~*\s]{0,3}[a-z][a-z.'-]{0,20}(?: [a-z][a-z.'-]{0,20}){0,3},?$/;
+
+/** Somebody who thought of something else after the thanks: "Actually hold off on the romex". */
+const GOES_ON =
+  /^(?:actually|oh|also|wait|one more|almost forgot|forgot|btw|by the way|hold off|scratch|cancel|never ?mind|nvm|please|pls|(?:can|could|will|do|did|are) (?:you|u|ya|i|we)|when|what|where|how|who|(?:(?:i|we) )?need|don'?t|make (?:it|that)|change|add)\b(?!.{0,80}(?:www\.|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}))/;
+/** "Need the invoice emailed to ap@harlan.example" has an address in it and is no business card. */
+const ASKS = /\b(?:need|want|please|pls|send|forward|cc|copy|can you|could you|make sure|(?:invoices?|receipts?|statements?|quotes?|confirmations?) (?:to|e-?mailed|sent|goes?))\b(?=.{0,60}@)/;
+
+const SHIPS_TO = /^(?:ship(?:ping)?|deliver(?:y)?|(?:job ?)?site|enviar|entregar)(?: (?:to|a|en))?(?: address)? ?[:=-]/;
+const TOWN = /\b(?!po\b)[a-z]{2}\.? \d{5}(?:-\d{4})?$/;
+/** Where the address below a "Ship to:" ends, which looks like a business card and is none. */
+function shipToEnd(rows: TextRow[]): number {
+  const label = rows.findLastIndex(({ text }) => SHIPS_TO.test(text));
+  if (label < 0) return 0;
+  const town = rows.slice(label, label + 5).findIndex(({ text }, i, block) => TOWN.test(text) && !block.slice(1, i + 1).some(({ opens }) => opens));
+  return label + Math.max(town, 0) + 1;
+}
 
 const longest = 14;
 
@@ -46,15 +62,19 @@ function signatureIn(rows: TextRow[], isItem: ItemTest, name: string | null): [f
     const signs = i > 0 && name !== null && text.replace(/[^a-z ]/g, "").trim() === name;
     if (!dashes && !signs && !SIGN_OFF.test(text) && !SENT_FROM.test(text)) continue;
     let j = i + 1;
-    while (j < rows.length && j - i < longest && !isItem(rows[j], dashes) && !/^p\.?s\b/.test(rows[j].text)) j++;
+    while (j < rows.length && j - i < longest && !isItem(rows[j], dashes) && !/^p\.?s\b/.test(rows[j].text) && !GOES_ON.test(rows[j].text)) j++;
     // "Need the following, thanks" stands above the list.
-    if (j === rows.length || (j > i + 1 && (rows[j].opens || /^p\.?s\b/.test(rows[j].text)))) return [i, j];
+    if (j === rows.length) return [i, j];
+    const goesOn = GOES_ON.test(rows[j].text);
+    if ((goesOn && rows[j].opens) || (j > i + 1 && (goesOn || rows[j].opens || /^p\.?s\b/.test(rows[j].text)))) return [i, j];
   }
   // No sign-off: walk up from the bottom while the rows look like a card.
   let start = rows.length;
   let marks = 0;
-  while (start > 0 && rows.length - start < longest) {
+  const top = shipToEnd(rows);
+  while (start > top && rows.length - start < longest) {
     const { text } = rows[start - 1];
+    if (ASKS.test(text)) break;
     const contact = CONTACT_MARK.test(text);
     const strong = contact || (TITLE_MARK.test(text) && text.length < 70 && !/\d/.test(text));
     if (!strong && !(NAME_ROW.test(text) && text.length < 50)) break;

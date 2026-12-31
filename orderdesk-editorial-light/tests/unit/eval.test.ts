@@ -122,6 +122,15 @@ describe("pairing", () => {
     expect(score.extra).toHaveLength(1);
   });
 
+  it("takes a line that was struck out for one that is not on the order", () => {
+    const body = "4 AAA\n6 BBB\nscratch the BBB";
+    const struck = { ...read(body, "6 BBB", { sku: "B" }), leftOff: { start: 12, end: 27, text: "scratch the BBB", how: "taken-back" as const } };
+    const four = { text: "4 AAA", skuId: "A", qty: 4 };
+    expect(run(body, [four], [read(body, "4 AAA", { sku: "A" }), struck]).extra).toEqual([]);
+    // And when they did want it, it was lost.
+    expect(run(body, [four, { text: "6 BBB", skuId: "B", qty: 6 }], [read(body, "4 AAA", { sku: "A" }), struck]).lines[1]).toMatchObject({ got: null, item: "wrong" });
+  });
+
   it("does not pair lines that merely sit next to each other", () => {
     const body = "4 AAA\n6 BBB";
     const score = run(body, [{ text: "4 AAA", skuId: "A", qty: 4 }], [read(body, "6 BBB")]);

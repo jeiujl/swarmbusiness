@@ -5,7 +5,7 @@ import { NEW_ROW, type Atom } from "@/lib/engine/text";
 import type { Piece } from "@/lib/engine/pieces";
 import type { Range } from "@/lib/engine/segments";
 import type { Token } from "@/lib/engine/tokens";
-import { isCount } from "@/lib/engine/traits";
+import { isCount, isNoun } from "@/lib/engine/traits";
 
 /**
  * Goods we do not carry. Nothing in "3 ton goodman condenser" is known to us, so
@@ -151,11 +151,26 @@ export function idleTail({ tokens, ask, answer }: Pick<Piece, "tokens" | "ask" |
   const useful = Math.max(0, ...ask.words.flatMap(({ token }, k) => (verdicts[k] === "matches" || verdicts[k] === "covers" ? [token.at] : [])));
   const from = tokens.findIndex((token, k) => k > 0 && token.at > useful && isParted(tokens, k, atoms));
   if (from < 0) return null;
-  const tail = tokens.slice(from).filter(({ value }) => !OPENERS.has(value));
+  const tail = tokens.slice(from).filter(({ value }) => !OPENERS.has(value) && !NOT_GOODS.has(value));
   const last = tail.findLast((token) => isGoods(token) || ((token.kind === "unknown" || token.kind === "code") && token.value.length === 2));
   // "Kyle A: who needs what" goes on with somebody else.
   const isLabel = last !== undefined && [0, 1].some((k) => atoms[last.next + k]?.text === ":");
   return last && !isLabel ? [tokens[from].at, last.next] : null;
+}
+
+/** What a job is made of, and nobody orders: "the 3 ton system", "a 200 amp service". */
+const AT_THE_JOB = /^(?:system|systems|unit|units|service|job|house|home|building|shop|floor|room|kitchen|garage|truck|van|site|rooftop|rtu|ahu|old|existing|stays?|staying)$/;
+
+/**
+ * Whether words that no line took name goods we know something about: a catalog
+ * number, two facts of a product, or a thing of the trade with a count. They are
+ * shown, whatever else the words say.
+ */
+export function namesProduct(tokens: Token[], index: CatalogIndex): boolean {
+  if (tokens.some(({ kind }) => kind === "part")) return true;
+  if (tokens.some(({ value }) => AT_THE_JOB.test(value))) return false;
+  const facts = new Set(tokens.flatMap(({ kind, means }) => (kind === "fact" && means[0]?.startsWith("@") ? [means[0].split("=")[0]] : [])));
+  return facts.size > 1 || tokens.some((token, k) => isCount(token) && tokens.slice(k + 1, k + 4).some((other) => isNoun(other, index)));
 }
 
 /**

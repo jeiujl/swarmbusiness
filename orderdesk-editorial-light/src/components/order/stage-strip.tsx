@@ -17,7 +17,7 @@ const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
 export function StageStrip({ result, stage }: { result: EngineResult; stage: number }) {
   const { stages: reports, ms } = result;
   const running = stage < STAGES.length;
-  const read = result.lines.filter((line) => !isAdded(line));
+  const read = result.lines.filter((line) => !isAdded(line) && !line.leftOff);
   const matched = read.some((line) => line.match);
   // Said in one breath, "None needed" and "Nothing to check" mean nothing.
   const saysSomething: Record<StageId, boolean> = {

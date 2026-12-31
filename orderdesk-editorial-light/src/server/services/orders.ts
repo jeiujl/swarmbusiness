@@ -460,7 +460,13 @@ export async function decideLine(
 export async function acceptLine(desk: Desk, orderId: string, lineId: string): Promise<StoredOrder> {
   const before = await holdOpenOrder(desk, orderId);
   const line = lineOf(before, lineId);
-  if (!before.order.lines.find((l) => l.id === lineId)!.sku) {
+  const { sku, leftOff } = before.order.lines.find((l) => l.id === lineId)!;
+  if (leftOff) {
+    throw new ApiProblem("validation-failed", `They took this line back: "${leftOff.text}".`, {
+      errors: [{ path: "lineId", message: "Leave it off with removed: true, or put it back with removed: false" }],
+    });
+  }
+  if (!sku) {
     throw new ApiProblem("validation-failed", "This line has no item, so there is nothing to accept.", {
       errors: [{ path: "lineId", message: "Pick an item for the line first" }],
     });
@@ -590,6 +596,7 @@ function snapshotOf({ ctx, result, order }: StoredOrder, decisions: Decisions): 
       version: ctx.book.version,
       skus: ctx.book.skus.filter((sku) => used.has(sku.id)),
       customers: order.customer ? [order.customer] : [],
+      ours: ctx.book.ours,
     },
     rules: ctx.rules,
   };

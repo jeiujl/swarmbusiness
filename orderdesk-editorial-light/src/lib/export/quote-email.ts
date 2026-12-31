@@ -72,7 +72,11 @@ export function quoteMessage(quote: Quote, brand: Brand): string {
   ].join("\n\n");
 }
 
-/** The quote in plain words, for people who read mail as text. */
+/**
+ * The quote in plain words, for people who read mail as text. Count, number and
+ * price share a row, the way people write an order, so that a "go ahead" above
+ * it reads as one.
+ */
 export function quoteText(quote: Quote, brand: Brand): string {
   const sheet = quoteSheet(quote, brand);
   const block = (rows: string[]) => rows.join("\n");
@@ -89,9 +93,9 @@ export function quoteText(quote: Quote, brand: Brand): string {
     ]),
     ...sheet.lines.map((line) =>
       block([
-        `${line.position}. ${line.mpn}, ${line.brand}`,
+        `${line.position}. ${line.qty} ${line.uom} ${line.mpn}, ${line.brand}, at $${line.price}, $${line.extended}`,
         `   ${line.description}`,
-        `   ${line.qty} ${line.uom} at $${line.price}, $${line.extended}. ${line.availability}.`,
+        `   ${line.availability}.`,
         ...(line.note ? [`   ${line.note}`] : []),
       ]),
     ),

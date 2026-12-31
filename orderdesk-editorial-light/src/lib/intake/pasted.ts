@@ -34,7 +34,7 @@ function headersOnTop(text: string): Map<string, string> {
 
 /** A copy out of a web form or a ticket may bring its HTML along. Nobody wants to read that. */
 function withoutHtml(text: string): string {
-  if (/^\s{0,200}<(?:!doctype|html|head|body|table|div)\b/i.test(text)) return htmlText(text);
+  if (/^\s{0,200}<(?:!doctype|html|head|body|table|div|dl)\b/i.test(text)) return htmlText(text);
   // Rows somebody typed, with a tag or a "&quot;" here and there, stay rows.
   return isMarked(text) ? withoutMarks(text).replaceAll(FILLER, "") : text;
 }

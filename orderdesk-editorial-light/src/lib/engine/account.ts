@@ -1,8 +1,7 @@
-import { DEFAULT_BRAND } from "@/data/company";
 import type { Section } from "@/lib/engine/layout";
-import type { Sender } from "@/lib/engine/messages";
 import { plain } from "@/lib/engine/text";
-import type { Customer, EngineInput } from "@/lib/types";
+import { isOurs } from "@/lib/ours";
+import type { Customer, EngineInput, Ours } from "@/lib/types";
 
 /** Works out which account a request comes from, and who sent it. */
 
@@ -14,9 +13,7 @@ export interface AccountRead {
   contact: string | null;
 }
 
-const OURS = DEFAULT_BRAND.email.split("@")[1];
 const domainOf = (email: string | null | undefined) => email?.toLowerCase().split("@")[1] ?? "";
-export const isOurs = (sender: Sender | null) => domainOf(sender?.email) === OURS;
 
 const digits = (text: string) => text.replace(/\D/g, "");
 const LEGAL = /\b(?:inc|llc|l l c|corp|corporation|co|company|ltd|the|and|of)\b/g;
@@ -33,7 +30,7 @@ function only(customers: Customer[], fits: (customer: Customer) => boolean): Cus
 
 function byMail(customers: Customer[], email: string): Customer | null {
   const domain = domainOf(email);
-  if (!domain || domain === OURS) return null;
+  if (!domain) return null;
   const inside = (known: string) => domain === known || domain.endsWith(`.${known}`);
   return (
     only(customers, (c) => c.contacts.some((contact) => contact.email.toLowerCase() === email.toLowerCase())) ??
@@ -82,12 +79,13 @@ function signedName(raw: string, sections: Section[]): string | null {
   return null;
 }
 
-export function readAccount(input: EngineInput, sections: Section[], customers: Customer[]): AccountRead {
+/** `own` are the messages we wrote ourselves. */
+export function readAccount(input: EngineInput, sections: Section[], customers: Customer[], own: Set<Section>, ours: Ours | undefined): AccountRead {
   const { text: raw } = input;
   const senders = [
     ...(input.from ? [{ name: input.from.name ?? null, email: input.from.email ?? null }] : []),
-    ...sections.map((section) => section.from).filter((from) => from !== null),
-  ].filter((sender) => !isOurs(sender));
+    ...sections.filter((section) => !own.has(section)).map((section) => section.from).filter((from) => from !== null),
+  ].filter((sender) => !isOurs(sender, ours));
   const slice = (rows: { start: number; end: number }[]) => rows.map((row) => raw.slice(row.start, row.end)).join("\n");
 
   const signed = signedName(raw, sections);
@@ -100,9 +98,9 @@ export function readAccount(input: EngineInput, sections: Section[], customers: 
   };
   for (const { email } of senders) if (email) found(byMail(customers, email), "Email domain");
   // The sender's words come before those of anyone quoted below.
-  for (const section of sections) if (!isOurs(section.from) && section.signature.length > 0) found(bySignature(customers, slice(section.signature), people), "Signature");
+  for (const section of sections) if (!own.has(section) && section.signature.length > 0) found(bySignature(customers, slice(section.signature), people), "Signature");
   for (const { name } of senders) if (name) found(byName(customers, name) ?? bySignature(customers, name, people), "Signature");
-  for (const section of sections) if (!isOurs(section.from)) found(byName(customers, slice(section.request)), "Company name in the text");
+  for (const section of sections) if (!own.has(section)) found(byName(customers, slice(section.request)), "Company name in the text");
 
   if (input.customerId !== undefined) {
     const chosen = customers.find((c) => c.id === input.customerId) ?? null;

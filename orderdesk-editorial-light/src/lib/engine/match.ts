@@ -1,5 +1,6 @@
-import type { Ask, Role } from "@/lib/engine/ask";
+import type { Ask, AskWord, Role } from "@/lib/engine/ask";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
+import { choiceSaid, isEither, oddness } from "@/lib/engine/choices";
 import { compare, type Comparison } from "@/lib/engine/compare";
 import type { Token } from "@/lib/engine/tokens";
 import { versionOf } from "@/lib/engine/versions";
@@ -29,6 +30,8 @@ export interface Answer {
   rivals: Found[];
   /** 0 to 100: how well this reading of the words makes sense, whichever item it is. */
   quality: number;
+  /** What we chose for them where any would do: the maker, the shape of a capacitor. */
+  choice?: string;
 }
 
 const NOTHING: Answer = { match: null, others: [], rivals: [], quality: 0 };
@@ -38,6 +41,8 @@ const ROUGH: Record<Role, number> = {
   part: 40, code: 8, noun: 5, feature: 2, fact: 4, brand: 2, number: 3, unknown: 0, support: 0.5,
 };
 const COMPARED = 36;
+/** Slang on file for one maker's drier puts it this far ahead of the same one from another. */
+const EITHER = 6;
 const RIVALS_COUNTED = 8;
 /** Below this share of the ask answered, it is something else. */
 const TOO_LITTLE = 0.43;
@@ -64,6 +69,37 @@ const saysSo = (item: Item, pairs: string[]) => {
   const said = ` ${item.sku.description.toLowerCase()} `;
   return pairs.filter((pair) => said.includes(` ${pair} `)).length;
 };
+
+const nameOf = (key: string) => key.slice(1, key.indexOf("="));
+
+/** Whether an item is on file as just what a word says, and not merely good for it. */
+const saysExactly = ({ sku }: Item, { means }: Token) =>
+  means.some((m) => m.startsWith("@") && String(sku.attrs[nameOf(m) as keyof Item["sku"]["attrs"]] ?? "") === m.slice(m.indexOf("=") + 1));
+
+const kindWords = ({ sku }: Item) => sku.kind.split(" ").filter((word) => word !== "and");
+/** Whether the other kind is this one with something more to it that nobody asked for. */
+function isPlainerKind(best: Item, other: Item, { means, literal }: Ask): boolean {
+  const [plain, more] = [kindWords(best), kindWords(other)];
+  const extra = more.filter((word) => !plain.includes(word));
+  // "1 bx 1/2 straps" are none for strut.
+  const special = (item: Item) => kindWords(item).some((word) => item.special.includes(word) && !means.has(word) && !literal.includes(word));
+  if (special(other) && !special(best)) return true;
+  // Everybody who has an AC disconnect to hang calls it a disconnect.
+  return extra.length > 0 && !extra.includes("ac") && plain.every((word) => more.includes(word)) && !extra.some((word) => means.has(word) || literal.includes(word));
+}
+
+/**
+ * Whether an item does less of what they said than the best one: the 600 V fuse
+ * for a 250 V one. It is then no second meaning of their words.
+ */
+function fallsBehind(best: Comparison, bestItem: Item, other: Comparison, otherItem: Item, ask: Ask): boolean {
+  // A bare "24" may be how many they want, so it says nothing against the others.
+  const mayCount = (k: number) => ask.words[k].role === "number" && /^\d{1,3}$/.test(ask.words[k].token.value);
+  if (other.verdicts.some((verdict, k) => verdict !== "matches" && best.verdicts[k] === "matches" && !mayCount(k))) return true;
+  // "3/4 ball valves" are not the ones for gas, and "smoke alarms" are not the combos. They would say so.
+  if (isPlainerKind(bestItem, otherItem, ask)) return true;
+  return ask.words.some(({ role, token }) => role === "fact" && saysExactly(bestItem, token) && !saysExactly(otherItem, token));
+}
 
 export class Matcher {
   private readonly points: Float32Array;
@@ -133,10 +169,32 @@ export class Matcher {
       if (!item) return [];
       const { score, fit, verdicts } = compare(item, this.index.items.indexOf(item), ask);
       const agrees = ask.words.some(({ role }, k) => role !== "support" && verdicts[k] === "matches");
-      return agrees && fit > 0.5 ? [{ i, score }] : [];
+      const closer = ask.words.some(({ role }, k) => role !== "support" && role !== "noun" && verdicts[k] === "matches");
+      return agrees && fit > 0.5 ? [{ i, score, closer }] : [];
     });
     fitting.sort((a, b) => b.score - a.score || a.i - b.i);
-    return fitting.filter(({ score }) => score > fitting[0].score - 1).map(({ i }) => i);
+    const picked = fitting.filter(({ score }) => score > fitting[0].score - 1);
+    const all = picked.map(({ i }) => i);
+    // Nothing but the word "wire" is the romex too, though only the THHN has it in its name.
+    return picked.length > 0 && !picked.some(({ closer }) => closer) ? [...new Set([...all, ...this.ofKind(ask, items)])] : all;
+  }
+
+  /** Those of a few items that some words name, with nothing in them that speaks against it: "the 3 pole ones". */
+  named(ask: Ask, items: (Item | null)[]): number[] {
+    return items.flatMap((item, i) => {
+      if (!item) return [];
+      const { verdicts } = compare(item, this.index.items.indexOf(item), ask);
+      const told = ask.words.flatMap(({ role, token }, k) => {
+        if (role === "support" || role === "unknown") return [];
+        // The 2 of "2 pole" is no 2 inch.
+        const isMeasure = role === "fact" && token.means.some((m) => m.startsWith("@")) && !token.means.some((m) => m.startsWith("@") && item.keys.has(m));
+        return [{ detail: /^(?:fact|feature|brand)$/.test(role), verdict: isMeasure && verdicts[k] === "matches" ? ("silent" as const) : verdicts[k] }];
+      });
+      const says = (verdict: string, detail?: boolean) => told.some((word) => word.verdict === verdict && (detail === undefined || word.detail === detail));
+      if (says("contradicts") || says("covers") || says("silent", false)) return [];
+      // "The outdoor disconnect" names the disconnect. "The 2in pvc" names nothing when only the 2 is there.
+      return says("matches", false) || (says("matches") && !says("silent")) ? [i] : [];
+    });
   }
 
   /** Those of a few items that belong to the kind of thing it names: "the wire" is the romex and the THHN. */
@@ -189,6 +247,8 @@ export class Matcher {
     return other && { ...named, item: other.at, score: named.score - SISTER.behind, fit: SISTER.fit, hit: null, alias: null, versionOf: item };
   }
 
+  private owned = ({ item }: Comparison): number => (this.bought.has(this.index.items[item].sku.id) ? 1 : 0);
+
   private fresh(ask: Ask): Answer {
     const { items } = this.index;
     const pairs = pairsOf(ask);
@@ -203,7 +263,13 @@ export class Matcher {
     compared.sort(ranked);
     const sister = compared[0].hit && this.sister(compared[0], ask);
     if (sister) compared = [...compared.filter((c) => c.item !== sister.item), sister].sort(ranked);
-    const [best, ...rest] = compared;
+    const either = compared.filter((c) => c.score > compared[0].score - EITHER && c.fit >= compared[0].fit && !c.hit && isEither(items[c.item], items[compared[0].item]));
+    // Of items that are the same to them, the usual one, and of two makers the one we hold more of.
+    const [taken = compared[0]] = [...either].sort((a, b) => this.owned(b) - this.owned(a) || oddness(items[a.item]) - oddness(items[b.item]) || items[b.item].usual - items[a.item].usual);
+    const best = compared[0].hit ? compared[0] : taken;
+    const same = compared[0].hit ? [] : either.filter((c) => c !== best && !fallsBehind(best, items[best.item], c, items[c.item], ask));
+    if (best !== compared[0]) best.score = compared[0].score;
+    const rest = compared.filter((c) => c !== best);
 
     const found = (comparison: Comparison, share: number): Found => ({
       item: items[comparison.item],
@@ -212,14 +278,19 @@ export class Matcher {
       comparison,
     });
     const weight = (c: Comparison) => Math.exp(c.score - best.score);
-    const total = 1 + rest.slice(0, RIVALS_COUNTED).reduce((sum, c) => sum + weight(c), 0);
+    // Everything they said is true of the best one: whatever answers less of it is out.
+    // In "2 gal blue paint" the word nobody knows is the one that says what it is.
+    const isPadding = ({ role }: AskWord) => role === "support" || (role === "unknown" && (ask.hasNoun || best.hit !== null));
+    const isWhole = best.verdicts.every((verdict, k) => verdict === "matches" || isPadding(ask.words[k]));
+    const against = rest.filter((c) => !same.includes(c) && !(isWhole && fallsBehind(best, items[best.item], c, items[c.item], ask)));
+    const total = 1 + against.slice(0, RIVALS_COUNTED).reduce((sum, c) => sum + weight(c), 0);
 
     // What is left over still has to have something to do with the ask.
     const others = rest
       .filter((c) => c.score > best.score - 9 && c.score > 0 && c.fit > 0.2)
       .slice(0, 4)
       .map((c) => found(c, weight(c) / total));
-    const crowd = rest.filter((c) => c.score > best.score - 1.2).length + 1;
+    const crowd = against.filter((c) => c.score > best.score - 1.2).length + 1;
     const share = crowd > RIVALS_COUNTED ? 1 / crowd : 1 / total;
     const match = found(best, share);
     const hopeless = !hasReason(best, ask) || best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0 || match.confidence < TOO_THIN;
@@ -227,8 +298,9 @@ export class Matcher {
     return {
       match,
       others,
-      rivals: others.filter((o) => o.comparison.score > best.score - 2),
+      rivals: others.filter((o) => o.comparison.score > best.score - 2 && against.includes(o.comparison)),
       quality: best.hit ? match.confidence : 100 * best.fit * (0.5 + 0.5 * share),
+      ...(same.length > 0 && { choice: choiceSaid(items[best.item], same.map((c) => items[c.item])) }),
     };
   }
 }
@@ -245,6 +317,7 @@ const isWorthShowing = ({ confidence, comparison: { hit, alias, verdicts } }: Fo
 function methodOf({ hit, alias }: Comparison): MatchMethod {
   if (!hit) return alias ? "alias" : "description";
   if (hit.kind === "cross") return "cross-reference";
+  if (hit.kind === "words") return "description";
   if (hit.how === "repaired" || hit.how === "changed") return "corrected";
   if (hit.how !== "exact") return "partial";
   return hit.kind === "house" ? "house-number" : hit.kind === "alias" ? "alias" : "part-number";

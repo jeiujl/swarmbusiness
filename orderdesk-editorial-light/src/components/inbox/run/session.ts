@@ -1,11 +1,11 @@
 "use client";
 
 import { create } from "zustand";
+import { LEFT_OFF } from "@/components/order/actions";
 import { findSource, useBench } from "@/components/workbench/bench";
 import { byNextToDo, isOpen, standingOf } from "@/lib/inbox";
 import { today } from "@/lib/session";
 import { docOf, openOrder, personOf, useDesk, type OpenOrder } from "@/lib/store";
-import type { LineDecision } from "@/lib/types";
 import {
   nextOpen,
   questionList,
@@ -124,14 +124,18 @@ export const tick = (docIds: string[], on: boolean) =>
 /* Answering                                                           */
 /* ------------------------------------------------------------------ */
 
-/** Does what the choice says, and tells which lines that put on the order. Null when it takes more than one press. */
-function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string): Pick<RunAnswer, "added"> | null {
+/** What it did besides changing the lines it was about, to take that back as well. */
+type Did = Pick<RunAnswer, "added" | "aside">;
+
+/** Does what the choice says. Null when it takes more than one press. */
+function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string): Did | null {
   const desk = useDesk.getState();
   const lineId = view?.line.id;
   switch (act.do) {
     case "aside":
+      if (act.lineIds) desk.decideAll(docId, act.lineIds, LEFT_OFF);
       desk.setAside([docId], true);
-      return {};
+      return { aside: true };
     case "keep":
       return {};
     case "type":
@@ -143,7 +147,7 @@ function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string)
   if (!lineId) return null;
   switch (act.do) {
     case "decide":
-      desk.decide(docId, lineId, act.change);
+      desk.decideAll(docId, act.lineIds ?? [lineId], act.change);
       return {};
     case "ask":
       desk.askException(docId, lineId, { price: act.price, reason });
@@ -160,15 +164,16 @@ function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string)
 /** Puts back what these answers changed, latest first. */
 function restore(answers: RunAnswer[]) {
   const desk = useDesk.getState();
-  for (const { kind, docId, lineId, before, added = [] } of [...answers].reverse()) {
+  for (const { docId, lineId, before, others, aside, added = [] } of [...answers].reverse()) {
     for (const id of added) desk.dropLine(docId, id);
-    if (lineId) desk.resetLine(docId, lineId, before);
-    else if (kind === "empty") desk.setAside([docId], false);
+    if (lineId) desk.resetLines(docId, { ...others, [lineId]: before });
+    if (aside) desk.setAside([docId], false);
   }
 }
 
 /** The lines an answer is about, those it put on the order included. */
-const linesOf = ({ docId, lineId, added = [] }: RunAnswer) => [lineId, ...added].map((id) => `${docId}:${id}`);
+const linesOf = ({ docId, lineId, others = {}, added = [] }: RunAnswer) =>
+  [lineId, ...Object.keys(others), ...added].map((id) => `${docId}:${id}`);
 
 /** These answers, and everything answered since that rests on them. */
 function restingOn(first: RunAnswer[]): RunAnswer[] {
@@ -193,9 +198,9 @@ const nextBatch = () => (session().answers.at(-1)?.batch ?? 0) + 1;
 const entry = (
   question: RunQuestion,
   choice: Choice,
-  before: LineDecision | undefined,
+  before: Before,
   batch: number,
-  did: Pick<RunAnswer, "added"> = {},
+  did: Did = {},
 ): RunAnswer => ({
   questionId: question.id,
   kind: question.kind,
@@ -203,18 +208,28 @@ const entry = (
   lineId: question.view?.line.id ?? null,
   choiceId: choice.id,
   said: choice.said,
-  before,
   batch,
+  ...before,
   ...did,
 });
 
-const decisionOn = (question: RunQuestion): LineDecision | undefined =>
-  question.view ? useDesk.getState().work[question.docId]?.decisions[question.view.line.id] : undefined;
+type Before = Pick<RunAnswer, "before" | "others">;
+
+/** What was decided so far on the lines an answer is about. */
+function decidedOn({ docId, view }: RunQuestion, { act }: Choice): Before {
+  const decisions = useDesk.getState().work[docId]?.decisions ?? {};
+  const lineId = view?.line.id;
+  const others = ("lineIds" in act && act.lineIds ? act.lineIds : []).filter((id) => id !== lineId);
+  return {
+    before: lineId ? decisions[lineId] : undefined,
+    ...(others.length > 0 && { others: Object.fromEntries(others.map((id) => [id, decisions[id]])) }),
+  };
+}
 
 /** Records an answer, in place of an earlier one if there was one, and moves on to what is still open. */
 export function answer(question: RunQuestion, choice: Choice, reason = ""): boolean {
   if (question.answer) takeBack(question);
-  const before = decisionOn(question);
+  const before = decidedOn(question, choice);
   const did = carryOut(question, choice, reason);
   if (!did) return false;
   set({ answers: [...session().answers, entry(question, choice, before, nextBatch(), did)] });
@@ -229,12 +244,12 @@ export function answer(question: RunQuestion, choice: Choice, reason = ""): bool
 export function orderIn(question: RunQuestion, choice: Choice) {
   if (!question.view) return;
   if (question.answer) takeBack(question);
-  const before = decisionOn(question);
+  const before = decidedOn(question, choice);
   findSource(question.view.line.id);
   const stop = useBench.subscribe(({ dialog }) => {
     if (dialog) return;
     stop();
-    if (decisionOn(question) === before) return;
+    if (decidedOn(question, choice).before === before.before) return;
     set({ answers: [...session().answers, entry(question, choice, before, nextBatch())] });
     set({ at: nextOpen(listNow(), question.id)?.id ?? null });
   });
@@ -244,7 +259,7 @@ export function orderIn(question: RunQuestion, choice: Choice) {
 export function acceptAll(picks: { question: RunQuestion; choice: Choice }[]): () => void {
   const batch = nextBatch();
   for (const { question, choice } of picks) {
-    const before = decisionOn(question);
+    const before = decidedOn(question, choice);
     const did = carryOut(question, choice, "");
     if (did) set({ answers: [...session().answers, entry(question, choice, before, batch, did)] });
   }

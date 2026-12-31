@@ -629,6 +629,7 @@ export function applyPriceFile(book: BookIndex, rows: PriceRow[], version: strin
     version,
     skus: [...book.skus.map((sku) => changed.get(sku.id) ?? sku), ...added],
     customers: book.customers,
+    ours: book.ours,
   });
 }
 

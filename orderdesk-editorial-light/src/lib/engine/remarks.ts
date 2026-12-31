@@ -1,6 +1,8 @@
 import { BRANCHES } from "@/data/company";
 import { companyKey } from "@/lib/engine/account";
+import { insists } from "@/lib/engine/asking";
 import type { TextRow } from "@/lib/engine/rows";
+import { DROPS_OFF } from "@/lib/engine/taking-back";
 import type { Customer, OrderLine, Remark, RemarkTopic, Span } from "@/lib/types";
 
 /**
@@ -9,7 +11,7 @@ import type { Customer, OrderLine, Remark, RemarkTopic, Span } from "@/lib/types
  * time. Small talk is left alone. A list of everything would soon be read by nobody.
  */
 
-interface Sentence extends Span {
+export interface Sentence extends Span {
   /** In plain lower case. */
   text: string;
 }
@@ -61,6 +63,12 @@ const TOPICS: [RemarkTopic, RegExp][] = [
     double[- ]billed
     billed (?:me|us) (?:twice|for|wrong)
     (?:didn'?t|did not) (?:come|show(?: up)?|arrive|get (?:the|my|our))
+    (?:returned|defective|doa|damaged|missing|(?<!x ?\d{1,2}"? )returns?|rtn)(?= ?(?:$|[.,;:!?)]))
+    for (?:return|credit)
+    (?:order )?status (?:of|on)|order status
+    where(?:'s| is| are) (?:my|our|the) (?:order|stuff|shipment|delivery|parts|material|rest)
+    (?:update|word|news|eta) on (?:my|our|the|that|this|those|these|po|p\.o|order)
+    never (?:got|received|saw) (?:these|this|those|that|my|our|any|one|mine|ours|\d)
     invoice (?:#|no\.? ?|number )?[a-z]{0,3}-?\d{4,}
     you (?:guys )?(?:sent|shorted|billed|charged|shipped|owe)
   `)})\b`)],
@@ -79,6 +87,8 @@ const TOPICS: [RemarkTopic, RegExp][] = [
     made in (?:the )?u\.?s\.?a?
     o ?& ?m(?: manuals?)?
     (?:copy|copies) of (?:the|my|our|your|that|an?|all|last)
+    (?:need|want|send|get|have|give|e-?mail|text|fax|forward|mail|see|include)(?: (?:me|us|him|her|them|over|out))?(?: (?:an?|the|my|our|your|that|this|last|all|both))?(?: [a-z]{2,10})? (?:invoices?|statements?|receipts?|packing lists?|order acknowledge?ments?|sales orders?|proof of delivery|pod)
+    (?:invoices?|statements?|receipts?) (?:needs? to |has to |have to |must |should |to )?(?:go|be sent|be e-?mailed|e-?mailed|sent|mailed) to
     (?:put|include|reference|show|list|need|write) (?:the |our |my |a )?(?:po|p\.o\.|job)(?: name| number| #| no\.?)? on
   `)})(?![a-z])`)],
   ["delivery", new RegExp(String.raw`\b(?:${words(String.raw`
@@ -110,7 +120,9 @@ const TOPICS: [RemarkTopic, RegExp][] = [
     ask for [a-z]{3,12}
   `)})(?![a-z])`)],
   ["reply", new RegExp(String.raw`\b(?:${words(String.raw`
-    (?:quotes?|quotations?|bids?|proposals?|pricing|prices|replies|responses?) (?:is |are |will be |must be )?(?:due|needed|required|received)
+    (?:quotes?|quotations?|bids?|proposals?|pricing|prices|replies|responses?|(?:order )?confirmations?|acknowledge?ments?|answers?) (?:is |are |will be |must be )?(?:due|needed|required|received)
+    (?:confirm|acknowledge|verify)\b[^.;!?]{0,40}\b(?:by|before|no later than|asap|today|tomorrow|right away)(?= |$)(?! (?:hand|phone|email|text|the (?:truck|way)))
+    (?:let (?:me|us) know|get back to (?:me|us)|need to know|want to know|need an answer|need a (?:yes|answer|response|reply))\b[^.;!?]{0,40}\b(?:by|before|no later than|asap|today|tomorrow|right away|this (?:morning|afternoon))(?= |$)
     bids? (?:closes?|opens?|goes out|go out)
     (?:reply|respond|answer|get back to (?:me|us)|(?:quote|price|prices|pricing|numbers?|bid|proposal|this|it)(?: back)?(?: to (?:me|us|him|her|them))?|turn(?:ing)? (?:this|it|them) in) (?:by|before|no later than) (?:the end|end of|close|noon|lunch|\d|mon|tue|wed|thu|fri|sat|sun|today|tomorrow|tonight|eod|cob|i leave|then)[^.;!?]{0,24}
     (?:need|want|have) (?:(?:the|your|a|this|my|some|firm|these) ){0,2}(?:quotes?|prices?|pricing|numbers?|bids?|proposals?)(?: back)? (?:today|tomorrow|tonight|this (?:morning|afternoon)|asap|right away|now|by|before)
@@ -122,7 +134,9 @@ const TOPICS: [RemarkTopic, RegExp][] = [
     (?:best|better|lowest|good|sharp(?:est|er)?|budget(?:ary)?) (?:price|prices|pricing|numbers?|deal|you can do)
     price (?:break|match|hold)
     (?:match|beat) (?:the |their |that |this |his |my |your )?(?:price|quote|number|\$|\d)
+    (?:match|beat) (?:[a-z'&]{1,15} ){1,3}(?:price|pricing|prices|quote|quotes|numbers?)
     (?:match|beat) (?:them|that|his|theirs|him)
+    (?:can'?t|cannot|can not|won'?t|don'?t want to) (?:go|spend|pay) (?:over|above|past|more than)
     discount
     same (?:price|pricing) (?:as|we|i|you|from)
     (?:quote|price|break|itemi[sz]e|split|list|total|bill)(?: it| them| these| this| those| that| everything| the [a-z]{3,12})?(?: out| up| down)? (?:separate(?:ly)?|by (?:the )?(?:phase|unit|floor|area|building|room|panel|job|site|house|address)|per (?:unit|floor|phase|building|house))
@@ -143,26 +157,33 @@ const TOPICS: [RemarkTopic, RegExp][] = [
 ];
 
 /** "Double the wire", "half that on the boxes": how much of something, with nothing said about what it is of. */
-const CHANGES = /\b(?:double|triple|twice|half)(?: up on)? (?:the|that|those|these|of the|as many|as much|everything|it on)\b|\badd (?:\d{1,2} ?%|(?:five|ten|fifteen|twenty) percent)|\bround (?:it |them |these |everything )?(?:up|down)\b|\b(?:maybe|perhaps|possibly) (?:an?|another|one|two|\d{1,3}|some)(?: (?:extra|more|spares?))?\b/;
+const CHANGES = /\b(?:double|triple|twice|half)(?: up on)? (?:the|that|those|these|of the|as many|as much|everything|it on)\b|\badd (?:\d{1,2} ?%|(?:five|ten|fifteen|twenty) percent)|\bround (?:it |them |these |everything )?(?:up|down)\b|\b(?:\d{1,3}|an?|one|two|three|a few|some|a couple) more (?:of|on) (?:each|everything|all)\b|\b(?:maybe|perhaps|possibly) (?:an?|another|one|two|\d{1,3}|some)(?: (?:extra|more|spares?))?\b/;
+
+/** "Hold the 230s until Friday", and not "in 4 days to hold the build slot". */
+const HOLDS_BACK =
+  /\bhold (?:back|off)(?: on)? (?:the|that|this|those|these|my|our|all)\b|\bhold (?:the|that|this|those|these|my|our|all)\b[^.;!?]{0,60} (?:until|till?|for (?:now|a|the))\b|(?:^\W{0,3}|[,;] |\b(?:please|pls|and|but|also|just) )hold (?:the|that|those|these|my|our|all)\b/;
+/** Words that may leave something off. When no line was struck for them, somebody has to read them. */
+const LEAVES_OFF =
+  /\b(?:nix(?:ed|ing)?|skip(?:ping)?|scratch|scrap|omit|exclud(?:e|es|ing)|disregard|delete|cancel(?:l?ed|l?ing)?|(?:leave|take) (?:\w{1,10} ){0,3}(?:off|out)|drop(?:ped)? (?:the|that|those|one|line|item)\b(?![^.;!?]{0,40} to \d)|(?:got|been|was|were|is|are|getting) cut (?:from|out)|furnish(?:ed|es|ing)|(?:we|i|they|he|gc|owner|customer)(?:'ll| will|'re| is| are)? (?:supply|supplying|provide|providing) (?:the|our|his|their|that|those)|by others|(?:all|everything) but|except(?! that)|minus the)\b/;
 
 const QUESTION =
-  /^\W*(?:(?:and|also|oh|so|but|btw|hey|p\.?s\.?|quick (?:one|question))[ ,:]{1,2})*(?:(?:what|when|where|how|who|which|why)(?:'?s| is| are| was| were| did| do| does| much| many| long| soon| far| would| can| could| about)|(?:did|do|does|is|are|was|were|will|would|can|could|should|have|has) (?:you|u|ya|we|i|he|she|they|it|there|this|that|these|those|the|your|our|my|any|anybody|anyone|someone)|any (?:idea|chance|word|news|update))\b/;
+  /^\W*(?:(?:and|also|oh|so|but|btw|hey|p\.?s\.?|quick (?:one|question))[ ,:]{1,2})*(?:(?:what|when|where|how|who|which|why)(?:'?s| is| are| was| were| did| do| does| will| much| many| long| soon| late| early| far| time| hours| would| can| could| about)|(?:is|are|will|does|did|was) (?!(?:it|this|that|there|these|those|everything|all)\b)(?:the )?[a-z'.]{2,14} (?:be )?(?:in|there|around|working|available|open|still|coming|back|here)\b|(?:did|do|does|is|are|was|were|will|would|can|could|should|have|has) (?:you|u|ya|we|i|he|she|they|it|there|this|that|these|those|the|your|our|my|any|anybody|anyone|someone)|any (?:idea|chance|word|news|update))\b/;
 /** Words that ask us for the quote itself, or for nothing at all. */
 const POLITE =
   /\b(?:quote|price|pricing|prices|numbers?|bid|proposal|availability|lead times?|help|the following|the below|this list|get (?:me|us|this|these|it|them|that|back)|send (?:me|us|it|them|this|these)|let me know|do (?:this|these|that|it)|how (?:are|is|was|have) (?:you|it|everything|things|your|the (?:weekend|holidays?|family))|how(?:'s| is) (?:it going|everything|business)|what'?s up|(?:make|makes) sense|ok(?:ay)?|right|thanks?)\b/;
 /** "If any of this is wrong for the job please tell me": they want to be told, and a quote does not do that. */
 const TELL_ME =
-  /\b(?:tell|correct) (?:me|us)\b[^.;!?]{0,30}\bif\b|\bif (?:any of )?(?:this|that|these|it|anything|something) (?:is|are|looks?|seems?|sounds?) (?:wrong|off|not right|incorrect)\b|\b(?:double[- ]?check|not sure (?:if|which|what|about))\b/;
+  /\b(?:tell|correct) (?:me|us)\b[^.;!?]{0,30}\bif\b|\bif (?:any of )?(?:this|that|these|it|anything|something) (?:is|are|looks?|seems?|sounds?) (?:wrong|off|not right|incorrect)\b|\badvise (?:(?:me|us|on|of|as to|the|your|an?|estimated|expected|exact) ){0,4}(?:ship|shipping|delivery|arrival|eta|status|tracking|when|if|whether|where|how)\b|\b(?:double[- ]?check|not sure (?:if|which|what|about))\b/;
 /** One of these makes a question worth an answer, however politely it is put. */
 const ANSWERABLE =
-  /\b(?:how (?:long|soon|many|much|far)|when (?:can|will|would|could|is|are|do)|what (?:did|do) (?:we|i|you)|last time|open (?:on|till|until|saturday|sunday|late|tomorrow|the day)|carry|compatible|fit|work with|difference|instead|equivalent|good for|rated|on file|still (?:good|open|valid)|with tax|come to)\b/;
+  /\b(?:how (?:long|soon|many|much|far|late)|lead times? (?:on|for|of|now)|when (?:can|will|would|could|is|are|do)|what (?:did|do) (?:we|i|you)|last time|open (?:on|till|until|saturday|sunday|late|tomorrow|the day)|carry|compatible|fit|work with|difference|instead|equivalent|good for|rated|on file|still (?:good|open|valid)|with tax|come to)\b/;
 
-/** Nobody reads more than this on the side of a screen. */
-const MOST = 8;
+/** "Ordered these last week, when do they get here?" */
+const ASKS_LATER = /[,;-] ?(?:(?:and|but|so) )?((?:when|where|what|how|who|which|did|do|does|is|are|was|were|have|has)\b[^,;?]{4,80}\?)$/;
 const LONGEST = 180;
 
 /** The sentences of some rows. A row that was wrapped goes on below. */
-function sentencesOf(text: string, rows: TextRow[]): Sentence[] {
+export function sentencesOf(text: string, rows: TextRow[]): Sentence[] {
   const sentences: Sentence[] = [];
   let open: Span | null = null;
   const close = (end: number) => {
@@ -193,17 +214,23 @@ interface Around {
   text: string;
   /** The rows of the messages that count, without greetings and signatures. */
   rows: TextRow[];
-  lines: Pick<OrderLine, "source" | "requestedPrice">[];
+  lines: Pick<OrderLine, "source" | "requestedPrice" | "leftOff">[];
   /** What stands in a field of the order already: the PO, the day, the address. */
   fields: Span[];
+  /** Words that would take something back, and no line answers to. */
+  open: Span[];
+  /** What they say of a line by its place, and that is no change to it: "line 2 is for the shop". */
+  ofLines: Span[];
   /** Goods somebody may want that no line speaks of. */
   leftOver: Span[];
+  /** Prices they mention and do not ask us for. */
+  money: Span[];
   customers: Customer[];
   /** Whose order it is. */
   customer: Customer | null;
 }
 
-const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
+export const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
 
 /** The part of a sentence that a cue belongs to, when the sentence asks for goods as well. */
 function clauseAt(text: string, sentence: Span, cue: Span, taken: Span[]): Span {
@@ -226,7 +253,7 @@ function clauseAt(text: string, sentence: Span, cue: Span, taken: Span[]): Span 
 function trimmed(raw: string, { start, end }: Span): Span {
   const words = raw.slice(start, end);
   const lead = /^(?:[\s,;:()*•-]|(?:and|but|also|oh|plus|so)\s)*/i.exec(words)![0].length;
-  const tail = /[\s,;:(-]*$/.exec(words)![0].length;
+  const tail = (words.includes("(") ? /[\s,;:(-]*$/ : /[\s,;:()-]*$/).exec(words)![0].length;
   return { start: start + lead, end: Math.max(start + lead, end - tail) };
 }
 
@@ -247,7 +274,7 @@ function otherBranch(said: string, customer: Customer | null): RegExpExecArray |
 }
 
 /** What else the message says, in the order it was written. */
-export function remarksIn({ raw, text, rows, lines, fields, leftOver, customers, customer }: Around): Remark[] {
+export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, leftOver, money, customers, customer }: Around): Remark[] {
   const remarks: Remark[] = [];
   const add = (topic: RemarkTopic, span: Span, more: Partial<Remark> = {}) => {
     const { start, end } = trimmed(raw, span);
@@ -259,7 +286,6 @@ export function remarksIn({ raw, text, rows, lines, fields, leftOver, customers,
   /** Sentences that say something the order knows already. */
   const known: Span[] = [];
   for (const sentence of sentencesOf(text, rows)) {
-    if (remarks.length >= MOST) break;
     while (sources[passed] && sources[passed].end <= sentence.start) passed++;
     const here: Around["lines"] = [];
     for (let i = passed; sources[i] && sources[i].start < sentence.end; i++) if (sources[i].end > sentence.start) here.push(sources[i].line);
@@ -267,8 +293,13 @@ export function remarksIn({ raw, text, rows, lines, fields, leftOver, customers,
     const isRead = (span: Span) => read.some((other) => other.start <= span.start && other.end >= span.end);
     const said = text.slice(sentence.start, sentence.end).replace(/\s/g, " ");
     const at = (found: RegExpExecArray): Span => ({ start: sentence.start + found.index, end: sentence.start + found.index + found[0].length });
-    const around = (cue: Span) => (here.length > 0 || sentence.end - sentence.start > LONGEST ? clauseAt(text, sentence, cue, here.map(({ source }) => source)) : sentence);
+    const around = (cue: Span) => (here.length > 0 || sentence.end - sentence.start > LONGEST ? clauseAt(text, sentence, cue, here.flatMap(({ source }) => (source.start < sentence.start ? [] : [source]))) : sentence);
 
+    const turn = open.find((span) => overlaps(span, sentence));
+    if (turn) {
+      add("change", around({ start: Math.max(turn.start, sentence.start), end: Math.min(turn.end, sentence.end) }));
+      continue;
+    }
     let topic: RemarkTopic | null = null;
     for (const [about, pattern] of TOPICS) {
       const found = pattern.exec(said);
@@ -281,12 +312,31 @@ export function remarksIn({ raw, text, rows, lines, fields, leftOver, customers,
       break;
     }
     if (topic) continue;
+    const mentioned = money.find((span) => overlaps(span, sentence));
+    if (mentioned) {
+      add("price", around(mentioned));
+      continue;
+    }
     const branch = otherBranch(said, customer);
     const change = CHANGES.exec(said);
+    const dropped = DROPS_OFF.exec(said);
+    const leaves = LEAVES_OFF.exec(said) ?? HOLDS_BACK.exec(said);
     if (branch) add("delivery", around(at(branch)));
     else if (change && !isRead(at(change))) add("change", around(at(change)));
-    else if (here.length === 0 && (TELL_ME.test(said) || (QUESTION.test(said) && (ANSWERABLE.test(said) || !POLITE.test(said))))) add("question", sentence);
+    // "Drop the 120s off at the shop" says where. By its words it could as well take them off, so a person reads it.
+    else if (dropped) add("delivery", around(at(dropped)));
+    else if (leaves && !insists(said) && !lines.some(({ leftOff }) => leftOff && overlaps(leftOff, sentence))) add("change", around(at(leaves)));
+    // "Are these UL listed?" goes on about the line above it.
+    else if (here.every(({ source }) => source.start < sentence.start) && (TELL_ME.test(said) || (QUESTION.test(said) && (ANSWERABLE.test(said) || !POLITE.test(said))) || ANSWERABLE.test(ASKS_LATER.exec(said)?.[1] ?? ""))) add("question", sentence);
   }
-  for (const span of leftOver.slice(0, MOST)) if (!known.some((other) => overlaps(other, span))) add("goods", span);
-  return remarks.sort((a, b) => a.start - b.start).slice(0, MOST);
+  for (const span of ofLines) add("change", span);
+  for (const span of leftOver) if (!known.some((other) => overlaps(other, span))) add("goods", span);
+  remarks.sort((a, b) => a.start - b.start);
+  // "Yesterday I ordered 5 QO230. Make it 10 please." is one thing they say.
+  return remarks.flatMap((remark, i): Remark[] => {
+    const [before, next] = [remarks[i - 1], remarks[i + 1]];
+    const isOne = (one: Remark, other: Remark | undefined) => one.topic === "goods" && other?.topic === "change" && other.end - one.start < LONGEST && /^[ .]*$/.test(raw.slice(one.end, other.start));
+    if (isOne(remark, next)) return [];
+    return before && isOne(before, remark) ? [{ ...remark, start: before.start }] : [remark];
+  });
 }

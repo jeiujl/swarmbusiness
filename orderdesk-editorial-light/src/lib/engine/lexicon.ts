@@ -53,7 +53,7 @@ nipple: nipples, nipl
 reducer: reducers, reducing, rdcr
 union: unions
 tee: tees
-conduitbody: conduit body, conduit bodies, condulet, condulets, lb, lbs, ll, lr, l b
+conduitbody: conduit body, conduit bodies, condulet, condulets, lb, lbs, ll, lls, lr, lrs, l b, lb conduit body, lb conduit bodies, conduit body lb, conduit body type lb, type lb conduit body, lb body, lb bodies, lb condulet, lb condulets, ll conduit body, ll conduit bodies, conduit body ll, conduit body type ll, type ll conduit body, ll body, ll bodies, ll condulet, ll condulets, lr conduit body, lr conduit bodies, conduit body lr, conduit body type lr, type lr conduit body, lr body, lr bodies, lr condulet, lr condulets, t conduit body, t conduit bodies, conduit body t, conduit body type t, type t conduit body, t body, t bodies, t condulet, t condulets, tee conduit body, tee conduit bodies, conduit body tee, conduit body type tee, type tee conduit body, tee body, tee bodies, tee condulet, tee condulets, c conduit body, c conduit bodies, conduit body c, conduit body type c, type c conduit body, c body, c bodies, c condulet, c condulets, x conduit body, x conduit bodies, conduit body x, conduit body type x, type x conduit body, x body, x bodies, x condulet, x condulets
 setscrew: set screw, set screws, setscrews, ss
 compression: compr, compress, cmpr, comp
 insulated: insul, ins
@@ -265,6 +265,12 @@ kit: kits
 @family=J: class j, j fuse, j fuses, type j
 @family=R: class r, type r, r fuse, r fuses, r block, r blocks
 @family=MIDGET: midget
+@body=LB: lb, lbs, lb conduit body, lb conduit bodies, conduit body lb, conduit body type lb, type lb conduit body, lb body, lb bodies, lb condulet, lb condulets
+@body=LL: ll, lls, ll conduit body, ll conduit bodies, conduit body ll, conduit body type ll, type ll conduit body, ll body, ll bodies, ll condulet, ll condulets
+@body=LR: lr, lrs, lr conduit body, lr conduit bodies, conduit body lr, conduit body type lr, type lr conduit body, lr body, lr bodies, lr condulet, lr condulets
+@body=T: t conduit body, t conduit bodies, conduit body t, conduit body type t, type t conduit body, t body, t bodies, t condulet, t condulets, tee conduit body, tee conduit bodies, conduit body tee, conduit body type tee, type tee conduit body, tee body, tee bodies, tee condulet, tee condulets
+@body=C: c conduit body, c conduit bodies, conduit body c, conduit body type c, type c conduit body, c body, c bodies, c condulet, c condulets
+@body=X: x conduit body, x conduit bodies, conduit body x, conduit body type x, type x conduit body, x body, x bodies, x condulet, x condulets
 @material=copper: copper, cu, cobre
 @material=aluminum: aluminum, aluminium, alum, al, aluminio
 @material=brass: brass, brs, laton, bronce
@@ -462,7 +468,7 @@ Rayovac: rayovac
 /** Words that say nothing about the item. They never count against a match. */
 export const FILLER_WORDS = `
 a an the of for with w and or in on at to by from as is are be it its it's that that's this these those them they em
-my our your his their some any all each every per one ones same such so just also plus then not
+replace replacing swap my our your his their some any all each every per one ones same such so just also plus then not
 please pls plz need needs needed want wants get got give send ship quote price order looking look like add
 whichever whoever either type style kind brand make model new regular standard std normal plain basic good cheap decent usual typical whatever
 part parts item items number no num material product mfr mfg cat catalog class grade series

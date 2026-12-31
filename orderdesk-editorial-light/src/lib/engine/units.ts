@@ -5,7 +5,7 @@ export type Unit = Uom | "STICK" | "CAN" | "SET" | "DOZEN" | "GROSS" | "HUNDRED"
 
 const WRITTEN: Record<Unit, string> = {
   EA: "ea each pc pcs pce pces piece pieces pza pzas pieza piezas unidad unidades un cada",
-  FT: "ft foot feet fts lf pie pies footage",
+  FT: "ft foot feet fts lf pie pies footage footer footers",
   RL: "roll rolls rl rls rollo rollos reel reels spool spools coil coils carrete carretes",
   BX: "box boxes bx bxs caja cajas carton cartons ctn ctns",
   PK: "pack packs pk pks pkg pkgs package packages paquete paquetes",
@@ -31,6 +31,13 @@ const UNITS = new Map<string, Unit>(
 
 export const unitOf = (word: string): Unit | null => UNITS.get(word) ?? null;
 
+/** What only a printed list calls a unit: C and M are a hundred and a thousand, of pieces or of feet. */
+const PRINTED: Record<string, Unit> = { c: "HUNDRED", cft: "HUNDRED", clf: "HUNDRED", m: "THOUSAND", mft: "THOUSAND", mlf: "THOUSAND" };
+export const printedUnit = (word: string): Unit | null => PRINTED[word] ?? unitOf(word);
+/** Short forms that name no goods: the "BOX" of "BOX 4SQ DEEP" is the thing itself, and "BX" never is. */
+const SHORT = new Set("ea pc pcs bx bxs cs rl rls pk pks pkg pkgs ctn ctns pr prs dz doz ft lf bg bgs cyl cft clf mft mlf c m".split(" "));
+export const isShortUnit = (word: string): boolean => SHORT.has(word);
+
 /** Units that stand for a number of single pieces. */
 export const TIMES: Partial<Record<Unit, number>> = {
   DOZEN: 12,
@@ -54,6 +61,8 @@ const SPOKEN: Partial<Record<Unit, [one: string, many: string]>> = {
   STICK: ["stick", "sticks"],
   CAN: ["can", "cans"],
   SET: ["set", "sets"],
+  HUNDRED: ["hundred", "hundred"],
+  THOUSAND: ["thousand", "thousand"],
 };
 
 export const unitWord = (unit: Unit, n: number): string => {

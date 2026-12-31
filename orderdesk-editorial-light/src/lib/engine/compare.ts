@@ -1,5 +1,6 @@
 import { MACHINES, type Ask, type AskWord } from "@/lib/engine/ask";
 import { CALLED, type Item } from "@/lib/engine/book-index";
+import { comesAs } from "@/lib/engine/convert";
 import { asFraction, pairKind, worth } from "@/lib/engine/numbers";
 import type { PartHit } from "@/lib/engine/part-numbers";
 import type { Token } from "@/lib/engine/tokens";
@@ -187,6 +188,19 @@ function bestHit(ask: Ask, position: number): PartHit | null {
   return best;
 }
 
+/** The number they give is for what the goods go on. */
+const NOT_IT = 0.75;
+
+/** What rules an item out. It has to stay below everything that is only less of a fit. */
+const RULED_OUT = { score: -12, fit: 0.2 };
+
+/** Whether an item has a fact they do not want. "Non-programmable" has the word and not the fact. */
+function hasIt(item: Item, position: number, token: Token): boolean {
+  if (token.kind === "part") return token.hits.some((hit) => hit.item === position);
+  if (token.means.some((word) => item.lacking.has(word))) return false;
+  return token.kind === "fact" ? factVerdict(item, token) === "matches" : strength(item, token) > 0;
+}
+
 const isFamily = (token: Token) => token.means.some((m) => m.startsWith("@family="));
 
 export function compare(item: Item, position: number, ask: Ask): Comparison {
@@ -195,12 +209,17 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
   let missed = false;
   const verdicts: Verdict[] = [];
   const hit = bestHit(ask, position);
+  // "HOM120 breaker plug-on": they say what it is, and the rest is only more about it.
+  const nameOfIt = hit?.how === "exact" ? ask.words.find(({ token, role }) => role === "noun" && token.means.some((m) => item.names.has(m))) : undefined;
 
-  for (const { token, role, head, lent } of ask.words) {
+  for (const { token, role, head, lent, ofMachine, phrase } of ask.words) {
     const { match, miss: cost, fit: share } = WORTH[role];
     const miss = (as: AskWord["role"], points: number, left: number, kept = BESIDE_A_NUMBER[as]) => {
+      if (ofMachine && points > CONTRADICTION.score) return;
       score += points;
-      fit *= 1 - (1 - left) * (hit ? kept : lent ? LENT : 1);
+      // The columns behind a complete number count and price it.
+      const beside = (nameOfIt && as === "noun" && phrase === nameOfIt.phrase) || (hit?.how === "exact" && as === "number" && /^\d+(?:\.\d{2})?$/.test(token.value)) ? 0 : kept;
+      fit *= 1 - (1 - left) * (hit ? beside : lent ? LENT : 1);
       missed = true;
     };
     if (role === "part") {
@@ -231,11 +250,19 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
       continue;
     }
     const how = strength(item, token);
+    // "9 volts" is a battery of nine volts, and not everything with a battery in it.
+    const lacks = role === "noun" && how > 0 && token.means.some((m) => m.startsWith("@") && !item.keys.has(m)) && token.means.some((m) => !m.startsWith("@") && item.keys.has(m));
+    // "Eaton QO120": one of the two is a slip, and only they know which.
+    if (role === "brand" && how === 0 && hit?.how === "exact") {
+      verdicts.push("contradicts");
+      miss(role, cost, share, 1);
+      continue;
+    }
     const passing = head && how > 0 && token.means.length > 0 && !token.means.some((m) => item.names.has(m));
-    verdicts.push(how > 0 && !passing ? "matches" : "silent");
+    verdicts.push(how > 0 && !passing && !lacks ? "matches" : "silent");
     // What is made for a heat pump is no heat pump.
     const lost = passing && token.means.some((m) => MACHINES.has(m)) ? HEAD_MISS : HEAD_IN_PASSING;
-    if (passing) miss(role, lost.score, lost.fit);
+    if (passing || lacks) miss(role, lost.score, lost.fit);
     else if (how > 0) {
       // A number on the end of a part number tells more than one in passing.
       const plainly = how > CALLED || (role === "number" && token.value.length > 2);
@@ -247,6 +274,26 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
     else if (head) miss(role, HEAD_MISS.score, HEAD_MISS.fit);
     else if (token.means.some((m) => ASKED_FOR.has(m))) miss(role, SPECIAL_MISS.score, SPECIAL_MISS.fit, ASKED_BESIDE_A_NUMBER);
     else miss(role, cost, share);
+  }
+
+  // A roll of six green is wire, and no capacitor of 6 MFD.
+  if (!hit && !comesAs(item.sku, ask.unit)) {
+    score -= 3;
+    fit *= 0.6;
+  }
+
+  // Their own number comes before any words around it.
+  if (!hit && ask.against.some((facts) => facts.every((token) => hasIt(item, position, token)))) {
+    score += RULED_OUT.score;
+    fit *= RULED_OUT.fit;
+    missed = true;
+  }
+
+  // What is made for a C240A is no C240A, unless that is what they call it.
+  if (hit && ask.parts.some(({ isFor }) => isFor) && !ask.words.some(({ token, role }) => role === "noun" && token.means.some((m) => item.names.has(m)))) {
+    score += HEAD_MISS.score;
+    fit *= NOT_IT;
+    missed = true;
   }
 
   let special = 0;
@@ -264,18 +311,41 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
   }
   if (!ask.hasNoun && item.nouns.size > 0 && !named(item, ask)) {
     score -= said ? 0 : 2.5;
-    if (!hit && !said) fit *= 0.8;
+    if (!hit && !said && (missed || !tellsEnough(item, ask, verdicts))) fit *= 0.8;
   }
   return { item: position, score, fit, verdicts, hit, alias: missed ? null : (said?.text ?? null), called: said?.whole ?? false, versionOf: null };
+}
+
+/** Units that say something about the goods. Anything comes by the piece. */
+const isTellingUnit = (unit: Ask["unit"]) => unit !== null && unit !== "EA" && unit !== "PR" && unit !== "DOZEN" && unit !== "HUNDRED" && unit !== "THOUSAND";
+/** What only one kind of thing is measured by. Many things have amps and poles. */
+const TELLING_FACTS = new Set(["dims", "frame", "family", "merv", "ways"]);
+
+/**
+ * Whether what they said is enough without the noun: "3 cases 12x24x2", "50 ft
+ * 3/0", "single pole decora". Two things have to be said, and one of them has
+ * to tell what kind of goods it is.
+ */
+function tellsEnough({ sku }: Item, { words, unit }: Ask, verdicts: Verdict[]): boolean {
+  // "2 gal blue paint": the word nobody here knows is the one that says what it is.
+  if (words.some(({ role }, k) => role === "unknown" && verdicts[k] !== "matches")) return false;
+  const right = words.filter(({ role }, k) => verdicts[k] === "matches" && role !== "support");
+  const said = right.filter(({ role, token }) => role === "fact" || role === "feature" || role === "code" || (role === "number" && !/^\d{1,2}$/.test(token.value))).length;
+  const byUnit = isTellingUnit(unit) && comesAs(sku, unit) && (unit === "FT" ? sku.uom === "FT" || sku.pack?.unit === "FT" : unit === "RL" || unit === "STICK" || sku.uom === unit);
+  const tells = byUnit || right.some(({ role, token }) => role === "feature" || role === "code" || token.means.some((m) => m.startsWith("@") && TELLING_FACTS.has(nameOf(m))));
+  // "1 roll 6 green" says a gauge, but "Release 1" is only a word and a number.
+  const facts = right.filter(({ role }) => role === "fact").length;
+  const figures = right.filter(({ role, token }) => role === "number" && /^\d{1,2}$/.test(token.value)).length;
+  return tells && said + (byUnit ? 1 : 0) + (facts > 0 ? Math.min(1, figures) : 0) >= 2 && said > 0;
 }
 
 /** Whether something in the ask names this kind of item without its noun. */
 function named(item: Item, ask: Ask): boolean {
   return item.namedBy.some((key) => {
     if (!key.startsWith("@") || key.includes("=")) return ask.means.has(key);
-    // "45/5" says capacitor even when nobody writes MFD. "12" does not say wire.
     const value = item.sku.attrs[key.slice(1) as keyof Item["sku"]["attrs"]];
     if (value === undefined) return false;
-    return ask.means.has(attribute(key.slice(1), value)) || (key !== "@awg" && ask.means.has(numberKey(value)));
+    // "45/5" says capacitor even when nobody writes MFD. "12" does not say wire, and "5" says nothing.
+    return ask.means.has(attribute(key.slice(1), value)) || (key !== "@awg" && String(value).length > 1 && ask.means.has(numberKey(value)));
   });
 }

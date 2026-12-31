@@ -1,10 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { Check, PencilLine, Reply, Search, Truck } from "lucide-react";
+import { Check, PencilLine, Search, Truck } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
-import { editLine, editText, findSource, writeBack } from "@/components/workbench/bench";
+import { editLine, editText, findSource } from "@/components/workbench/bench";
 import { unreadRowsIn } from "@/lib/attached";
 import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
@@ -13,15 +13,15 @@ import { doubtsOn } from "@/lib/order";
 import { pastOrders } from "@/lib/repeat";
 import { useDesk, useOrder, useQuotes } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
-import type { Candidate, Issue, Sku } from "@/lib/types";
+import type { Candidate, Sku } from "@/lib/types";
 import { candidatesOn, choicesOn, confirmLine, leaveOff, pickItem } from "./actions";
+import { AskWriter } from "./ask-writer";
 import { differences } from "./attributes";
 import { qtyField } from "./fields";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
-import { whatIf, type LineView } from "./line-view";
+import { whatIf, type LineView, type Matter } from "./line-view";
 import { PastOrders } from "./past-orders";
-import { writerOf } from "./reply";
 import { useMovedOn } from "./use-moved-on";
 
 const band = (confidence: number) =>
@@ -85,26 +85,8 @@ export function Candidates({
   );
 }
 
-/** Whoever wrote it knows. Opens one message with every open question on the order. */
-function AskWriter({ n, first = false }: { n: number; /** It is the answer to try first. */ first?: boolean }) {
-  const open = useOrder();
-  const writer = open && writerOf(open);
-  const label = writer ? `Ask ${writer}` : "Write back";
-  return (
-    <Button
-      size="sm"
-      variant={first ? "secondary" : "quiet"}
-      icon={<Reply className="size-3.5" />}
-      aria-label={`${label} about line ${n}`}
-      onClick={writeBack}
-    >
-      {label}
-    </Button>
-  );
-}
-
 /** We have a guess, or several, and not enough to go on. */
-export function MatchQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+export function MatchQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const candidates = candidatesOn(view);
   return (
     <IssueFrame
@@ -133,7 +115,7 @@ export function MatchQuestion({ view, issue }: { view: LineView; issue: Issue })
 }
 
 /** Read, and not certain. One yes settles it, and the ways to change it stand beside it. */
-export function CheckQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const { line, n } = view;
   const codes = doubtsOn(line).map(({ code }) => code);
   return (
@@ -176,7 +158,7 @@ const LeaveOff = ({ view }: { view: LineView }) => (
 );
 
 /** A file came along that we could not read. Whoever can open it types in what it says. */
-function UnreadQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+function UnreadQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const { n, line } = view;
   const { start, end } = line.source;
   const rows = unreadRowsIn(useOrder()?.doc.text ?? "");
@@ -212,11 +194,11 @@ function UnreadQuestion({ view, issue }: { view: LineView; issue: Issue }) {
  * No item: they did not name one, or nothing on file fits. It does not hold the
  * order up. The quote says where the line stands.
  */
-export function NoMatchQuestion(props: { view: LineView; issue: Issue }) {
+export function NoMatchQuestion(props: { view: LineView; issue: Matter }) {
   return noMatchOf(props.view.line) === "unread" ? <UnreadQuestion {...props} /> : <WithoutItem {...props} />;
 }
 
-function WithoutItem({ view, issue }: { view: LineView; issue: Issue }) {
+function WithoutItem({ view, issue }: { view: LineView; issue: Matter }) {
   const { line, n } = view;
   const open = useOrder();
   const quotes = useQuotes();
@@ -264,7 +246,7 @@ function WithoutItem({ view, issue }: { view: LineView; issue: Issue }) {
 }
 
 /** They named the item but not how many, or it can be read two ways. */
-export function QuantityQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+export function QuantityQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const { line, docId, n } = view;
   const decide = useDesk((s) => s.decide);
   const [qty, setQty] = useState<number | null>(line.qty || null);

@@ -1,4 +1,4 @@
-import { announce } from "@/components/ui";
+import { announce, toast } from "@/components/ui";
 import {
   clearBench,
   closeDialog,
@@ -17,11 +17,11 @@ import { nextStepLabel } from "@/lib/labels";
 import { noMatchOf } from "@/lib/no-match";
 import { confirmation, doubtsOn } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
-import { openOrder, useDesk, type OpenOrder } from "@/lib/store";
+import { openOrder, undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import { saveTyped } from "@/lib/typed";
 import type { Candidate, LineDecision, Quote, Span } from "@/lib/types";
-import { cannotAccept, linesOf, questionsOn, type LineView } from "./line-view";
+import { atLines, cannotAccept, linesOf, questionsOn, takenBackOn, type LineView, type TakenBack } from "./line-view";
 
 /** What a person can do to a line. Buttons and shortcuts call the same functions. */
 
@@ -38,6 +38,7 @@ export function acceptLine(view: LineView) {
   const now = withTyped(view.docId);
   const line = now && linesOf(now).find(({ line }) => line.id === view.line.id);
   if (!line || cannotAccept(line)) return;
+  if (line.line.leftOff) return agreeTakenBack(line);
   if (questionsOn(line).length > questionsOn(view).length) return selectLine(view.line.id, { focus: true });
   if (doubtsOn(line.line).length > 0 && !line.line.ready) return confirmLine(line);
   onRow(view.line.id, () => useDesk.getState().approveLine(view.docId, view.line.id));
@@ -55,11 +56,54 @@ export function toggleAccepted(view: LineView) {
   else acceptLine(view);
 }
 
-export const leaveOff = (view: LineView) =>
-  decide(view, { removed: true, approved: undefined }, `Line ${view.n} left off the quote`);
+export const LEFT_OFF: LineDecision = { removed: true, approved: undefined };
 
+export const leaveOff = (view: LineView) => decide(view, LEFT_OFF, `Line ${view.n} left off the quote`);
+
+/** Where their own words took it off, only a plain no to that puts it back. */
 export const putBack = (view: LineView) =>
-  view.repeats ? undoRepeat(view) : decide(view, { removed: undefined }, `Line ${view.n} is back on the quote`);
+  view.repeats
+    ? undoRepeat(view)
+    : decide(view, { removed: view.read.leftOff ? false : undefined }, `Line ${view.n} is back on the quote`);
+
+/** What stands open about words of theirs that took this line off, as the order is now. */
+const takenNow = ({ docId, line }: LineView): TakenBack | null =>
+  takenBackOn(line, openOrder(useDesk.getState(), docId)?.order.lines ?? []);
+
+/** "Line 2", "Lines 2, 4 and 5" */
+const named = ({ at }: TakenBack) => atLines(at).replace(/^l/, "L");
+
+/** Yes, they do not want it: neither this line nor the others those words are about. A message that leaves nothing to quote goes out of the queue. */
+export function agreeTakenBack(view: LineView) {
+  const { docId } = view;
+  const taken = takenNow(view);
+  if (!taken) return;
+  const { lineIds, leavesNothing } = taken;
+  const { decideAll, setAside } = useDesk.getState();
+  if (!leavesNothing) {
+    onRow(view.line.id, () => decideAll(docId, lineIds, LEFT_OFF));
+    return announce(`${named(taken)} left off the quote`);
+  }
+  onRow(view.line.id, () => {
+    const undo = undoable([docId], () => {
+      decideAll(docId, leavesNothing, LEFT_OFF);
+      setAside([docId], true);
+    });
+    toast({
+      title: "Set aside",
+      body: "They want none of it. You can still find the message in the inbox.",
+      action: { label: "Undo", run: undo },
+    });
+  });
+}
+
+/** Whatever those words say, it goes on the quote. */
+export function keepTakenBack(view: LineView) {
+  const taken = takenNow(view);
+  if (!taken) return;
+  onRow(view.line.id, () => useDesk.getState().decideAll(view.docId, taken.lineIds, { removed: false }));
+  announce(`${named(taken)} kept on the quote`);
+}
 
 /** Takes a line that was added by hand off again, as if it had never been there. */
 export function dropLine({ docId, line, n }: LineView) {

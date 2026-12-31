@@ -10,6 +10,7 @@ import { useMe, useQuotes } from "@/lib/store";
 import {
   GROUP_LABEL,
   needsALook,
+  placeOf,
   suggestionFor,
   takenFor,
   unanswered,
@@ -75,7 +76,8 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
     <>
       <ul className="-mt-1 divide-y divide-line border-y border-line">
         {picks.map(({ question, choice, doubt }) => {
-          const { open, view, id } = question;
+          const { open, id } = question;
+          const place = placeOf(question);
           const taken = takenFor(question, choice);
           return (
             <li key={id} className="py-2.5">
@@ -91,7 +93,7 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
                       </Words>
                       <span title={accountName({ doc: open.doc, open })} className="block truncate text-small text-ink-3">
                         {accountName({ doc: open.doc, open })}
-                        {view ? `, line ${view.n}` : null}
+                        {place ? `, ${place}` : null}
                       </span>
                     </span>
                     <span className="min-w-0">

@@ -7,7 +7,7 @@ import { useDesk } from "@/lib/store";
 import type { EngineResult } from "@/lib/types";
 import { selectLine, useBench } from "./bench";
 import { isBlank, layOut, type TextBlock, type TextRow } from "./marks";
-import { CellText } from "./source-marks";
+import { CellText, lineAt } from "./source-marks";
 import { SourceTable, type SweepAt } from "./source-table";
 
 /** How long the highlighter takes from the top of the page to the bottom. */
@@ -89,11 +89,6 @@ function Page({ blocks, typed, sweepAt }: { blocks: TextBlock[]; typed: boolean;
     );
   });
 }
-
-const lineAt = (target: EventTarget): string | null => {
-  const mark = (target as Element).closest<HTMLElement>("[data-line-mark], [data-line-mark-more]");
-  return mark?.dataset.lineMark ?? mark?.dataset.lineMarkMore?.split(" ")[0] ?? null;
-};
 
 /**
  * The request itself, character for character, with what the engine made of it

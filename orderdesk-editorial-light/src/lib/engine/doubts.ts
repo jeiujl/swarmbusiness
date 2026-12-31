@@ -41,6 +41,9 @@ export function countDoubt({ rival, ask }: Piece, reading: Reading, qty: number,
   const read = count(reading.qty);
   if (isFarBeyondStock(match.item.sku, qty)) return `${count(qty)} is far more than we stock. Is the count right?`;
   if (rival !== null) return `They wrote ${count(rival)} as well. Is ${read} the count?`;
+  // "25 lb 448a" is one 25 lb jug.
+  const jugs = reading.unit === "LB" ? reading.qty / (match.item.sku.attrs.weightLb ?? Infinity) : 0;
+  if (jugs >= 1 && Number.isInteger(jugs)) return null;
   const guessed = (reading.prior < PLAIN && reading.qty > 1) || reading.coded || isAlsoSize(reading, ask, match.item);
   return guessed ? `Count read as ${read}. Please check it.` : null;
 }

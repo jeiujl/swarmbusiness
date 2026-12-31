@@ -20,9 +20,14 @@ export interface PartEntry {
  * Exact, damaged on the way to us, another number but for one character, or only
  * a piece of the number.
  */
+/** The beginning of a number that leaves nothing open when only one goes on from there. */
+const PLAIN_START = 6;
+
 export type PartReading = "exact" | "repaired" | "changed" | "longer" | "piece";
 
-export interface PartHit extends PartEntry {
+export interface PartHit extends Omit<PartEntry, "kind"> {
+  /** "words" is no number at all, but our own description of the item. */
+  kind: PartEntry["kind"] | "words";
   how: PartReading;
   /** How sure the number alone makes us, 0 to 100. */
   sure: number;
@@ -184,7 +189,9 @@ export class PartNumbers {
       for (const [known, sure] of this.oneSlip(key)) add([known], sure === DOUBLED ? "repaired" : "changed", sure);
       add(this.within(key), "longer", 80);
       const { starts, middles } = this.around(key);
-      add(starts, "piece", 86);
+      const behind = new Set([...starts].flatMap((known) => this.exact.get(known)!.map(({ item }) => item)));
+      // "S8910U" is most of S8910U3000, and nothing else we have starts that way.
+      add(starts, "piece", behind.size === 1 && key.length >= PLAIN_START && hasLetter(key) ? 95 : 86);
       add(middles, "piece", key.length >= 8 ? 78 : 66);
     }
     if (hits.size === 0) add(this.startsLike(skeleton(key)), "repaired", 76);

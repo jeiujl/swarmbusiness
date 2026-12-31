@@ -54,6 +54,7 @@ export function SourceTable({ rows, sweepAt }: { rows: TextRow[]; sweepAt: Sweep
               lineId={row.lineId}
               others={row.others}
               first={row.cells.some((cell) => cell.runs.some((run) => run.first))}
+              back={row.back}
               className="table-row data-active:bg-canary/45"
             >
               {cells}

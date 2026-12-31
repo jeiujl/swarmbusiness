@@ -1,10 +1,11 @@
 import { isAdded } from "@/lib/added-lines";
+import { listed } from "@/lib/export/quote-sheet";
 import { fitsSeveral, noMatchOf, type NoMatch } from "@/lib/no-match";
 import type { OpenOrder } from "@/lib/store";
 import type { Brand, SourceDoc } from "@/lib/types";
 import { candidatesOn } from "./actions";
 import { differences } from "./attributes";
-import { asWritten, questionsOn, type LineView } from "./line-view";
+import { asWritten, questionsOn, takenBackOn, type LineView, type TakenBack } from "./line-view";
 
 /** First name of whoever wrote. A name that starts with an initial is used whole. */
 export function writerOf({ doc, result }: Pick<OpenOrder, "doc" | "result">): string | null {
@@ -47,9 +48,22 @@ const WHICH_ITEM: Record<NoMatch, string> = {
   none: "can you send the part number, or a photo of the label?",
 };
 
-/** What a line leaves open that only the person who wrote it can say. Null when nothing does. */
-export function whatToAsk(view: LineView): string | null {
+/** '"6 QO120" and "2 QO230": you also wrote "leave off the breakers". Do you still want them?' */
+function stillWanted({ at, words }: TakenBack, lines: LineView[]): string {
+  if (at.length === lines.length) return `You wrote "${words}". Do you still want any of it?`;
+  const which = at.length > 3 ? `${at.length} of the lines` : listed(at.map((n) => `"${asWritten(lines[n - 1].read)}"`));
+  return `${which}: you also wrote "${words}". Do you still want ${at.length > 1 ? "them" : "it"}?`;
+}
+
+/**
+ * What a line leaves open that only the person who wrote it can say. Null when
+ * nothing does, or when an earlier line asks for this one too. lines are all of
+ * the order.
+ */
+export function whatToAsk(view: LineView, lines: LineView[] = [view]): string | null {
   if (isAdded(view.read)) return null;
+  const taken = takenBackOn(view.line, lines.map(({ line }) => line));
+  if (taken) return taken.lineIds[0] === view.line.id ? stillWanted(taken, lines) : null;
   const open = new Set(questionsOn(view).map(({ kind }) => kind));
   const questions = [
     open.has("no-match") && !fitsSeveral(view.line) && WHICH_ITEM[noMatchOf(view.line) ?? "none"],
@@ -68,11 +82,17 @@ function missing({ origin, text, attachment }: ReplyFacts["doc"]): string | null
 
 const together = (...sentences: (string | null)[]) => sentences.filter(Boolean).join(" ");
 
-function questionsIn(asks: string[], total: number, first: string | null): string[] {
-  const all = total > 1 ? "all of it" : "it";
-  const clear = total - asks.length;
+/** Every question, and how many of the other lines are clear. first goes before them. */
+function questionsIn(asks: string[], lines: LineView[], first: string | null): string[] {
+  const onIt = lines.filter(({ line }) => !line.removed);
+  const clear = onIt.filter((view) => whatToAsk(view, lines) === null).length;
+  // Whether they still want something does not keep us from pricing the rest.
+  const holdsUp = clear < onIt.length;
   return [
-    together(first, `${asks.length === 1 ? "One question" : `${asks.length} questions`} before I can price ${all}:`),
+    together(
+      first,
+      `${asks.length === 1 ? "One question" : `${asks.length} questions`}${holdsUp ? ` before I can price ${lines.length > 1 ? "all of it" : "it"}` : ""}:`,
+    ),
     "",
     ...(asks.length === 1 ? asks : asks.map((ask, i) => `${i + 1}. ${ask}`)),
     ...(clear > 0 ? ["", clear === 1 ? "The other line is clear." : `The other ${clear} lines are clear.`] : []),
@@ -80,7 +100,7 @@ function questionsIn(asks: string[], total: number, first: string | null): strin
 }
 
 export const somethingToAsk = (lines: LineView[]): boolean =>
-  lines.length === 0 || lines.some((view) => whatToAsk(view) !== null);
+  lines.length === 0 || lines.some((view) => whatToAsk(view, lines) !== null);
 
 /**
  * One message with every open question in it, or one that asks for a part when
@@ -88,12 +108,12 @@ export const somethingToAsk = (lines: LineView[]): boolean =>
  * is where the answer goes.
  */
 export function writeReply({ doc, writer, lines, me, brand, asked, answer }: ReplyFacts): { subject: string; body: string; at: number | null } {
-  const asks = lines.flatMap((view) => whatToAsk(view) ?? []);
+  const asks = lines.flatMap((view) => whatToAsk(view, lines) ?? []);
   const pointing = lines.some(({ line }) => noMatchOf(line) === "unsaid");
   const theirs = asked ? [`You asked: "${asked}"`, answer ?? ""] : [];
   const ours =
     asks.length > 0
-      ? questionsIn(asks, lines.length, pointing ? missing(doc) : null)
+      ? questionsIn(asks, lines, pointing ? missing(doc) : null)
       : asked
         ? []
         : [

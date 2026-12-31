@@ -30,7 +30,9 @@ function noteOn(line: WorkingLine): string | null {
   return null;
 }
 
-function whyNothing(lines: WorkingLine[]): string {
+function whyNothing({ order }: OpenOrder): string {
+  if (order.lines.every(({ removed }) => removed)) return "Every line is left off";
+  const lines = withoutItem(order);
   if (lines.some((line) => noMatchOf(line) === "unread")) return "We could not read what they sent";
   return lines.some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry";
 }
@@ -347,7 +349,7 @@ export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sor
         <Rest
           title="Nothing to quote"
           orders={nothing}
-          detail={({ order }) => whyNothing(withoutItem(order))}
+          detail={whyNothing}
           action={openIt}
         />
       </div>

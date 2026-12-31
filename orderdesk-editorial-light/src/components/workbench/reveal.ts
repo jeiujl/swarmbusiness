@@ -15,7 +15,7 @@ const PACE_MS = [900, 620, 480, 560, 520];
 
 /** The first line that wants an answer, else the first line. */
 const firstToSee = ({ order }: OpenOrder): string | null =>
-  (order.lines.find((line) => !line.ready && !line.removed) ?? order.lines[0])?.id ?? null;
+  (order.lines.find((line) => line.leftOff || (!line.ready && !line.removed)) ?? order.lines[0])?.id ?? null;
 
 /** Shows the engine's work stage by stage, then hands over to the person with the right line lit. */
 export function useReveal(open: OpenOrder | null) {

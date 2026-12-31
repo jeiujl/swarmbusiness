@@ -111,7 +111,9 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       open={current.open}
       lineId={lineId}
       onLine={(docId, lineId) => {
-        const other = list.find(({ docId: doc, view }) => doc === docId && view?.line.id === lineId);
+        const other = list.find(
+          ({ docId: doc, view, taken }) => doc === docId && (view?.line.id === lineId || taken?.lineIds.includes(lineId)),
+        );
         if (other && saveTyped()) show(other.id);
       }}
     />

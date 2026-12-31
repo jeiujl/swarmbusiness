@@ -6,7 +6,7 @@ import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "r
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { PRICE_FIELD, qtyField } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
-import { asWritten, type LineView } from "@/components/order/line-view";
+import type { LineView } from "@/components/order/line-view";
 import { Landing } from "@/components/shell/task";
 import { writeBack } from "@/components/workbench/bench";
 import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextInput, toast } from "@/components/ui";
@@ -25,13 +25,14 @@ import { useTyped } from "@/lib/typed";
 import { needLabel } from "../words";
 import { ChoiceForm, ChoiceRow, choiceFrame } from "./choice-row";
 import { ItemPicker } from "./item-picker";
-import { choicesFor, leaveItOff, sameAgain, typedChoice, wordingOf, type Choice, type RunQuestion } from "./questions";
+import { choicesFor, leaveItOff, placeOf, sameAgain, typedChoice, wordingOf, wordsOf, type Choice, type RunQuestion } from "./questions";
 import { RepeatForm } from "./repeat-form";
 import { answer, orderIn } from "./session";
 import { Words } from "./words";
 
 /** Who is asking, and what else about their order bears on the answer. */
-function About({ question: { open, view } }: { question: RunQuestion }) {
+function About({ question }: { question: RunQuestion }) {
+  const { open, view, taken } = question;
   const now = useNow();
   const { customer, tier, lines } = open.order;
   const need = now ? needLabel(open, now) : null;
@@ -44,8 +45,8 @@ function About({ question: { open, view } }: { question: RunQuestion }) {
       {view ? (
         <>
           <Fact label="Pricing">{TIER_LABEL[tier]}</Fact>
-          <Fact label="Line">
-            {view.n} of {lines.length}
+          <Fact label={taken && taken.at.length > 1 ? "Lines" : "Line"}>
+            {placeOf(question)!.replace(/^lines? | lines$/g, "")} of {lines.length}
           </Fact>
         </>
       ) : null}
@@ -81,11 +82,11 @@ function WhereItIs({ view: { line, ctx } }: { view: LineView }) {
 }
 
 /** What there is to weigh before the choices: the price against cost and floor, or the stock by branch. */
-function Evidence({ question: { kind, view } }: { question: RunQuestion }) {
+function Evidence({ question: { kind, view, taken } }: { question: RunQuestion }) {
   if (!view) return null;
   if (kind === "stock") return <WhereItIs view={view} />;
   // How many of what: their words may not say it the way we do.
-  if (kind === "quantity" && view.line.sku) {
+  if ((kind === "quantity" || taken?.at.length === 1) && view.line.sku) {
     return (
       <p className="border-y border-line py-3">
         <ItemName item={view.line.sku} wrap />
@@ -261,7 +262,7 @@ const Side = ({ children }: { children: ReactNode }) => <div className="mt-4 fle
 export function QuestionView({ question }: { question: RunQuestion }) {
   const me = useMe();
   const quotes = useQuotes();
-  const { kind, view, open, answer: given } = question;
+  const { kind, view, open, taken, answer: given } = question;
   const { title, detail } = wordingOf(question, quotes);
   const choices = useMemo(() => choicesFor(question, me, quotes), [question, me, quotes]);
   const [asking, setAsking] = useState<Choice | null>(null);
@@ -323,14 +324,14 @@ export function QuestionView({ question }: { question: RunQuestion }) {
       return [
         ...choices.map((choice, i) => key(`choice.${i + 1}`, String(i + 1), choice.label, () => take(choice))),
         key("accept", "enter", "Take our suggestion", () => (suggested ? take(choices[0]) : setNudged(true))),
-        ...(view
+        ...(view && !taken
           ? [
               key("another-item", "s", "Another item", () => setSearching(true)),
               key("leave-off", "x", "Leave the line off", () => commit(leaveItOff)),
             ]
           : []),
       ];
-    }, [asking, choices, commit, past, suggested, take, view]),
+    }, [asking, choices, commit, past, suggested, take, taken, view]),
   );
 
   return (
@@ -338,7 +339,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
       <About question={question} />
       {view ? (
         <p className="mt-6 text-heading text-pretty">
-          <Words className="text-ink!">{asWritten(view.read)}</Words>
+          <Words className="text-ink!">{wordsOf(question)}</Words>
         </p>
       ) : null}
       <Landing key={asking ? "why" : past ? "again" : "question"} className={clsx(view ? "mt-3" : "mt-6")}>
@@ -404,7 +405,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
                 {nudged ? "Enter does not answer for a manager. Press the number of your answer." : null}
               </p>
             )}
-            {view ? (
+            {view && !taken ? (
               <Side>
                 <Button
                   variant={given && !choices.some(({ id }) => id === given.choiceId) && given.choiceId !== "off" ? "secondary" : "quiet"}

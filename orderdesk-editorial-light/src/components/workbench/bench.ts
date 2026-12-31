@@ -194,7 +194,10 @@ export function selectLine(lineId: string, { focus = false } = {}) {
 export function selectFact(factId: PlaceId) {
   useBench.setState({ factId });
   show(factMarksOf(factId)[0] ?? null);
-  show(factOf(factId));
+  const entry = factOf(factId);
+  if (entry) return show(entry);
+  // A sentence further down a long list is only shown now.
+  requestAnimationFrame(() => show(factOf(factId)));
 }
 
 /** The same for somebody who is only pointing at it: nothing scrolls. */

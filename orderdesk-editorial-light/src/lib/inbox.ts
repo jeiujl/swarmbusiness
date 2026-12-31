@@ -71,6 +71,12 @@ export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "rea
 export const attentionIn = ({ standing, open }: Pick<InboxRow, "standing" | "open">) =>
   standing === "todo" && open?.readiness.kind === "ready" ? attentionOn(open) : null;
 
+/** They took all of it back, which is nothing to check line by line. Null once somebody said yes or no to that. */
+function takenBackIn({ order: { lines }, readiness }: OpenOrder): Attention | null {
+  const words = readiness.kind === "look" && lines.every(({ removed }) => removed) && lines.find(({ leftOff }) => leftOff)?.leftOff;
+  return words ? { label: "Taken back", detail: `\u201c${words.text}\u201d` } : null;
+}
+
 /** Where a request stands, in the words used on every screen. */
 export const standingLabel = (row: Pick<InboxRow, "standing" | "open">): string =>
   row.standing === "aside"
@@ -78,7 +84,7 @@ export const standingLabel = (row: Pick<InboxRow, "standing" | "open">): string 
     : row.standing === "approved"
       ? "Approved"
       : row.open
-        ? (attentionIn(row)?.label ?? readinessLabel(row.open.readiness))
+        ? ((attentionIn(row) ?? takenBackIn(row.open))?.label ?? readinessLabel(row.open.readiness))
         : "To do";
 
 const readyToFix = (lines: WorkingLine[], codes: IssueCode[]) =>
@@ -115,7 +121,7 @@ export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "
     }
     case "partial":
     case "look":
-      return lineList(lines, readiness.lineIds);
+      return takenBackIn(open)?.detail ?? lineList(lines, readiness.lineIds);
     case "waiting": {
       const line = lines.find((l) => l.id === readiness.lineIds[0])!;
       return `${unitMoney(line.unitPrice)} for ${line.sku!.mpn}`;

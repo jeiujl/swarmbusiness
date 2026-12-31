@@ -6,11 +6,10 @@ import { money, percent, percentWhole, plural, unitMoney } from "@/lib/format";
 import { outgrown } from "@/lib/order";
 import { useDesk, useMe } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
-import type { Issue } from "@/lib/types";
 import { holdPrice, withdrawAsk } from "./actions";
 import { IssueFrame } from "./issue-frame";
 import { MarginFigure, UnitPrice } from "./line-figures";
-import { whatIf, type LineView } from "./line-view";
+import { whatIf, type LineView, type Matter } from "./line-view";
 
 /** Where the thin price came from, and what it runs into. */
 function reasonFor({ line, decision, ctx }: LineView): string {
@@ -35,7 +34,7 @@ function reasonFor({ line, decision, ctx }: LineView): string {
 }
 
 /** A price under the floor: what it would cost to let it stand, and the price that clears it. */
-export function PriceQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+export function PriceQuestion({ view, issue }: { view: LineView; issue: Matter }) {
   const me = useMe();
   const { line, n, decision } = view;
   const price = line.price!;

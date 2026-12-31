@@ -97,7 +97,9 @@ const LineChange = z
       .nullable()
       .meta({ description: "Quote the item at its lead time instead of the substitute" }),
     approved: z.boolean().nullable().meta({ description: "The line is right as it stands. This settles a line that is only to be checked" }),
-    removed: z.boolean().nullable().meta({ description: "Leave the line off the quote" }),
+    removed: z.boolean().nullable().meta({
+      description: "true leaves the line off the quote. false puts back a line that the customer's own words took off (leftOff on the line)",
+    }),
   })
   .partial()
   .refine((change) => Object.keys(change).length > 0, { error: "Change at least one field" })

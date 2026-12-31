@@ -112,7 +112,7 @@ function exampleIn({ result, order, ctx }: OpenOrder): Part["example"] {
   const found = result.lines.flatMap((line, i) => {
     const sku = ctx.book.sku(line.match?.skuId);
     const typed = typedOn(line);
-    if (!sku || line.band !== "high" || typed.length > SAYABLE) return [];
+    if (!sku || line.leftOff || line.band !== "high" || typed.length > SAYABLE) return [];
     const surprise = SURPRISE[line.match!.method];
     if (surprise === 0) return [];
     const { qty, issues } = order.lines[i];
@@ -154,7 +154,7 @@ function partOf(open: OpenOrder): Part {
     customer: order.customer?.name ?? null,
     channel: doc.channel,
     scan: doc.attachment?.kind === "scan",
-    lines: result.lines.length,
+    lines: result.lines.filter(({ leftOff }) => !leftOff).length,
     settled: order.lines.filter((line) => line.ready).length,
     ms: result.ms,
     example: exampleIn(open),

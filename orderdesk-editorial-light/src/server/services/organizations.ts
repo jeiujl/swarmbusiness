@@ -12,7 +12,7 @@ import { TO_CHANGE } from "@/server/db/locks";
 import { documents, inboundAddresses, orders, organizations, people } from "@/server/db/schema";
 import { newId } from "@/server/ids";
 import { same } from "@/server/same";
-import { writeCustomers, writeItems, writeRules } from "@/server/services/book";
+import { raiseVersion, writeCustomers, writeItems, writeRules } from "@/server/services/book";
 import type { Desk } from "@/server/services/desk";
 
 /** Setting up an organization: an empty one to go live with, or the demo's. */
@@ -61,6 +61,8 @@ export async function changeBrand(desk: Desk, change: Partial<Brand>): Promise<O
   const changed = (Object.keys(brand) as (keyof Brand)[]).filter((field) => !same(row.brand[field], brand[field]));
   if (changed.length > 0) {
     await desk.db.update(organizations).set({ brand, name: brand.name }).where(eq(organizations.id, id));
+    // Whose mail is ours goes by this address.
+    if (changed.includes("email")) await raiseVersion(desk.db, id);
     await desk.audit("organization.changed", id, { fields: changed });
   }
   return readOrganization(desk);
@@ -86,10 +88,12 @@ export async function addInboundAddress(
   address: string,
 ): Promise<boolean> {
   const wanted = address.trim().toLowerCase();
-  await tx
+  const added = await tx
     .insert(inboundAddresses)
     .values({ address: wanted, organizationId })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ address: inboundAddresses.address });
+  if (added.length > 0) await raiseVersion(tx, organizationId);
   const [row] = await tx
     .select()
     .from(inboundAddresses)

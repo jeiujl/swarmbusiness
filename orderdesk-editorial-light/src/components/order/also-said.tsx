@@ -2,11 +2,11 @@
 
 import clsx from "clsx";
 import { PencilLine, Plus, Reply } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Button, Quoted, toast } from "@/components/ui";
 import { answerThem, editText, focusSoon, pointAt, selectFact, startLine, turnTo, useBench } from "@/components/workbench/bench";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
-import { GUTTER, Unfold } from "./issue-frame";
+import { GUTTER, TextButton, Unfold } from "./issue-frame";
 import { readPicked } from "./new-line";
 import { saidBesides, type Said } from "./remarks";
 
@@ -29,7 +29,8 @@ function Step({ open, said: { id, words, step } }: { open: OpenOrder; said: Said
   }
   if (step.kind === "line") {
     return (
-      <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => startLine(readPicked(open, step.span))}>
+      // Goods they name may as well go back, or be there already, so this is an offer and no request.
+      <Button size="sm" variant="quiet" icon={<Plus className="size-3.5" />} onClick={() => startLine(readPicked(open, step.span))}>
         Add a line
       </Button>
     );
@@ -85,10 +86,20 @@ function Sentence({ open, said }: { open: OpenOrder; said: Said }) {
   );
 }
 
+/** As many as are read at a glance. */
+const AT_FIRST = 6;
+
 /** What else the message says. It holds nothing up and has no box to tick: it only has to be seen. */
 export function AlsoSaid({ open }: { open: OpenOrder }) {
   const said = useMemo(() => saidBesides(open), [open]);
+  const [all, setAll] = useState(false);
+  const lit = useBench((s) => s.factId);
+  const more = all ? [] : said.slice(AT_FIRST);
+  // Somebody points at one of the others in the message.
+  if (more.some(({ id }) => id === lit)) setAll(true);
   if (said.length === 0) return null;
+  // One more takes no more room than the words that say so.
+  const shown = more.length > 1 ? said.slice(0, AT_FIRST) : said;
   return (
     <Unfold>
       <section aria-labelledby="also-said" className={clsx("line-indent border-t border-line pt-3 pb-4", GUTTER)}>
@@ -97,10 +108,15 @@ export function AlsoSaid({ open }: { open: OpenOrder }) {
             Also in the message
           </h3>
           <ul className="mt-0.5">
-            {said.map((one) => (
+            {shown.map((one) => (
               <Sentence key={one.id} open={open} said={one} />
             ))}
           </ul>
+          {shown.length < said.length ? (
+            <p className="pt-1.5 text-small">
+              <TextButton onClick={() => setAll(true)}>Show {said.length - shown.length} more</TextButton>
+            </p>
+          ) : null}
         </div>
       </section>
     </Unfold>

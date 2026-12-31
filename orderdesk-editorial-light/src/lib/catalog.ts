@@ -168,7 +168,10 @@ export function askedFor(orders: (OpenOrder | null)[], skuId: string): AskedFor[
     .flatMap((open) => {
       if (!open) return [];
       return open.order.lines.flatMap((line): AskedFor[] => {
-        const asked = open.result.lines.find(({ id }) => id === line.id)?.match?.skuId ?? null;
+        const read = open.result.lines.find(({ id }) => id === line.id);
+        // They took it back themselves.
+        if (read?.leftOff && line.removed) return [];
+        const asked = read?.match?.skuId ?? null;
         const given = line.sku?.id ?? null;
         if (asked !== skuId && given !== skuId) return [];
         const original = open.ctx.book.sku(asked);

@@ -64,7 +64,7 @@ function read(text: string | null): PriceList | null {
     if (isSku(whole)) skus.set(whole.id, whole);
   }
   return {
-    book: indexBook({ version, skus: [...skus.values()], customers: DEMO_BOOK.customers }),
+    book: indexBook({ version, skus: [...skus.values()], customers: DEMO_BOOK.customers, ours: DEMO_BOOK.ours }),
     name,
     at,
     changed: Number(changed) || 0,

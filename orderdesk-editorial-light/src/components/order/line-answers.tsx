@@ -6,9 +6,12 @@ import { notesOn, questionsOn, settledOn, type LineView, type OpenQuestion, type
 import { CheckQuestion, MatchQuestion, NoMatchQuestion, QuantityQuestion } from "./question-match";
 import { PriceQuestion, WaitingQuestion } from "./question-price";
 import { StockQuestion } from "./question-stock";
+import { TakenBackQuestion } from "./question-taken-back";
 
 function Question({ view, question: { kind, issue } }: { view: LineView; question: OpenQuestion }) {
   switch (kind) {
+    case "taken-back":
+      return <TakenBackQuestion view={view} />;
     case "no-match":
       return <NoMatchQuestion view={view} issue={issue} />;
     case "match":
@@ -27,6 +30,7 @@ function Question({ view, question: { kind, issue } }: { view: LineView; questio
 }
 
 const UNDO: Record<Settled["id"], string> = {
+  words: "keeping it",
   item: "the item",
   quantity: "the quantity",
   stock: "late delivery",
@@ -85,7 +89,7 @@ export function LineAnswers({ view, stage, locked }: { view: LineView; stage: nu
           key={id}
           kind="settled"
           action={
-            locked ? null : (
+            locked || !undo ? null : (
               <TextButton
                 label={`Undo ${UNDO[id]} on line ${n}`}
                 onClick={() => useDesk.getState().decide(docId, line.id, undo)}
@@ -100,7 +104,7 @@ export function LineAnswers({ view, stage, locked }: { view: LineView; stage: nu
       ))}
       {stage >= 1
         ? notesOn(view).map((issue) => (
-            <QuietLine key={issue.code} kind="note">
+            <QuietLine key={issue.message} kind="note">
               {issue.message}
             </QuietLine>
           ))

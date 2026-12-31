@@ -5,6 +5,7 @@ import { sells } from "@/lib/engine/convert";
 import type { Answer, Matcher } from "@/lib/engine/match";
 import { perPhrases } from "@/lib/engine/multiples";
 import type { Price } from "@/lib/engine/prices";
+import { ruledOutIn } from "@/lib/engine/ruled-out";
 import type { Range } from "@/lib/engine/segments";
 import { articleIn, wordsForThing } from "@/lib/engine/strangers";
 import type { Reader, Token } from "@/lib/engine/tokens";
@@ -57,6 +58,18 @@ export function without(ranges: Range[], out: Range[]): Range[] {
   return left;
 }
 
+/**
+ * "PO 4500 covers 100 ea RAC-192": with the number right behind the count, a
+ * word in front of the count is no name for the goods.
+ */
+function spokenOf(words: Token[], { used, qty }: Reading): Token[] {
+  const [count] = used;
+  if (qty === null || !count) return words;
+  const behind = words.find(({ at }) => at >= count[1]);
+  if (behind?.kind !== "part" || behind.at - count[1] > 1) return words;
+  return words.filter(({ at, kind }) => at > count[0] || kind !== "word");
+}
+
 const FORM = 0.4;
 const SENSE = 0.6;
 const TRIED = 6;
@@ -72,6 +85,8 @@ const ROBBED = 25;
 const HINT = 45;
 /** Numbers that stand where a count would. */
 const LIKELY = 60;
+/** "4 octagon blank covers (25)": a count set apart like that leaves the 4 to be the size. */
+const APART = 95;
 /** And those that hardly can be anything else, though the item has a 25 in its description. */
 const FIRM = 80;
 
@@ -83,8 +98,8 @@ function rivalOf({ reading, ask, answer }: Piece, readings: Reading[]): number |
   const own = [...reading.used, ...reading.aside];
   const said = (from: number) => ask.words.some(({ token }, i) => token.at === from && answer.match?.comparison.verdicts[i] === "matches" && ask.parts.length === 0);
   const rival = readings.find(({ qty, prior, unit, how, used }) =>
-    qty !== null && qty !== reading.qty && prior >= LIKELY && !unit && !how && used.every(([from, to]) => !own.some(([a, b]) => a < to && b > from) && (prior >= FIRM || !said(from))));
-  return reading.qty === null ? null : (rival?.qty ?? null);
+    qty !== null && qty !== reading.qty && prior >= LIKELY && !unit && !how && used.every(([from, to]) => !own.some(([a, b]) => a < to && b > from) && ((prior >= FIRM && reading.prior < APART) || !said(from))));
+  return reading.qty === null || reading.whole !== undefined ? null : (rival?.qty ?? null);
 }
 
 /** Words that start what the goods are for, where they go or who wants them. */
@@ -116,8 +131,10 @@ export class Weigher {
     price: Price | null,
     { reading, loan = null, prose = false }: { reading?: Reading; loan?: Loan | null; prose?: boolean } = {},
   ): Piece {
-    const tokens = this.tokens(ranges);
-    const packs = [...packSizes(tokens), ...perPhrases(tokens)];
+    const all = this.tokens(ranges);
+    const ruledOut = ruledOutIn(all, this.index);
+    const tokens = all.filter((_, k) => !ruledOut.some(({ from, to }) => k >= from && k < to));
+    const packs = [...packSizes(tokens), ...perPhrases(tokens), ...ruledOut.map(({ from, to }): Range => [all[from].at, all[to - 1].next])];
     const readings = reading ? [reading] : readingsOf(this.reader, tokens).slice(0, TRIED);
     let best: Piece | null = null;
     for (const option of readings) {
@@ -126,7 +143,7 @@ export class Weigher {
       const left = without(ranges, taken);
       const item = this.named(left, option, prose);
       const words = this.tokens(item);
-      const ask = askOf(words, this.reader.atoms, this.index, loan?.tokens, this.tokens(left));
+      const ask = askOf(spokenOf(words, option), this.reader.atoms, this.index, loan?.tokens, this.tokens(left), ruledOut.flatMap(({ facts }) => facts), option.unit);
       const answer = this.matcher.answer(ask);
       const misfit = answer.match && !sells(answer.match.item.sku, option.unit) ? WRONG_UNIT : 0;
       // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name. Nor is the 2 of "2 ladders".

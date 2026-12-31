@@ -78,7 +78,7 @@ export function correctionsFor(
     // Not in our catalog, and bought in for them.
     if (wanted?.sourced) {
       const { sourced, qty } = wanted;
-      decisions[line.id] = line.qty === qty ? { sourced } : { sourced, qty };
+      decisions[line.id] = { ...(line.leftOff && { removed: false }), sourced, ...(line.qty !== qty && { qty }) };
       continue;
     }
     // Nobody ordered this, or it is something we do not carry.
@@ -86,12 +86,15 @@ export function correctionsFor(
       decisions[line.id] = { removed: true };
       continue;
     }
+    // Their words seemed to take it back, and it went out all the same.
+    if (line.leftOff) decisions[line.id] = { removed: false };
     if (wanted.skuId === null) continue;
     const rightItem = accepts(wanted, line);
     // An item that would do as well may be sold in another unit, so its own count stands.
     const rightCount = line.qty === wanted.qty || (rightItem && line.match?.skuId !== wanted.skuId);
     if (!rightItem || !rightCount) {
       decisions[line.id] = {
+        ...decisions[line.id],
         ...(rightItem ? {} : { skuId: wanted.skuId }),
         // The count on another item would be worked out again from the words.
         ...(rightItem && rightCount ? {} : { qty: wanted.qty }),

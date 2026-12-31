@@ -78,6 +78,7 @@ function numberEvidence({ item, comparison }: Found, piece: Piece): string | nul
       return isOnlyOne ? `${hit.printed} is the only ${written.toUpperCase()} we carry` : `${written} is part of ${hit.printed}`;
     }
     default:
+      if (hit.kind === "words") return "Our own description, word for word";
       if (hit.kind === "house") return `Our item number ${sku.id}`;
       return hit.kind === "alias" ? `"${written}" is ${sku.mpn}` : `Part number ${sku.mpn} matches exactly`;
   }
@@ -149,14 +150,31 @@ const CHOICES: { name: keyof Sku["attrs"]; words: string }[] = [
   { name: "refrigerant", words: "refrigerant" }, { name: "shape", words: "shape" }, { name: "gang", words: "gangs" }, { name: "code", words: "type" },
 ];
 
+/** What people call a value that our catalog has short. */
+const SPOKEN: Record<string, string> = { RMC: "rigid", IMC: "IMC" };
+
+/** "Size: 8 CU IN or 16 CU IN": the one place where two descriptions part. */
+function partIn(one: Sku, other: Sku): string | null {
+  const rows = [one, other].map(({ description }) => description.split(" "));
+  if (rows[0].length !== rows[1].length) return null;
+  const parted = rows[0].flatMap((word, i) => (word === rows[1][i] ? [] : [i]));
+  if (parted.length !== 1) return null;
+  const isSize = rows.every((row) => /^\d/.test(row[parted[0]]));
+  return `${isSize ? "size" : "kind"}: ${rows.map((row) => row.slice(parted[0], parted[0] + (isSize ? 3 : 1)).join(" ")).join(" or ")}`;
+}
+
 /** What sets the items apart that fit equally well: "color: black, white or green". */
 export function differenceBetween(skus: Sku[]): string | null {
   for (const { name, words } of CHOICES) {
-    const values = [...new Set(skus.map((sku) => sku.attrs[name]).map((v) => (v == null ? "" : String(v))))];
+    const values = [...new Set(skus.map((sku) => sku.attrs[name]).map((v) => (v == null ? "" : (SPOKEN[String(v)] ?? String(v)))))];
     if (values.length < 2 || values.includes("")) continue;
     const shown = values.slice(0, 4);
     const list = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} or ${shown[shown.length - 1]}` : shown[0];
     return `${words}: ${list}`;
+  }
+  for (const other of skus.slice(1)) {
+    const part = partIn(skus[0], other);
+    if (part) return part;
   }
   const brands = [...new Set(skus.map((sku) => sku.brand))];
   return brands.length > 1 ? `brand: ${brands.slice(0, 3).join(" or ")}` : null;

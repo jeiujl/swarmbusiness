@@ -20,9 +20,11 @@ const BLOCKS = new Set(
 );
 /** Blocks with an empty row around them. */
 const SPACED = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "table", "hr", "pre"]);
-/** A cell with more rows than this was put in a table for its looks. */
+/** A cell with more rows than this was put in a table for its looks, unless figures stand next to it. */
 const MOST_ROWS_IN_CELL = 3;
 const LONGEST_CELL = 240;
+/** "12 EA", "102.84": what stands next to the goods in a row of a list. */
+const LONGEST_FIGURE = 16;
 
 type Frame =
   | { kind: "page" | "quote" | "cell"; tag: string; out: string; across: number }
@@ -69,7 +71,8 @@ function tableText(rows: string[][]): string {
       const cells = row.map(tidy);
       const filled = cells.filter(Boolean);
       if (filled.length === 0) return "";
-      const isData = filled.every((cell) => cell.length <= LONGEST_CELL && cell.split("\n").length <= MOST_ROWS_IN_CELL);
+      const figures = filled.filter((cell) => cell.length <= LONGEST_FIGURE && /\d/.test(cell));
+      const isData = figures.length * 2 > filled.length || filled.every((cell) => cell.length <= LONGEST_CELL && cell.split("\n").length <= MOST_ROWS_IN_CELL);
       if (filled.length === 1 || !isData) return filled.join("\n");
       return cells.map((cell) => cell.replace(/\s+/g, " ")).join("\t").trimEnd();
     })
@@ -97,6 +100,22 @@ class Page {
 
   breakRow() {
     this.top.out += "\n";
+  }
+
+  /** How long the text was when a term of a list of terms ended. */
+  private term = -1;
+
+  closeTerm() {
+    this.term = this.top.out.trimEnd().length;
+  }
+
+  /** "Your PO" and the 4471 behind it are one row. */
+  openMeaning() {
+    const { top } = this;
+    const written = top.out.trimEnd();
+    if (written === "" || written.length !== this.term) return this.startRow(false);
+    top.out = `${written}${written.endsWith(":") ? " " : ": "}`;
+    this.term = -1;
   }
 
   startRow(spaced: boolean) {
@@ -249,7 +268,9 @@ export function htmlText(html: string): string {
     } else if (name === "blockquote" && (closes || quotesMail(tag))) {
       if (closes) page.closeQuote();
       else page.open({ kind: "quote", tag: name, out: "", across: 1 });
-    } else if (BLOCKS.has(name)) {
+    } else if (name === "dt" && closes) page.closeTerm();
+    else if (name === "dd" && !closes) page.openMeaning();
+    else if (BLOCKS.has(name)) {
       // Outlook writes every row as a paragraph without space around it.
       const flat = name === "p" && (/mso/i.test(attribute(tag, "class")) || /margin\s{0,2}:\s{0,2}0/i.test(attribute(tag, "style")));
       page.startRow(SPACED.has(name) && !flat && !closes);
