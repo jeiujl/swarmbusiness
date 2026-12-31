@@ -3,7 +3,7 @@ import { isAdded } from "@/lib/added-lines";
 import { fileNoteIn } from "@/lib/attached";
 import { resultFor } from "@/lib/desk";
 import { money, plural } from "@/lib/format";
-import { namesAQuote } from "@/lib/named-quote";
+import { numberNamed } from "@/lib/named-quote";
 import { leftOver } from "@/lib/no-parts";
 import { answerIn } from "@/lib/quote-answer";
 import type { OpenOrder } from "@/lib/store";
@@ -36,7 +36,7 @@ const wordsOf = (text: string, { start, end }: Span) => text.slice(start, end).r
 /** What a message without a part is about, where it stands in the text: an answer to a quote, an order called off, a question. */
 function gistOf(open: OpenOrder): Span | null {
   const answer = answerIn(open);
-  const isAnswer = answer.kind === "no" || (answer.kind !== "asks" && namesAQuote(open.doc));
+  const isAnswer = answer.kind === "no" || (answer.kind !== "asks" && numberNamed(open.doc) !== null);
   const { start, end } = isAnswer ? answer : leftOver(open);
   return end > start ? { start, end } : null;
 }

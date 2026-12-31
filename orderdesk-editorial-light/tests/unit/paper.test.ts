@@ -37,6 +37,9 @@ describe("a quote they took", () => {
   it("says that we have the order, and does not ask for it again", () => {
     expect(sheetOf(won("PO WS-118")).toOrder).toBe("We have your order, PO WS-118. With a question, call 815-555-0140 and ask for Renee.");
     expect(sheetOf(won()).toOrder).toBe("We have your order. Send us your PO number, or call 815-555-0140 and ask for Renee.");
+    // Nor does what stands under it speak of ordering.
+    expect(sheetOf(won("PO WS-118")).notes).toEqual(["Stock is as of January 12, 2027."]);
+    expect(sheetOf(ONE_LINE).notes[1]).toBe("Stock is as of January 12, 2027. We set it aside once you order.");
     const message = quoteMessage(won("PO WS-118"), BRAND);
     expect(message).toContain("We have your order, PO WS-118.");
     expect(message).not.toContain("To order");
@@ -78,6 +81,11 @@ describe("somebody without an account", () => {
     ]);
     expect(parties(walkIn({ delivery: "will-call" }))[1].label).toBe("Pick up at");
   });
+});
+
+it("says how to order without a page to sign where there is none", () => {
+  expect(quoteText(ONE_LINE, BRAND)).toContain("To order, reply with your PO number, or call 815-555-0140 and ask for Renee.");
+  expect(sheetOf(ONE_LINE).toOrder).toBe("To order, reply with your PO number, call 815-555-0140 and ask for Renee, or sign below and send this page back.");
 });
 
 it("does not write a person's name twice", () => {

@@ -295,6 +295,13 @@ test("Enter takes the suggestion after a click on the question that is open alre
   await expect(question(desk)).toContainText(CHEAP.mpn);
 });
 
+test("the window of the run stands still while a question comes into view", async ({ desk, page }) => {
+  await desk.go("/inbox/run");
+  await page.getByRole("button", { name: /^Answer \d+ questions?/ }).click();
+  await expect(page.getByRole("region", { name: "Their message" })).toBeVisible();
+  expect(await desk.main.evaluate((main) => main.scrollHeight - main.clientHeight), "Only its columns scroll").toBe(0);
+});
+
 test("the bar offers Enter only where Enter answers", async ({ desk }) => {
   const offered = (words: string) => desk.main.getByText(words, { exact: true });
   await desk.go("/inbox");

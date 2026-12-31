@@ -7,6 +7,15 @@ import { Kbd } from "./kbd";
 const HOVER_DELAY_MS = 350;
 
 /**
+ * Where a button with a tooltip was last pressed. Another one may stand there now,
+ * and words over it would cover what came of the press, so it has to be come back to.
+ */
+let pressed: { x: number; y: number } | null = null;
+
+const isWherePressed = ({ clientX, clientY }: PointerEvent) =>
+  pressed !== null && Math.hypot(clientX - pressed.x, clientY - pressed.y) < 24;
+
+/**
  * A few words about the one element inside it, on hover and on keyboard focus.
  * Never the only place something is said: fingers do not hover.
  */
@@ -29,6 +38,7 @@ export function Tooltip({
 
   const hide = () => {
     window.clearTimeout(timer.current);
+    timer.current = 0;
     stop.current?.();
     stop.current = null;
     if (tip.current?.matches(":popover-open")) tip.current.hidePopover();
@@ -37,6 +47,7 @@ export function Tooltip({
   const show = (anchor: Element | null, delay: number) => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      timer.current = 0;
       const box = tip.current;
       if (!box?.isConnected || !anchor?.isConnected || stop.current) return;
       // An icon button is already named by these words; saying them twice helps nobody.
@@ -57,11 +68,19 @@ export function Tooltip({
   return (
     <span
       className="contents"
-      onPointerEnter={(event: PointerEvent<HTMLSpanElement>) => {
-        if (event.pointerType !== "touch") show(event.currentTarget.firstElementChild, HOVER_DELAY_MS);
+      // Moved, not entered: what slides under a pointer at rest has not been pointed at.
+      onPointerMove={(event) => {
+        if (event.pointerType === "touch" || event.buttons !== 0 || timer.current || stop.current || isWherePressed(event)) return;
+        show(event.currentTarget.firstElementChild, HOVER_DELAY_MS);
       }}
-      onPointerLeave={hide}
-      onPointerDown={hide}
+      onPointerLeave={() => {
+        pressed = null;
+        hide();
+      }}
+      onPointerDown={(event) => {
+        pressed = { x: event.clientX, y: event.clientY };
+        hide();
+      }}
       onFocus={(event: FocusEvent<HTMLSpanElement>) => {
         if (event.target.matches(":focus-visible")) show(event.currentTarget.firstElementChild, 0);
       }}

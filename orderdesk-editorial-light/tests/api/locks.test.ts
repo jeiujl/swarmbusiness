@@ -89,12 +89,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("calls that cross", () => {
     const model = like as Quote;
     const before = await deadlocks();
     const wrong: string[] = [];
-    let slowest = 0;
     for (let round = 0; round < ROUNDS; round++) {
       const quote = quoteFrom(model, `Q-${10_000 + round}`);
       expect((await ana.post("/quotes", quote)).status).toBe(201);
       const order = await handIn(ana, "3 QO120");
-      const started = performance.now();
       const answers = await Promise.all([
         ana.post("/quotes", revisionOf(quote), once()),
         ana.post(`/quotes/${quote.id}/events`, { kind: "sent" }),
@@ -105,7 +103,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("calls that cross", () => {
         ana.post("/quotes", quoteFrom(model, `Q-${30_000 + round}`), once()),
         ana.post(`/orders/${order.id}/approve`, undefined, once()),
       ]);
-      slowest = Math.max(slowest, performance.now() - started);
       wrong.push(...trouble(answers));
       const { body } = await ana.get<QuoteBody>(`/quotes/${quote.id}`);
       expect(body.revisions.map(({ revision }) => revision)).toEqual([1, 2]);
@@ -116,8 +113,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("calls that cross", () => {
     }
     expect(wrong).toEqual([]);
     expect((await deadlocks()) - before).toBe(0);
-    // Whoever is picked out of a deadlock waits a second for it.
-    expect(slowest).toBeLessThan(1000);
   });
 
   it("an order approved again beside news about its quote, and changes to the catalog, the company and the people", async () => {

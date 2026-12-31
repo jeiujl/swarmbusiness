@@ -14,6 +14,7 @@ import {
   printQuote,
 } from "@/lib/export/downloads";
 import { quoteSheetHtml } from "@/lib/export/quote-html";
+import { nameOnPaper } from "@/lib/export/ship-to";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { isReleased, quoteStatus } from "@/lib/quotes";
@@ -196,9 +197,10 @@ function FiledQuote({ quote, versions, shown, now }: { quote: Quote; versions: Q
                 {isNow ? <StatusBadge status={status} /> : <Badge tone="neutral">Replaced</Badge>}
               </div>
               <p className="mt-1 mb-4 text-body text-ink-2">
-                <span className="font-medium text-ink">{shown.customer.name}</span>
+                <span className="font-medium text-ink">{nameOnPaper(shown)}</span>
                 {[
                   "",
+                  ...(nameOnPaper(shown) === shown.customer.name ? [] : [shown.customer.name.toLowerCase()]),
                   plural(shown.lines.length, "line"),
                   // The number stays with its word when the row breaks.
                   ...(quote.revision > 1 ? [`revision\u00a0${shown.revision}`] : []),

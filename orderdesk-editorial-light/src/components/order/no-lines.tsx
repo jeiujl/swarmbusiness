@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { EyeOff, ListPlus, PencilLine, Plus, Reply } from "lucide-react";
 import type { ReactNode } from "react";
+import { Unbroken } from "@/components/quotes/unbroken";
 import { Button, LinkButton, Quoted } from "@/components/ui";
 import { answerThem, editText, startLine, writeBack } from "@/components/workbench/bench";
 import { fileNoteIn } from "@/lib/attached";
@@ -11,7 +12,7 @@ import { allOf } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { aboutQuote, afterNo, answerHeading, stepsAfter, type NamedAnswer } from "@/lib/named-quote";
-import { asksForNothing, LEFT_WORDS, leftOver, type LeftOver } from "@/lib/no-parts";
+import { asksForNothing, leftOver, leftWords, type LeftOver } from "@/lib/no-parts";
 import { settledAs } from "@/lib/quotes";
 import { useDesk, type OpenOrder } from "@/lib/store";
 import type { Span } from "@/lib/types";
@@ -40,7 +41,7 @@ function Page({ open, heading, said, note, children }: { open: OpenOrder; headin
   return (
     <section className={clsx("py-10", GUTTER)}>
       <h3 data-outcome="" tabIndex={-1} className="rounded-tag text-heading font-semibold text-pretty">
-        {heading}
+        <Unbroken>{heading}</Unbroken>
       </h3>
       {said?.words ? (
         <p className="mt-2 max-w-[56ch] text-pretty">
@@ -136,7 +137,7 @@ function AboutQuote({ open, answer }: { open: OpenOrder; answer: NamedAnswer }) 
       open={open}
       heading={answerHeading(answer, result.header.po?.value)}
       said={answer}
-      note={kind === "no" ? afterNo(quote) : isDone && !asked ? `It is marked as ${settledAs(quote)} already, so there is nothing left to do.` : stands}
+      note={kind === "no" ? afterNo(quote, now) : isDone && !asked ? `It is marked as ${settledAs(quote)} already, so there is nothing left to do.` : stands}
     >
       {asked ? <WriteBack main asked={asked} /> : null}
       <AnswerSteps open={open} answer={answer} steps={steps} place="page" isMain={!asked} />
@@ -167,7 +168,7 @@ function AboutOrder({ open, off }: { open: OpenOrder; off: CalledOff }) {
 function AboutRest({ open, left }: { open: OpenOrder; left: LeftOver }) {
   const { doc } = open;
   const { kind, picture } = left;
-  const { heading, note } = LEFT_WORDS[kind];
+  const { heading, note } = leftWords(left);
   const lines = doc.text.split("\n").filter((line) => line.trim() !== "").length;
   const typeIn = (
     <Button
@@ -220,6 +221,14 @@ function AboutRest({ open, left }: { open: OpenOrder; left: LeftOver }) {
           {drop}
         </Page>
       );
+    case "number":
+      return (
+        <Page open={open} heading={heading} said={left} note={note}>
+          <WriteBack main />
+          <SetAside docId={doc.id} label="Set it aside" />
+          {addLine}
+        </Page>
+      );
     case "waiting":
       return (
         <Page open={open} heading={heading} said={left} note={note}>
@@ -259,7 +268,8 @@ export function NoLines({ open }: { open: OpenOrder }) {
   const off = calledOffIn(open);
   const left = leftOver(open);
   // What the page shows on top, and the picture its button opens, need no row of their own.
-  const picture = !answer && !off && left.picture ? [{ start: left.picture.start + 1 }] : [];
+  const opensPicture = !answer && !off && (left.kind === "picture" || left.kind === "elsewhere");
+  const picture = opensPicture && left.picture ? [{ start: left.picture.start + 1 }] : [];
   const shown = [answer ?? off ?? left, ...picture].map(remarkId);
   return (
     <>

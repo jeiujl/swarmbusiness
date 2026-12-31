@@ -39,8 +39,22 @@ type Handler = (
 export const loadRoute = (file: string): Promise<Record<string, Handler>> =>
   import(/* @vite-ignore */ pathToFileURL(file).href);
 
+export const canBeRead = (address: string): boolean => {
+  try {
+    decodeURIComponent(address);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export async function callRoute(request: Request): Promise<Response> {
   const pathname = new URL(request.url).pathname.replace(/^\/api\/v1/, "");
+  // As the rule in next.config.ts does.
+  if (!canBeRead(pathname)) {
+    const { file } = ROUTE_FILES.find(({ path: route }) => route === "/[...path]")!;
+    return (await loadRoute(file))[request.method](request, { params: Promise.resolve({ path: ["unreadable"] }) });
+  }
   for (const { file, pattern, names, path: route } of ROUTE_FILES) {
     const found = pattern.exec(pathname);
     if (!found) continue;

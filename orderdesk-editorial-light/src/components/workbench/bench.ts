@@ -108,7 +108,9 @@ export function closeDialog() {
 /** A question in the header goes with its answer, and the button that was pressed goes with it. */
 export const stayInHeader = () =>
   requestAnimationFrame(() => {
-    if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-edit-details]")?.focus({ preventScroll: true });
+    if (document.activeElement !== document.body) return;
+    // There are two of them, and the width of the window decides which one is on the page.
+    for (const button of document.querySelectorAll<HTMLElement>("[data-edit-details]")) button.focus({ preventScroll: true });
   });
 
 /* ------------------------------------------------------------------ */

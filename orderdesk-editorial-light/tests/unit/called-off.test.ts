@@ -67,7 +67,7 @@ describe("such a message on the way through", () => {
       const open = { ...makeRow("RFQ-1", { customerId, text }).open!, result: read(text).result };
       const [question] = questionList([open], [], RENEE);
       expect(question.kind).toBe("empty");
-      expect(wordingOf(question)).toEqual({ title: "They call an order off", detail: "“Please cancel the order”" });
+      expect(wordingOf(question)).toEqual({ title: "They call an order off", words: "Please cancel the order", detail: null });
       expect(briefOf(question)).toBe("They call an order off");
       expect(choicesFor(question, RENEE)[0]).toMatchObject({ label: "Write back", why: "Opens a message that asks which order they mean, to send from your own mail." });
       expect(suggestionFor(question, RENEE)).toBeNull();

@@ -135,6 +135,13 @@ test("a day that is long over is asked about once, and is not on the quote", asy
   await expect(desk.sheet).not.toContainText("Needed by");
 });
 
+test("a quote that went out in time does not ask about its day when that day is over", async ({ desk }) => {
+  await desk.go("/rfq/RFQ-2005");
+  await expect(fact(desk, "Need by")).toHaveText(/Thu, Dec 10, 33 days ago$/);
+  await expect(desk.main.getByText(/^Q-10402 was won/)).toBeVisible();
+  await expect(desk.main.getByText(/They needed it by/)).toBeHidden();
+});
+
 test("a half-filled form is not thrown away by one key, and nothing moves as an order is approved", async ({ desk, page }) => {
   await desk.paste(HURRY);
   await desk.command("Edit details");
@@ -154,4 +161,16 @@ test("a half-filled form is not thrown away by one key, and nothing moves as an 
   await expect(desk.main.getByRole("button", { name: "Edit details" })).toBeHidden();
   await desk.press("d");
   await expect(details(desk)).toBeHidden();
+});
+
+test("the button for the details never takes a row of its own", async ({ desk, page }) => {
+  const button = desk.main.getByRole("button", { name: "Edit details" });
+  const middle = (one: typeof button) => one.boundingBox().then((box) => Math.round(box!.y + box!.height / 2));
+  await desk.go("/rfq/RFQ-2039");
+  await desk.reviewed();
+  const lastFact = desk.main.locator("header dl > div:has(dt)").last();
+  const end = (box: { y: number; height: number } | null) => box!.y + box!.height;
+  expect(end(await button.boundingBox()), "beside the last of the facts").toBeLessThan(end(await lastFact.boundingBox()) + 8);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await middle(button), "with the account on a phone").toBe(await middle(desk.main.getByRole("button", { name: "More for this order" })));
 });

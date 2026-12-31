@@ -170,8 +170,8 @@ describe("an answer to a question of theirs", () => {
 
 describe("an answer to a message without a part", () => {
   const sent = filed("Q-10432", at(1, 12), {}, event("sent", at(1, 12)));
-  const back = (text: string, more: { quote?: Quote; po?: string; asked?: string } = {}) => {
-    const open = { ...makeOrder("P-1", { text }), result: runEngine({ text, receivedAt: "2027-01-12T10:30:00" }) };
+  const back = (text: string, more: { quote?: Quote; po?: string; asked?: string; title?: string } = {}) => {
+    const open = { ...makeOrder("P-1", { text, title: more.title }), result: runEngine({ text, receivedAt: "2027-01-12T10:30:00" }) };
     const [about] = more.quote ? answersIn(open, [more.quote]) : [];
     return writeReply({
       doc: open.doc,
@@ -207,6 +207,13 @@ describe("an answer to a message without a part", () => {
     const body = back("The switch you sent is cracked.");
     expect(body).toContain("You wrote “The switch you sent is cracked”.\n\nI will look into it and get back to you.");
     expect(body).not.toContain("part number");
+  });
+
+  it("asks for the quote where nothing here goes by its number, and for the number where they send a PO alone", () => {
+    const ours = "Re: Quote Q-10432 from Pecatonica Supply Co.";
+    expect(back("PO 5512\n\nThanks,\nMike", { title: ours })).toContain("Thank you for your order, PO 5512. I could not find quote Q-10432 here. Can you send me a copy of it?");
+    expect(back("Is Q-10432 still good?")).toContain("You wrote “Is Q-10432 still good?”\n\nI could not find quote Q-10432 here. Can you send me a copy of it?");
+    expect(back("Here is our PO 5512 for the job")).toContain("Thank you. I have your PO 5512. Which quote is it for? The number or the date is enough.");
   });
 
   it("says that what they point at did not come through", () => {

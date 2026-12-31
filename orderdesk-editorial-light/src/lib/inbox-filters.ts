@@ -83,7 +83,7 @@ function wordsIn({ doc, open }: InboxRow): Words {
       doc.from?.email,
       doc.attachment?.filename,
       open?.doc.text ?? doc.text,
-      open?.order.customer?.name,
+      accountName({ doc, open }),
       open?.work.quoteId,
       ...lines.map((line) => line.sku?.description),
     ]
@@ -129,9 +129,11 @@ const COLUMNS: Record<string, (now: Date) => (a: InboxRow, b: InboxRow) => numbe
 
 const due = ({ open }: InboxRow, now: Date) => (open ? (daysLeft(open, now) ?? 9999) : 9999);
 
-/** Who it is from: the account, or the name on the message when there is none. */
-export const accountName = ({ doc, open }: Pick<InboxRow, "doc" | "open">): string =>
-  open?.order.customer?.name ?? doc.from?.name ?? "Unknown sender";
+/** Who it is from: the account, else the company they name, else whoever sent or signed it. */
+export const accountName = ({ doc, open }: Pick<InboxRow, "doc" | "open">): string => {
+  const { company, contact } = open?.result.header ?? {};
+  return open?.order.customer?.name ?? company ?? doc.from?.name ?? contact ?? "Unknown sender";
+};
 
 /** "value" sorts smallest first, "-value" largest first, "next" is the usual order. */
 export function sorter(sort: string, now: Date): (a: InboxRow, b: InboxRow) => number {

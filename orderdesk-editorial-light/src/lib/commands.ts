@@ -88,7 +88,7 @@ const spoken = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(B
  */
 export function matchCommands(commands: Command[], query: string): Command[] {
   const words = spoken(query);
-  if (words.length === 0) return commands;
+  if (words.length === 0) return [...commands.filter((c) => !c.disabled), ...commands.filter((c) => c.disabled)];
   const phrase = words.join(" ");
   return commands
     .map((command, at) => {

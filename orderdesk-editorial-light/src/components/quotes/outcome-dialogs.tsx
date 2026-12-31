@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Button, Dialog, Field, Notice, Reasons, TextInput } from "@/components/ui";
 import { orderPo } from "@/lib/export/acceptance";
 import { LOST_REASONS, OTHER_REASON } from "@/lib/export/lost";
+import { nameOnPaper } from "@/lib/export/ship-to";
 import { money } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { reasonFor } from "@/lib/quote-answer";
@@ -33,7 +34,7 @@ export function WonDialog({ quote, open, onClose, ...given }: WonProps) {
     <Dialog
       open={open}
       onClose={onClose}
-      title={`${quote.customer.name} said yes`}
+      title={`${nameOnPaper(quote)} said yes`}
       description={`Quote ${quote.id}, ${money(quote.totals.total)}. The PO number goes into the ERP file.`}
     >
       <WonForm quote={quote} onClose={onClose} {...given} />

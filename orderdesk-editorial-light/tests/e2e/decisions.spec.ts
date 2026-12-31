@@ -87,7 +87,7 @@ test("a rep asks for a price under the floor, a manager allows it, and the quote
 
 test("the server takes a price a manager allowed when the rep emails the quote", async ({ desk, page }) => {
   const handed = await letItSend(page);
-  await desk.goWithKey("/");
+  await desk.goWithKey("/", { ofItsOwn: true });
   await desk.paste(pushyBuyer);
   await onLine(desk, 1, "Ask for approval").click();
   await askDale(desk);
@@ -242,6 +242,44 @@ test("a line left off is not charged, and the quote lists it honestly", async ({
   await expect(desk.sheet).toContainText(`Subtotal${money(priceFor(ITEM, 10).offered * 10)}`);
   await expect(desk.sheet).toContainText("Not on this quote");
   await expect(desk.sheet).toContainText(OTHER.mpn);
+});
+
+test("what slides under a pointer at rest keeps quiet until it is pointed at", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, Array.from({ length: 14 }, (_, i) => `${i + 2} ${[ITEM, OTHER][i % 2].mpn}`).join("\n")));
+  const tip = page.getByRole("tooltip").filter({ visible: true });
+  await onLine(desk, 3, "Accept line 3").hover();
+  await expect(tip).toContainText("Accept line 3");
+  const [third, fourth] = await Promise.all([3, 4].map(async (n) => (await onLine(desk, n, `Accept line ${n}`).boundingBox())!.y));
+  await page.mouse.wheel(0, fourth - third);
+  await expect.poll(async () => (await onLine(desk, 4, "Accept line 4").boundingBox())!.y).toBeCloseTo(third, 0);
+  await page.waitForTimeout(700);
+  await expect(tip).toBeHidden();
+  const { x, y } = (await onLine(desk, 4, "Accept line 4").boundingBox())!;
+  await page.mouse.move(x + 6, y + 6);
+  await expect(tip).toContainText("Accept line 4");
+});
+
+test("goods they wrote twice are one line when somebody says so, and the customer reads of nothing missing", async ({ desk }) => {
+  await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}\n5 ${OTHER.mpn}\n10 ${ITEM.mpn}`));
+  await expect(desk.row(3)).toContainText("Also on line 1, for 10. Is this one on top of that?");
+  await desk.row(3).getByRole("button", { name: "No, leave line 3 off the quote" }).click();
+  await expect(desk.row(3)).toContainText("Left off");
+  await desk.approve();
+  await expect(desk.sheet).toContainText(`Subtotal${money(priceFor(ITEM, 10).offered * 10 + priceFor(OTHER, 5).offered * 5)}`);
+  await expect(desk.sheet).not.toContainText("Not on this quote");
+});
+
+test("the pointer resting on a button that was pressed does not cover what came of it", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}\n5 ${OTHER.mpn}`));
+  await onLine(desk, 2, "Leave off line 2").click();
+  await expect(desk.row(2)).toContainText("Left off");
+  // Longer than a tooltip waits.
+  await page.waitForTimeout(700);
+  const tip = page.getByRole("tooltip").filter({ visible: true });
+  await expect(tip).toBeHidden();
+  await desk.row(1).hover();
+  await onLine(desk, 2, "Put back line 2").hover();
+  await expect(tip, "whoever comes back to it is told what it does").toHaveText("Put back line 2");
 });
 
 test("every answer on a line can be taken back", async ({ desk }) => {

@@ -116,8 +116,6 @@ const VERDICTS = async (): Promise<Record<string, Verdict>> => {
         { what: "somebody new as a manager", body: { people: [{ ...MANAGER, id: "max", name: "Max" }] } },
         { what: "a manager as a rep", body: { people: [{ ...MANAGER, role: "rep" }] } },
         { what: "somebody else's title", body: { people: [{ ...MANAGER, title: "Driver" }] } },
-        { what: "the manager's name", body: { people: [{ ...REP, name: "lou  becker " }] } },
-        { what: "somebody new by the manager's name", body: { people: [{ ...REP, id: "kit", name: MANAGER.name }] } },
       ],
       allowed: [
         { what: "a new rep", body: { people: [{ ...REP, id: "kit", name: "Kit" }] } },

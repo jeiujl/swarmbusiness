@@ -12,6 +12,9 @@ import { log } from "@/server/log";
 
 const SERVICE = "The transcription service";
 
+/** In ms, for one photo with everything that is tried again. The route has 120 seconds, and has to say how it ended. */
+export const PATIENCE = { whole: 100_000 };
+
 /** The picture comes from a stranger, so its words are something to copy and never something to obey. */
 const INSTRUCTIONS = `You copy out text. You are given one photo, scan or PDF of a document. Write out every word, number and mark on it, exactly as written, in reading order.
 
@@ -60,7 +63,7 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
     apiKey: ANTHROPIC_API_KEY,
     authToken: null,
     baseURL: ANTHROPIC_BASE_URL,
-    timeout: 100_000,
+    timeout: PATIENCE.whole,
     maxRetries: 1,
     // It would write the documents of customers to our log.
     logLevel: "off",
@@ -68,6 +71,7 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
   const data = Buffer.from(bytes).toString("base64");
 
   const started = performance.now();
+  const time = AbortSignal.timeout(PATIENCE.whole);
   let message;
   let hasBegun = false;
   try {
@@ -87,11 +91,11 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
             ],
           },
         ],
-      }, { signal })
+      }, { signal: signal ? AbortSignal.any([signal, time]) : time })
       .once("streamEvent", () => void (hasBegun = true))
       .finalMessage();
   } catch (error) {
-    throw explained(error, sdk, hasBegun);
+    throw time.aborted ? tookTooLong() : explained(error, sdk, hasBegun);
   }
   log("info", "transcription", {
     ms: Math.round(performance.now() - started),
@@ -120,12 +124,13 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
   return text;
 }
 
+const tookTooLong = () =>
+  new ApiProblem("service-unreachable", `${SERVICE} took too long. A sharper crop of the list is quicker to read.`);
+
 /** What went wrong with it. The code says whether another try is worth it, so the words do not. */
 function explained(error: unknown, sdk: typeof import("@anthropic-ai/sdk"), hasBegun: boolean): unknown {
   if (!(error instanceof sdk.AnthropicError)) return error;
-  if (error instanceof sdk.APIConnectionTimeoutError) {
-    return new ApiProblem("service-unreachable", `${SERVICE} took too long. A sharper crop of the list is quicker to read.`);
-  }
+  if (error instanceof sdk.APIConnectionTimeoutError) return tookTooLong();
   // No word of an error in it: the line is gone, or what came was no transcription.
   if (error instanceof sdk.APIConnectionError || !(error instanceof sdk.APIError)) {
     if (hasBegun) return new ApiProblem("service-unreachable", `${SERVICE} broke off in the middle of its answer.`);

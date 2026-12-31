@@ -134,6 +134,13 @@ function aboutTheirQuote({ answer: { kind, words, quote }, status, po }: NonNull
   }
 }
 
+/** What goes back about a quote or a PO that nothing on file here goes by. */
+function aboutUnknown(words: string, { says, quoteId, po }: NonNullable<LeftOver["named"]>): string[] {
+  if (!quoteId) return [`Thank you. I have your ${poWords(po!)}. Which quote is it for? The number or the date is enough.`];
+  const copy = `I could not find quote ${quoteId} here. Can you send me a copy of it?`;
+  return says === "yes" ? [`Thank you for your order${po ? `, ${poWords(po)}` : ""}. ${copy}`] : [...(words ? [`You wrote ${saidAtTheEnd(words)}`, ""] : []), copy];
+}
+
 /** What goes back where no part was found: an answer to what they do say, or a question for the part. */
 function withoutPart({ doc, off, about, left }: ReplyFacts): string[] {
   if (about) return aboutTheirQuote(about);
@@ -141,6 +148,7 @@ function withoutPart({ doc, off, about, left }: ReplyFacts): string[] {
     const which = "Which order do you mean? A quote number, your PO number or the date is enough. I will tell you what can still be stopped.";
     return [`You wrote ${saidAtTheEnd(off.words)}`, "", off.isNamed ? WILL_LOOK : which];
   }
+  if (left?.named) return aboutUnknown(left.words, left.named);
   if (left?.kind === "waiting") return [`You wrote ${saidAtTheEnd(left.words)}`, "", "I will look into it and get back to you."];
   const nothing =
     left?.kind === "elsewhere"

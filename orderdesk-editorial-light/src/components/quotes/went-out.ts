@@ -1,5 +1,6 @@
 import { toast } from "@/components/ui";
 import { focusSoon } from "@/components/workbench/bench";
+import { nameOnPaper } from "@/lib/export/ship-to";
 import { allQuotes, useDesk } from "@/lib/store";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote } from "@/lib/types";
@@ -38,7 +39,7 @@ export function askWhenBack({ id }: Quote, onAsk: () => void) {
     onAsk();
     toast({
       title: "Did it go out?",
-      body: `Quote ${id} for ${quote.customer.name}`,
+      body: `Quote ${id} for ${nameOnPaper(quote)}`,
       tone: "neutral",
       action: { label: "Mark as sent", run: () => sent(quote) },
       other: "Not yet",

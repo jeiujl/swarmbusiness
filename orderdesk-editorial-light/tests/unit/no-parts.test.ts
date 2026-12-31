@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runEngine } from "@/lib/engine";
-import { leftOver, type LeftKind } from "@/lib/no-parts";
+import { leftOver, leftWords, type LeftKind } from "@/lib/no-parts";
 import { docOf } from "@/lib/store";
 import type { SourceDoc } from "@/lib/types";
 
@@ -55,6 +55,38 @@ describe("a message without parts", () => {
     // The goods of a list they had an answer to already.
     expect(read("Thanks, got it.", "Re: 2 jugs of 22")).toMatchObject({ kind: "nothing" });
     expect(read("Thanks, got it.", "lunch on friday")).toMatchObject({ kind: "nothing" });
+  });
+
+  describe("that goes by a quote or a PO we do not have on file", () => {
+    const OURS = "Re: Quote Q-10432 from Pecatonica Supply Co.";
+    const NOT_HERE = "No quote on file here goes by that number. Look for it in the ERP, or ask them to send it.";
+    const WHICH = "It does not say which quote it is for. Look for an open quote of theirs, or ask them.";
+
+    it.each<[text: string, title: string | undefined, heading: string, words: string, note: string]>([
+      ["PO 5512\n\nThanks,\nMike", OURS, "They said yes to Q-10432, PO 5512", "PO 5512", NOT_HERE],
+      ["Go ahead with Q-10432", undefined, "They said yes to Q-10432", "Go ahead with Q-10432", NOT_HERE],
+      ["Please skip the bushings and send the rest", OURS, "They want changes to Q-10432", "Please skip the bushings and send the rest", NOT_HERE],
+      ["Hi Renee, is Q-10432 still good?", undefined, "They ask about Q-10432", "is Q-10432 still good?", NOT_HERE],
+      ["Can you hold this for a week?", OURS, "They ask about Q-10432", "Can you hold this for a week?", NOT_HERE],
+      ["Call me about this one", OURS, "They name Q-10432", "Call me about this one", NOT_HERE],
+      ["PO 5512, thanks", undefined, "They send PO 5512", "PO 5512, thanks", WHICH],
+      ["Here is our PO 5512 for the job", undefined, "They send PO 5512", "Here is our PO 5512 for the job", WHICH],
+    ])("%j under %j is no chatter", (text, title, heading, words, note) => {
+      const left = read(text, title);
+      expect(left).toMatchObject({ kind: "number", words });
+      expect(leftWords(left)).toEqual({ heading, note });
+    });
+
+    it.each<[text: string, title: string | undefined, kind: LeftKind]>([
+      ["Thanks, got it.", OURS, "nothing"],
+      ["Thank you Renee, received.", OURS, "nothing"],
+      ["Thanks for the quick turnaround on PO 5512!", undefined, "nothing"],
+      ["We received your payment for PO 5512.", undefined, "nothing"],
+      ["Where is PO 5512?", undefined, "question"],
+      ["PO 5512 came in short, two boxes are missing", undefined, "waiting"],
+      ["See the attached", OURS, "elsewhere"],
+      ["Need two of these asap\n\n[Picture in the message: IMG_2231.jpg]", OURS, "picture"],
+    ])("while %j under %j is what it says", (text, title, kind) => expect(read(text, title).kind).toBe(kind));
   });
 
   it("knows where their words stand", () => {

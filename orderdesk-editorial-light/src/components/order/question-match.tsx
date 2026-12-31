@@ -138,6 +138,12 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }
             Yes, that is right
             <KeyHint keys="a" />
           </Button>
+          {/* The same goods written twice are one line. */}
+          {codes.includes("duplicate") ? (
+            <Button size="sm" aria-label={`No, leave line ${n} off the quote`} onClick={() => leaveOff(view)}>
+              No, leave it off
+            </Button>
+          ) : null}
           {isAboutItem ? (
             <Button size="sm" variant="quiet" aria-label={`Another item on line ${n}`} onClick={() => editLine(line.id, "item")}>
               Another item

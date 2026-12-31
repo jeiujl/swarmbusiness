@@ -8,6 +8,10 @@ import path from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SNIPPETS, SPECIMEN } from "@/components/connections/snippets";
+import { sayAgain } from "@/lib/decisions";
+import { leftToManager } from "@/lib/on-file";
+import { NOT_IN_ONE } from "@/lib/too-long";
+import type { Sku } from "@/lib/types";
 import { OPERATIONS } from "@/server/api/operations";
 import { connect, disconnect } from "@/server/db/client";
 import { env, SETTING_NAMES } from "@/server/env";
@@ -93,6 +97,17 @@ describe("what the guide refers to", () => {
     const named = [...guide.matchAll(/`(GET|POST|PUT|PATCH|DELETE) (?:\/api\/v1)?(\/[^`?\s]*)[^`]*`/g)];
     expect(named.length).toBeGreaterThan(30);
     for (const [, method, path] of named) expect(known).toContain(`${method} ${path}`);
+  });
+
+  it("are sentences the way the server says them", () => {
+    const reel = { brand: "Southwire", mpn: "22964158", uom: "RL" } as Sku;
+    const again = new Map([["L3", { message: "", because: "catalog", isOwn: true } as const]]);
+    const said = [
+      leftToManager({ item: reel, cost: null }),
+      sayAgain(again, [{ id: "L1" }, { id: "L2" }, { id: "L3" }]),
+      NOT_IN_ONE,
+    ];
+    expect(said.filter((sentence) => !guide.includes(sentence!))).toEqual([]);
   });
 
   it("are headings that exist, and files", () => {

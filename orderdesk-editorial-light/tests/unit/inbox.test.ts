@@ -13,6 +13,7 @@ import {
   type InboxRow,
 } from "@/lib/inbox";
 import {
+  accountName,
   asQuery,
   BUILT_IN_VIEWS,
   cleared,
@@ -239,6 +240,27 @@ describe("search", () => {
     expect(finds("plain 2")).toBe(true);
     expect(finds("ch 120")).toBe(true);
     expect(finds("CH230")).toBe(false);
+  });
+});
+
+describe("who a request is from", () => {
+  const from = (header: { company?: string; contact?: string }, sender: string | null) => {
+    const row = makeRow("PASTE-1", { customerId: null, from: sender ? { name: sender, email: "" } : null, lines: [{}] });
+    Object.assign(row.open!.result.header, header);
+    return row;
+  };
+
+  it("is their company, then who sent it, then who signed it", () => {
+    expect(accountName(from({ company: "Halloran Pike", contact: "Rick" }, "Front Desk"))).toBe("Halloran Pike");
+    expect(accountName(from({ contact: "Rick" }, "Front Desk"))).toBe("Front Desk");
+    expect(accountName(from({ contact: "Rick" }, null))).toBe("Rick");
+    expect(accountName(from({}, null))).toBe("Unknown sender");
+    expect(accountName(makeRow("RFQ-9", { lines: [{}] }))).toBe("Test Mechanical");
+  });
+
+  it("is found by that name, also when somebody typed it in", () => {
+    const row = from({ company: "Halloran Pike" }, null);
+    expect(matchesSearch(row, "halloran")).toBe(true);
   });
 });
 

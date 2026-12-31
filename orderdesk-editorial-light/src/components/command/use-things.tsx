@@ -61,7 +61,7 @@ export function useThings() {
         end: (
           <>
             <span className="w-24 text-right max-sm:hidden">{stockLabel(stock)}</span>
-            <span className="w-20 text-right text-ink">{unitMoney(price.recommended)}</span>
+            <span className="text-right text-ink sm:w-20">{unitMoney(price.recommended)}</span>
           </>
         ),
         subject: { kind: "item", id: sku.id },

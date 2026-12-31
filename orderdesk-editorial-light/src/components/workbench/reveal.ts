@@ -39,7 +39,8 @@ export function useReveal(open: OpenOrder | null) {
 
   const wasShown = useRef(false);
   useLayoutEffect(() => {
-    if (running) wasShown.current = true;
+    // Without motion nothing unfolds at the end.
+    if (running) wasShown.current = !calm;
     if (!open || running) return;
     const { activeLineId, setActiveLine } = useDesk.getState();
     const lineId = activeLineId ?? firstToSee(open);

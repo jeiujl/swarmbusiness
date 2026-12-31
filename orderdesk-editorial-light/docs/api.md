@@ -87,7 +87,7 @@ A floor rests on what an item is, what it costs and its category, on the margin 
 - change the branch, the payment terms or the credit hold of an account on file
 - make somebody a manager or a manager a rep
 - make a key for anyone but themselves
-- change the entry of somebody else, take a manager off the list, or give a person a name that another person has
+- change the entry of somebody else, or take a manager off the list
 
 The answer is 403 `manager-required`, and names each field. A key that names nobody can do all of it, because that is how a program keeps items and accounts in step with your ERP. Do not hand such a key to a rep.
 
@@ -269,11 +269,13 @@ A quote that was approved somewhere else, such as on the screens, is filed with 
 
 Payment terms, address and branch come from the account on file, and sales tax and freight follow from them. Without an account, a quote is due on receipt. A quote filed for a rep has to have the same ones. It also has to be approved by now, and to stand no longer than your usual days. Otherwise it is refused with 403, and `errors` has the right figure: "Has to be 8.69". A manager may file another one, and then the audit log has both, under `ownTerms`.
 
+A line can say `under`: the heading the customer wrote over their list, such as "Panel B". The quote prints it above the lines that have it, as soon as not all of them have the same one.
+
 For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. Its `skuId` is `SPECIAL-` and the line, such as `SPECIAL-L4`. Any other id that is not in your file is refused.
 
 When its number is one of your part numbers or item ids, or has one in it as a word of its own, it counts as that item, whoever is said to make it. Numbers of fewer than five characters only count when the maker of your item is named as well, so a "10 AMP FUSE" is not your part 10. When several items fit, the one that costs the most counts, and the audit log names them all. The floor then rests on the higher of the two costs and on the category in your file, and the audit log has both costs. When two makers really use one number and the typed cost is right, a manager says yes to the price.
 
-The two costs can be by different units. When the item's pack tells how they go together, such as a reel of 500 ft, the cost on file is converted. When nothing does, the line is refused with the way out: "Our file has Southwire 22964158 by RL. Give what it costs by RL. If this is another part, a manager can file it". Once a manager has filed it, a rep can revise that quote, as long as the part number, maker and unit stay the same and the cost is no lower.
+The two costs can be by different units. When the item's pack tells how they go together, such as a reel of 500 ft, the cost on file is converted. When nothing does, the line is refused with the way out: "Our file has Southwire 22964158 by the roll. Give what it costs by the roll. If this is another part, a manager can file it". Once a manager has filed it, a rep can revise that quote, as long as the part number, maker and unit stay the same and the cost is no lower.
 
 A quote that got another number in a browser carries the earlier ones in `formerIds`. They stay with it, go to your ERP, and are in the audit log as `formerly`.
 

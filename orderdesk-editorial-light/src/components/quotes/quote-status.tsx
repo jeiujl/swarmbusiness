@@ -38,7 +38,7 @@ function standing(versions: Quote[], status: QuoteStatus, now: Date, canRevise: 
   const left = daysBetween(now, quote.validUntil);
   const holds =
     left > 0 ? `Prices hold for ${plural(left, "more day", "more days")}, through ${until}.` : "Prices hold through today.";
-  const replaced = erpFileReplaced(quote);
+  const replaced = erpFileReplaced(quote, now);
   const also = replaced ? ` ${replaced}` : "";
   switch (status) {
     case "open":

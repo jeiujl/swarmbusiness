@@ -143,11 +143,11 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
       const type = attachment.content_type ?? "";
       const result = await readFile(new File([bytes], filename, { type }), receivedAt, time);
       if (!result.ok) {
-        const { reason, brief, problem } = result;
+        const { reason, brief } = result;
         const logo = brief === A_PICTURE && isInline(attachment) && looksLikeLogo(filename, bytes.byteLength);
         if (time.aborted) passOver(filename, reasonFor(null, reading, true), picture);
         // A photo of a list is worth waiting for, a logo is not.
-        else passOver(filename, problem && !logo ? reasonFor(problem, reading, false) : reason, brief, logo);
+        else passOver(filename, result.problem && !logo ? reasonFor(result.problem, reading, false) : reason, brief, logo);
       } else if (isPriceList(result.doc.text)) {
         passOver(filename, `It has ${MORE_ROWS}, and that is more than one order takes.`, MORE_ROWS);
       } else if (result.doc.text.length > room) {

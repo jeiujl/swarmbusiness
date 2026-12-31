@@ -255,6 +255,16 @@ describe("our own page sent back", () => {
     expect(answer(ourPage("Q-10428").split("\n").slice(1).join("\n"))).toEqual({ kind: "asks", start: 0, end: 0, words: "" });
   });
 
+  it("nor the paper and the mail of a quote they ordered, which say that we have the order", () => {
+    const TO_ORDER = /To order, reply with a go-ahead, call 815-555-0140 and ask for Renee, ( +Subtotal .*)\nor sign below and send this page back\./;
+    const ordered = ourPage("Q-10428").replace(TO_ORDER, "We have your order, PO 4471. With a question, call 815-555-0140 $1\nand ask for Renee.");
+    expect(ordered).toContain("We have your order, PO 4471.");
+    expect(answer(ordered)).toEqual({ kind: "asks", start: 0, end: 0, words: "" });
+    const mail = "Your quote is attached: 2 lines, $143.38, good through Feb 11.\n\nWe have your order, PO 4471. With a question, call me at 815-555-0140.";
+    expect(answer(mail).words).toBe("");
+    expect(answer("Can you ship it today?\n\nWe have your order, PO 4471. With a question, call me at 815-555-0140.").words).toBe("Can you ship it today?");
+  });
+
   it("while an order of their own is read when the mail around it says nothing", () => {
     expect(answer("See attached.\n\nMike\n\n[Attached: PO 5512.pdf]\nPURCHASE ORDER 5512\nPlease process per quote Q-10428")).toMatchObject({ kind: "yes" });
     // What a form threatens in small type is nobody's goodbye.
@@ -268,6 +278,18 @@ describe("goods in the answer", () => {
     expect(answer("Go ahead with Q-10428, 10 QO120", same).kind).toBe("yes");
     expect(answer("Go ahead with Q-10428, 12 QO120", same).kind).toBe("changes");
     expect(answer("Go ahead with Q-10428, 10 QO120", QUOTE).kind).toBe("changes");
+  });
+
+  it.each([
+    ["Go ahead with Q-10428, PO 7781. Also need\n6 QO120\n\nMike", "Go ahead with Q-10428, PO 7781. Also need 6 QO120"],
+    ["Hi Renee,\nabout Q-10428, we also need\n6 QO120\n2 QO230\n\nMike", "about Q-10428, we also need 6 QO120 2 QO230"],
+    ["6 QO120 on top please. The rest is fine, go ahead with Q-10428.", "6 QO120 on top please. The rest is fine, go ahead with Q-10428."],
+  ])("are told with the yes they come with, or with what leads to them: %j", (text, words) => {
+    expect(answer(text, QUOTE)).toMatchObject({ kind: "changes", words });
+  });
+
+  it("and not where they say themselves what is to change", () => {
+    expect(answer("Go ahead with Q-10428. PO 7781.\nMake it 6 QO120", QUOTE)).toMatchObject({ kind: "changes", words: "Make it 6 QO120" });
   });
 });
 

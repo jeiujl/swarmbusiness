@@ -182,9 +182,10 @@ describe("requests that are not right", () => {
   });
 
   it("find nothing at ids that could never exist", async () => {
-    for (const id of ["%00", "%F0%28%8C%28", "x".repeat(200), "%0A", "'; drop table orders; --"]) {
+    for (const id of ["%00", "x".repeat(200), "%0A", "'; drop table orders; --"]) {
       expectProblem(await api.get(`/orders/${id}`), 404, "not-found");
     }
+    expectProblem(await api.get("/orders/%F0%28%8C%28"), 400, "malformed-request");
   });
 
   it("name the methods an address does answer", async () => {

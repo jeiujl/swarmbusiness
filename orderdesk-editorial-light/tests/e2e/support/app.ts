@@ -105,9 +105,13 @@ export class Desk {
     await this.page.evaluate(() => scheduler.postTask(() => undefined, { priority: "background" }));
   }
 
-  /** Opens an address in a browser that already has a key to the server. */
-  async goWithKey(path: string) {
-    const key = await (sandboxKey ??= newSandboxKey(this.page));
+  /**
+   * Opens an address in a browser that already has a key to the server. Every
+   * browser here starts with the same quote number, so a test that files a quote
+   * unlike those of the others asks for a sandbox of its own.
+   */
+  async goWithKey(path: string, { ofItsOwn = false } = {}) {
+    const key = await (ofItsOwn ? newSandboxKey(this.page) : (sandboxKey ??= newSandboxKey(this.page)));
     await this.page.addInitScript((saved) => localStorage.setItem("orderdesk-api-key", saved), key);
     await this.go(path);
   }

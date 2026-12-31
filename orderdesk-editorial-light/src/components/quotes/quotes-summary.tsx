@@ -45,8 +45,12 @@ export function QuotesSummary({
         {sent.length === 1 ? "waits" : "wait"} for an answer
         {ending.length > 0 ? (
           <>
-            , and {show(ending.length === sent.length ? "all" : String(ending.length), { status: "sent", sort: "until" })}{" "}
-            {ending.length === 1 ? "runs" : "run"} out within a week
+            , and{" "}
+            {/* A digit alone is too small for a finger. */}
+            {show(`${ending.length === sent.length ? "all" : ending.length} ${ending.length === 1 ? "runs" : "run"} out within a week`, {
+              status: "sent",
+              sort: "until",
+            })}
           </>
         ) : null}
         .

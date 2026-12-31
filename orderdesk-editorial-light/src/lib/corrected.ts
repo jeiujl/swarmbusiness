@@ -162,7 +162,8 @@ export function carried({ decisions, behind, added, asksAgain }: Standing, befor
     if (!span) return line;
     const to = edit.find(span);
     if (to && (to.same || !after.slice(to.start, to.end).includes("\n"))) {
-      return { ...line, span: { start: to.start, end: to.end }, ...(!to.same && { reworded: true }) };
+      // Nobody read the new words when it was added, so a line that is read from them now is a question.
+      return { ...line, span: { start: to.start, end: to.end }, ...(!to.same && { reworded: true, wasUnread: true }) };
     }
     // They asked for it all the same. What nobody has an item for is still called what they called it.
     return { ...rest, ...(!line.skuId && { words: words ?? before.slice(span.start, span.end).replace(/\s+/g, " ").trim() }) };

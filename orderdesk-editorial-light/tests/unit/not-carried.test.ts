@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { questionsOn, settledOn, linesOf } from "@/components/order/line-view";
 import { withAdded } from "@/lib/added-lines";
+import { wantsIn } from "@/lib/export/report-not-carried";
 import { nextStepLabel, readinessLabel } from "@/lib/labels";
 import { buildQuote, decided, workingLine, workingOrder } from "@/lib/order";
 import type { LineDecision, OrderLine } from "@/lib/types";
@@ -40,6 +41,11 @@ describe("a line that is only a guess", () => {
     expect(lines.map(({ mpn }) => mpn)).toEqual(["PLAIN2"]);
     expect(notQuoted.map(({ text }) => text)).toEqual([GUESS.text, NOTHING.text]);
     expect(new Set(notQuoted.map(({ reason }) => reason)).size).toBe(1);
+  });
+
+  it("counts in the report on what people ask for and we do not carry", () => {
+    const quote = filed(orderOf([GUESS, NOTHING, SURE], { L1: { notCarried: true } }));
+    expect(wantsIn([quote]).map(({ text }) => text)).toEqual(["blue machine tool wire", "red machine tool wire"]);
   });
 
   it("holds nothing up, and the button names it", () => {

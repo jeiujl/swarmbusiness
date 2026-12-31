@@ -63,7 +63,7 @@ test("what was decided stays on its words when the catalog gets an item that add
   });
 });
 
-test("a price a manager was asked for stays with its line, on the order and on the manager's list", async ({ desk, page }) => {
+test("a price a manager was asked for stays with its line, on the order and on the manager's list", async ({ desk }) => {
   const under = priceUnderFloor(FIRST, 10);
   await desk.paste(emailFrom(ACCOUNT, `Need these for Friday:\n\n${NEW_ITEM}\n10 ${FIRST.mpn} @ ${under.toFixed(2)}\n4 ${SECOND.mpn}`));
   await desk.row(1).getByRole("button", { name: startsWith("Ask for approval") }).click();
@@ -86,12 +86,13 @@ test("a price a manager was asked for stays with its line, on the order and on t
 test("a line that means another item now asks to be looked at, and one press will not approve it", async ({ desk, page }) => {
   await desk.paste(emailFrom(ACCOUNT, `6 ${FIRST.mpn}\n12 ${NEW_ITEM}`));
   await expect(desk.row(2)).toContainText("Nothing in the catalog fits this.");
-  await desk.row(2).getByRole("button", { name: "Leave line 2 off the quote" }).click();
-  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
+  await desk.row(2).getByRole("button", { name: startsWith("We don't carry it") }).click();
+  await expect(desk.row(2)).toContainText("We do not carry this. The quote says so.");
+  await expect(desk.nextStep).toHaveText(startsWith("Approve without line 2"));
 
   await importNewItem(desk);
   await expect(desk.row(2)).toContainText("ZORBLATT MOUNTING KIT");
-  await expect(desk.row(2), "it was left off because we did not carry it").not.toContainText("Left off");
+  await expect(desk.row(2), "we do by now").not.toContainText("We do not carry this");
   await expect(desk.main.getByRole("status")).toContainText(["The catalog changed since you decided on line 2. Look at it again."]);
   await expect(desk.nextStep).toHaveText(startsWith("Check line 2"));
   await page.screenshot({ path: test.info().outputPath("look-again.png") });

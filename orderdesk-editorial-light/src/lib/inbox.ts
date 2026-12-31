@@ -10,7 +10,7 @@ import { daysBetween, percent, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { pricingLabel, readinessLabel } from "@/lib/labels";
 import { answerLabel, outcomeOf } from "@/lib/named-quote";
-import { leftOver } from "@/lib/no-parts";
+import { leftOver, numberLabel } from "@/lib/no-parts";
 import { quotable } from "@/lib/order";
 import { useOpenOrders } from "@/lib/reading";
 import {
@@ -80,7 +80,7 @@ export const attentionIn = ({ standing, open, answer }: Pick<InboxRow, "standing
 /** A message about a quote of ours goes by what it says of that, and out of the queue by what became of it. */
 export function answerOn(open: OpenOrder | null, standing: Standing, quotes: Quote[]): Attention | null {
   if (!open) return null;
-  if (standing === "todo") return answerLabel(open, quotes);
+  if (standing === "todo") return answerLabel(open, quotes) ?? numberLabel(open);
   const became = standing === "aside" ? outcomeOf(open, quotes) : null;
   return became ? { label: became, detail: "" } : null;
 }

@@ -1,6 +1,7 @@
 import type { OpenOrder } from "@/lib/desk";
 import { poWords } from "@/lib/export/acceptance";
-import { money, shortDate } from "@/lib/format";
+import { nameOnPaper } from "@/lib/export/ship-to";
+import { dateLabel, money } from "@/lib/format";
 import { answerIn, numbersIn, sameGoods, type AnswerKind, type QuoteAnswer } from "@/lib/quote-answer";
 import { isReleased, quoteStatus, settledAs, stepsNow } from "@/lib/quotes";
 import type { Quote, QuoteStatus, SourceDoc, WorkingOrder } from "@/lib/types";
@@ -14,8 +15,8 @@ function numbersOn(doc: SourceDoc): string[] {
   return known;
 }
 
-/** Whether it names a quote at all, on file here or not. */
-export const namesAQuote = (doc: SourceDoc): boolean => numbersOn(doc).length > 0;
+/** The number of the first quote it names, on file here or not. */
+export const numberNamed = (doc: SourceDoc): string | null => numbersOn(doc)[0] ?? null;
 
 /** The quotes of ours that a request names, the newest first. The one made of the request itself does not count. */
 export function quotesNamed({ doc, work }: Pick<OpenOrder, "doc" | "work">, quotes: Quote[]): Quote[] {
@@ -27,20 +28,19 @@ export function quotesNamed({ doc, work }: Pick<OpenOrder, "doc" | "work">, quot
 
 export const quoteNamed = (open: Pick<OpenOrder, "doc" | "work">, quotes: Quote[]): Quote | null => quotesNamed(open, quotes)[0] ?? null;
 
-const WHERE_IT_STANDS: Record<QuoteStatus, (quote: Quote) => string> = {
+const WHERE_IT_STANDS: Record<QuoteStatus, (quote: Quote, now: Date) => string> = {
   open: () => "not marked as sent",
-  sent: ({ events }) => `sent on ${shortDate(events.findLast(({ kind }) => kind === "sent")!.at)}`,
+  sent: ({ events }, now) => `sent on ${dateLabel(events.findLast(({ kind }) => kind === "sent")!.at, now)}`,
   won: () => "marked as won",
   lost: () => "marked as lost",
-  expired: ({ validUntil }) => `good through ${shortDate(validUntil)}`,
+  expired: ({ validUntil }, now) => `good through ${dateLabel(validUntil, now)}`,
 };
 
 /** "quote Q-10432, $4,316.21, sent on Jan 12". accountId is whose message it is. */
 export function aboutQuote(quote: Quote, accountId: string | null, now: Date): string {
-  const whose = quote.customer.id === accountId ? "" : ` for ${quote.customer.name}`;
-  return `quote ${quote.id}${whose}, ${money(quote.totals.total)}, ${WHERE_IT_STANDS[quoteStatus(quote, now)](quote)}`;
+  const whose = quote.customer.id === accountId ? "" : ` for ${nameOnPaper(quote)}`;
+  return `quote ${quote.id}${whose}, ${money(quote.totals.total)}, ${WHERE_IT_STANDS[quoteStatus(quote, now)](quote, now)}`;
 }
-
 
 /** What a person can record about a quote once the customer has written. */
 export type AnswerStep = "won" | "lost" | "revise";
@@ -60,13 +60,13 @@ export function stepsAfter(kind: AnswerKind, quote: Quote): AnswerStep[] {
 }
 
 /** What a no from them stops. An order only goes on where somebody has placed one. */
-export function afterNo(quote: Quote): string {
+export function afterNo(quote: Quote, now: Date): string {
   const settled = settledAs(quote);
   if (settled === "lost") return `Quote ${quote.id} is marked as lost, so nothing goes on.`;
   if (settled !== "won") return "Nobody has ordered it yet, so there is nothing to stop.";
   const released = isReleased(quote) ? stepsNow(quote).findLast(({ kind }) => kind === "released") : null;
   return released
-    ? `It is an order, and went to the ERP on ${shortDate(released.at)}. It goes on there until somebody stops it.`
+    ? `It is an order, and went to the ERP on ${dateLabel(released.at, now)}. It goes on there until somebody stops it.`
     : "It is an order by now, and goes on until somebody stops it.";
 }
 
@@ -79,7 +79,7 @@ export const answersIn = (open: Pick<OpenOrder, "doc" | "result" | "work">, quot
   quotesNamed(open, quotes).map((quote) => ({ ...answerIn(open, quote), quote }));
 
 /** The message in a few words: "They said yes to Q-10432, PO 5512". */
-export function answerHeading({ kind, words, quote: { id } }: NamedAnswer, po?: string | null): string {
+export function answerHeading({ kind, words, quote: { id } }: Pick<QuoteAnswer, "kind" | "words"> & { quote: Pick<Quote, "id"> }, po?: string | null): string {
   switch (kind) {
     case "yes":
       return `They said yes to ${id}${po ? `, ${poWords(po)}` : ""}`;
@@ -148,10 +148,14 @@ export function outcomeOf(open: Pick<OpenOrder, "doc" | "result" | "work">, quot
     if (settled === "lost" && kind !== "yes") return `Called off ${quote.id}`;
     if (kind === "changes") return `Changes to ${quote.id}`;
   }
-  return null;
+  // An answer all the same, to something that is not on file here.
+  const { kind } = answerIn(open);
+  const isAbout = kind === "no" || open.result.header.po !== null || numberNamed(open.doc) !== null;
+  return open.result.lines.length === 0 && kind !== "asks" && isAbout ? "Set aside" : null;
 }
 
-const IN_THE_LIST: Record<AnswerKind, string> = {
+/** What it says, in the words of a list. */
+export const IN_THE_LIST: Record<AnswerKind, string> = {
   yes: "Said yes",
   no: "Called off",
   changes: "Wants changes",

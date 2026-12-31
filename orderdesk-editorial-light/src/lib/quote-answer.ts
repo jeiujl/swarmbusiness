@@ -39,7 +39,7 @@ const any = (list: string, flags = "") => new RegExp(String.raw`(?<![a-z\d-])(?:
 /** How our own paper and the mail around it begin when they come back with no mark in front. Out of a PDF it stands in columns. */
 const OUR_TITLE = /(?:^|\s{2,})quote q-?\d{4,9}(?:, revision \d{1,3})?$/;
 const OUR_ROWS = /(?:^|\s{2,})good through\b|^to order, reply with\b/;
-const OUR_MAIL = /^your quote is attached: \d|^to order, reply with (?:a go-ahead|your po number)\b/;
+const OUR_MAIL = /^your quote is attached: \d|^to order, reply with (?:a go-ahead|your po number)\b|^we have your order[.,] (?:po\b|send us your po number\b|with a question, call\b)/;
 const SMALL_PRINT = /\bintended (?:only |solely )?(?:for|recipients?)\b|\bconfidential(?:ity)?\b|\bprivileged\b/;
 
 /** The rows a customer wrote himself, without our quote under them and without the small print. */
@@ -598,6 +598,9 @@ function answerInSubject({ doc }: Pick<OpenOrder, "doc">, quote: Quote | null): 
   return found && found.kind !== "asks" ? { ...found, start: 0, end: 0 } : null;
 }
 
+/** "Also need", "please add": the goods on the rows below go with it. */
+const LEADS_ON = /\b(?:need|want|add|also|plus|another)\b(?!.*[.?!]$)/;
+
 /** Puts what they said together. goods are what they name besides the quote, off the words that take something off it. */
 function weigh(raw: string, said: Said[], mine: Set<string>, goods: Span[], off: Span[]): Found | null {
   if (said.length === 0) return null;
@@ -610,9 +613,23 @@ function weigh(raw: string, said: Said[], mine: Set<string>, goods: Span[], off:
   // "5 of those. And is Q-10428 still good?" asks about one thing and orders another. Under our own mail it is all about the quote.
   const namesIt = ({ text }: Said) => numbersIn(text).some((id) => mine.has(id.slice(2)));
   const isApart = lastYes < 0 && parts.some(namesIt);
-  const isAddedTo = (one: (typeof parts)[number]) => (one.wishes || !one.asks) && (!isApart || namesIt(one)) && touches(one, goods);
-  const changing = parts.filter((one) => one.changes || touches(one, off) || (!isNo && isAddedTo(one)));
-  if (changing.length > 0) return { kind: "changes", ...spoken(raw, changing[0].start, changing.at(-1)!.end) };
+  const leadTo = (one: (typeof parts)[number]) => {
+    let at = parts.indexOf(one);
+    while (at > 0 && touches(parts[at - 1], goods)) at--;
+    return at > 0 && LEADS_ON.test(parts[at - 1].text) ? parts[at - 1] : null;
+  };
+  const isAddedTo = (one: (typeof parts)[number]) =>
+    touches(one, goods) && (one.wishes || !one.asks) && (!isApart || [one, leadTo(one)].some((said) => said && namesIt(said)));
+  const says = (one: (typeof parts)[number]) => one.changes || touches(one, off);
+  const changing = parts.filter((one) => says(one) || (!isNo && isAddedTo(one)));
+  if (changing.length > 0) {
+    const [start, end] = [changing[0].start, changing.at(-1)!.end];
+    // Goods alone do not say what about them. The yes they come with does, or the words that lead to them.
+    const lead = changing.some(says) ? start : (leadTo(changing[0])?.start ?? start);
+    const yes = changing.some(says) || lastYes < 0 ? changing[0] : parts[lastYes];
+    const [from, to] = [Math.min(lead, yes.start), Math.max(end, yes.end)];
+    return { kind: "changes", ...(to - from > LONGEST ? spoken(raw, lead, end) : spoken(raw, from, to)) };
+  }
 
   const asking = parts.find(({ asks }) => asks);
   const waiting = parts.find(({ later }) => later);

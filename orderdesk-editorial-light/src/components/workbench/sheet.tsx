@@ -41,7 +41,7 @@ type HeaderProps = Pick<SheetProps, "doc" | "received" | "heading">;
 /** In a narrow pane the words get the room. */
 const MARGINS = "px-7 @max-[28rem]/source:px-5 @max-[22rem]/source:px-3.5";
 /** The same on a scan, which is drawn smaller with everything on it. */
-const SCAN_MARGINS = "px-[2.3em] pt-[3em] pb-[4.6em] @max-[28rem]/source:px-[1.6em] @max-[22rem]/source:px-[1.2em]";
+const SCAN_MARGINS = "px-[2.3em] pt-[3em] pb-[4.6em] @max-[28rem]/source:px-[1.6em] @max-[22rem]/source:px-[1em]";
 
 /** Holds its line while the date is still unknown, so nothing moves when it arrives. */
 const When = ({ received }: { received: string | null }) => <span>{received ?? "\u00a0"}</span>;

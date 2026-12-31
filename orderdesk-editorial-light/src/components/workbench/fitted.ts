@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 /** In px. Smaller than that nobody reads it, so the words break instead. */
-const SMALLEST = 9;
+const SMALLEST = 8.5;
 
 /**
  * Columns cannot wrap like a sentence does, so they are drawn smaller until the

@@ -9,6 +9,7 @@ import { ItemName } from "@/components/order/item-name";
 import { useTakeStep } from "@/components/order/answer";
 import type { LineView } from "@/components/order/line-view";
 import { useRequest } from "@/components/quotes/actions";
+import { Unbroken } from "@/components/quotes/unbroken";
 import { Landing } from "@/components/shell/task";
 import { writeBack } from "@/components/workbench/bench";
 import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, TextInput, toast } from "@/components/ui";
@@ -307,7 +308,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
   const me = useMe();
   const quotes = useQuotes();
   const { kind, view, open, taken, answer: given } = question;
-  const { title, detail } = wordingOf(question, quotes);
+  const { title, words, detail } = wordingOf(question, quotes);
   const choices = useMemo(() => choicesFor(question, me, quotes), [question, me, quotes]);
   const [asking, setAsking] = useState<Choice | null>(null);
   const [past, setPast] = useState<PastOrder | null>(null);
@@ -400,11 +401,13 @@ export function QuestionView({ question }: { question: RunQuestion }) {
         </p>
       ) : null}
       <Landing key={asking ? "why" : past ? "again" : "question"} className={clsx(view ? "mt-3" : "mt-6")}>
-        {asking
-          ? `Why sell at ${unitMoney(asking.act.do === "ask" ? asking.act.price : 0)}?`
-          : past
-            ? "How many of each this time?"
-            : title}
+        {asking ? (
+          `Why sell at ${unitMoney(asking.act.do === "ask" ? asking.act.price : 0)}?`
+        ) : past ? (
+          "How many of each this time?"
+        ) : (
+          <Unbroken>{title}</Unbroken>
+        )}
       </Landing>
       {asking ? (
         <p className="mt-1.5 text-pretty text-ink-2">
@@ -414,9 +417,16 @@ export function QuestionView({ question }: { question: RunQuestion }) {
         <p className="mt-1.5 text-pretty text-ink-2">
           Quote {past.quoteId}, {weekdayDate(past.at)}. Empty a field to leave that item out.
         </p>
-      ) : detail ? (
-        <p className="mt-1.5 text-pretty text-ink-2">{detail}</p>
-      ) : null}
+      ) : (
+        <>
+          {words ? (
+            <p className="mt-1.5 text-pretty">
+              <Words>{words}</Words>
+            </p>
+          ) : null}
+          {detail ? <p className="mt-1.5 text-pretty text-ink-2">{detail}</p> : null}
+        </>
+      )}
 
       <div className="mt-5">
         {asking ? (

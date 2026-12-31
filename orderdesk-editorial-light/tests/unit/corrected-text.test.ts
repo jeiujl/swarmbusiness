@@ -194,6 +194,18 @@ describe("a word put right", () => {
     expect(lines[2].source.text).toBe("3 frobnicator");
   });
 
+  // The second one is read as the end of the row above it.
+  it.each(["we also talked about the grey one", "the grey one"])("asks about words that were added by hand and are a line now that they are put right: %s", (said) => {
+    const id = put(`4 FIRST1\n${said}`);
+    desk().addLine(id, { skuId: "TST-SECOND2", qty: 2, span: { start: 9, end: 9 + said.length } });
+    expect(order(id).again).toBeUndefined();
+    desk().correctText(id, "4 FIRST1\n2 THIRD3");
+    const { again: asked, readiness } = order(id);
+    expect(sold(id).map(([qty, mpn]) => [qty, mpn])).toEqual([[4, "FIRST1"], [2, "THIRD3"], [2, "SECOND2"]]);
+    expect(asked).toBe("The text changed since you decided on line 2. Look at it again.");
+    expect(readiness).toEqual({ kind: "look", lineIds: ["L2"] });
+  });
+
   it("goes back in one press, and back to what came in from the text itself", () => {
     const id = put("4 FIRST1\n2 SECOND2");
     desk().decide(id, "L1", { price: 14 });

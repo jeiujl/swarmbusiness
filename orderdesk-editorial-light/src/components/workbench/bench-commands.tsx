@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   Copy,
   EyeOff,
@@ -225,22 +227,6 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
           disabled: running ? undefined : "The order is all here",
           run: () => useDesk.getState().skip(),
         },
-        {
-          id: "order.previous",
-          label: "Previous request",
-          group: ORDER,
-          keys: "[",
-          disabled: previous ? undefined : "This is the first one",
-          run: () => previous && goTo(previous),
-        },
-        {
-          id: "order.next",
-          label: "Next request",
-          group: ORDER,
-          keys: "]",
-          disabled: next ? undefined : "This is the last one",
-          run: () => next && goTo(next),
-        },
         ...(work.approved
           ? [
               {
@@ -306,6 +292,24 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
                 run: () => setAsideWithUndo(doc.id),
               },
             ]),
+        {
+          id: "order.previous",
+          label: "Previous request",
+          group: ORDER,
+          keys: "[",
+          icon: ArrowLeft,
+          disabled: previous ? undefined : "This is the first one",
+          run: () => previous && goTo(previous),
+        },
+        {
+          id: "order.next",
+          label: "Next request",
+          group: ORDER,
+          keys: "]",
+          icon: ArrowRight,
+          disabled: next ? undefined : "This is the last one",
+          run: () => next && goTo(next),
+        },
         {
           id: "order.copy",
           label: "Copy the request's text",

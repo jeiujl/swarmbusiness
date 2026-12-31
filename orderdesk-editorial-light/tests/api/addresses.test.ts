@@ -2,17 +2,9 @@ import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/v1/[...path]/route";
 import config from "../../next.config";
+import { canBeRead } from "./support/routes";
 
 /** An address that cannot be read never gets to the route it was meant for. */
-
-const canBeRead = (address: string): boolean => {
-  try {
-    decodeURIComponent(address);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /** Whether an address goes to the route that says what is wrong with it, matched the way Next does. */
 async function isCaught(): Promise<(address: string) => boolean> {

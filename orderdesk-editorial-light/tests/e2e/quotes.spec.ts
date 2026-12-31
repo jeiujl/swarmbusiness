@@ -35,6 +35,14 @@ test("search and filters live in the address, and the CSV matches the view", asy
   await expect(rows(desk)).toHaveCount(all);
 });
 
+test("what runs out soon opens from its words, not from a digit too small for a finger", async ({ desk, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await desk.go("/quotes");
+  await expect(rows(desk).first()).toBeVisible();
+  await desk.main.getByRole("button", { name: /^(?:\d+|all) runs? out within a week$/ }).click();
+  await expect(page).toHaveURL(/status=sent/);
+});
+
 test("several quotes go out at once: as PDFs in one file, and as one ERP file", async ({ desk, page }) => {
   await desk.go("/quotes");
   await expect(rows(desk).first()).toBeVisible();

@@ -229,11 +229,12 @@ function Row({
   return (
     <Cmdk.Item value={key} onSelect={() => onChoose(entry)} aria-disabled={disabled ? true : undefined} className={ROW}>
       <Icon aria-hidden="true" className="size-4 shrink-0 text-ink-3" />
-      <span className={clsx("flex min-w-0 flex-1 items-baseline gap-2.5", disabled && "text-ink-3")}>
-        <span className={clsx("truncate", detail ? "max-w-[60%] shrink-0 font-medium" : "min-w-0")}>{title}</span>
+      {/* On a phone what it is, or why it cannot run, gets a row of its own. */}
+      <span className={clsx("flex min-w-0 flex-1 items-baseline gap-x-2.5 max-sm:flex-col max-sm:items-stretch", disabled && "text-ink-3")}>
+        <span className={clsx("truncate", detail ? "shrink-0 font-medium sm:max-w-[60%]" : "min-w-0")}>{title}</span>
         {detail ? <span className="min-w-0 truncate text-small text-ink-2">{detail}</span> : null}
+        {disabled ? <span className="text-small sm:ml-auto sm:shrink-0">{disabled}</span> : null}
       </span>
-      {disabled ? <span className="shrink-0 text-small text-ink-3">{disabled}</span> : null}
       {end ? <span className="flex shrink-0 items-center text-small text-ink-2">{end}</span> : null}
       {keys && !disabled ? <Kbd keys={keys} className="shrink-0 max-sm:hidden" /> : null}
       {subject ? (

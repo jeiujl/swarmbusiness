@@ -1,4 +1,4 @@
-import { COUNTER_SALE } from "@/lib/order-details";
+import { COUNTER_SALE, ownAddress } from "@/lib/order-details";
 import type { Quote } from "@/lib/types";
 
 /** Who the paper is for: the account, the company, or whoever stands at the counter. */
@@ -25,7 +25,7 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
  * and what they asked for under it. Any other place is taken as it was written.
  */
 export function shipToLines({ customer, shipTo }: Quote): string[] {
-  const own = customer.address.filter((line) => line !== customer.name);
+  const own = ownAddress(customer);
   if (!shipTo) return own;
   const written = clauses(shipTo);
   const extra = written.filter((clause) => !OWN_PLACE.test(clause));

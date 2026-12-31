@@ -8,7 +8,7 @@ import { copyText } from "@/components/workbench/copy";
 import { calledOffIn } from "@/lib/called-off";
 import { useNow } from "@/lib/hooks";
 import { answerHeading, type NamedAnswer } from "@/lib/named-quote";
-import { leftOver } from "@/lib/no-parts";
+import { leftOver, leftWords } from "@/lib/no-parts";
 import { contactOf } from "@/lib/order-details";
 import { quoteStatus } from "@/lib/quotes";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
@@ -86,7 +86,9 @@ export function ReplyDialog({
               ? `${answerHeading(named, po)}.`
               : off
                 ? "They call an order off. Look it up before you promise anything."
-                : left?.kind === "waiting"
+                : left?.named
+                  ? `${leftWords(left).heading}. ${left.named.quoteId ? "That quote is not on file here." : "It does not say which quote it is for."}`
+                  : left?.kind === "waiting"
                   ? "They wait to hear from you. Look into it before you promise anything."
                   : "We could not tell which part they want, so this asks."
       }

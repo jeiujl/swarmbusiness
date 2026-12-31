@@ -57,7 +57,7 @@ export function Rail({ onLeave }: { onLeave?: () => void }) {
         >
           <Search aria-hidden="true" className="size-4" />
           Search
-          <Kbd keys="mod+k" className="ml-auto" />
+          <Kbd keys="mod+k" className="ml-auto max-lg:hidden" />
         </button>
       </div>
       <nav aria-label="Main" className="min-h-0 flex-1 space-y-5 overflow-y-auto pl-3">

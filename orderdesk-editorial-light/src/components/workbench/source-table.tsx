@@ -15,7 +15,7 @@ const isShort = (cell: Cell) => wordsIn(cell).trim().length <= SHORT;
 
 /** Kept in the text, so nothing is lost when someone copies it, but takes no room. */
 export const Gap = ({ text }: { text: string }) =>
-  text ? <span className="text-[0px]">{text}</span> : null;
+  text ? <span className="text-[0px] leading-none">{text}</span> : null;
 
 /** Rows that line up in the document, as a table that lines up in any typeface. */
 export function SourceTable({ rows, sweepAt }: { rows: TextRow[]; sweepAt: SweepAt }) {

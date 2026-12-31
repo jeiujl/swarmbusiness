@@ -82,9 +82,11 @@ describe("a file that replaces another", () => {
 
   it("is announced when the order was written before", () => {
     const written = { ...ONE_LINE, events: [...ONE_LINE.events, event("released", new Date(2026, 11, 31, 13, 30).toISOString())] };
-    expect(orderWrittenBefore([ONE_LINE])).toBeNull();
-    expect(orderWrittenBefore([written])).toBe("Already written on Dec 31, 1:30 PM. This one replaces it.");
-    expect(orderWrittenBefore([written, ONE_LINE, written])).toBe("2 of these orders were already written. This file replaces them.");
+    const soon = new Date(2027, 0, 12);
+    expect(orderWrittenBefore([ONE_LINE], soon)).toBeNull();
+    expect(orderWrittenBefore([written], soon)).toBe("Already written on Dec 31, 1:30 PM. This one replaces it.");
+    expect(orderWrittenBefore([written], new Date(2028, 0, 12))).toBe("Already written on Dec 31, 2026, 1:30 PM. This one replaces it.");
+    expect(orderWrittenBefore([written, ONE_LINE, written], soon)).toBe("2 of these orders were already written. This file replaces them.");
   });
 });
 
@@ -92,21 +94,22 @@ describe("the file of an earlier revision", () => {
   const at = (hour: number) => new Date(2026, 11, 31, hour, 30).toISOString();
   const with_ = (...events: Quote["events"]): Quote => ({ ...ONE_LINE, events });
   const start = [event("approved", at(9)), event("released", at(13))];
+  const soon = new Date(2027, 0, 12);
 
   it("is named until it is replaced, and what replaced it afterwards", () => {
-    expect(erpFileReplaced(with_(...start))).toBeNull();
+    expect(erpFileReplaced(with_(...start), soon)).toBeNull();
     const revised = [...start, event("revised", at(14))];
-    expect(erpFileReplaced(with_(...revised))).toBe(
+    expect(erpFileReplaced(with_(...revised), soon)).toBe(
       "An ERP file of an earlier revision was saved on Dec 31, 1:30 PM. A new one replaces it.",
     );
-    expect(erpFileReplaced(with_(...revised, event("released", at(15))))).toBe(
+    expect(erpFileReplaced(with_(...revised, event("released", at(15))), soon)).toBe(
       "ERP file saved on Dec 31, 3:30 PM. It replaces the one from Dec 31, 1:30 PM.",
     );
   });
 
   it("is not called a file when the live connection took the order", () => {
     const live = { ...event("released", at(13)), note: "Sent to the ERP" };
-    expect(erpFileReplaced(with_(event("approved", at(9)), live, event("revised", at(14))))).toBe(
+    expect(erpFileReplaced(with_(event("approved", at(9)), live, event("revised", at(14))), soon)).toBe(
       "An earlier revision went to the ERP on Dec 31, 1:30 PM. This one has to replace it there.",
     );
   });

@@ -5,7 +5,9 @@ import { splitMessages } from "@/lib/engine/messages";
 import { sentencesOf } from "@/lib/engine/remarks";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { atomize, plain } from "@/lib/engine/text";
-import { helloIn } from "@/lib/quote-answer";
+import { poWords } from "@/lib/export/acceptance";
+import { answerHeading, IN_THE_LIST, numberNamed } from "@/lib/named-quote";
+import { answerIn, helloIn, type AnswerKind } from "@/lib/quote-answer";
 import type { EngineResult, SourceDoc, Span } from "@/lib/types";
 
 /**
@@ -18,6 +20,8 @@ export type LeftKind =
   | "sales"
   /** Thanks, an automatic answer, a receipt. */
   | "nothing"
+  /** They go by the number of a quote, or send a PO. Whoever knows the quote on file asks about that first. */
+  | "number"
   /** The goods stand in the subject. */
   | "subject"
   | "picture"
@@ -36,10 +40,11 @@ export interface LeftOver extends Span {
   words: string;
   /** The row of the first picture in the message, for whoever types in what it shows. */
   picture: Span | null;
+  /** Only for a "number": what they say about the quote, and the numbers as far as they give them. */
+  named?: { says: AnswerKind; quoteId: string | null; po: string | null };
 }
 
-/** What the page and the run say of it. */
-export const LEFT_WORDS: Record<LeftKind, { heading: string; note: string }> = {
+const LEFT_WORDS: Record<Exclude<LeftKind, "number">, { heading: string; note: string }> = {
   sales: { heading: "No parts in this message", note: "It reads like somebody who wants to sell to you." },
   nothing: { heading: "No parts in this message", note: "Nobody asks for anything in it." },
   subject: { heading: "What they want is in the subject", note: "It does not stand in the text, so it was not read. Read both as one request." },
@@ -50,6 +55,28 @@ export const LEFT_WORDS: Record<LeftKind, { heading: string; note: string }> = {
   goods: { heading: "They name something we could not place", note: "Add it as a line, or ask them which one they mean." },
   unclear: { heading: "No parts in this message", note: "" },
 };
+
+/** What the page and the run say of it. */
+export function leftWords({ kind, words, named }: LeftOver): { heading: string; note: string } {
+  if (kind !== "number") return LEFT_WORDS[kind];
+  const { says, quoteId, po } = named!;
+  return quoteId
+    ? {
+        heading: answerHeading({ kind: says, words, quote: { id: quoteId } }, po),
+        note: "No quote on file here goes by that number. Look for it in the ERP, or ask them to send it.",
+      }
+    : { heading: `They send ${poWords(po!)}`, note: "It does not say which quote it is for. Look for an open quote of theirs, or ask them." };
+}
+
+/** The same for a list, for whoever answers a quote that is not on file here. Null for any other message. */
+export function numberLabel(open: Pick<OpenOrder, "doc" | "result">): { label: string; detail: string } | null {
+  if (open.result.lines.length > 0) return null;
+  const { words, named } = leftOver(open);
+  if (!named || named.says === "no") return null;
+  return named.quoteId
+    ? { label: IN_THE_LIST[named.says], detail: `${named.quoteId} is not on file here` }
+    : { label: "Sends a PO", detail: `\u201c${words}\u201d` };
+}
 
 const PLACE = "tab|sheet|page|list|attach(?:ed|ment)|pics?|pictures?|photos?|images?|files?|drawings?|prints?|spreadsheet|pdf|screenshot|scan";
 const POINTS = new RegExp(
@@ -68,6 +95,8 @@ const NICE =
 const AUTOMATIC =
   /\b(?:out of (?:the )?office|on (?:vacation|leave|pto)|automatic(?:ally)? (?:reply|generated)|auto-?reply|do not reply|no-?reply|verification code|one[- ]time (?:code|password)|(?:received|processed) your payment|payment (?:was |has been )?(?:received|processed)|unsubscribe|undeliverable|delivery (?:status notification|has failed))\b/;
 const SALES = /\bsales message\b/i;
+/** "Thanks for the quick work on PO 5512", "We received your payment for PO 5512": none is sent with it. */
+const ABOUT_A_PO = /\b(?:thanks|thank you|thx) for\b|\b(?:received|paid|payment|invoiced?)\b/i;
 
 /** "[cid:image001.png@01DC]", "[image: logo]": what a mail program leaves where a picture stood. */
 const PICTURE_ROW = /^\[(?:cid:|image[:\]])/i;
@@ -96,6 +125,15 @@ function find({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
   if (result.ignored.some(({ reason }) => SALES.test(reason))) return without("sales");
   const sentences = sentencesOf(text, rows.filter((row) => !isPicture(row) && fileNoteIn(row.text) === null));
   const said = (pattern: RegExp) => sentences.find((one) => pattern.test(one.text));
+  const isNice = said(NICE) || said(AUTOMATIC);
+  const isChatter = isNice && !sentences.some((one) => WANTS.test(one.text) && !AUTOMATIC.test(one.text));
+
+  const { kind: says, ...answer } = answerIn({ doc, result });
+  const quoteId = numberNamed(doc);
+  const po = result.header.po?.value ?? null;
+  const number: LeftOver = { ...answer, kind: "number", picture, named: { says, quoteId, po } };
+  const tells = says === "yes" || says === "changes";
+  if (quoteId && tells) return number;
 
   const subject = doc.title.replace(FORWARDED, "").trim();
   const isGiven = doc.origin !== "paste" || doc.title !== "Pasted request";
@@ -104,6 +142,7 @@ function find({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
   const meant = said(POINTS) ?? said(POINTS_AT_IT);
   if (picture && meant) return at("picture", meant);
   if (said(POINTS)) return at("elsewhere", said(POINTS));
+  if (quoteId && !isChatter) return number;
   const isIn = ({ start, end }: Span) => newest !== undefined && rows.length > 0 && start >= rows[0].start && end <= rows.at(-1)!.end;
   const remark = (topic: string) => result.remarks.find((one) => one.topic === topic && isIn(one) && fileNoteIn(`[${doc.text.slice(one.start, one.end)}]`) === null);
   const question = remark("question") ?? said(/\?$/);
@@ -112,8 +151,8 @@ function find({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
   const waiting = said(CALL_US) ?? remark("earlier-order") ?? said(TROUBLE);
   if (waiting) return at("waiting", waiting);
   if (remark("goods")) return at("goods", remark("goods"));
-  const isNice = said(NICE) || said(AUTOMATIC);
-  return without(isNice && !sentences.some((one) => WANTS.test(one.text) && !AUTOMATIC.test(one.text)) ? "nothing" : "unclear");
+  if (po && tells && !ABOUT_A_PO.test(answer.words)) return number;
+  return without(isChatter ? "nothing" : "unclear");
 }
 
 const known = new WeakMap<EngineResult, { doc: SourceDoc; left: LeftOver }>();

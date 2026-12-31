@@ -11,6 +11,7 @@ import {
   changeTo,
   contactOf,
   detailsIn,
+  ownAddress,
   WAY_LABEL,
   wayDetails,
   wayOf,
@@ -135,6 +136,7 @@ export function DetailsDialog({
   );
   const hurry = wordsAt(read.rush?.span);
   const picksUp = way === "will-call";
+  const theirPlace = order.customer && ownAddress(order.customer).join(", ");
 
   return (
     <Dialog
@@ -206,7 +208,7 @@ export function DetailsDialog({
               />
             )}
           </Field>
-          {/* Tall enough for the longest of its hints, so that the fields under it stay where they are. */}
+          {/* Tall enough for two rows of hint, so that the fields under it stay where they are. */}
           <Field
             label="Ship to"
             aside={backTo("shipTo")}
@@ -214,9 +216,9 @@ export function DetailsDialog({
             hint={
               picksUp
                 ? "They pick it up, so nothing is shipped."
-                : order.customer?.address.length
-                  ? `Empty means their own address, ${order.customer.address.join(", ")}.`
-                  : "We have no address for them."
+                : theirPlace
+                  ? `Empty means ${theirPlace}.`
+                  : draft.shipTo.trim() === "" && "We have no address for them."
             }
           >
             {(fieldId, aria) => (
@@ -235,7 +237,7 @@ export function DetailsDialog({
           {oneLine("po", "PO")}
           {oneLine("job", "Job")}
           {oneLine("contact", "Contact")}
-          {order.customer ? null : oneLine("company", "Company", "Without it, the quote says “Counter sale”.")}
+          {order.customer ? null : oneLine("company", "Company", "Without it, the quote is made out to the contact.")}
         </div>
       </form>
     </Dialog>

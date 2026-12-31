@@ -21,7 +21,7 @@ import { allOf, percent, plural, quantity, shortDate, unitMoney, weekdayDate } f
 import { attentionOn, hasParts, type Attention } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
 import { aboutOneOf, answerHeading, answerLabel, quoteNamed, type AnswerStep, type FirstAnswer, type NamedAnswer } from "@/lib/named-quote";
-import { asksForNothing, LEFT_WORDS, leftOver } from "@/lib/no-parts";
+import { asksForNothing, leftOver, leftWords, numberLabel } from "@/lib/no-parts";
 import { fitsSeveral, isUnclear, noMatchOf, saidBeside } from "@/lib/no-match";
 import { contextsOf, insteadOf, outgrown, quotable, withoutItem, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
@@ -160,7 +160,7 @@ function ask(open: OpenOrder, view: LineView | null, kind: RunKind, issue: Matte
 }
 
 /** A message without parts that is about a quote of ours stands under a heading of its own. */
-const groupWithout = (open: OpenOrder, quotes: Quote[]): RunGroup => (aboutOneOf(open, quotes) ? "answers" : GROUP_OF.empty);
+const groupWithout = (open: OpenOrder, quotes: Quote[]): RunGroup => (aboutOneOf(open, quotes) || numberLabel(open) ? "answers" : GROUP_OF.empty);
 
 /** What is open on one order: at most one question a line, because the next depends on the answer. */
 export function openQuestions(open: OpenOrder, me: Pick<Person, "role">, quotes: Quote[] = []): RunQuestion[] {
@@ -246,6 +246,9 @@ const MANAGER = PEOPLE.find((person) => person.role === "manager")!;
 
 export interface Wording {
   title: string;
+  /** What they wrote about it, where that is no line of the order. */
+  words?: string;
+  /** What we know about it. */
   detail: string | null;
 }
 
@@ -288,7 +291,7 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
   const line = view?.line;
   switch (kind) {
     case "taken-back":
-      return { title: taken!.title, detail: taken!.at.length > 1 ? severalOf(open, taken!) : taken!.words && `\u201c${taken!.words}\u201d` };
+      return { title: taken!.title, ...(taken!.at.length > 1 ? { detail: severalOf(open, taken!) } : { words: taken!.words ?? undefined, detail: null }) };
     case "match":
       return {
         title: candidatesOn(view!).length > 1 && issue?.severity !== "check" ? "Which of these is it?" : "Is it this one?",
@@ -343,7 +346,7 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
       return { title: "We do not carry this", detail: issue && saidBeside(issue.message, itemChoices(view!, CLOSEST).length) };
     case "empty": {
       const gist = gistOf(open, quotes);
-      if (gist) return { title: gist.title, detail: gist.words ? `\u201c${gist.words}\u201d` : (gist.note ?? null) };
+      if (gist) return { title: gist.title, words: gist.words || undefined, detail: gist.note ?? null };
       // It may well be full of parts and prices: a vendor who offers his own.
       const read = linesOfText(open.doc.text);
       return {
@@ -362,7 +365,7 @@ function gistOf(open: OpenOrder, quotes: Quote[]): { title: string; words: strin
   if (off) return { title: CALLS_OFF, words: off.words };
   const left = leftOver(open);
   if (left.kind === "unclear" || asksForNothing(left)) return null;
-  const { heading, note } = LEFT_WORDS[left.kind];
+  const { heading, note } = leftWords(left);
   return { title: heading, words: left.words, note };
 }
 
@@ -781,6 +784,10 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
       if (off) return [writeBack(open, "Write back", off.isNamed ? "that says you will look into it" : "that asks which order they mean"), keepIt, setAside];
       const left = leftOver(open);
       if (asksForNothing(left)) return [setAside, writeBack(open, "Write back", "to them"), keepIt];
+      if (left.named) {
+        const back = writeBack(open, "Write back", left.named.quoteId ? "that asks for a copy of the quote" : "that asks which quote it is for");
+        return [back, keepIt, { ...setAside, label: "Set the message aside" }];
+      }
       // Whoever asks something waits for an answer, parts or not.
       const isDue = left.kind === "question" || left.kind === "waiting";
       return [isDue ? writeBack(open, "Write back", "that says you will look into it") : writeBack(open, "Ask what they need"), keepIt, setAside];

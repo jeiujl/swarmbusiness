@@ -108,6 +108,9 @@ export const wayOf = ({ delivery, rush }: Pick<OrderHeader, "delivery" | "rush">
 export const wayDetails = (way: Way): Pick<DetailsChange, "delivery" | "rush"> =>
   way === "will-call" ? { delivery: way } : { delivery: "delivery", rush: way === "courier" };
 
+/** Where an account is, without the name that heads its address on file. */
+export const ownAddress = ({ name, address }: { name: string; address: string[] }): string[] => address.filter((line) => line !== name);
+
 /** Goods go out, and nobody said where to. */
 export const lacksAddress = ({ delivery, shipTo }: OrderHeader, { customer, totals }: Pick<WorkingOrder, "customer" | "totals">): boolean =>
-  delivery !== "will-call" && !shipTo && !customer?.address.length && totals.lines > 0;
+  delivery !== "will-call" && !shipTo && !(customer && ownAddress(customer).length > 0) && totals.lines > 0;

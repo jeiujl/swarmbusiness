@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MB } from "@/server/http/body";
 import type { ProblemCode } from "@/server/http/problem";
-import { pictureType } from "@/server/outbound/transcribe";
+import { PATIENCE, pictureType } from "@/server/outbound/transcribe";
 import {
   expectProblem,
   handIn,
@@ -168,6 +168,22 @@ describe("copying the text out of a photo", () => {
     for (const address of ["/transcribe", "/documents"]) {
       const { detail } = expectProblem(await api.post(address, photo()), 504, "service-unreachable");
       expect(detail).toBe("The transcription service broke off in the middle of its answer.");
+    }
+  });
+
+  it("gives up in good time when the service goes silent, before its answer or in the middle of it", async () => {
+    const usual = { ...PATIENCE };
+    PATIENCE.whole = 400;
+    try {
+      for (const said of [{}, cutOff(3)]) {
+        service.say(() => ({ ...said, stall: true }));
+        const started = performance.now();
+        const { detail } = expectProblem(await api.post("/transcribe", photo()), 504, "service-unreachable");
+        expect(detail).toContain("took too long");
+        expect(performance.now() - started).toBeLessThan(4_000);
+      }
+    } finally {
+      Object.assign(PATIENCE, usual);
     }
   });
 

@@ -112,7 +112,8 @@ export function quoteText(quote: Quote, brand: Brand): string {
       ? [block(["Not on this quote", ...sheet.notQuoted.map(({ text, reason }) => `- ${text}: ${reason}`)])]
       : []),
     block([...sheet.totals, { label: "Total", value: sheet.total }].map(({ label, value }) => `${label}: ${value}`)),
-    block([sheet.toOrder.replace(/, or sign below and send this page back\./, "."), ...sheet.notes]),
+    // There is no page to sign in a mail.
+    block([sheet.toOrder.replace(/, (call [^,]+), or sign below and send this page back\.$/, ", or $1."), ...sheet.notes]),
   ].join("\n\n");
 }
 

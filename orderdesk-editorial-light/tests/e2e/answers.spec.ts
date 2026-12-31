@@ -55,6 +55,23 @@ test("a yes whose quote stands only in the subject closes that quote, with its P
   await expect(page.getByRole("link", { name: "Open the quote" })).toHaveCount(0);
 });
 
+test("a yes to a quote that is not on file here is written back to, and is no chatter", async ({ desk, page }) => {
+  await dropMail(desk, "Re: Quote Q-20417 from Pecatonica Supply Co.", "PO 5512\r\n\r\nThanks,\r\nMike");
+  await expect(desk.main.getByRole("heading", { name: "They said yes to Q-20417, PO 5512" })).toBeVisible();
+  await expect(desk.main).toContainText("No quote on file here goes by that number.");
+  await expect(desk.main.getByRole("button", { name: "Not a request" })).toHaveCount(0);
+  await desk.main.getByRole("button", { name: "Write back" }).click();
+  await expect(desk.dialog("Write to Mike Dorsey").getByRole("textbox")).toHaveValue(/Thank you for your order, PO 5512\. I could not find quote Q-20417 here\. Can you send me a copy of it\?/);
+  await page.keyboard.press("Escape");
+
+  await desk.go("/inbox");
+  await expect(inList(desk, "Mike Dorsey").first()).toContainText("Said yesQ-20417 is not on file here");
+  await desk.go("/inbox/run");
+  await page.getByRole("button", { name: /^Answer \d+ questions?/ }).click();
+  await expect(page.getByRole("heading", { name: "They said yes to Q-20417, PO 5512" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Write back/ })).toBeVisible();
+});
+
 test("a no under that subject closes it with their words, and speaks of no order", async ({ desk }) => {
   const id = await sendQuote(desk);
   await dropMail(desk, `RE: Quote ${id}`, "Cancel this one, we went another way.\r\n\r\nMike");

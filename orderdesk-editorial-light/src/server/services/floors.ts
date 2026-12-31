@@ -18,8 +18,7 @@ import type { Desk } from "@/server/services/desk";
  * - give an account another branch or other terms, or touch a hold on it
  * - change the margin rules
  * - make somebody a manager, or make a key that could speak for one
- * - change somebody else, remove a manager, or take a name another person has:
- *   who allowed a price is on record by name
+ * - change somebody else, or remove a manager
  *
  * Every call that writes to one of these goes through forManagers. A key that names
  * nobody is a program, such as the sync with the ERP, and goes by its scopes alone.
@@ -71,7 +70,7 @@ export function movesOfAccount(before: Customer | null, after: Customer, path: s
 export const holdsOn = (account: Customer | null): AccountFlag[] =>
   (account?.flags ?? []).filter(({ kind }) => kind === "credit-hold");
 
-/** Where somebody would go by a name that another person has. */
+/** Where somebody would go by a name that another person has: who allowed a price is on record by name. */
 export const sharedNames = (wanted: Person[], after: Person[]): FieldError[] =>
   wanted.flatMap(({ id, name }, i) =>
     after.some((other) => other.id !== id && sameName(other.name, name))

@@ -36,16 +36,30 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800
         await expect(page.locator("[data-source-text]").first()).toBeVisible();
         const paper = await paperOn(page);
         expect(paper).toMatchObject({ cut: 0, past: [] });
-        expect(paper.size, "and can still be read").toBeGreaterThanOrEqual(viewport.width < 1280 ? 9 : 11);
+        expect(paper.size, "and can still be read").toBeGreaterThanOrEqual(viewport.width < 1280 ? 8.5 : 11);
       });
     }
   });
 }
 
+test("it follows the divider, and is as large as it was once there is room again", async ({ desk, page }) => {
+  await desk.go(`/rfq/${RIVAL}`);
+  await desk.reviewed();
+  const before = await paperOn(page);
+  const divider = page.getByRole("separator");
+  await divider.focus();
+  await page.keyboard.press("Home");
+  await expect.poll(async () => (await paperOn(page)).size).toBeLessThan(before.size);
+  expect(await paperOn(page)).toMatchObject({ cut: 0, past: [] });
+  await page.keyboard.press("End");
+  await expect.poll(() => paperOn(page)).toMatchObject({ ...before, cut: 0, past: [] });
+});
+
 test("in the run as well, where a manager decides about the rival's price", async ({ desk, page }) => {
   await desk.go("/inbox");
   await desk.switchTo("Dale Brandt");
   await desk.go(`/inbox/run?ids=${RIVAL}`);
+  await page.getByRole("button", { name: "Answer 1 question" }).click();
   await expect(page.locator("[data-source-text]").first()).toBeVisible();
   expect(await paperOn(page)).toMatchObject({ cut: 0, past: [] });
 });

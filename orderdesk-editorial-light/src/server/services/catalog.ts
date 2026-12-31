@@ -493,10 +493,7 @@ export async function changePeople(desk: Desk, wanted: Person[]): Promise<Person
   await holdPeople(desk);
   const before = new Map((await listPeople(desk)).map((person) => [person.id, person]));
   const shared = sharedNames(wanted, [...new Map([...before, ...wanted.map((person) => [person.id, person] as const)]).values()]);
-  forManagers(desk, [
-    ...wanted.flatMap((person, i) => movesOfPerson(desk, before.get(person.id), person, `people[${i}]`)),
-    ...shared.map(({ path }) => byManager(path, "given to a second person")),
-  ]);
+  forManagers(desk, wanted.flatMap((person, i) => movesOfPerson(desk, before.get(person.id), person, `people[${i}]`)));
   if (shared.length > 0) throw invalid("body", shared);
   const changed = wanted
     .filter((person) => !same(before.get(person.id), person))

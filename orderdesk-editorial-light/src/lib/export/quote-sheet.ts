@@ -276,11 +276,13 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
     isOrdered,
     phone,
     notes: [
-      `Prices are good through ${validUntil} for the quantities shown.`,
-      `Stock is as of ${issued}. We set it aside once you order.`,
-      ...(totals.freight === FREIGHT.truck
-        ? [`Our truck is free on orders of ${money(FREIGHT.freeOver)} or more before tax.`]
-        : []),
+      ...(isOrdered
+        ? [`Stock is as of ${issued}.`]
+        : [
+            `Prices are good through ${validUntil} for the quantities shown.`,
+            `Stock is as of ${issued}. We set it aside once you order.`,
+            ...(totals.freight === FREIGHT.truck ? [`Our truck is free on orders of ${money(FREIGHT.freeOver)} or more before tax.`] : []),
+          ]),
       ...shippingNotes(quote.lines),
     ],
     po,

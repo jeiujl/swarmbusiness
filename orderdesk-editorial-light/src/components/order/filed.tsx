@@ -6,6 +6,7 @@ import { useState } from "react";
 import { EmailDialog } from "@/components/quotes/email-dialog";
 import { Button, LinkButton } from "@/components/ui";
 import { downloadErpFile, downloadQuotePdf } from "@/lib/export/downloads";
+import { nameOnPaper } from "@/lib/export/ship-to";
 import { duration, money, percent, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
@@ -88,10 +89,10 @@ export function Filed({ open }: { open: OpenOrder }) {
   const [emailing, setEmailing] = useState(false);
   if (!quote || !now) return null;
 
-  const { totals, customer } = quote;
+  const { totals } = quote;
   const status = quoteStatus(quote, now);
   const { is, icon: Icon, mark } = STANDING[status];
-  const replaced = erpFileReplaced(quote);
+  const replaced = erpFileReplaced(quote, now);
   // A price held on an order that went elsewhere kept nothing.
   const kept = status === "lost" || status === "expired" ? null : keptOn(quote);
 
@@ -108,7 +109,7 @@ export function Filed({ open }: { open: OpenOrder }) {
             {quote.id} {is}, {money(totals.total)}
           </h2>
           <p className="mt-0.5 text-pretty text-ink-2">
-            {[customer.name, ...countsOf(quote, open), timeOf(quote, me)].filter(Boolean).join(", ")}.{" "}
+            {[nameOnPaper(quote), ...countsOf(quote, open), timeOf(quote, me)].filter(Boolean).join(", ")}.{" "}
             {percent(totals.marginPct)} margin.{" "}
             {kept ? <span className="font-medium text-good">{kept}</span> : null}
           </p>

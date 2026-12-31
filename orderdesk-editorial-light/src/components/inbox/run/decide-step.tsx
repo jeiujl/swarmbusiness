@@ -163,11 +163,11 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
     >
       {/* The message is as wide as a table on it needs, so no column of figures is cut off. */}
       <div className="grid h-full grid-cols-[16rem_minmax(20rem,30rem)_minmax(0,1fr)] @max-[72rem]/decide:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)] @max-[54rem]/decide:block @max-[54rem]/decide:overflow-y-auto">
-        <div className="min-h-0 overflow-y-auto border-r border-line bg-desk @max-[72rem]/decide:hidden">{outline}</div>
+        <div className="relative min-h-0 overflow-y-auto border-r border-line bg-desk @max-[72rem]/decide:hidden">{outline}</div>
         {current ? (
           <section
             aria-label="Their message"
-            className="min-h-0 overflow-y-auto border-r border-line bg-desk px-4 pb-10 @max-[54rem]/decide:hidden"
+            className="relative min-h-0 overflow-y-auto border-r border-line bg-desk px-4 pb-10 @max-[54rem]/decide:hidden"
           >
             {message}
           </section>
@@ -175,7 +175,8 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
         <div
           ref={asked}
           className={clsx(
-            "min-h-0 overflow-y-auto px-8 pt-6 @max-[54rem]/decide:overflow-visible max-sm:px-4",
+            // Text for screen readers stands in this box. Outside of it the whole window would scroll.
+            "relative min-h-0 overflow-y-auto px-8 pt-6 @max-[54rem]/decide:overflow-visible max-sm:px-4",
             !current && "col-span-2",
           )}
         >

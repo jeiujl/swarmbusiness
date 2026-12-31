@@ -347,7 +347,8 @@ describe("people", () => {
     const people = async () => (await api.get<{ data: Person[] }>("/people")).body.data;
     const before = await people();
     const same = `${MANAGER.name.toUpperCase().replace(" ", "  ")} `;
-    for (const who of [api, api.for(MANAGER.id)]) {
+    // No manager can do it either, so nobody is sent to one.
+    for (const who of [api, api.for(MANAGER.id), api.for(REP.id)]) {
       const refused = expectProblem(await who.put("/people", { people: [{ ...REP, name: same }] }), 422, "validation-failed");
       expect(refused.errors).toEqual([{ path: "people[0].name", message: "Is the name of somebody else" }]);
       const twins = ["kit", "kim"].map((id) => ({ ...REP, id, name: "Kit Moreno" }));

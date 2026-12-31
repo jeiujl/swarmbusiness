@@ -203,7 +203,11 @@ describe("saying yes to a whole group", () => {
 
   it("says what such a message is about", () => {
     const said = (text: string) => wordingOf(questionList(orders({ text }), [], RENEE)[0]);
-    expect(said("Do you deliver on Saturdays?")).toEqual({ title: "They ask you something", detail: "\u201cDo you deliver on Saturdays?\u201d" });
+    expect(said("Do you deliver on Saturdays?")).toEqual({
+      title: "They ask you something",
+      words: "Do you deliver on Saturdays?",
+      detail: "There is nothing to quote in it, but they wait for an answer.",
+    });
     expect(said("[Picture in the message: IMG_2231.jpg]").title).toBe("There is a picture in this message");
     expect(said("[Picture in the message: IMG_2231.jpg]").detail).toMatch(/^We do not read pictures/);
   });

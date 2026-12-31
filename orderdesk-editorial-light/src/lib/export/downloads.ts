@@ -150,7 +150,7 @@ export const downloadErpFile = (quotes: Quote[], layoutId?: string): Promise<boo
     ]);
     const layout = erpLayout(layoutId);
     const { filename, text, type } = erpFile(quotes, layout);
-    const before = orderWrittenBefore(quotes);
+    const before = orderWrittenBefore(quotes, new Date());
     download(filename, text, type);
     useErpLayouts.getState().use(layout.id);
 

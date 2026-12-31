@@ -614,3 +614,16 @@ it("a title with line breaks is filed on one line, and is the same quote when it
   expect((await store(ana, given)).body.quote.sourceTitle).toBe("Parts for the Loomis job");
   expect((await store(ana, given)).status).toBe(200);
 });
+
+it("a heading of the customer's goes onto the paper above the lines that stand under it", async () => {
+  const given = draftQuote("Q-7101");
+  const [sold] = given.lines;
+  given.lines = ["Panel A", "Panel A", "Panel B"].map((under, i) => ({ ...sold, position: i + 1, asWritten: `${under}, line ${i + 1}`, under }));
+  expect((await store(ana, addUp(given))).status).toBe(201);
+  const filed = (await ana.get<QuoteBody>(`/quotes/${given.id}`)).body.quote;
+  expect(filed.lines.map(({ under }) => under)).toEqual(["Panel A", "Panel A", "Panel B"]);
+
+  const page = await ana.get<Uint8Array>(`/quotes/${given.id}/html`);
+  const paper = new TextDecoder().decode(page.body).replace(/<[^>]+>/g, "|");
+  expect(paper.match(/\|(Panel [AB])\|/g)).toEqual(["|Panel A|", "|Panel B|"]);
+});

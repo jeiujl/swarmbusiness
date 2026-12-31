@@ -56,6 +56,20 @@ function awayLabel(date: string, now: Date): string {
 /** "Tue, Dec 29, in 4 days", "Mar 4, 2025, 22 months ago" */
 const whenLabel = (date: string, now: Date): string => `${dayLabel(date, now)}, ${awayLabel(date, now)}`;
 
+/** On a phone it stands with the account, where the facts leave no room beside them. */
+const EditDetails = ({ className }: { className: string }) => (
+  <Button
+    size="sm"
+    variant="quiet"
+    data-edit-details=""
+    icon={<PencilLine className="size-3.5" />}
+    onClick={() => editDetails()}
+    className={className}
+  >
+    Edit details
+  </Button>
+);
+
 /** can: nothing on the order can be set while it is being read, or once it is filed. What goes away then keeps its room. */
 function HeaderFacts({ open: { doc, result, work }, can }: { open: OpenOrder; can: boolean }) {
   const now = useNow();
@@ -78,41 +92,39 @@ function HeaderFacts({ open: { doc, result, work }, can }: { open: OpenOrder; ca
   };
   const [forJob, shipsTo] = [show("job", job), way === "will-call" && isByHand(header, "delivery") ? null : show("shipTo", shipTo)];
   return (
-    <Facts className="mt-4 gap-x-6!">
-      <Fact label="Contact">
-        {contactOf(header, doc) ?? (isByHand(header, "contact") ? "None" : null)}
-        {byHand("contact")}
-      </Fact>
-      <Fact label="PO">{show("po", po)}</Fact>
-      {forJob ? <Fact label="Job">{forJob}</Fact> : null}
-      <Fact label="Need by">
-        {show("needBy", needBy, needBy && now ? whenLabel(needBy.value, now) : undefined) ?? "Not said"}
-      </Fact>
-      {rush?.span ? <Fact label="Rush">{show("rush", rush)}</Fact> : null}
-      <Fact label="Delivery">
-        {can ? (
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-label={`${WAY_LABEL[way]}, change the delivery`}
-            onClick={() => editDetails("delivery")}
-            className={VALUE}
-          >
-            {WAY_LABEL[way]}
-          </button>
-        ) : (
-          WAY_LABEL[way]
-        )}
-        {byHand("delivery", "rush")}
-      </Fact>
-      {shipsTo ? <Fact label="Ship to">{shipsTo}</Fact> : null}
-      {noSubs ? <Fact label="Substitutes">Not wanted</Fact> : null}
-      <div className={clsx("-ml-2.5 self-end", !can && "invisible")}>
-        <Button size="sm" variant="quiet" data-edit-details="" icon={<PencilLine className="size-3.5" />} onClick={() => editDetails()}>
-          Edit details
-        </Button>
-      </div>
-    </Facts>
+    <div className="mt-4 flex items-end gap-x-4">
+      <Facts className="min-w-0 flex-1 gap-x-6!">
+        <Fact label="Contact">
+          {contactOf(header, doc) ?? (isByHand(header, "contact") ? "None" : null)}
+          {byHand("contact")}
+        </Fact>
+        <Fact label="PO">{show("po", po)}</Fact>
+        {forJob ? <Fact label="Job">{forJob}</Fact> : null}
+        <Fact label="Need by">
+          {show("needBy", needBy, needBy && now ? whenLabel(needBy.value, now) : undefined) ?? "Not said"}
+        </Fact>
+        {rush?.span ? <Fact label="Rush">{show("rush", rush)}</Fact> : null}
+        <Fact label="Delivery">
+          {can ? (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={`${WAY_LABEL[way]}, change the delivery`}
+              onClick={() => editDetails("delivery")}
+              className={VALUE}
+            >
+              {WAY_LABEL[way]}
+            </button>
+          ) : (
+            WAY_LABEL[way]
+          )}
+          {byHand("delivery", "rush")}
+        </Fact>
+        {shipsTo ? <Fact label="Ship to">{shipsTo}</Fact> : null}
+        {noSubs ? <Fact label="Substitutes">Not wanted</Fact> : null}
+      </Facts>
+      <EditDetails className={clsx("-mr-2.5 max-sm:hidden", !can && "invisible")} />
+    </div>
   );
 }
 
@@ -184,7 +196,9 @@ export function OrderHeader({
   const quote = useQuote(work.quoteId);
   const now = useNow();
   const nowhere = !revealing && lacksAddress(header, order);
-  const passed = !revealing && now && header.needBy && hasPassed(header.needBy.value, now) ? header.needBy.value : null;
+  // A quote that went out in time has nothing to ask about its day afterwards.
+  const looked = locked && quote ? new Date(quote.createdAt) : now;
+  const passed = !revealing && looked && header.needBy && hasPassed(header.needBy.value, looked) ? header.needBy.value : null;
   const city = BRANCH_BY_ID[branch].city;
   const by = header.customerMatchedBy;
   const how =
@@ -198,7 +212,7 @@ export function OrderHeader({
   );
 
   return (
-    <header className={clsx("pt-4 pb-4", GUTTER)}>
+    <header className={clsx("pt-4 pb-4 print:break-inside-avoid", GUTTER)}>
       {/* The buttons share a row with the name, and on a phone go under the terms. */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 max-sm:grid-cols-1">
         <h2 className="text-heading font-semibold text-balance">{customer?.name ?? header.company ?? "No account"}</h2>
@@ -219,6 +233,7 @@ export function OrderHeader({
           // Without a border around it, the words of the button stand under the name.
           <div className={clsx(CONTROLS, "gap-1", customer && "max-sm:-ml-2.5")}>
             <AccountPicker docId={doc.id} customer={customer} />
+            <EditDetails className="sm:hidden" />
             <Menu
               label="More for this order"
               icon={<Ellipsis className="size-4" />}

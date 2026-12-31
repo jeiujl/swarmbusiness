@@ -17,6 +17,8 @@ export interface Said {
   body?: unknown;
   /** Hang up without an answer. */
   hangUp?: boolean;
+  /** Say this much, or nothing when there is no body, and then nothing more. */
+  stall?: boolean;
 }
 
 export interface Stub {
@@ -38,9 +40,13 @@ export async function startStub(): Promise<Stub> {
     const { method = "", url = "", headers } = request;
     const one = { method, path: url, headers, body: Buffer.concat(chunks).toString("utf8") };
     heard.push(one);
-    const { status = 200, headers: extra, body = "", hangUp } = await answer(one);
+    const { status = 200, headers: extra, body = "", hangUp, stall } = await answer(one);
     if (hangUp) {
       request.socket.destroy();
+      return;
+    }
+    if (stall) {
+      if (body) response.writeHead(status, extra).write(body);
       return;
     }
     const plain = typeof body === "string" || body instanceof Uint8Array;

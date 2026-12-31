@@ -212,7 +212,7 @@ describe("finding a command by its words", () => {
   });
 
   it("lists everything for nothing, and what cannot run last", () => {
-    expect(found("")).toEqual(["inbox", "approvals", "approve", "dale"]);
+    expect(found("")).toEqual(["inbox", "approvals", "dale", "approve"]);
     expect(found("appro")).toEqual(["approvals", "approve"]);
   });
 });

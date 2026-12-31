@@ -204,7 +204,7 @@ describe("lines they took back, in the morning run", () => {
 
   it("name the line and their words when it is one", () => {
     const [question] = list(one);
-    expect(wordingOf(question)).toEqual({ title: "They took it back", detail: "\u201cscratch the PLAIN2\u201d" });
+    expect(wordingOf(question)).toEqual({ title: "They took it back", words: "scratch the PLAIN2", detail: null });
     expect([wordsOf(question), placeOf(question), briefOf(question)]).toEqual([
       "2 PLAIN2",
       "line 2",

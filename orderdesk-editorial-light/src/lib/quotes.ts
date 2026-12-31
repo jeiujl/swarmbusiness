@@ -1,4 +1,4 @@
-import { clockTime, count, shortDate } from "@/lib/format";
+import { clockTime, count, dateLabel } from "@/lib/format";
 import type { Quote, QuoteEvent, QuoteStatus } from "@/lib/types";
 
 /** Whether they took it or turned it down. Null while neither is on file. */
@@ -43,12 +43,12 @@ export function seenByCustomer({ events }: Pick<Quote, "events">): boolean {
 export const isLiveRelease = ({ note = "" }: Pick<QuoteEvent, "note">): boolean => /^(?:Sent to the ERP|ERP reference)\b/.test(note);
 
 /** What to say where an ERP file is made for orders that already went that way, in this revision or an earlier one. */
-export function orderWrittenBefore(quotes: Quote[]): string | null {
+export function orderWrittenBefore(quotes: Quote[], now: Date): string | null {
   const written = quotes.flatMap(({ events }) => events.findLast(({ kind }) => kind === "released") ?? []);
   if (written.length === 0) return null;
   if (quotes.length === 1) {
     const [{ at }] = written;
-    return `Already written on ${shortDate(at)}, ${clockTime(at)}. This one replaces it.`;
+    return `Already written on ${dateLabel(at, now)}, ${clockTime(at)}. This one replaces it.`;
   }
   const these = written.length === quotes.length ? "All of these orders were" : `${count(written.length)} of these orders ${written.length === 1 ? "was" : "were"}`;
   return `${these} already written. This file replaces ${written.length === 1 ? "it" : "them"}.`;
@@ -62,15 +62,15 @@ export const stepsNow = ({ events }: Pick<Quote, "events">): QuoteEvent[] =>
   events.slice(Math.max(0, events.findLastIndex(({ kind }) => kind === "revised" || kind === "approved"))).filter(isOfNow);
 
 /** For an order whose earlier revision went to the ERP: what has to happen to that file, or what has happened. */
-export function erpFileReplaced({ events }: Quote): string | null {
+export function erpFileReplaced({ events }: Quote, now: Date): string | null {
   const filed = events.findLastIndex(({ kind }) => kind === "revised");
   const written = events.filter(({ kind }) => kind === "released");
   const isBefore = (event: QuoteEvent) => events.indexOf(event) < filed || !isOfNow(event);
-  const [before, now] = [written.findLast(isBefore), written.findLast((event) => !isBefore(event))];
+  const [before, after] = [written.findLast(isBefore), written.findLast((event) => !isBefore(event))];
   if (!before) return null;
-  const at = (event: QuoteEvent) => `${shortDate(event.at)}, ${clockTime(event.at)}`;
-  const [was, is] = [isLiveRelease(before), now && isLiveRelease(now)];
-  if (now) return `${is ? "Written to the ERP" : "ERP file saved"} on ${at(now)}. It replaces the one from ${at(before)}.`;
+  const at = (event: QuoteEvent) => `${dateLabel(event.at, now)}, ${clockTime(event.at)}`;
+  const [was, is] = [isLiveRelease(before), after && isLiveRelease(after)];
+  if (after) return `${is ? "Written to the ERP" : "ERP file saved"} on ${at(after)}. It replaces the one from ${at(before)}.`;
   return was
     ? `An earlier revision went to the ERP on ${at(before)}. This one has to replace it there.`
     : `An ERP file of an earlier revision was saved on ${at(before)}. A new one replaces it.`;
@@ -80,7 +80,3 @@ export function erpFileReplaced({ events }: Quote): string | null {
 export function isReleased(quote: Quote): boolean {
   return stepsNow(quote).some(({ kind }) => kind === "released");
 }
-
-/** Minutes from the request arriving to the quote being approved. */
-export const turnaroundMinutes = (quote: Quote): number =>
-  Math.max(0, (Date.parse(quote.createdAt) - Date.parse(quote.receivedAt)) / 60_000);

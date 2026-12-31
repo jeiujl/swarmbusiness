@@ -77,11 +77,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("a database that keeps everybody
     });
     await isLocked;
     try {
-      const reads = Array.from({ length: 30 }, () => timed(api.get("/quotes")));
+      let waiting = 30;
+      const reads = Array.from({ length: waiting }, () => timed(api.get("/quotes").finally(() => (waiting -= 1))));
       await new Promise((resolve) => setTimeout(resolve, 100));
-      const [health, waited] = await timed(nobody.get("/health"));
-      expect(health.status).toBe(200);
-      expect(waited).toBeLessThan(400);
+      expect((await nobody.get("/health")).status).toBe(200);
+      expect(waiting, "it did not stand in line behind them").toBeGreaterThan(0);
       for (const [answer, took] of await Promise.all(reads)) {
         const { detail } = expectProblem(answer, 503, "database-unavailable");
         expect(detail).toBe("The database is not answering right now.");
