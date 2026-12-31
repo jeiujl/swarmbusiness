@@ -151,17 +151,17 @@ curl -s http://localhost:3000/api/v1/health
 
 ### How well it reads
 
-`npm run eval` scores the matching against an answer key written by hand.
+`npm run eval` scores the matching against answer keys written by hand.
 
-| | The 54 demo requests | 40 it was never tuned on |
-|---|---|---|
-| Lines found | TBD | TBD |
-| Right item first | TBD | TBD |
-| Right quantity | TBD | TBD |
-| Lines that should not be there | TBD | TBD |
-| Right when it says 90 or more | TBD | TBD |
+| | The 54 demo requests | 40 harder ones, for practice | Requests nobody had seen |
+|---|---|---|---|
+| Lines found | 100% (320 of 320) | 89% (164 of 184) | not measured yet |
+| Right item first | 99.7% | 81% | not measured yet |
+| Right quantity | 100% | 80% | not measured yet |
+| Lines that should not be there | none | 4.7% | not measured yet |
+| Right item when it says 90 or more | 100% | 100% | not measured yet |
 
-The second column is the one to quote. Those requests were written separately, half of them on purpose to be hard, and nobody working on the matching has seen them.
+The last column is the one to quote. The first two sets were used to improve the matching, so they flatter it.
 
 ### Known limits
 
