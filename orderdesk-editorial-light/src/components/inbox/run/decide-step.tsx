@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { ListChecks, MailOpen, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnswerDialogs } from "@/components/order/answer-steps";
 import { linesOf } from "@/components/order/line-view";
 import { ReplyDialog } from "@/components/order/reply-dialog";
 import { SourceDialog } from "@/components/order/source-dialog";
@@ -208,7 +209,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
         </div>
       </div>
       <Drawer open={drawer === "outline"} onClose={() => setDrawer(null)} title="Questions">
-        <div className="-m-6 bg-paper max-sm:-m-5">{outline}</div>
+        <div className="-m-6 bg-paper [--side:1.5rem] max-sm:-m-5 max-sm:[--side:1.25rem]">{outline}</div>
       </Drawer>
       <Drawer open={drawer === "message"} onClose={() => setDrawer(null)} title="Their message">
         <div className="-m-6 min-h-[calc(100%+3rem)] bg-desk p-6 pt-0 max-sm:-m-5 max-sm:p-5 max-sm:pt-0">{message}</div>
@@ -216,6 +217,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       <AcceptAllDialog group={accepting} list={list} onClose={() => setAccepting(null)} onAccepted={toQuestion} />
       {dialog?.kind === "source" && current?.view ? <SourceDialog view={current.view} order={current.open} /> : null}
       {dialog?.kind === "reply" && current ? <ReplyDialog open={current.open} lines={linesOf(current.open)} /> : null}
+      {current ? <AnswerDialogs open={current.open} onDone={toQuestion} /> : null}
     </Step>
   );
 }

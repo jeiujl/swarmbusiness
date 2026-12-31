@@ -908,8 +908,9 @@ export const idempotencyKeys = pgTable(
   "idempotency_keys",
   {
     organizationId: organizationId(),
+    /** The id of the API key that called, and the Idempotency-Key it sent. */
     key: text("key").notNull(),
-    /** SHA-256 of the method, path and body, to tell a repeat from a mistake. */
+    /** The person, the method, the path and the SHA-256 of the body, to tell a repeat from a mistake. */
     fingerprint: text("fingerprint").notNull(),
     /** Null while the first call is still running. */
     status: integer("status"),

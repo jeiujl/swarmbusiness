@@ -1,7 +1,8 @@
 "use client";
 
 import { Copy } from "lucide-react";
-import { useRef, useState } from "react";
+import clsx from "clsx";
+import { useEffect, useRef, useState } from "react";
 import {
   announce,
   Button,
@@ -19,12 +20,15 @@ import {
 import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
 import { CATEGORIES, TIER_LABEL } from "@/data/categories";
+import { unitOf } from "@/lib/engine/units";
+import { withoutQuantity } from "@/lib/export/asked-for";
 import { longDate, money, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { allOnFile, leftToManager, needsOwnUnit, withoutCost, type OnFile } from "@/lib/on-file";
+import { dayToMeet } from "@/lib/order-details";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { Brand, CategoryId, SourcedItem, Uom } from "@/lib/types";
 import { PRICE_FIELD } from "./fields";
-import { asWritten, whatIf, type LineView } from "./line-view";
+import { asWritten, itemWords, whatIf, type LineView } from "./line-view";
 
 const UNITS: Record<Uom, string> = {
   EA: "Each",
@@ -41,7 +45,7 @@ const UNITS: Record<Uom, string> = {
 
 /** A message a vendor can answer without a second one. */
 function inquiry({ read, line }: LineView, { result }: OpenOrder, brand: Brand, from: string): string {
-  const needBy = result.header.needBy?.value;
+  const needBy = dayToMeet(result.header, new Date());
   return [
     "Hello,",
     "",
@@ -62,7 +66,15 @@ function inquiry({ read, line }: LineView, { result }: OpenOrder, brand: Brand, 
 
 type Draft = Partial<Omit<SourcedItem, "category" | "uom">> & { category: CategoryId | ""; uom: Uom };
 
-const EMPTY: Draft = { category: "", uom: "EA" };
+/** What the customer said already: what it is, and what they count it in. */
+function started({ read }: LineView): Draft {
+  const unit = read.written.unit ? unitOf(read.written.unit) : null;
+  return {
+    description: withoutQuantity(itemWords(read)),
+    category: "",
+    uom: unit && unit in UNITS ? (unit as Uom) : "EA",
+  };
+}
 
 /** The draft as an item, once everything a quote needs is there. */
 function complete(draft: Draft): SourcedItem | null {
@@ -176,8 +188,16 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
   const [step, setStep] = useState(0);
   const [first] = useState(() => inquiry(view, order, brand, me.name));
   const [message, setMessage] = useState(first);
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [start] = useState(() => started(view));
+  const [draft, setDraft] = useState(start);
   const body = useRef<HTMLDivElement>(null);
+  const toFirstField = () => body.current?.querySelector<HTMLElement>("textarea, [data-autofocus]")?.focus();
+  // The window puts the keyboard in place when it opens. The second step comes after that.
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current !== step) toFirstField();
+    shown.current = step;
+  }, [step]);
 
   const item = complete(draft);
   const known = item ? allOnFile(ctx.book, item) : [];
@@ -197,11 +217,11 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
   };
 
   const leaving = useThrowAway({
-    changed: message !== first || draft !== EMPTY,
+    changed: message !== first || draft !== start,
     what: "what you wrote",
     away: "Throw it away",
     onThrowAway: closeDialog,
-    onKeep: () => body.current!.querySelector<HTMLElement>("textarea, [data-autofocus]")!.focus(),
+    onKeep: toFirstField,
   });
 
   return (
@@ -250,18 +270,22 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
           <>
             <AnswerForm draft={draft} onChange={(change) => setDraft({ ...draft, ...change })} />
             <div className="mt-5 border-t border-line pt-3" aria-live="polite">
-              {sold ? (
-                <Facts layout="list">
+              {/* The figures have their room from the start, so nothing moves under the field being typed in. */}
+              <div className="relative">
+                <Facts layout="list" className={clsx(!sold && "invisible")}>
                   <Fact label={`Sells at, ${TIER_LABEL[ctx.tier].toLowerCase()} pricing`}>
-                    {unitMoney(sold.unitPrice)}, {percent(sold.marginPct)} margin
+                    {unitMoney(sold?.unitPrice ?? 0)}, {percent(sold?.marginPct ?? 0)} margin
                   </Fact>
-                  <Fact label={`Line total for ${quantity(line.qty)}`}>{money(sold.extended)}</Fact>
-                  <Fact label="Printed as">Special order, {plural(item!.leadDays, "day")}</Fact>
+                  <Fact label={`Line total for ${quantity(line.qty)}`}>{money(sold?.extended ?? 0)}</Fact>
+                  <Fact label="Printed as">Special order, {plural(item?.leadDays ?? 0, "day")}</Fact>
                 </Facts>
-              ) : item ? null : (
-                <p className="text-ink-2">Fill in the vendor&apos;s answer to see what it sells for.</p>
-              )}
-              {note ? <p className={sold ? "mt-3 text-ink-2" : undefined}>{note}</p> : null}
+                {sold ? null : (
+                  <p className={clsx("absolute inset-x-0 top-0", !note && "text-ink-2")}>
+                    {note || "Fill in the vendor's answer to see what it sells for."}
+                  </p>
+                )}
+              </div>
+              {sold && note ? <p className="mt-3 text-ink-2">{note}</p> : null}
             </div>
           </>
         )}

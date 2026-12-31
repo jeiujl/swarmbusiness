@@ -21,6 +21,8 @@ export interface AddedLine {
   from?: string;
   /** No line was read from its words then. If one is later on, somebody has to look. */
   wasUnread?: boolean;
+  /** Somebody has put its words right since. */
+  reworded?: boolean;
   /** Name of the person who added it. */
   by: string;
 }

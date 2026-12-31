@@ -49,7 +49,7 @@ describe("a message without parts", () => {
   );
 
   it("finds what it is about in the subject", () => {
-    expect(read("see subject. thanks. vern", "2 jugs of 22")).toEqual({ kind: "subject", words: "2 jugs of 22", start: 0, end: 0 });
+    expect(read("see subject. thanks. vern", "2 jugs of 22")).toEqual({ kind: "subject", words: "2 jugs of 22", start: 0, end: 0, picture: null });
     expect(read("thanks, vern", "2 jugs of 22")).toMatchObject({ kind: "subject" });
     expect(read("As per the subject line please", "Fwd: the usual for Bldg 3")).toMatchObject({ kind: "subject", words: "the usual for Bldg 3" });
     // The goods of a list they had an answer to already.
@@ -61,6 +61,13 @@ describe("a message without parts", () => {
     const text = "Morning Renee.\n\nSee tab 2 for the parts";
     const { start, end } = read(text);
     expect(text.slice(start, end)).toBe("See tab 2 for the parts");
+  });
+
+  it("knows where the picture stands that somebody has to look at", () => {
+    const text = "Need two of these asap\n\n[Picture in the message: IMG_2231.jpg]\n\nVern";
+    const { picture } = read(text);
+    expect(text.slice(picture!.start, picture!.end)).toBe("[Picture in the message: IMG_2231.jpg]");
+    expect(read("Thanks, got it.").picture).toBeNull();
   });
 
   it("does not take their words from a mail further down", () => {

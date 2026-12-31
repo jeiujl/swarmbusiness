@@ -81,7 +81,7 @@ export function ConnectionsView({
         {...{ checking, needs, place, calls, onProof }}
       />
       <div className="mt-4 flex justify-end">
-        <CheckAgain size="sm" />
+        <CheckAgain />
       </div>
       {status?.mode === "live" ? (
         <Section

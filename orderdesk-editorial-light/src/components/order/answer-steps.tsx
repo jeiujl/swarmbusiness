@@ -3,25 +3,29 @@
 import { ChevronDown, CircleCheck, CircleX, PencilLine } from "lucide-react";
 import { useRequest } from "@/components/quotes/actions";
 import { LostDialog, WonDialog } from "@/components/quotes/outcome-dialogs";
-import { Button, KeyHint, Menu } from "@/components/ui";
+import { Button, KeyHint, LinkButton, Menu } from "@/components/ui";
 import type { AnswerStep, FirstAnswer, NamedAnswer } from "@/lib/named-quote";
 import type { OpenOrder } from "@/lib/store";
+import { TOUR } from "@/lib/tour";
 import { focusOnOutcome, useAnswering, useTakeStep } from "./answer";
 
-export const STEP_LABEL: Record<AnswerStep, string> = {
+const STEP_LABEL: Record<AnswerStep, string> = {
   won: "They said yes",
   lost: "They said no",
   revise: "Revise the quote",
 };
 
 /** Under a heading that says what they said, a button says what it does. */
-const DOES: Record<AnswerStep, string> = { ...STEP_LABEL, won: "Mark as won", lost: "Mark as lost" };
+export const DOES: Record<AnswerStep, string> = { ...STEP_LABEL, won: "Mark as won", lost: "Mark as lost" };
 
 const ICON = { won: CircleCheck, lost: CircleX, revise: PencilLine };
 
 /** What the main button of the answer says, for whoever looks for it by name. */
 export const mainStepLabel = ({ answer, steps: [step] }: FirstAnswer): string =>
   !step ? "Set it aside" : answer.kind === "asks" ? "Won or lost" : STEP_LABEL[step];
+
+/** Where the buttons stand: beside a quote in the header, at the end of the bar at the foot, or under a heading. */
+type Place = "row" | "bar" | "page";
 
 /**
  * The buttons for what their words call for. Where the words are not sure, one
@@ -31,32 +35,37 @@ export function AnswerSteps({
   open,
   answer,
   steps,
-  main = null,
+  place,
+  isMain = place !== "row",
 }: {
   open: OpenOrder;
   answer: NamedAnswer;
   steps: AnswerStep[];
-  /** Where the main thing to do on the page is one of them: at the end of a bar, or first under its heading. */
-  main?: "bar" | "page" | null;
+  place: Place;
+  /** The first of them is the one thing to do here. */
+  isMain?: boolean;
 }) {
   const request = useRequest(answer.quote);
   const take = useTakeStep(open, request);
-  const size = main ? undefined : "sm";
-  const hint = main ? (
-    <span className="contents @max-[32rem]:hidden">
-      <KeyHint keys="mod+enter" onInk />
-    </span>
-  ) : null;
+  const size = place === "row" ? ("sm" as const) : undefined;
+  const hint =
+    place === "bar" ? (
+      <span className="contents @max-[32rem]:hidden">
+        <KeyHint keys="mod+enter" onInk />
+      </span>
+    ) : null;
+  // The bar has one main button, whichever it is, and whoever looks for it finds it by this.
+  const mark = { ...(isMain && { "data-answer-first": "" }), ...(place === "bar" && { "data-tour": TOUR.approve }) };
   if (steps.length === 0) return null;
 
   if (answer.kind === "asks") {
     return (
-      <span {...(main && { "data-answer-menu": "" })} className="contents">
+      <span {...mark} className="inline-flex">
         <Menu
           label="Won or lost"
-          variant={main ? "primary" : undefined}
+          variant={isMain ? "primary" : undefined}
           size={size}
-          align={main === "page" ? "start" : "end"}
+          align={place === "page" ? "start" : "end"}
           items={steps.map((step) => {
             const Icon = ICON[step];
             return { label: STEP_LABEL[step], icon: <Icon className="size-4" />, onSelect: () => take(answer, step) };
@@ -70,32 +79,35 @@ export function AnswerSteps({
     );
   }
 
-  const possible = steps.filter((step) => step !== "revise" || request);
-  const isMain = (step: AnswerStep) => main !== null && step === steps[0];
-  const buttons = possible.map((step) => {
-    const isQuiet = step !== steps[0];
+  const label = place === "page" ? DOES : STEP_LABEL;
+  const buttons = steps.map((step, i) => {
+    const isFirst = i === 0;
+    const look = { size, variant: isFirst ? (isMain ? ("primary" as const) : undefined) : ("quiet" as const), ...(isFirst && mark) };
+    // Its request may have dropped out of this browser. The quote says what can be done then.
+    if (step === "revise" && !request) {
+      return (
+        <LinkButton key={step} {...look} href={`/quotes/${answer.quote.id}`}>
+          Open the quote
+          {hint}
+        </LinkButton>
+      );
+    }
     return (
-      <Button
-        key={step}
-        size={size}
-        variant={isMain(step) ? "primary" : isQuiet ? "quiet" : undefined}
-        {...(isMain(step) && { "data-answer-first": "" })}
-        onClick={() => take(answer, step)}
-      >
-        {(main === "page" && !isQuiet ? DOES : STEP_LABEL)[step]}
-        {isMain(step) ? hint : null}
+      <Button key={step} {...look} onClick={() => take(answer, step)}>
+        {(isFirst ? label : STEP_LABEL)[step]}
+        {isFirst ? hint : null}
       </Button>
     );
   });
-  return <>{main === "bar" ? buttons.reverse() : buttons}</>;
+  return <>{place === "bar" ? buttons.reverse() : buttons}</>;
 }
 
 /** Asks for the PO of a yes, or for the reason of a no. Stands where it is on show whichever side a small window shows. */
-export function AnswerDialogs({ open }: { open: OpenOrder }) {
+export function AnswerDialogs({ open, onDone = focusOnOutcome }: { open: OpenOrder; onDone?: () => void }) {
   const asks = useAnswering((s) => s.asks);
   if (asks?.docId !== open.doc.id) return null;
   const { answer, step, docId } = asks;
   const close = () => useAnswering.setState({ asks: null });
-  const dialog = { quote: answer.quote, open: true, onClose: close, by: { answer, docId }, onDone: focusOnOutcome };
+  const dialog = { quote: answer.quote, open: true, onClose: close, by: { answer, docId }, onDone };
   return step === "won" ? <WonDialog {...dialog} po={open.result.header.po?.value} /> : <LostDialog {...dialog} />;
 }

@@ -100,7 +100,7 @@ test("a yes that asks for more leaves the rest of the message in the queue", asy
   await bar(desk).getByRole("button", { name: "They said yes" }).click();
   await desk.dialog(`${ACCOUNT.name} said yes`).getByRole("button", { name: "Mark as won" }).click();
   await expect(desk.toast("marked as won")).toContainText("What they want changed is still to do.");
-  await expect(desk.main).not.toContainText("out of the queue");
+  await expect(desk.main).not.toContainText("message is out of the queue");
   await expect(desk.rows).toHaveCount(1);
 });
 
@@ -128,6 +128,19 @@ test("whoever names a quote and has no account gets the account of that quote of
   await expect(desk.main.getByRole("button", { name: startsWith("Use ") })).toHaveCount(0);
   await desk.toast(`Priced for ${ACCOUNT.name}`).getByRole("button", { name: "Undo" }).click();
   await expect(desk.main.getByRole("heading", { name: "No account" })).toBeVisible();
+});
+
+test("Ctrl and Enter and the command menu do what the main button of the answer does", async ({ desk }) => {
+  const id = await sendQuote(desk);
+  await dropMail(desk, `Re: Quote ${id}`, "PO 5512");
+  const dialog = desk.dialog(`${ACCOUNT.name} said yes`);
+  await expect(desk.main.getByRole("button", { name: "Mark as won" })).toBeVisible();
+  await desk.press("mod+enter");
+  await expect(dialog).toBeVisible();
+  await desk.press("esc");
+  await expect(dialog).toBeHidden();
+  await desk.command("They said yes");
+  await expect(dialog).toBeVisible();
 });
 
 test("a question about a quote is no goodbye", async ({ desk }) => {

@@ -94,17 +94,18 @@ test("their yes to a quote is told apart from a new order, and brings its PO alo
   const id = page.url().split("/").pop()!;
 
   await desk.paste(emailFrom(ACCOUNT, `Looks good, please go ahead with ${id}. PO 5512`));
-  await expect(desk.main).toContainText(`They name quote ${id}, `);
+  const yes = desk.main.getByRole("heading", { name: `They said yes to ${id}, PO 5512` });
+  await expect(yes).toBeVisible();
   await expect(desk.main).toContainText("sent on Jan 12.");
-  await page.getByRole("button", { name: "They said yes" }).click();
+  await page.getByRole("button", { name: "Mark as won" }).click();
   const dialog = desk.dialog(`${ACCOUNT.name} said yes`);
   await expect(dialog.getByRole("textbox", { name: "PO number" })).toHaveValue("5512");
   await dialog.getByRole("button", { name: "Mark as won" }).click();
-  await expect(desk.main).toContainText(/They name quote .*, marked as won\./);
-  await expect(desk.main).toContainText("Set aside as not a request.");
+  await expect(desk.main.getByRole("heading", { name: `Order for ${id}` })).toBeVisible();
+  await expect(desk.main).toContainText("marked as won. Their message is out of the queue.");
 
   await desk.toast("marked as won").getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByRole("button", { name: "They said yes" })).toBeVisible();
+  await expect(yes).toBeVisible();
   await page.getByRole("link", { name: "Open the quote" }).click();
   await expect(page).toHaveURL(new RegExp(`/quotes/${id}$`));
 });

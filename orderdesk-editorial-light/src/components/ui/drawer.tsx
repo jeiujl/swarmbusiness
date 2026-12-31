@@ -47,7 +47,7 @@ export function Drawer({
               label="Close"
               icon={<X className="size-4" />}
               onClick={onClose}
-              className="-mr-2"
+              className="-my-1.5 -mr-2"
             />
           </header>
           <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-6 py-5 focus-visible:-outline-offset-2 max-sm:px-5">

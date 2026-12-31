@@ -6,7 +6,8 @@ import { answerHeading, type FirstAnswer } from "@/lib/named-quote";
 import { quoteStatus } from "@/lib/quotes";
 import { useSettling } from "@/lib/settling";
 import type { OpenOrder } from "@/lib/store";
-import { takeAsNew, useFirstAnswer } from "./answer";
+import { TOUR } from "@/lib/tour";
+import { focusOnOutcome, takeAsNew, useFirstAnswer } from "./answer";
 import { AnswerDialogs, AnswerSteps } from "./answer-steps";
 import { ApproveBar } from "./approve-bar";
 import { GUTTER } from "./issue-frame";
@@ -25,6 +26,10 @@ function AnswerBar({ open, first }: { open: OpenOrder; first: FirstAnswer }) {
   const { doc, result, work } = open;
   const settling = useSettling(doc.id);
   const says = answer.kind !== "asks";
+  const drop = () => {
+    setAsideWithUndo(doc.id);
+    focusOnOutcome();
+  };
   return (
     <section aria-label="Their answer" {...settling} className="@container border-t border-line bg-paper">
       <div className={clsx("flex min-h-21 flex-wrap items-center justify-between gap-x-6 gap-y-2.5 py-3", GUTTER)}>
@@ -44,10 +49,10 @@ function AnswerBar({ open, first }: { open: OpenOrder; first: FirstAnswer }) {
           <Button variant="quiet" onClick={() => takeAsNew(doc.id)}>
             It is a new order
           </Button>
-          <AnswerSteps open={open} answer={answer} steps={steps} main="bar" />
-          {steps.length === 0 && !work.setAside ? (
-            <Button variant="primary" data-answer-first="" onClick={() => setAsideWithUndo(doc.id)}>
-              Set it aside
+          <AnswerSteps open={open} answer={answer} steps={steps} place="bar" />
+          {steps.length === 0 ? (
+            <Button variant="primary" data-answer-first="" data-tour={TOUR.approve} disabled={work.setAside} onClick={drop}>
+              {work.setAside ? "Out of the queue" : "Set it aside"}
             </Button>
           ) : null}
         </div>

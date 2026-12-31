@@ -4,11 +4,14 @@ import { DEFAULT_MARGIN_RULES } from "@/data/margin-rules";
 import { indexBook } from "@/lib/book";
 import { pastedDoc } from "@/lib/documents";
 import { runEngine } from "@/lib/engine";
+import { DEFAULT_BRAND } from "@/data/company";
+import { quoteSheet } from "@/lib/export/quote-sheet";
 import { buildQuote, readWith, workingOrder } from "@/lib/order";
 import {
   changeTo,
   contactOf,
   detailsIn,
+  dayToMeet,
   isByHand,
   lacksAddress,
   wayDetails,
@@ -102,6 +105,16 @@ describe("what is left to keep", () => {
   });
 });
 
+describe("the day they need it by", () => {
+  it("can still be met on the day itself, and not the day after", () => {
+    const on = (day: number, hour: number) => dayToMeet(HEADER, new Date(2027, 0, day, hour));
+    expect(on(12, 9)).toBe("2027-01-13");
+    expect(on(13, 23)).toBe("2027-01-13");
+    expect(on(14, 0)).toBeNull();
+    expect(dayToMeet({ ...HEADER, needBy: null }, new Date(2027, 0, 12))).toBeNull();
+  });
+});
+
 describe("the contact", () => {
   const from = { name: "Rick Halloran", email: "rick@halloranpike.example" };
   it("is whoever wrote, unless somebody says otherwise", () => {
@@ -177,6 +190,21 @@ describe("everything after it", () => {
     expect(orderFrom("10 QO20A").quote.contact).toBe("Wes Hagemann");
     expect(orderFrom("10 QO20A", { contact: "Denise Okafor" }).quote.contact).toBe("Denise Okafor");
     expect(orderFrom("10 QO20A", { contact: null }).quote.contact).toBeNull();
+  });
+
+  it("does not print a day that had passed when the quote was filed", () => {
+    // Filed on January 12.
+    const needBy = (day: string) => orderFrom("10 QO20A", { needBy: day }).quote.needBy;
+    expect(needBy("2027-01-11")).toBeNull();
+    expect(needBy("2027-01-12")).toBe("2027-01-12");
+    expect(needBy("2027-01-13")).toBe("2027-01-13");
+    expect(orderFrom("10 QO20A", { needBy: "2027-01-11" }).result.header.needBy, "the order still says what they wrote").toMatchObject({ value: "2027-01-11" });
+  });
+
+  it("prints a day far ahead with its year", () => {
+    const neededBy = (day: string) => quoteSheet(orderFrom("10 QO20A", { needBy: day }).quote, DEFAULT_BRAND).facts.find(({ label }) => label === "Needed by")?.value;
+    expect(neededBy("2027-01-14")).toBe("Thu, Jan 14");
+    expect(neededBy("2028-01-14")).toBe("Jan 14, 2028");
   });
 
   it("knows when goods go out and nobody said where", () => {

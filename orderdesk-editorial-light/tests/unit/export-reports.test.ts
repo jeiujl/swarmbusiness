@@ -278,14 +278,14 @@ describe("short and substituted", () => {
 
   it("judges the shelf only by what belongs on it", () => {
     expect(report.lead).toBe(
-      "2 of 4 lines were quoted as asked. Substitutes kept $99.36 on quotes that would have had to wait for stock. Packard PRCFD455A ran short most often, 2 times.",
+      "2 of 4 lines were in stock as asked. Substitutes kept $99.36 on quotes that would have had to wait for stock. Packard PRCFD455A ran short most often, 2 times.",
     );
     expect(report.figures).toEqual([
-      { label: "Filled as asked", value: "50.0%", note: "2 of 4 lines" },
+      { label: "In stock as asked", value: "50.0%", note: "2 of 4 lines" },
       { label: "Kept with a substitute", value: "$99.36", note: "1 line, $99.36 on quotes already won" },
       { label: "Quoted short", value: "$60.00", note: "1 line" },
     ]);
-    expect(texts(tableIn(report, "Filled as asked, by branch"))).toEqual([["Rockford", "4", "1", "1", "1", "1", "50.0%"]]);
+    expect(texts(tableIn(report, "In stock as asked, by branch"))).toEqual([["Rockford", "4", "1", "1", "1", "1", "50.0%"]]);
   });
 
   it("puts what was short under the item they asked for, substituted or not", () => {

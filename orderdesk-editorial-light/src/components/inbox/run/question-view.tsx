@@ -6,10 +6,12 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { PRICE_FIELD, qtyField } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
+import { useTakeStep } from "@/components/order/answer";
 import type { LineView } from "@/components/order/line-view";
+import { useRequest } from "@/components/quotes/actions";
 import { Landing } from "@/components/shell/task";
 import { writeBack } from "@/components/workbench/bench";
-import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextInput, toast } from "@/components/ui";
+import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, TextInput, toast } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
@@ -22,7 +24,7 @@ import type { PastOrder } from "@/lib/repeat";
 import { useMe, useQuotes } from "@/lib/store";
 import { useSettling } from "@/lib/settling";
 import { useTyped } from "@/lib/typed";
-import { needLabel } from "../words";
+import { Hurry, needLabel } from "../words";
 import { ChoiceForm, ChoiceRow, choiceFrame } from "./choice-row";
 import { ItemPicker } from "./item-picker";
 import { choicesFor, leaveItOff, placeOf, sameAgain, typedChoice, wordingOf, wordsOf, type Choice, type RunQuestion } from "./questions";
@@ -36,7 +38,7 @@ function About({ question }: { question: RunQuestion }) {
   const now = useNow();
   const { customer, tier, lines } = open.order;
   const need = now ? needLabel(open, now) : null;
-  const rush = open.result.header.rush?.value;
+  const { rush } = open.result.header;
   return (
     <Facts>
       <Fact label="Account">
@@ -53,9 +55,8 @@ function About({ question }: { question: RunQuestion }) {
       {need || rush ? (
         <Fact label="Needed">
           <span className={clsx(need?.late && "font-medium text-stop")}>{need?.words}</span>
-          {rush ? (
-            <Quoted className={clsx("rounded-sheet bg-canary px-1 text-ink!", need && "ml-2")}>{rush}</Quoted>
-          ) : null}
+          {need && rush ? ", " : null}
+          {rush ? <Hurry rush={rush} /> : null}
         </Fact>
       ) : null}
     </Facts>
@@ -316,6 +317,8 @@ export function QuestionView({ question }: { question: RunQuestion }) {
   const settling = useSettling(asking ?? past);
   const unsent = useUnsent(question, asking);
   const { clear, dropReason } = unsent;
+  const said = choices.flatMap(({ act }) => (act.do === "close" ? act.answer.quote : []))[0] ?? null;
+  const takeStep = useTakeStep(open, useRequest(said));
 
   const commit = useCallback(
     (choice: Choice, reason?: string) => {
@@ -338,11 +341,13 @@ export function QuestionView({ question }: { question: RunQuestion }) {
           return setPast(choice.act.past);
         case "reply":
           return writeBack();
+        case "close":
+          return takeStep(choice.act.answer, choice.act.step);
         default:
           commit(choice);
       }
     },
-    [question, commit, clear],
+    [question, commit, clear, takeStep],
   );
   const backFromReason = useCallback(() => {
     dropReason();

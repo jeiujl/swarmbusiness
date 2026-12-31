@@ -207,6 +207,7 @@ export const postTranscribe = operation({
   cost: 10,
   needs: "transcription",
   body: upload(z.strictObject({}), { maxBytes: PICTURE_LIMIT }),
+  work: "steps",
   reply: {
     status: 200,
     description: "The text as it stands on the page",

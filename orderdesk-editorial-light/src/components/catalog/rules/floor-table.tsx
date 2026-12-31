@@ -11,12 +11,12 @@ const DIVISIONS = Object.keys(DIVISION_LABEL) as Division[];
 
 /** Every row lays itself out the same way. Where it is narrow the category gets a line of its own. */
 export const ROW = clsx(
-  "grid grid-cols-[minmax(0,1fr)_repeat(4,var(--cell))] items-center [--cell:7.125rem] @max-[40rem]:[--cell:6rem]",
+  "grid grid-cols-[minmax(0,1fr)_repeat(4,var(--cell))] items-center [--cell:7.125rem] @max-[40rem]:[--cell:6.75rem]",
   "@max-[36rem]:grid-cols-4 @max-[36rem]:gap-x-1",
 );
-/** A floor with its target beside it, and under it where four pairs in a row would run into each other. */
+/** A floor with its target beside it, nearer than the next floor is, and under it where four pairs in a row would run into each other. */
 export const PAIR =
-  "grid grid-cols-[3.75rem_minmax(0,1fr)] items-center gap-x-2 @max-[40rem]:grid-cols-[3.5rem_minmax(0,1fr)] @max-[40rem]:gap-x-1.5 @max-[36rem]:block @max-[36rem]:text-right";
+  "grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-1.5 @max-[36rem]:block @max-[36rem]:text-right";
 
 /** The field the problem of a floor is written in, for the ones that cannot see it is about theirs. */
 export const PROBLEM_ID = "floor-problem";
@@ -107,7 +107,7 @@ const Floor = memo(function Floor({
           ? "border-stop bg-stop-wash text-stop"
           : changed
             ? "border-carbon-line bg-carbon-wash font-semibold text-carbon"
-            : "border-line bg-paper hover:border-edge",
+            : "border-edge bg-paper hover:border-ink-3",
       )}
     />
   );
@@ -159,13 +159,13 @@ export function FloorTable({
                   here && clsx(BEHIND, "@min-[60rem]/page:before:bg-desk"),
                 )}
               >
-                <th role="rowheader" scope="row" className="min-w-0 pr-3 text-left font-normal @max-[36rem]:col-span-4">
+                <th role="rowheader" scope="row" className="min-w-0 pr-2 text-left font-normal @max-[36rem]:col-span-4">
                   <button
                     type="button"
                     aria-pressed={here}
                     onClick={() => onShow(category.id)}
                     className={clsx(
-                      "block max-w-full truncate rounded-tag py-1 text-left hover:text-carbon hover:underline touch:min-h-10 touch:min-w-10 touch:py-2",
+                      "block max-w-full rounded-tag py-1 text-left hover:text-carbon hover:underline touch:min-h-10 touch:min-w-10 touch:py-2",
                       here && "@min-[60rem]/page:font-medium",
                     )}
                   >

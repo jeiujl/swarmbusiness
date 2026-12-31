@@ -5,6 +5,7 @@ import { OrderLink } from "@/components/shell/order-link";
 import { Sheet } from "@/components/workbench/sheet";
 import { lineAt } from "@/components/workbench/source-marks";
 import { buttonClass } from "@/components/ui";
+import { cameFrom } from "@/lib/documents";
 import { clockTime, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useDesk, type OpenOrder } from "@/lib/store";
@@ -49,7 +50,7 @@ export function Message({
       }}
     >
       <div className="flex h-12 items-center justify-between gap-4 text-small text-ink-2">
-        <p className="truncate">{doc.origin === "rfq" ? doc.id : "Pasted here"}</p>
+        <p className="truncate">{cameFrom(doc)}</p>
         <OrderLink doc={doc} className={buttonClass("quiet", "sm", "-mr-2.5")}>
           Open the order
         </OrderLink>

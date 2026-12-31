@@ -17,7 +17,7 @@ export const PROBLEMS = {
   "malformed-request": {
     status: 400,
     title: "The request could not be read",
-    fix: "Check that the body is valid JSON and that the headers are well formed.",
+    fix: "Check that the body is valid JSON, and that the address and the headers are well formed.",
   },
   "key-missing": {
     status: 401,
@@ -157,7 +157,7 @@ export const PROBLEMS = {
   "internal-error": {
     status: 500,
     title: "Something went wrong on our side",
-    fix: "Read what you were changing again, because part of it may have gone through: an ERP can have an order that was not written down here. Then try again, and quote the request id if it keeps happening.",
+    fix: "The detail says what was changed or sent before it failed. Look at that first, then try again, and quote the request id if it keeps happening.",
   },
   misconfigured: {
     status: 500,
@@ -182,7 +182,7 @@ export const PROBLEMS = {
   "database-unavailable": {
     status: 503,
     title: "The database did not answer",
-    fix: "Nothing was changed. Try again shortly.",
+    fix: "The detail says what was changed or sent before that. Try again shortly, with the same Idempotency-Key.",
   },
 } as const satisfies Record<string, Kind>;
 

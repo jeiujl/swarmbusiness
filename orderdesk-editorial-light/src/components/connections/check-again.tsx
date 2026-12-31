@@ -27,7 +27,7 @@ export function useServerStatus(atFirst: ServerStatus | null) {
   return { found, status, sandbox: status?.mode === "sandbox", checking: checking || (!found && !problem) };
 }
 
-export function CheckAgain({ size }: { size?: "sm" }) {
+export function CheckAgain() {
   const { status, checking } = useServerLink();
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -35,7 +35,7 @@ export function CheckAgain({ size }: { size?: "sm" }) {
       <span className={clsx("text-small text-ink-3", !status && "invisible")}>
         Checked at {status ? clockTime(status.time) : "10:00 AM"}
       </span>
-      <Button size={size} busy={checking} icon={<RefreshCw aria-hidden="true" className="size-3.5" />} onClick={() => void checkAgain()}>
+      <Button busy={checking} icon={<RefreshCw aria-hidden="true" className="size-3.5" />} onClick={() => void checkAgain()}>
         Check again
       </Button>
     </div>

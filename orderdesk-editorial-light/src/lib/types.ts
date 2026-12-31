@@ -674,6 +674,8 @@ export interface DecidedAt extends Span {
   uom?: Uom;
   /** The account it was read for. Another one can have bought something else under the same words. */
   customerId: string | null;
+  /** Somebody has put these words right since, and they ask for something else now. */
+  reworded?: boolean;
 }
 
 /** Only what a person changed. Anything absent means the engine's answer stands. */

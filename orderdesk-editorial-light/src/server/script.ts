@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { eq } from "drizzle-orm";
-import { connect, disconnect, inTransaction, type Db } from "@/server/db/client";
+import { connect, disconnect, inTransaction, isNoAnswer, type Db } from "@/server/db/client";
 import { organizations } from "@/server/db/schema";
 import { env, EnvironmentError } from "@/server/env";
 import { ApiProblem } from "@/server/http/problem";
@@ -93,8 +93,6 @@ const DATABASE_PROBLEMS: Record<string, string> = {
   "42501": "The user in DATABASE_URL is not allowed to do this. Migrating needs one that may create schemas and tables.",
 };
 
-const UNREACHABLE = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|EAI_AGAIN|CONNECT_TIMEOUT|CONNECTION_/;
-
 function explain(error: unknown): string {
   if (error instanceof ScriptError || error instanceof EnvironmentError) return error.message;
   if (error instanceof ApiProblem) return error.message;
@@ -102,10 +100,8 @@ function explain(error: unknown): string {
 
   const code = databaseError(error).database?.code;
   if (code && code in DATABASE_PROBLEMS) return DATABASE_PROBLEMS[code];
-  for (let e = error, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
-    if (UNREACHABLE.test(`${"code" in e ? String(e.code) : ""} ${e.message}`)) {
-      return "The database in DATABASE_URL does not answer. Check the address, and that this machine may reach it.";
-    }
+  if (isNoAnswer(error)) {
+    return "The database in DATABASE_URL does not answer. Check the address, and that this machine may reach it.";
   }
   return error instanceof Error ? (error.stack ?? error.message) : String(error);
 }

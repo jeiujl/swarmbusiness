@@ -66,11 +66,17 @@ for (const { name, what, lines } of FILES) {
   });
 }
 
-test("a list nobody can read is asked about, and what somebody types in for it becomes the order", async ({ desk, page }) => {
+test("a list nobody can read is asked about, and what somebody types in for it goes on the order", async ({ desk, page }) => {
   await desk.go("/");
   await drop(desk, "old-excel.eml");
   await desk.reviewed();
   await expect(desk.rows).toHaveCount(2);
+  const read = desk.rows.filter({ hasText: "QO230" });
+  await read.focus();
+  await page.keyboard.press("e");
+  await read.getByRole("spinbutton", { name: "Quantity" }).fill("7");
+  await page.keyboard.press("Enter");
+  await expect(read).toContainText("Quantity changed from 4 to 7.");
   const unread = desk.rows.filter({ hasText: "po 4471.xls" });
   await expect(unread).toContainText("Not read");
   await expect(desk.nextStep).toHaveText(startsWith("Approve without line"));
@@ -86,8 +92,23 @@ test("a list nobody can read is asked about, and what somebody types in for it b
   await expect(desk.rows.filter({ hasText: "QO120" })).toContainText("12");
   await expect(desk.rows.filter({ hasText: "HOM230" })).toContainText("6");
   await expect(desk.rows.filter({ hasText: "po 4471.xls" })).toHaveCount(0);
-  // Who sent it still holds.
+  await expect(desk.rows.filter({ hasText: "QO120" }), "the first of them is where the keyboard is").toBeFocused();
+  // Who sent it still holds, and so does what was decided.
   await expect(desk.main).toContainText("Lena Ortiz");
+  await expect(read).toContainText("Quantity changed from 4 to 7.");
+  const note = desk.toast("2 lines added from po 4471.xls");
+  await expect(note).toContainText("What you decided is kept.");
+
+  await test.step("and it can be taken back", async () => {
+    await note.getByRole("button", { name: "Undo" }).click();
+    await expect(unread).toContainText("Not read");
+    await expect(read).toContainText("Quantity changed from 4 to 7.");
+  });
+
+  await test.step("the request is on the desk once", async () => {
+    await desk.go("/inbox");
+    await expect(desk.main.getByRole("checkbox", { name: "Select PO 4471, list attached" })).toHaveCount(1);
+  });
 });
 
 test("Choose a file does the same as dropping one", async ({ desk, page }) => {
@@ -122,7 +143,7 @@ for (const at of ["/inbox", "/quotes", "/approvals", "/reports"]) {
   });
 }
 
-test("a file dropped in the middle of a run waits in the inbox, and the run goes on", async ({ desk, page }) => {
+test("a file dropped in the middle of a run waits in the inbox, and the run goes on", async ({ desk }) => {
   await desk.go("/inbox/run?ids=RFQ-2034,RFQ-2041");
   await expect(desk.main.getByRole("heading", { level: 2, name: startsWith("2 requests read in") })).toBeVisible();
   await desk.press("enter");

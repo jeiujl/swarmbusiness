@@ -7,17 +7,23 @@ import { useNow } from "@/lib/hooks";
 import { aboutQuote, stepsAfter, type NamedAnswer } from "@/lib/named-quote";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
 import type { Customer, Quote } from "@/lib/types";
-import { useAnswers, useFirstAnswer } from "./answer";
+import { useAnswers, useFirstAnswer, useOutcome } from "./answer";
 import { AnswerSteps } from "./answer-steps";
 
-/** The quotes the header tells of. On a message without parts, the one they answer is what the page is about. */
+/** A message without parts has a page of its own under the header. What that says is not said above it as well. */
+export function useHasPage({ order }: OpenOrder): boolean {
+  const adding = useBench((s) => s.adding !== null);
+  return order.lines.length === 0 && !adding;
+}
+
+/** The quotes the header tells of. */
 export function useNamedQuotes(open: OpenOrder): NamedAnswer[] {
   const answers = useAnswers(open);
   const first = useFirstAnswer(open);
-  const adding = useBench((s) => s.adding !== null);
-  const isPage = open.order.lines.length === 0 && !adding && !open.work.setAside;
-  const about = first?.answer.quote.id ?? answers[0]?.quote.id;
-  return isPage ? answers.filter(({ quote }) => quote.id !== about) : answers;
+  const outcome = useOutcome(open);
+  if (!useHasPage(open)) return answers;
+  const about = open.work.setAside ? answers.find(({ quote }) => outcome?.includes(quote.id)) : (first?.answer ?? answers[0]);
+  return answers.filter(({ quote }) => quote.id !== about?.quote.id);
 }
 
 /** Whoever writes from an address we do not know often names a quote of an account we do. Never taken for granted. */
@@ -41,7 +47,7 @@ export function NamedQuote({ answer, open }: { answer: NamedAnswer; open: OpenOr
   if (!now) return null;
   // The bar at the foot asks about the first one, and one place to answer is enough.
   const isAsked = first?.answer.quote.id === quote.id && order.lines.length > 0;
-  const steps = work.approved || work.setAside || isAsked ? [] : stepsAfter(kind, quote, now);
+  const steps = work.approved || work.setAside || isAsked ? [] : stepsAfter(kind, quote);
   const account = accountOf(quote, open);
   return (
     <li className="flex gap-2">
@@ -61,7 +67,7 @@ export function NamedQuote({ answer, open }: { answer: NamedAnswer; open: OpenOr
               Use {account.name}, the account of {quote.id}
             </Button>
           ) : null}
-          <AnswerSteps open={open} answer={answer} steps={steps} />
+          <AnswerSteps open={open} answer={answer} steps={steps} place="row" />
           <LinkButton size="sm" data-named={quote.id} variant={steps.length > 0 || account ? "quiet" : "secondary"} href={`/quotes/${quote.id}`}>
             Open the quote
           </LinkButton>

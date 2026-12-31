@@ -81,6 +81,8 @@ test("something they ask for on the phone that we do not carry goes on the order
   });
 
   await page.reload();
+  await desk.ready();
+  await page.getByRole("region", { name: "Read earlier in this browser" }).getByRole("button").first().click();
   await expect(desk.rows.nth(1), "it is remembered").toContainText("2 wall clock, 12 in");
   await desk.approve();
   await expect(desk.sheet).toContainText("2 wall clock, 12 in");

@@ -2,7 +2,7 @@ import type { OpenOrder } from "@/lib/desk";
 import { poWords } from "@/lib/export/acceptance";
 import { money, shortDate } from "@/lib/format";
 import { answerIn, numbersIn, sameGoods, type AnswerKind, type QuoteAnswer } from "@/lib/quote-answer";
-import { isReleased, quoteStatus, stepsNow } from "@/lib/quotes";
+import { isReleased, quoteStatus, settledAs, stepsNow } from "@/lib/quotes";
 import type { Quote, QuoteStatus, SourceDoc, WorkingOrder } from "@/lib/types";
 
 const numbers = new WeakMap<SourceDoc, string[]>();
@@ -13,6 +13,9 @@ function numbersOn(doc: SourceDoc): string[] {
   numbers.set(doc, known);
   return known;
 }
+
+/** Whether it names a quote at all, on file here or not. */
+export const namesAQuote = (doc: SourceDoc): boolean => numbersOn(doc).length > 0;
 
 /** The quotes of ours that a request names, the newest first. The one made of the request itself does not count. */
 export function quotesNamed({ doc, work }: Pick<OpenOrder, "doc" | "work">, quotes: Quote[]): Quote[] {
@@ -38,8 +41,6 @@ export function aboutQuote(quote: Quote, accountId: string | null, now: Date): s
   return `quote ${quote.id}${whose}, ${money(quote.totals.total)}, ${WHERE_IT_STANDS[quoteStatus(quote, now)](quote)}`;
 }
 
-/** Whether a customer can still say yes to it. */
-export const isUndecided = (quote: Quote, now: Date): boolean => !["won", "lost"].includes(quoteStatus(quote, now));
 
 /** What a person can record about a quote once the customer has written. */
 export type AnswerStep = "won" | "lost" | "revise";
@@ -53,17 +54,16 @@ const STEPS: Record<AnswerKind, AnswerStep[]> = {
 };
 
 /** What their words call for, the likeliest first. Nothing where that has been done already. */
-export function stepsAfter(kind: AnswerKind, quote: Quote, now: Date): AnswerStep[] {
-  const status = quoteStatus(quote, now);
-  if (kind === "asks" && !isUndecided(quote, now)) return [];
-  return STEPS[kind].filter((step) => step !== status);
+export function stepsAfter(kind: AnswerKind, quote: Quote): AnswerStep[] {
+  const settled = settledAs(quote);
+  return kind === "asks" && settled ? [] : STEPS[kind].filter((step) => step !== settled);
 }
 
 /** What a no from them stops. An order only goes on where somebody has placed one. */
-export function afterNo(quote: Quote, now: Date): string {
-  const status = quoteStatus(quote, now);
-  if (status === "lost") return `Quote ${quote.id} is marked as lost, so nothing goes on.`;
-  if (status !== "won") return "Nobody has ordered it yet, so there is nothing to stop.";
+export function afterNo(quote: Quote): string {
+  const settled = settledAs(quote);
+  if (settled === "lost") return `Quote ${quote.id} is marked as lost, so nothing goes on.`;
+  if (settled !== "won") return "Nobody has ordered it yet, so there is nothing to stop.";
   const released = isReleased(quote) ? stepsNow(quote).findLast(({ kind }) => kind === "released") : null;
   return released
     ? `It is an order, and went to the ERP on ${shortDate(released.at)}. It goes on there until somebody stops it.`
@@ -118,21 +118,21 @@ export interface FirstAnswer {
  * it, turned it down or want it changed, or they sent its own goods back. Null when
  * the message is a request like any other.
  */
-export function answerFirst(open: Answering, quotes: Quote[], now: Date): FirstAnswer | null {
+export function answerFirst(open: Answering, quotes: Quote[]): FirstAnswer | null {
   if (open.work.approved) return null;
   const answers = answersIn(open, quotes).map((answer): FirstAnswer => ({
     answer,
-    steps: open.work.setAside ? [] : stepsAfter(answer.kind, answer.quote, now),
+    steps: open.work.setAside ? [] : stepsAfter(answer.kind, answer.quote),
     // Goods of a quote we lost are nobody's order yet.
-    isSame: quoteStatus(answer.quote, now) !== "lost" && isTheSame(open.order, answer.quote),
+    isSame: settledAs(answer.quote) !== "lost" && isTheSame(open.order, answer.quote),
   }));
   return answers.find(({ answer, steps }) => answer.kind !== "asks" && steps.length > 0) ?? answers.find(({ isSame }) => isSame) ?? null;
 }
 
 /** Whether a message has done its work once this is on file for a quote it names. */
-export function leavesQueue(open: Answering, quotes: Quote[], now: Date, quoteId: string, step: AnswerStep): boolean {
+export function leavesQueue(open: Answering, quotes: Quote[], quoteId: string, step: AnswerStep): boolean {
   const answers = answersIn(open, quotes);
-  if (answers.some(({ kind, quote }) => quote.id !== quoteId && kind !== "asks" && stepsAfter(kind, quote, now).length > 0)) return false;
+  if (answers.some(({ kind, quote }) => quote.id !== quoteId && kind !== "asks" && stepsAfter(kind, quote).length > 0)) return false;
   const about = answers.find(({ quote }) => quote.id === quoteId);
   if (!about) return false;
   if (step === "revise" || about.kind === "yes") return true;
@@ -140,11 +140,11 @@ export function leavesQueue(open: Answering, quotes: Quote[], now: Date, quoteId
 }
 
 /** What a message out of the queue was, when it was no request but an answer: "Order for Q-10432". */
-export function outcomeOf(open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[], now: Date): string | null {
+export function outcomeOf(open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[]): string | null {
   for (const { kind, quote } of answersIn(open, quotes)) {
-    const status = quoteStatus(quote, now);
-    if (status === "won" && kind !== "no") return `Order for ${quote.id}`;
-    if (status === "lost" && kind !== "yes") return `Called off ${quote.id}`;
+    const settled = settledAs(quote);
+    if (settled === "won" && kind !== "no") return `Order for ${quote.id}`;
+    if (settled === "lost" && kind !== "yes") return `Called off ${quote.id}`;
     if (kind === "changes") return `Changes to ${quote.id}`;
   }
   return null;
@@ -157,14 +157,22 @@ const IN_THE_LIST: Record<AnswerKind, string> = {
   asks: "Names a quote",
 };
 
+/** What a message is about that has nothing else in it than a quote of ours, answered or not. */
+export function aboutOneOf(open: Answering, quotes: Quote[]): FirstAnswer | null {
+  const first = answerFirst(open, quotes);
+  if (first || open.result.lines.length > 0) return first;
+  const [answer] = answersIn(open, quotes);
+  return answer ? { answer, steps: stepsAfter(answer.kind, answer.quote), isSame: false } : null;
+}
+
 /**
- * The same in the words of the inbox, or null when the message names no quote on
- * file. A question about one says nothing about parts that are on the list as well.
+ * The same in the words of the inbox. Null when the message names no quote on file,
+ * and when parts are left in it that have nothing to do with one.
  */
-export function answerLabel(open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[]): { label: string; detail: string } | null {
-  const [first, ...others] = answersIn(open, quotes);
-  if (!first) return null;
-  const { kind, words, quote } = others.find((one) => one.kind !== "asks" && first.kind === "asks") ?? first;
-  if (kind === "asks" && open.result.lines.length > 0) return null;
-  return { label: IN_THE_LIST[kind], detail: words ? `\u201c${words}\u201d` : `${quote.id} is on file already` };
+export function answerLabel(open: Answering, quotes: Quote[]): { label: string; detail: string } | null {
+  const about = aboutOneOf(open, quotes);
+  if (!about) return null;
+  const { kind, words, quote } = about.answer;
+  const isMore = about.isSame && kind === "asks";
+  return { label: IN_THE_LIST[kind], detail: isMore ? "These are its goods" : words ? `\u201c${words}\u201d` : `${quote.id} is on file already` };
 }

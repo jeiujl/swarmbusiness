@@ -52,7 +52,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={clsx("flex flex-col items-start gap-3 px-6 py-12", className)}>
+    <div className={clsx("flex flex-col items-start gap-3 py-12", className)}>
       <p className="text-heading font-semibold">{title}</p>
       {children ? <div className="max-w-[56ch] text-body text-ink-2">{children}</div> : null}
       {action ? <div className="mt-2">{action}</div> : null}

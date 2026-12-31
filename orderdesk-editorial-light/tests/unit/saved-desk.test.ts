@@ -112,6 +112,29 @@ describe("what is saved may be damaged, or come from an older version", () => {
     expect(openOrder(desk(), "paste-1")!.result.header).toMatchObject({ delivery: "will-call", needBy: { value: "2027-01-15" } });
   });
 
+  it("keeps goods that have only a name, a text that was put right, and the price before an ask", async () => {
+    const exception = { price: 6, reason: "They buy all year", was: 6.81, askedBy: "Renee Kowalczyk", askedAt: "2027-01-12T15:00:00.000Z", status: "waiting" };
+    put({
+      docs: [PASTED, { ...PASTED, id: "paste-2" }],
+      work: {
+        "paste-1": {
+          ...WORK,
+          text: "6 HOM120\n2 HOM250",
+          added: [{ id: "A1", qty: 2, words: "wall clock, 12 in", by: "Renee Kowalczyk" }, { id: "A2", qty: 1, by: "Renee Kowalczyk" }],
+          decisions: { L1: { price: 6, exception }, A1: { notCarried: true } },
+        },
+        "paste-2": { ...WORK, text: 7 },
+      },
+    });
+    const { desk, openOrder } = await openTab();
+    const { doc, order, work } = openOrder(desk(), "paste-1")!;
+    expect(doc.text).toBe("6 HOM120\n2 HOM250");
+    expect(order.lines.map(({ qty, sku, source }) => [qty, sku?.mpn ?? source.text])).toEqual([[6, "HOM120"], [2, "HOM250"], [2, "2 wall clock, 12 in"]]);
+    expect(work.decisions.A1.notCarried).toBe(true);
+    expect(work.decisions.L1.exception).toEqual(exception);
+    expect(desk().work["paste-2"].text).toBeUndefined();
+  });
+
   it("opens an order again when the quote it was filed as is gone", async () => {
     put({ work: { "RFQ-2041": { ...WORK, approved: true, quoteId: "Q-10444" } } });
     const { desk, openOrder } = await openTab();

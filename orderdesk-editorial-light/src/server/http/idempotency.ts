@@ -35,7 +35,9 @@ export function idempotencyKey(request: Request): string | null {
 
 interface Claim {
   organizationId: string;
+  /** With whose it is in front, so that nobody gets an answer meant for somebody else. */
   key: string;
+  /** Who called, and for what. */
   fingerprint: string;
   /** How long the first call may take before a repeat can take over. */
   holdSeconds: number;

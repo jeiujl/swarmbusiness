@@ -50,9 +50,16 @@ export function changeTo(read: OrderHeader, wanted: DetailsChange): DetailsChang
   return differs.length > 0 ? Object.fromEntries(differs) : undefined;
 }
 
+/** On the day itself there is still time. */
+export const hasPassed = (day: string, now: Date): boolean => day < isoDay(now);
+
+/** The day they need it by, for anybody outside. One that has passed is asked about on the order and written to nobody. */
+export const dayToMeet = ({ needBy }: Pick<OrderHeader, "needBy">, now: Date): string | null =>
+  needBy && !hasPassed(needBy.value, now) ? needBy.value : null;
+
 /** Why they cannot need it by then. The day that stood there may have passed since, and may stay. */
 export const wrongDay = (needBy: string | null | undefined, stood: string | null, now: Date): string | null =>
-  needBy && needBy !== stood && needBy < isoDay(now) ? "That day has passed. Pick a later one." : null;
+  needBy && needBy !== stood && hasPassed(needBy, now) ? "That day has passed. Pick a later one." : null;
 
 /** Nothing in the document says it, so there are no words to light up. */
 const said = (value: string | null) => (value === null ? null : { value, span: null });

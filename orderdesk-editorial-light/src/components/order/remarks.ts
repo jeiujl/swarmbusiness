@@ -1,9 +1,11 @@
 import type { RemarkId } from "@/components/workbench/marks";
 import { isAdded } from "@/lib/added-lines";
 import { fileNoteIn } from "@/lib/attached";
-import { calledOffIn } from "@/lib/called-off";
 import { resultFor } from "@/lib/desk";
 import { money, plural } from "@/lib/format";
+import { namesAQuote } from "@/lib/named-quote";
+import { leftOver } from "@/lib/no-parts";
+import { answerIn } from "@/lib/quote-answer";
 import type { OpenOrder } from "@/lib/store";
 import type { EngineResult, Remark, Span } from "@/lib/types";
 
@@ -31,16 +33,23 @@ export const remarkId = ({ start }: Pick<Remark, "start">): RemarkId => `said-${
 
 const wordsOf = (text: string, { start, end }: Span) => text.slice(start, end).replace(/\s+/g, " ").trim();
 
-/**
- * Everything they say that no line uses, in reading order. When no line was found
- * at all the page is about the message, and nothing stands out in it but the words
- * that call an order off.
- */
+/** What a message without a part is about, where it stands in the text: an answer to a quote, an order called off, a question. */
+function gistOf(open: OpenOrder): Span | null {
+  const answer = answerIn(open);
+  const isAnswer = answer.kind === "no" || (answer.kind !== "asks" && namesAQuote(open.doc));
+  const { start, end } = isAnswer ? answer : leftOver(open);
+  return end > start ? { start, end } : null;
+}
+
+/** Everything they say that no line uses, in reading order. Without a line, what the message is about is one of them. */
 export function remarksOf(open: OpenOrder): Remark[] {
   const { doc, result, work, order, ctx } = open;
   if (order.lines.length === 0) {
-    const off = calledOffIn(open);
-    return off ? [{ topic: "change", start: off.start, end: off.end }] : [];
+    const gist = gistOf(open);
+    if (!gist) return result.remarks;
+    const isIn = ({ start, end }: Remark) => start < gist.end && end > gist.start;
+    const about: Remark = { ...(result.remarks.find(isIn) ?? { topic: "change" }), ...gist };
+    return [about, ...result.remarks.filter((remark) => !isIn(remark))].sort((a, b) => a.start - b.start);
   }
   // An account chosen by hand answers some of them, and what they wrote still stands there.
   const { remarks } = work.customerId === undefined ? result : resultFor(doc, undefined, ctx.book, ctx.rules);

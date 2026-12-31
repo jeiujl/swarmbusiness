@@ -202,7 +202,7 @@ function Rows({ rows, view }: { rows: PriceRow[]; view: View }) {
   const visible = useVisibleRows(rows.length, LONG_HEAD_HEIGHT);
   const ids = useMemo(() => rows.map(({ row }) => String(row)), [rows]);
   const list = useListKeys({ ids, noun: "rows", selectable: false, reveal: visible.reveal });
-  if (rows.length === 0) return <EmptyState title={NOTHING[view]} className="px-0!" />;
+  if (rows.length === 0) return <EmptyState title={NOTHING[view]} />;
 
   const tickable = rows.filter(canGoIn);
   const on = tickable.filter((row) => goesIn(row, flipped)).length;

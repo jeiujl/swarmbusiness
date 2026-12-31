@@ -73,7 +73,7 @@ export function recordEmail(quote: Quote, to: string[]) {
 function putAway(answer: NamedAnswer, docId: string, step: AnswerStep): { body: string; undo: () => void } {
   const state = useDesk.getState();
   const open = openOrder(state, docId);
-  if (open && leavesQueue(open, allQuotes(state), new Date(), answer.quote.id, step)) {
+  if (open && leavesQueue(open, allQuotes(state), answer.quote.id, step)) {
     return { body: "Their message is out of the queue.", undo: undoable([docId], () => state.setAside([docId], true)) };
   }
   const left = answer.kind === "changes" ? "What they want changed" : "The rest of their message";
@@ -108,16 +108,15 @@ export function markWon(quote: Quote, po: string, by?: SaidIn) {
  */
 export function reviseBy(answer: NamedAnswer, request: SourceDoc, docId: string, po: string | null) {
   const { quote, words } = answer;
-  let put: ReturnType<typeof putAway>;
   const undo = undoable([request.id], () => {
     const { revise, setDetails } = useDesk.getState();
     revise(request.id, { docId, words });
     if (po && po !== orderPo(quote)) setDetails(request.id, { po });
-    put = putAway(answer, docId, "revise");
   });
+  const put = putAway(answer, docId, "revise");
   toast({
     title: `Revising quote ${quote.id}`,
-    body: put!.body,
+    body: put.body,
     action: {
       label: "Undo",
       run: () => {

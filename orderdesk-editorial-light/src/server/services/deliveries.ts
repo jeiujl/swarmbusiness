@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote } from "@/lib/types";
 import type { Db } from "@/server/db/client";
@@ -71,12 +71,31 @@ function warning(row: DeliveryRow, now: Date): string {
   return row.status === "failed" ? row.lastError! : lastWord({ ...row, unsettled: true }, null);
 }
 
-export const deliveriesOf = (db: Db, organizationId: string, quoteId: string): Promise<DeliveryRow[]> =>
-  db
+/**
+ * A server from before the count of what was sent writes rows without it, for as long
+ * as it still runs beside a new one. It sent something with each try, and did not note
+ * that 408 and 5xx leave open whether the ERP has the order.
+ */
+function counted(row: DeliveryRow): DeliveryRow {
+  if (row.sent >= row.attempts) return row;
+  const { status, lastStatus } = row;
+  const isOpenEnd = status !== "delivered" && lastStatus !== null && (lastStatus === 408 || lastStatus >= 500);
+  return { ...row, sent: row.attempts, unsettled: row.unsettled || isOpenEnd };
+}
+
+/** The same in the database, for a delivery that is taken up again. */
+const { sent, attempts, lastStatus } = erpDeliveries;
+export const sentSoFar = sql`greatest(${sent}, ${attempts})`;
+export const hasOpenEnd = sql`(${sent} < ${attempts} and coalesce(${lastStatus} = 408 or ${lastStatus} >= 500, false))`;
+
+export async function deliveriesOf(db: Db, organizationId: string, quoteId: string): Promise<DeliveryRow[]> {
+  const rows = await db
     .select()
     .from(erpDeliveries)
     .where(and(eq(erpDeliveries.organizationId, organizationId), eq(erpDeliveries.quoteId, quoteId)))
     .orderBy(asc(erpDeliveries.revision));
+  return rows.map(counted);
+}
 
 /** One sentence for each revision that should not be in the ERP, and is or may be there all the same. */
 export const warningsOf = (rows: DeliveryRow[], quote: Quote, now: Date): string[] =>

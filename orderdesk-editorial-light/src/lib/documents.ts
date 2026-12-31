@@ -67,6 +67,10 @@ const PASTED = "Pasted request";
 export const isTheirTitle = ({ origin, title, from }: Pick<SourceDoc, "origin" | "title" | "from">): boolean =>
   origin === "rfq" || (origin === "paste" ? title !== PASTED : from !== null && title !== "No subject");
 
+/** Where a document came from when nobody signed it, or its number in the inbox. */
+export const cameFrom = ({ id, origin }: Pick<SourceDoc, "id" | "origin">): string =>
+  ({ rfq: id, paste: "Pasted here", file: "From a file" })[origin];
+
 export function pastedDoc(text: string, now: Date): SourceDoc {
   return {
     id: `paste-${now.getTime()}`,

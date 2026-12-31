@@ -20,7 +20,8 @@ import { lastingKey, type Answer, type Before } from "@/lib/decisions";
 import { allOf, percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
 import { attentionOn, hasParts, type Attention } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
-import { quoteNamed } from "@/lib/named-quote";
+import { aboutOneOf, answerHeading, answerLabel, quoteNamed, type AnswerStep, type FirstAnswer, type NamedAnswer } from "@/lib/named-quote";
+import { asksForNothing, LEFT_WORDS, leftOver } from "@/lib/no-parts";
 import { fitsSeveral, isUnclear, noMatchOf, saidBeside } from "@/lib/no-match";
 import { contextsOf, insteadOf, outgrown, quotable, withoutItem, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
@@ -55,7 +56,7 @@ export type RunKind =
   /** Nothing in the message to sell. */
   | "empty";
 
-export type RunGroup = "items" | "stock" | "price" | "sourcing" | "no-parts";
+export type RunGroup = "answers" | "items" | "stock" | "price" | "sourcing" | "no-parts";
 
 const KINDS: RunKind[] = ["taken-back", "match", "unsaid", "earlier", "unread", "quantity", "above", "stock", "price", "allow", "no-match", "empty"];
 
@@ -74,9 +75,10 @@ const GROUP_OF: Record<RunKind, RunGroup> = {
   empty: "no-parts",
 };
 
-export const GROUPS: RunGroup[] = ["items", "stock", "price", "sourcing", "no-parts"];
+export const GROUPS: RunGroup[] = ["answers", "items", "stock", "price", "sourcing", "no-parts"];
 
 export const GROUP_LABEL: Record<RunGroup, string> = {
+  answers: "Answers to a quote",
   items: "What they want",
   stock: "Short or late",
   price: "Under the floor",
@@ -157,10 +159,13 @@ function ask(open: OpenOrder, view: LineView | null, kind: RunKind, issue: Matte
   return { id: idFor(docId, view, kind), kind, group: GROUP_OF[kind], docId, open, view, issue, taken, answer: null };
 }
 
+/** A message without parts that is about a quote of ours stands under a heading of its own. */
+const groupWithout = (open: OpenOrder, quotes: Quote[]): RunGroup => (aboutOneOf(open, quotes) ? "answers" : GROUP_OF.empty);
+
 /** What is open on one order: at most one question a line, because the next depends on the answer. */
-export function openQuestions(open: OpenOrder, me: Pick<Person, "role">): RunQuestion[] {
+export function openQuestions(open: OpenOrder, me: Pick<Person, "role">, quotes: Quote[] = []): RunQuestion[] {
   if (open.work.approved || open.work.setAside) return [];
-  if (open.result.lines.length === 0) return [ask(open, null, "empty", null)];
+  if (open.result.lines.length === 0) return [{ ...ask(open, null, "empty", null), group: groupWithout(open, quotes) }];
   return linesOf(open).flatMap((view) => {
     const next = questionsOn(view).find(({ kind }) => kind !== "waiting" || isManager(me));
     const taken = takenBackOn(view.line, open.order.lines);
@@ -179,9 +184,9 @@ export function viewBefore(open: OpenOrder, key: string, before: LineDecision = 
   return { n: at + 1, docId: open.doc.id, read, line: workingLine(read, before, ctx), decision: before, ctx };
 }
 
-function answered(open: OpenOrder, answer: RunAnswer): RunQuestion[] {
+function answered(open: OpenOrder, answer: RunAnswer, quotes: Quote[]): RunQuestion[] {
   const { kind, docId, line, questionId } = answer;
-  const base = { id: questionId, kind, group: GROUP_OF[kind], docId, open, answer };
+  const base = { id: questionId, kind, group: kind === "empty" ? groupWithout(open, quotes) : GROUP_OF[kind], docId, open, answer };
   if (line === null) return [{ ...base, view: null, issue: null, taken: null }];
   const view = viewBefore(open, line, answer.before[line]);
   if (!view) return [];
@@ -204,15 +209,16 @@ export function questionList(
   orders: OpenOrder[],
   answers: RunAnswer[],
   me: Pick<Person, "role">,
+  quotes: Quote[] = [],
 ): RunQuestion[] {
   const place = new Map(orders.map((open, i) => [open.doc.id, i]));
   const byDoc = new Map(orders.map((open) => [open.doc.id, open]));
   const done = answers.flatMap((answer) => {
     const open = byDoc.get(answer.docId);
-    return open ? answered(open, answer) : [];
+    return open ? answered(open, answer, quotes) : [];
   });
   const known = new Set(done.map(({ id }) => id));
-  const still = orders.flatMap((open) => openQuestions(open, me)).filter(({ id }) => !known.has(id));
+  const still = orders.flatMap((open) => openQuestions(open, me, quotes)).filter(({ id }) => !known.has(id));
   return [...done, ...still].sort(
     (a, b) =>
       GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) ||
@@ -336,8 +342,8 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
     case "no-match":
       return { title: "We do not carry this", detail: issue && saidBeside(issue.message, itemChoices(view!, CLOSEST).length) };
     case "empty": {
-      const off = calledOffIn(open);
-      if (off) return { title: CALLS_OFF, detail: `\u201c${off.words}\u201d` };
+      const gist = gistOf(open, quotes);
+      if (gist) return { title: gist.title, detail: gist.words ? `\u201c${gist.words}\u201d` : (gist.note ?? null) };
       // It may well be full of parts and prices: a vendor who offers his own.
       const read = linesOfText(open.doc.text);
       return {
@@ -348,8 +354,20 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
   }
 }
 
+/** What a message without parts is about: a quote of ours, an order, or what else they want. Null where we cannot tell, or nobody wants anything. */
+function gistOf(open: OpenOrder, quotes: Quote[]): { title: string; words: string; note?: string } | null {
+  const about = aboutOneOf(open, quotes);
+  if (about) return { title: answerHeading(about.answer, open.result.header.po?.value), words: about.answer.words };
+  const off = calledOffIn(open);
+  if (off) return { title: CALLS_OFF, words: off.words };
+  const left = leftOver(open);
+  if (left.kind === "unclear" || asksForNothing(left)) return null;
+  const { heading, note } = LEFT_WORDS[left.kind];
+  return { title: heading, words: left.words, note };
+}
+
 /** What is open about it in a few words, for a list. */
-export function briefOf({ kind, view, open, taken }: RunQuestion): string {
+export function briefOf({ kind, view, open, taken }: RunQuestion, quotes: Quote[] = []): string {
   const line = view?.line;
   switch (kind) {
     case "taken-back":
@@ -376,12 +394,12 @@ export function briefOf({ kind, view, open, taken }: RunQuestion): string {
     case "no-match":
       return "No match";
     case "empty":
-      return whatItIs(open);
+      return whatItIs(open, quotes);
   }
 }
 
-/** What a message without parts is, in the words the inbox has for it. */
-const whatItIs = (open: OpenOrder): string => (calledOffIn(open) ? CALLS_OFF : "No parts in it");
+/** What a message without parts is, in a few words. */
+const whatItIs = (open: OpenOrder, quotes: Quote[]): string => gistOf(open, quotes)?.title ?? "No parts in it";
 
 /** Their words, short enough for a list. For several lines at once, the words that took them off. */
 export const wordsOf = ({ view, open, taken }: RunQuestion): string =>
@@ -412,6 +430,8 @@ export type Act =
   | { do: "source" }
   /** Opens a message to whoever wrote, with everything that is not clear. */
   | { do: "reply" }
+  /** Puts on file what they said about a quote. It asks for the PO, or for the reason, first. */
+  | { do: "close"; answer: NamedAnswer; step: AnswerStep }
   /** Shows what they had on an earlier order, to set how many of each. */
   | { do: "look-back"; past: PastOrder }
   /** Puts those items on this order. */
@@ -531,6 +551,21 @@ function writeBack(open: OpenOrder, label: string, message = "with what is not c
     act: { do: "reply" },
     said: "",
   };
+}
+
+const ON_FILE: Record<AnswerStep, Pick<Choice, "label" | "why">> = {
+  won: { label: "Mark as won", why: "Closes the quote, with their PO on it." },
+  lost: { label: "Mark as lost", why: "Closes the quote, with the reason on it." },
+  revise: { label: "Revise the quote", why: "Opens it with their words beside it. The run waits until you are back." },
+};
+
+/** What can be put on file about a quote once they have written. A question of theirs is answered first. */
+function answerChoices(open: OpenOrder, { answer, steps }: FirstAnswer): Choice[] {
+  const isAsked = answer.kind === "asks";
+  const back = writeBack(open, "Write back", isAsked ? "about that quote" : "that says you have it");
+  if (steps.length === 0) return [{ ...setAside, label: "Set the message aside" }, back, keepIt];
+  const does = (isAsked ? steps : steps.slice(0, 1)).map((step): Choice => ({ id: step, ...ON_FILE[step], act: { do: "close", answer, step }, said: "" }));
+  return isAsked ? [back, ...does, keepIt] : [...does, back, keepIt];
 }
 
 /** Only they can say what it is, so the choice is when to ask. */
@@ -740,11 +775,15 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
     case "no-match":
       return [notCarried, ...itemChoices(view!, CLOSEST), orderItIn];
     case "empty": {
+      const about = aboutOneOf(open, quotes);
+      if (about) return answerChoices(open, about);
       const off = calledOffIn(open);
       if (off) return [writeBack(open, "Write back", off.isNamed ? "that says you will look into it" : "that asks which order they mean"), keepIt, setAside];
-      const ask = writeBack(open, "Ask what they need");
-      // What an account writes about is for somebody to answer, parts or not.
-      return open.ctx.customer ? [keepIt, ask, setAside] : [setAside, ask, keepIt];
+      const left = leftOver(open);
+      if (asksForNothing(left)) return [setAside, writeBack(open, "Write back", "to them"), keepIt];
+      // Whoever asks something waits for an answer, parts or not.
+      const isDue = left.kind === "question" || left.kind === "waiting";
+      return [isDue ? writeBack(open, "Write back", "that says you will look into it") : writeBack(open, "Ask what they need"), keepIt, setAside];
     }
   }
 }
@@ -813,10 +852,8 @@ export function needsALook({ kind, view, issue, taken }: RunQuestion): string | 
 
 /** Our suggestion, where a yes is all it takes: no form to fill in, no message to write. */
 export function suggestionFor(question: RunQuestion, me: Pick<Person, "role">, quotes: Quote[] = []): Choice | null {
-  // Leaving a message where it is settles nothing, so it is not something to say yes to.
-  if (question.kind === "empty" && question.open.ctx.customer) return null;
   const [first] = choicesFor(question, me, quotes);
-  return first && ["decide", "answer", "aside", "keep"].includes(first.act.do) ? first : null;
+  return first && ["decide", "answer", "aside"].includes(first.act.do) ? first : null;
 }
 
 export interface TakenFor {
@@ -885,7 +922,7 @@ const MAY_BE_MOST: RunKind[] = ["earlier", "unread"];
 export function heldBack(open: OpenOrder, list: RunQuestion[], quotes: Quote[] = []): Attention | null {
   const { doc } = open;
   const named = quoteNamed(open, quotes);
-  if (named) return { label: "Names a quote", detail: `${named.id} is on file already` };
+  if (named) return answerLabel(open, quotes) ?? { label: "Names a quote", detail: `${named.id} is on file already` };
   const passedOver = unanswered(list).find(({ docId, kind }) => docId === doc.id && MAY_BE_MOST.includes(kind));
   if (!passedOver?.view) return attentionOn(open);
   return { label: "Not answered", detail: `\u201c${asWritten(passedOver.view.read)}\u201d may be most of the order` };
@@ -908,8 +945,8 @@ export function beforeAnyIsReady({ open, waiting }: Sorted, me: Person): string 
 }
 
 /** Why there is nothing to quote on an order. */
-export function whyNothing(open: OpenOrder): string {
-  if (!hasParts(open)) return whatItIs(open);
+export function whyNothing(open: OpenOrder, quotes: Quote[] = []): string {
+  if (!hasParts(open)) return whatItIs(open, quotes);
   const { order } = open;
   if (order.lines.every(({ removed }) => removed)) return "Every line is left off";
   const lines = withoutItem(order);
@@ -927,7 +964,7 @@ const FOUND: { kinds: RunKind[]; words: string }[] = [
 
 /** What came out of one request: "2 to check, 1 short". questions are the open ones about it. */
 export function resultOf(open: OpenOrder, questions: RunQuestion[], quotes: Quote[] = []): { words: string; settled: boolean } {
-  if (!hasParts(open)) return { words: whatItIs(open), settled: false };
+  if (!hasParts(open)) return { words: whatItIs(open, quotes), settled: false };
   if (questions.length > 0) {
     const found = FOUND.flatMap(({ kinds, words }) => {
       const n = questions.filter(({ kind }) => kinds.includes(kind)).length;

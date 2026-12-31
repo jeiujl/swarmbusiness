@@ -111,6 +111,15 @@ export function askedBefore(asks: Ask[], ask: Ask): Ask[][] {
   return [...requests.values()].sort((a, b) => askedAt(b).localeCompare(askedAt(a)));
 }
 
+/** How often that was, and what came of it: "Once, approved", "3 times, 1 approved". */
+export function askedLabel(requests: Ask[][]): string {
+  const holds = (status: PriceException["status"]) => (request: Ask[]) => request.some(({ exception }) => exception.status === status);
+  const approved = requests.filter(holds("approved")).length;
+  if (requests.length > 1) return `${requests.length} times, ${approved || "none"} approved`;
+  if (approved > 0) return requests[0].every(({ exception }) => exception.status === "approved") ? "Once, approved" : "Once, approved in part";
+  return requests.some(holds("waiting")) ? "Once, still waiting" : "Once, declined";
+}
+
 /* ------------------------------------------------------------------ */
 /* What an answer means                                                */
 /* ------------------------------------------------------------------ */

@@ -132,7 +132,7 @@ describe("the answers on offer", () => {
   });
 
   it("say of a message without parts only what is so, whatever else stands in it", () => {
-    const offer = ["2x4 flat panel ........ $31.40 (MOQ 100)", "", "Do you have 15 minutes?"].join("\n");
+    const offer = ["2x4 flat panel ........ $31.40 (MOQ 100)", "", "Our spring line is out."].join("\n");
     const [question] = questionList(orders({ text: offer, customerId: null }), [], RENEE);
     expect(wordingOf(question)).toEqual({ title: "Nothing here to quote", detail: "We read 2 lines, and none of them asks us for a part." });
     const [short] = questionList(orders({ text: "Thanks!" }), [], RENEE);
@@ -190,13 +190,22 @@ describe("saying yes to a whole group", () => {
     expect(acceptableGroups(questionList(busy, [], RENEE), RENEE)).toEqual([]);
   });
 
-  it("keeps what an account writes without parts, and sets a stranger's aside", () => {
-    const text = "The switch you sent is cracked";
-    const [known, stranger] = questionList(orders({ text }, { text, customerId: null }), [], RENEE);
-    expect(labels(known)).toEqual(["Keep it in the inbox", "Ask what they need", "It is not a request"]);
-    expect(labels(stranger)).toEqual(["It is not a request", "Ask what they need", "Keep it in the inbox"]);
-    expect([known, stranger].map((question) => suggestionFor(question, RENEE)?.id ?? null)).toEqual([null, "aside"]);
-    expect(acceptableGroups([known, known, stranger], RENEE)).toEqual([]);
+  it("keeps a message without parts for a person, and sets only chatter aside", () => {
+    const texts = ["The switch you sent is cracked", "Do you deliver on Saturdays?", "[Picture in the message: IMG_2231.jpg]", "Thanks, got it."];
+    const [broken, question, picture, thanks] = questionList(orders(...texts.map((text) => ({ text, customerId: null }))), [], RENEE);
+    expect(labels(broken)).toEqual(["Write back", "Keep it in the inbox", "It is not a request"]);
+    expect(labels(question)).toEqual(["Write back", "Keep it in the inbox", "It is not a request"]);
+    expect(labels(picture)).toEqual(["Ask what they need", "Keep it in the inbox", "It is not a request"]);
+    expect(labels(thanks)).toEqual(["It is not a request", "Write back", "Keep it in the inbox"]);
+    expect([broken, question, picture, thanks].map((one) => suggestionFor(one, RENEE)?.id ?? null)).toEqual([null, null, null, "aside"]);
+    expect(acceptableGroups([broken, question, picture, thanks], RENEE)).toEqual([]);
+  });
+
+  it("says what such a message is about", () => {
+    const said = (text: string) => wordingOf(questionList(orders({ text }), [], RENEE)[0]);
+    expect(said("Do you deliver on Saturdays?")).toEqual({ title: "They ask you something", detail: "\u201cDo you deliver on Saturdays?\u201d" });
+    expect(said("[Picture in the message: IMG_2231.jpg]").title).toBe("There is a picture in this message");
+    expect(said("[Picture in the message: IMG_2231.jpg]").detail).toMatch(/^We do not read pictures/);
   });
 
   it("says what is not certain about a line, and what it was taken for", () => {
@@ -220,8 +229,8 @@ describe("where the orders of a run stand", () => {
 
   it("says why an order has nothing to quote: no parts in it is not the same as every line left off", () => {
     const off = { decisions: { L1: { removed: true } } };
-    const all = orders({ text: "Two cartons came crushed yesterday" }, { lines: [{}], work: off }, { lines: [{ mpn: null, text: "2 widgets" }] });
-    expect(all.map((order) => whyNothing(order))).toEqual(["No parts in it", "Every line is left off", "Nothing in it that we carry"]);
+    const all = orders({ text: "Thanks!" }, { text: "Two cartons came crushed yesterday" }, { lines: [{}], work: off }, { lines: [{ mpn: null, text: "2 widgets" }] });
+    expect(all.map((order) => whyNothing(order))).toEqual(["No parts in it", "They wait to hear from you", "Every line is left off", "Nothing in it that we carry"]);
   });
 
   it("says what an order that is not ready waits for: an answer, a manager, or nothing at all", () => {

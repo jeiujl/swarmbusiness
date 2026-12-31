@@ -115,7 +115,7 @@ const isSourced = shaped<SourcedItem>({
 
 const isDecision = shaped<LineDecision>({
   at: maybe(
-    shaped<DecidedAt>({ start: isNumber, end: isNumber, skuId: orNull(isText), qty: isNumber, uom: maybe(isUom), customerId: orNull(isText) }),
+    shaped<DecidedAt>({ start: isNumber, end: isNumber, skuId: orNull(isText), qty: isNumber, uom: maybe(isUom), customerId: orNull(isText), reworded: maybe(isFlag) }),
   ),
   skuId: maybe(isText),
   inPlaceOf: maybe(isText),
@@ -155,6 +155,7 @@ const isShapedLine = shaped<AddedLine>({
   requestedPrice: maybe(isNumber),
   from: maybe(isText),
   wasUnread: maybe(isFlag),
+  reworded: maybe(isFlag),
   by: isText,
 });
 
@@ -283,8 +284,10 @@ function workIn(value: unknown, docId: string, isOnFile: (quoteId: string) => bo
   const details = detailsIn(value.details);
   const detailsBy = textIn(value.detailsBy);
   const answers = listOf(value.answers, isAnswer);
+  const text = textIn(value.text);
   return {
     decisions: recordOf(value.decisions, (decision) => (isDecision(decision) ? decision : null)),
+    ...(text !== undefined && { text }),
     ...(added.length > 0 ? { added } : {}),
     ...(customerId === null || isText(customerId) ? { customerId: customerId as string | null } : {}),
     ...(details ? { details, ...(detailsBy && { detailsBy }) } : {}),

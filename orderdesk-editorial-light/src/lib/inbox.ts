@@ -9,6 +9,8 @@ import { findRfq } from "@/lib/documents";
 import { daysBetween, percent, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { pricingLabel, readinessLabel } from "@/lib/labels";
+import { answerLabel, outcomeOf } from "@/lib/named-quote";
+import { leftOver } from "@/lib/no-parts";
 import { quotable } from "@/lib/order";
 import { useOpenOrders } from "@/lib/reading";
 import {
@@ -17,10 +19,11 @@ import {
   personOf,
   useDesk,
   useMe,
+  useQuotes,
   type DeskState,
   type OpenOrder,
 } from "@/lib/store";
-import type { IssueCode, SourceDoc, WorkingLine } from "@/lib/types";
+import type { IssueCode, Quote, SourceDoc, WorkingLine } from "@/lib/types";
 
 /** The inbox as a list: what is in it, where each request stands, and what to do next. */
 
@@ -42,6 +45,8 @@ export interface InboxRow {
   standing: Standing;
   /** Null until the request has been read. Everything above is known before that. */
   open: OpenOrder | null;
+  /** What it says about a quote of ours, or what became of it for one. Null for any other message. */
+  answer?: Attention | null;
 }
 
 export function standingOf(open: OpenOrder): Standing {
@@ -69,8 +74,16 @@ export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "rea
 }
 
 /** The same for a row of the list, where a part to source or to ask about has the first word. */
-export const attentionIn = ({ standing, open }: Pick<InboxRow, "standing" | "open">) =>
-  standing === "todo" && open?.readiness.kind === "ready" ? attentionOn(open) : null;
+export const attentionIn = ({ standing, open, answer }: Pick<InboxRow, "standing" | "open" | "answer">) =>
+  standing === "todo" && !answer && open?.readiness.kind === "ready" ? attentionOn(open) : null;
+
+/** A message about a quote of ours goes by what it says of that, and out of the queue by what became of it. */
+export function answerOn(open: OpenOrder | null, standing: Standing, quotes: Quote[]): Attention | null {
+  if (!open) return null;
+  if (standing === "todo") return answerLabel(open, quotes);
+  const became = standing === "aside" ? outcomeOf(open, quotes) : null;
+  return became ? { label: became, detail: "" } : null;
+}
 
 /** They took all of it back, or call an earlier order off, which is nothing to check line by line. Null once somebody said yes or no to that. */
 function takenBackIn(open: OpenOrder): Attention | null {
@@ -82,8 +95,10 @@ function takenBackIn(open: OpenOrder): Attention | null {
 }
 
 /** Where a request stands, in the words used on every screen. */
-export const standingLabel = (row: Pick<InboxRow, "standing" | "open">): string =>
-  row.standing === "aside"
+export const standingLabel = (row: Pick<InboxRow, "standing" | "open" | "answer">): string =>
+  row.answer
+    ? row.answer.label
+    : row.standing === "aside"
     ? "Not a request"
     : row.standing === "approved"
       ? "Approved"
@@ -105,9 +120,10 @@ function lineList(lines: WorkingLine[], ids: string[]): string {
 }
 
 /** What is behind the label: which fixes, which lines, what price, which quote. */
-export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "open">): string | null {
+export function standingDetail({ standing, open, answer }: Pick<InboxRow, "standing" | "open" | "answer">): string | null {
   if (!open || standing === "aside") return null;
   if (standing === "approved") return open.work.quoteId;
+  if (answer) return answer.detail;
   const { lines, totals } = open.order;
   const { readiness } = open;
   switch (readiness.kind) {
@@ -130,15 +146,21 @@ export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "
       const line = lines.find((l) => l.id === readiness.lineIds[0])!;
       return `${unitMoney(line.unitPrice)} for ${line.sku!.mpn}`;
     }
-    case "empty":
-      return takenBackIn(open)?.detail ?? null;
+    case "empty": {
+      const { words } = leftOver(open);
+      return takenBackIn(open)?.detail ?? (words ? `\u201c${words}\u201d` : null);
+    }
   }
 }
 
-/** Days until it is needed. 0 is today, below 0 is late, null when they did not say. */
+/** Two weeks after its day a request is no longer late. It is an old mail, or the job went on without us. */
+const LATE_FOR = 14;
+
+/** Days until it is needed. 0 is today, below 0 is late. Null when they gave no day, or one that is long over. */
 export function daysLeft(open: OpenOrder, now: Date): number | null {
   const needBy = open.result.header.needBy?.value;
-  return needBy ? daysBetween(now, needBy) : null;
+  const days = needBy ? daysBetween(now, needBy) : null;
+  return days !== null && days >= -LATE_FOR ? days : null;
 }
 
 /** Lines were found in it. False for a thank-you note or an invoice question. */
@@ -170,6 +192,9 @@ export function byNextToDo(now: Date): (a: InboxRow, b: InboxRow) => number {
     if (standing !== 0) return standing;
     const oldestFirst = a.doc.receivedAt.localeCompare(b.doc.receivedAt);
     if (a.standing !== "todo" || !a.open || !b.open) return -oldestFirst;
+    // An order they have placed waits for nothing but us.
+    const answers = Number(!a.answer) - Number(!b.answer);
+    if (answers !== 0) return answers;
     const rank = urgency(a.open, now) - urgency(b.open, now);
     if (rank !== 0) return rank;
     const due = (daysLeft(a.open, now) ?? 99) - (daysLeft(b.open, now) ?? 99);
@@ -177,22 +202,24 @@ export function byNextToDo(now: Date): (a: InboxRow, b: InboxRow) => number {
   };
 }
 
-export type Group = "now" | "soon" | "later" | "no-parts" | "waiting" | "approved" | "aside" | "unread";
+export type Group = "answers" | "now" | "soon" | "later" | "no-parts" | "waiting" | "approved" | "aside" | "unread";
 
 /** The heading a request comes under when the inbox is in its usual order. */
-export function groupOf({ standing, open }: Pick<InboxRow, "standing" | "open">, now: Date): Group {
+export function groupOf({ standing, open, answer }: Pick<InboxRow, "standing" | "open" | "answer">, now: Date): Group {
   if (standing !== "todo") return standing;
+  if (answer) return "answers";
   return open ? (["now", "soon", "later", "no-parts"] as const)[urgency(open, now)] : "unread";
 }
 
 const GROUP_LABEL: Record<Group, string> = {
+  answers: "Answers to a quote",
   now: "Needed today",
   soon: "Needed tomorrow, or marked rush",
   later: "No rush",
   "no-parts": "No parts in these",
   waiting: "Waiting on a manager",
   approved: "Approved",
-  aside: "Set aside, not requests",
+  aside: "Set aside",
   unread: "Not read yet",
 };
 
@@ -210,6 +237,7 @@ function rowFor(
   { docs, work, personId }: Pick<DeskState, "docs" | "work" | "personId">,
   id: string,
   open: OpenOrder | null,
+  quotes: Quote[] = [],
 ): InboxRow {
   const mark = work[id];
   const rfq = findRfq(id);
@@ -217,9 +245,11 @@ function rowFor(
   const doc = docOf({ docs }, id)!;
   const owner = mark?.owner ?? rfq?.owner ?? personId;
   const standing = open ? standingOf(open) : mark?.setAside ? "aside" : filed ? "approved" : "todo";
+  const answer = answerOn(open, standing, quotes);
   const last = lastRows.get(doc);
-  if (last && last.owner === owner && last.standing === standing && last.open === open) return last;
-  const row: InboxRow = { id, doc, owner, standing, open };
+  const saysTheSame = last?.answer?.label === answer?.label && last?.answer?.detail === answer?.detail;
+  if (last && last.owner === owner && last.standing === standing && last.open === open && saysTheSame) return last;
+  const row: InboxRow = { id, doc, owner, standing, open, answer };
   lastRows.set(doc, row);
   return row;
 }
@@ -236,12 +266,13 @@ export function useInbox(whenIdle = false): InboxRow[] {
   const docs = useDesk((s) => s.docs);
   const work = useDesk((s) => s.work);
   const personId = useDesk((s) => s.personId);
+  const quotes = useQuotes();
   const now = useNow();
   const ids = useMemo(() => (now ? everyId(docs) : []), [docs, now]);
   const orders = useOpenOrders(ids, whenIdle);
   return useMemo(
-    () => ids.map((id, i) => rowFor({ docs, work, personId }, id, orders[i])),
-    [ids, orders, work, docs, personId],
+    () => ids.map((id, i) => rowFor({ docs, work, personId }, id, orders[i], quotes)),
+    [ids, orders, work, docs, personId, quotes],
   );
 }
 

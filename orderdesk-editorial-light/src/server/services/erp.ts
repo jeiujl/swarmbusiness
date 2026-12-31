@@ -8,13 +8,16 @@ import { newId } from "@/server/ids";
 import { errorFields, log } from "@/server/log";
 import { handOff, type Handoff } from "@/server/outbound/erp";
 import { pause } from "@/server/outbound/http";
+import { nowKnown } from "@/server/progress";
 import { auditor } from "@/server/services/audit";
 import {
   deliveriesOf,
   deliveryKey,
+  hasOpenEnd,
   isRunning,
   lastWord,
   noteUnknown,
+  sentSoFar,
   tookTooLate,
   whyNotToRelease,
   type DeliveryRow,
@@ -50,9 +53,9 @@ const LEASE = 2 * MINUTE;
 const lease = (now: Date) => ({
   status: "pending" as const,
   attempts: sql`${erpDeliveries.attempts} + 1`,
-  sent: sql`${erpDeliveries.sent} + 1`,
+  sent: sql`${sentSoFar} + 1`,
   nextAttemptAt: new Date(now.getTime() + LEASE),
-  unsettled: sql`${erpDeliveries.unsettled} or (${erpDeliveries.status} = 'pending' and ${erpDeliveries.lastError} is null)`,
+  unsettled: sql`${erpDeliveries.unsettled} or ${hasOpenEnd} or (${erpDeliveries.status} = 'pending' and ${erpDeliveries.lastError} is null)`,
   lastError: null,
 });
 
@@ -174,18 +177,36 @@ async function noteOutcome(
 /** Between tries to write something down, in ms. */
 const PAUSES = [200, 1000];
 
-/** Makes one try, and writes down what came of it. The delivery has to be leased. */
-async function attempt(db: Db, row: DeliveryRow, requestId: string): Promise<{ row: DeliveryRow; quote: Quote }> {
-  const outcome = await outcomeOf(db, row, requestId);
+/** Notes what came of a try. What the ERP said cannot be asked for twice, so it is worth more than one go to keep it. */
+async function keep(db: Db, row: DeliveryRow, outcome: Outcome, requestId: string): Promise<{ row: DeliveryRow; quote: Quote }> {
   for (let i = 0; ; i++) {
     try {
       return await inTransaction(db, (tx) => noteOutcome(tx, row, outcome, requestId));
     } catch (error) {
-      // What the ERP said cannot be asked for twice, so it is worth more than one try to keep it.
       if (i >= PAUSES.length) throw error;
       await pause(PAUSES[i]);
     }
   }
+}
+
+const AGAIN = "It is asked again by itself, under the same id.";
+
+/** Makes the try somebody is waiting for. The delivery has to be leased. */
+async function attemptNow(db: Db, row: DeliveryRow, requestId: string): Promise<{ row: DeliveryRow; quote: Quote }> {
+  const { quoteId } = row;
+  nowKnown("The ERP was not asked yet. That happens by itself later.");
+  const outcome = await outcomeOf(db, row, requestId);
+  if (outcome.kind === "stopped") return keep(db, row, outcome, requestId);
+  if (outcome.kind !== "delivered") {
+    const has = row.unsettled || outcome.unsure ? `We do not know whether it has ${quoteId}.` : `It does not have ${quoteId}.`;
+    nowKnown(`${outcome.error} ${has} ${AGAIN}`);
+    return keep(db, row, outcome, requestId);
+  }
+  const took = `The ERP took ${quoteId}${outcome.reference ? ` as ${outcome.reference}` : ""}`;
+  nowKnown(`${took}, and our note of it may be missing. ${AGAIN}`);
+  const kept = await keep(db, row, outcome, requestId);
+  nowKnown(`${took}, and that is on file.`);
+  return kept;
 }
 
 /** Hands the current revision over now, or leaves it waiting when the ERP does not answer. */
@@ -244,7 +265,7 @@ export async function releaseQuote(
   });
   if (!taken.go) return taken;
 
-  const { row, quote } = await attempt(desk.db, taken.row, desk.requestId);
+  const { row, quote } = await attemptNow(desk.db, taken.row, desk.requestId);
   if (row.status === "delivered") return { row, quote };
   // Whoever asked has to hear that the ERP may have it, even where the quote has moved on.
   const unknown = row.status === "failed" && row.unsettled ? ` ${row.lastError}` : "";
@@ -288,7 +309,8 @@ export async function deliverDue(
         .returning();
     });
     if (due.length === 0) break;
-    const done = await Promise.allSettled(due.map((row) => attempt(db, row, requestId)));
+    const tried = due.map(async (row) => keep(db, row, await outcomeOf(db, row, requestId), requestId));
+    const done = await Promise.allSettled(tried);
     for (const [i, result] of done.entries()) {
       if (result.status === "rejected") {
         // The others go on. This one comes up again when its lease is over.

@@ -42,15 +42,17 @@ const TESTS: Record<FilterKey, (row: InboxRow, value: string, ctx: FilterContext
     value === "all" ? true : value ? row.owner === value : isMine(row, me),
   need: ({ open }, value, { now }) => {
     if (!open) return false;
-    const days = daysLeft(open, now);
     if (value === "now") return urgency(open, now) === 0;
-    if (value === "none") return days === null;
+    if (value === "none") return !open.result.header.needBy;
+    const days = daysLeft(open, now);
     return days !== null && days <= Number(value);
   },
   rush: ({ open }) => open?.result.header.rush != null,
   needs: (row, value) => {
     if (row.standing !== "todo") return false;
     if (attentionIn(row)) return value === "account";
+    // Whoever answers a quote has ordered it, or not. Approving would file a second one.
+    if (row.answer) return value === "answer";
     return row.open?.readiness.kind === (value as Readiness["kind"]);
   },
   channel: ({ doc }, value) => doc.channel === (value as Channel),
@@ -80,7 +82,7 @@ function wordsIn({ doc, open }: InboxRow): Words {
       doc.from?.name,
       doc.from?.email,
       doc.attachment?.filename,
-      doc.text,
+      open?.doc.text ?? doc.text,
       open?.order.customer?.name,
       open?.work.quoteId,
       ...lines.map((line) => line.sku?.description),

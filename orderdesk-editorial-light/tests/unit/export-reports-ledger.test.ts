@@ -71,14 +71,14 @@ describe("the reports, on every quote on file", () => {
       const short = build("short", filters);
       const special = rows.flatMap(({ lines }) => lines).filter(({ vendor }) => vendor).length;
       const stocked = totals.lines - special;
-      expect(figure(short, "Filled as asked")?.note ?? "", where).toContain(`of ${count(stocked)} line`);
+      expect(figure(short, "In stock as asked")?.note ?? "", where).toContain(`of ${count(stocked)} line`);
       expect(figure(short, "Kept with a substitute")?.value, where).toBe(money(sumMoney([measured?.standIns.value ?? 0])));
     }
   });
 
   it("adds up in every table, column by column", () => {
     // A middle time or a rate is not the sum of the ones above it.
-    const notSums = ["Margin", "Answered in", "Work on each", "Filled as asked"];
+    const notSums = ["Margin", "Answered in", "Work on each", "In stock as asked"];
     let columns = 0;
     for (const filters of choices) {
       for (const { id } of REPORTS) {

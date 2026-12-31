@@ -78,7 +78,7 @@ describe("also in the message", () => {
   it("is everything they ask on a message without a part", () => {
     expect(said(open("Are you open on Friday?\n\nAnd can you deliver before 8?"))).toMatchObject([
       { words: "Are you open on Friday?", step: "reply" },
-      { words: "And can you deliver before 8?", step: "reply" },
+      { words: "can you deliver before 8?", step: "reply" },
     ]);
   });
 });

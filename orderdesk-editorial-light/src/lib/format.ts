@@ -67,6 +67,7 @@ const weekdayDayMonth = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
 });
+const dayMonthYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 const fullDate = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
@@ -106,12 +107,16 @@ export function daysBetween(from: Date | string, to: Date | string): number {
   return Math.round((midnight(b) - midnight(a)) / 86_400_000);
 }
 
+/** Without a year a day is taken for the nearest one of its name. Past half a year away it says which: "Mar 3, 2025". */
+export const dayLabel = (value: Date | string, now: Date): string =>
+  Math.abs(daysBetween(value, now)) > 182 ? dayMonthYear.format(asDate(value)) : weekdayDate(value);
+
 /** "7:42 AM" today, "Yesterday" then "Tue, Jan 12". */
 export function receivedLabel(value: Date | string, now: Date): string {
   const days = daysBetween(value, now);
   if (days <= 0) return clockTime(value);
   if (days === 1) return "Yesterday";
-  return weekdayDate(value);
+  return dayLabel(value, now);
 }
 
 /** "48 seconds", "3 min 12 s", "2 h 5 min" */

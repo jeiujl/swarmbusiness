@@ -106,16 +106,28 @@ test("corrections to a text survive a reload and the way back, until they are re
     await expect(dialog).not.toContainText("Your changes from before");
   });
 
-  await test.step("read again", async () => {
+  const lines = await desk.rows.count();
+  await test.step("read again, as the same order", async () => {
     await field.press("Control+End");
     await field.pressSequentially("\n3 ea QO230");
     await dialog.getByRole("button", { name: "Read it again" }).click();
-    await expect(page).toHaveURL("/");
+    await expect(desk.rows).toHaveCount(lines + 1);
+    await expect(desk.rows.last()).toContainText("QO230");
+    await expect(page).toHaveURL(/RFQ-2041$/);
+    await page.reload();
     await desk.reviewed();
-    await desk.go("/rfq/RFQ-2041");
-    await desk.reviewed();
+    await expect(desk.rows).toHaveCount(lines + 1);
+    await expect(desk.main).toContainText("RFQ-2041, edited");
+  });
+
+  await test.step("and back to what came in", async () => {
     await edit.click();
+    await expect(field).toHaveValue(/3 ea QO230$/);
+    await dialog.getByRole("button", { name: "Back to what came in" }).click();
     await expect(field).not.toHaveValue(/QO230$/);
+    await dialog.getByRole("button", { name: "Read it again" }).click();
+    await expect(desk.rows).toHaveCount(lines);
+    await expect(desk.main).not.toContainText("RFQ-2041, edited");
   });
 });
 

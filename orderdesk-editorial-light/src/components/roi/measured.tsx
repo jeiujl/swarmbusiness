@@ -268,7 +268,7 @@ export function Measured({ roi }: { roi: Roi & { inputs: RoiInputs } }) {
   if (!desk) {
     return (
       <Section title={title}>
-        <EmptyState title="No quotes to measure yet" className="px-0 py-2">
+        <EmptyState title="No quotes to measure yet" className="py-2!">
           Approve a quote and its turnaround, the time it took and any margin held appear here at once.
         </EmptyState>
       </Section>

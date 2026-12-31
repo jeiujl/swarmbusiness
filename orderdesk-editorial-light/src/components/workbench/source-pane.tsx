@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from "react";
 import { withNewLine } from "@/components/order/new-line";
 import { withRemarks } from "@/components/order/remarks";
 import { Button, buttonClass, IconButton } from "@/components/ui";
+import { cameFrom } from "@/lib/documents";
 import { clockTime, daysBetween, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
@@ -43,9 +44,11 @@ export function RequestSteps({ docId }: { docId: string | null }) {
   );
 }
 
-/** A request is known by its number. Anything else has its name on the sheet, so this says where it came from. */
-const labelFor = ({ origin }: SheetDoc, id: string | undefined) =>
-  ({ rfq: id ?? "\u00a0", paste: "Pasted here", file: "From a file" })[origin];
+/** A request is known by its number. Anything else has its name on the sheet, so this says where it came from, or that its text is not all theirs. */
+const labelFor = ({ origin }: SheetDoc, id = "\u00a0", isEdited = false) => {
+  if (!isEdited) return cameFrom({ origin, id });
+  return origin === "rfq" ? `${id}, edited` : "Edited here";
+};
 
 /** A narrow pane has room for the icons only. */
 const Tool = ({ children }: { children: ReactNode }) => (
@@ -86,7 +89,7 @@ export function SourcePane({
         <div className="max-lg:hidden">
           <RequestSteps docId={doc?.id ?? null} />
         </div>
-        <p className="ml-1.5 min-w-0 truncate text-small text-ink-2">{labelFor(sheet, doc?.id)}</p>
+        <p className="ml-1.5 min-w-0 truncate text-small text-ink-2">{labelFor(sheet, doc?.id, open?.work.text !== undefined)}</p>
         <div className="ml-auto flex shrink-0 items-center">
           <Button
             variant="quiet"
@@ -111,7 +114,8 @@ export function SourcePane({
             variant="quiet"
             size="sm"
             icon={<PencilLine className="size-3.5" />}
-            disabled={!doc}
+            // What was filed is what the quote was made from.
+            disabled={!open || open.work.approved}
             onClick={() => editText()}
           >
             <Tool>Edit text</Tool>

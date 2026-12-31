@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button, Progress } from "@/components/ui";
 import { count } from "@/lib/format";
+import { useQuotes } from "@/lib/store";
 import { briefOf, GROUP_LABEL, GROUPS, unanswered, wordsOf, type RunGroup, type RunQuestion } from "./questions";
 import { Words } from "./words";
 
@@ -24,6 +25,7 @@ export function Outline({
   onAcceptAll: (group: RunGroup) => void;
 }) {
   const left = unanswered(list).length;
+  const quotes = useQuotes();
   const here = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     here.current?.scrollIntoView({ block: "nearest" });
@@ -33,7 +35,7 @@ export function Outline({
     // Inherited twice, so the head hides what scrolls under it on either ground it is shown on.
     // What takes the focus stops below that head, in the pane and in the drawer.
     <nav aria-label="Questions" className="bg-inherit pb-6 [&_button]:scroll-mt-16">
-      <div className="sticky top-0 z-1 bg-inherit px-4 pt-4 pb-3">
+      <div className="sticky top-0 z-1 bg-inherit px-(--side,1rem) pt-4 pb-3">
         <p role="status" className="flex items-baseline justify-between gap-3">
           <span className="font-semibold">{left === 0 ? "All answered" : `${count(left)} left`}</span>
           <span className="text-small text-ink-3">{left === 0 ? count(list.length) : `of ${count(list.length)}`}</span>
@@ -46,7 +48,7 @@ export function Outline({
         const open = unanswered(questions).length;
         return (
           <section key={group} aria-label={GROUP_LABEL[group]} className="mt-3">
-            <div className="flex min-h-8 items-center justify-between gap-2 px-4">
+            <div className="flex min-h-8 items-center justify-between gap-2 px-(--side,1rem)">
               <h2 className="font-medium">
                 {GROUP_LABEL[group]} <span className="font-normal text-ink-3">{open > 0 ? count(open) : null}</span>
               </h2>
@@ -75,7 +77,7 @@ export function Outline({
                       title={words || undefined}
                       onClick={() => onShow(question)}
                       className={clsx(
-                        "relative block w-full py-1.5 pr-4 pl-4 text-left -outline-offset-2",
+                        "relative block w-full py-1.5 px-(--side,1rem) text-left -outline-offset-2",
                         at ? "bg-paper before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-carbon" : "hover:bg-well",
                       )}
                     >
@@ -90,7 +92,7 @@ export function Outline({
                             <span className="truncate">{question.answer.said}</span>
                           </>
                         ) : (
-                          <span className="truncate">{briefOf(question)}</span>
+                          <span className="truncate">{briefOf(question, quotes)}</span>
                         )}
                       </span>
                     </button>

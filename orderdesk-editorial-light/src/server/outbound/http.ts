@@ -1,3 +1,4 @@
+import { subscribe } from "node:diagnostics_channel";
 import { collect, sizeLabel } from "@/server/http/body";
 import { ApiProblem } from "@/server/http/problem";
 
@@ -34,20 +35,21 @@ export interface Answer {
 export class NobodyKnows extends ApiProblem {}
 
 /**
- * What the system says when there was no connection to send anything over. Only then,
- * and without a certificate we accept, is it certain that nothing was acted on.
+ * What went wrong before there was a connection to send anything over: nobody there, a
+ * certificate we do not accept, no secure line. Only then is it certain that nothing
+ * was acted on. The runtime tells, and the error code does not: the same one can come
+ * from a line that broke halfway.
  */
-const NO_CONNECTION = new Set([
-  "ECONNREFUSED",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
-/** The line was dropped before the call went over it, because the other side could not prove who it is. */
+const neverConnected = new WeakSet<object>();
+subscribe("undici:client:connectError", (message) => {
+  neverConnected.add((message as { error: Error }).error);
+});
+
+/** The other side could not prove who it is. */
 const isUntrusted = (code: string): boolean =>
   /^(CERT_|ERR_TLS_CERT_|UNABLE_TO_GET_|UNABLE_TO_VERIFY_LEAF_SIGNATURE$|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$)/.test(code);
+/** It speaks plain http there, or a version of https that is not safe any more. */
+const isNotSecure = (code: string): boolean => /^(ERR_SSL_|EPROTO$)/.test(code);
 const BROKEN_OFF = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
 
 function unanswered(service: string, timeoutMs: number, error: unknown): ApiProblem {
@@ -55,10 +57,15 @@ function unanswered(service: string, timeoutMs: number, error: unknown): ApiProb
   if (name === "TimeoutError") {
     return new NobodyKnows("service-unreachable", `${service} did not answer within ${timeoutMs / 1000} seconds.`);
   }
-  const code = String((cause as { code?: unknown } | null | undefined)?.code);
-  if (isUntrusted(code)) return new ApiProblem("service-unreachable", `${service}'s certificate was not accepted.`);
-  const Kind = NO_CONNECTION.has(code) ? ApiProblem : NobodyKnows;
-  return new Kind(
+  const why = typeof cause === "object" && cause !== null ? cause : {};
+  const code = "code" in why ? String(why.code) : "";
+  if (neverConnected.has(why)) {
+    const words = isUntrusted(code)
+      ? `${service}'s certificate was not accepted.`
+      : `${service} could not be reached${isNotSecure(code) ? " over https" : ""}.`;
+    return new ApiProblem("service-unreachable", words);
+  }
+  return new NobodyKnows(
     "service-unreachable",
     BROKEN_OFF.has(code) ? `${service} broke off without an answer.` : `${service} could not be reached.`,
   );

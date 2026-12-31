@@ -1,5 +1,5 @@
 import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT } from "@/data/company";
-import { longDate, money, quantity, unitAmount, weekdayDate } from "@/lib/format";
+import { dayLabel, longDate, money, quantity, unitAmount } from "@/lib/format";
 import { formInks, type FormInks } from "@/lib/export/color";
 import { shipToLines } from "@/lib/export/ship-to";
 import { printable } from "@/lib/export/text-fit";
@@ -191,7 +191,7 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
   const facts = [
     { label: "Your PO", value: po ?? "Not given yet" },
     { label: "Job", value: quote.job ? printable(quote.job) : "" },
-    { label: "Needed by", value: quote.needBy ? weekdayDate(quote.needBy) : "" },
+    { label: "Needed by", value: quote.needBy ? dayLabel(quote.needBy, new Date(quote.createdAt)) : "" },
     { label: "Terms", value: printable(quote.customer.terms) },
     { label: "Ship via", value: totals.freightLabel.split(",")[0] || "Our truck" },
   ];

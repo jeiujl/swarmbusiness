@@ -26,6 +26,8 @@ import {
   workload,
   type InboxFilters,
 } from "@/lib/inbox-filters";
+import { needLabel } from "@/components/inbox/words";
+import { receivedLabel } from "@/lib/format";
 import { DALE, makeOrder, makeRow, NOW, RENEE } from "./make-orders";
 
 const WAITING = {
@@ -49,6 +51,27 @@ const dale = { me: DALE, now: NOW };
 const filters = (change: Partial<InboxFilters> = {}): InboxFilters => ({ ...INBOX_DEFAULTS, ...change });
 const shown = (change: Partial<InboxFilters> = {}, ctx = renee) =>
   visibleRows(rows, filters(change), ctx).map((row) => row.id);
+
+describe("an old mail", () => {
+  const order = (needInDays: number) => makeOrder("RFQ-20", { needInDays, lines: [{}] });
+
+  it("is not needed today because its day went by long ago", () => {
+    const late = order(-14);
+    expect(needLabel(late, NOW)).toEqual({ words: "14 days late", late: true });
+    expect(groupOf({ standing: "todo", open: late }, NOW)).toBe("now");
+    const over = order(-15);
+    expect(daysLeft(over, NOW)).toBeNull();
+    expect(groupOf({ standing: "todo", open: over }, NOW)).toBe("later");
+    expect(groupLabel("later", [{ open: over }], NOW)).toBe("No rush");
+    expect(needLabel(over, NOW)).toEqual({ words: "Mon, Dec 28, passed", late: false });
+  });
+
+  it("has its year when the day alone would be taken for one of this winter", () => {
+    expect(needLabel(order(-679), NOW)).toEqual({ words: "Mar 4, 2025, passed", late: false });
+    expect(receivedLabel("2026-12-10T08:12:00-06:00", NOW)).toBe("Thu, Dec 10");
+    expect(receivedLabel("2025-03-03T08:12:00-06:00", NOW)).toBe("Mar 3, 2025");
+  });
+});
 
 describe("where a request stands", () => {
   it("says who has the next move", () => {

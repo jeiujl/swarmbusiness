@@ -1,13 +1,20 @@
 import { clockTime, count, shortDate } from "@/lib/format";
 import type { Quote, QuoteEvent, QuoteStatus } from "@/lib/types";
 
+/** Whether they took it or turned it down. Null while neither is on file. */
+export function settledAs({ events }: Pick<Quote, "events">): "won" | "lost" | null {
+  const outcome = events.findLast((e) => e.kind === "won" || e.kind === "lost");
+  // Revising after an outcome puts the quote back in play.
+  const revised = events.findLast((e) => e.kind === "revised");
+  return outcome && !(revised && revised.at > outcome.at) ? (outcome.kind as "won" | "lost") : null;
+}
+
 /** Where a quote stands today, read from what has happened to it. */
 export function quoteStatus(quote: Quote, now: Date): QuoteStatus {
-  const outcome = quote.events.findLast((e) => e.kind === "won" || e.kind === "lost");
-  // Revising after an outcome puts the quote back in play.
-  const revised = quote.events.findLast((e) => e.kind === "revised");
-  if (outcome && !(revised && revised.at > outcome.at)) return outcome.kind as "won" | "lost";
+  const settled = settledAs(quote);
+  if (settled) return settled;
   if (now > new Date(quote.validUntil)) return "expired";
+  const revised = quote.events.findLast((e) => e.kind === "revised");
   const current = revised ? quote.events.slice(quote.events.indexOf(revised)) : quote.events;
   return current.some((e) => e.kind === "sent") ? "sent" : "open";
 }

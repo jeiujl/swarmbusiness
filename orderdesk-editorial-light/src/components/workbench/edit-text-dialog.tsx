@@ -1,14 +1,18 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, toast, useThrowAway } from "@/components/ui";
 import { roomFor } from "@/lib/attached";
-import { useDesk } from "@/lib/store";
-import type { SourceDoc, Span } from "@/lib/types";
+import { editOf } from "@/lib/corrected";
+import { isDecided, linesAt } from "@/lib/decisions";
+import { plural } from "@/lib/format";
+import { docOf, openOrder, undoable, useDesk, type OpenOrder } from "@/lib/store";
+import type { TooLong } from "@/lib/too-long";
+import type { Span } from "@/lib/types";
+import { selectLine, useBench } from "./bench";
 import { editedText, keepEdited } from "./use-intake";
 
-const ORIGINAL_STAYS = "The original stays as it came in.";
+const KEPT = "Lines you leave as they are keep what you decided on them.";
 
 /** Puts the cursor somewhere in a long text, in the middle of what is on show. */
 function goTo(field: HTMLTextAreaElement, at: number) {
@@ -23,10 +27,23 @@ function goTo(field: HTMLTextAreaElement, at: number) {
   field.scrollTop = above - field.clientHeight / 2;
 }
 
-/** Corrects what was scanned or typed wrong, and reads it again as a request of its own. */
-export function EditTextDialog({ doc, about, onClose }: { doc: SourceDoc; /** The row of a file that has to be typed in. */ about?: Span; onClose: () => void }) {
-  const router = useRouter();
+/** What reading it again did to the order. name is the file somebody typed in. */
+function outcomeOf(before: OpenOrder, now: OpenOrder, more: number, name: string | null) {
+  const asks = now.order.lines.flatMap(({ issues }, i) => (issues.some(({ code }) => code === "look-again") ? [i + 1] : []));
+  const decided = [...Object.values(before.work.decisions), ...(before.behind ?? [])].some(isDecided);
+  const kept = asks.length > 0 ? `What you decided is kept, except on ${linesAt(asks)}.` : "What you decided is kept.";
+  return {
+    title: name && more > 0 ? `${plural(more, "line")} added from ${name}` : "The text is read again",
+    body: decided ? kept : `${plural(now.order.lines.length, "line")} on the order now.`,
+  };
+}
+
+/** Puts right what was scanned or typed wrong. It is read again as the same order. */
+export function EditTextDialog({ open, about, onClose }: { open: OpenOrder; /** The row of a file that has to be typed in. */ about?: Span; onClose: () => void }) {
+  const { doc } = open;
   const field = useRef<HTMLTextAreaElement>(null);
+  const came = docOf(useDesk.getState(), doc.id)!.text;
+  const isEdited = doc.text !== came;
   // From before a reload, or a look at another page.
   const [before] = useState(() => editedText(doc.id));
   const [changed, setChanged] = useState(before !== null);
@@ -41,16 +58,35 @@ export function EditTextDialog({ doc, about, onClose }: { doc: SourceDoc; /** Th
   };
   const leaving = useThrowAway({ changed, onThrowAway: close, onKeep: () => field.current!.focus() });
 
+  const typed = (value: string) => {
+    const differs = value !== start.text;
+    setChanged(differs);
+    keepEdited(doc.id, differs ? value : null);
+    leaving.forget();
+  };
+
   const readAgain = () => {
     const text = field.current!.value;
     // A file with nothing typed below its name says no more than before.
     if (text.trim() === "" || (start.name && text === start.text)) return field.current!.focus();
-    // Who sent it and when still hold, so the account and "by Thursday" do too.
-    const corrected = { id: `paste-${Date.now()}`, origin: "paste" as const, attachment: undefined, text };
-    const refused = useDesk.getState().open({ ...doc, ...corrected });
-    if (refused) return toast({ tone: "check", title: refused.title, body: refused.help });
+    if (text === doc.text) return close();
+    let refused: TooLong | null = null;
+    const undo = undoable([doc.id], () => {
+      refused = useDesk.getState().correctText(doc.id, text);
+    });
+    if (refused) {
+      const { title, help }: TooLong = refused;
+      return toast({ tone: "check", title, body: help });
+    }
+    const now = openOrder(useDesk.getState(), doc.id)!;
+    const edit = editOf(doc.text, text);
+    const more = now.order.lines.filter(({ source }) => edit.isNew(source));
+    toast({ ...outcomeOf(open, now, more.length, start.name), action: { label: "Undo", run: undo } });
     close();
-    router.push("/");
+    if (more.length === 0) return;
+    // On a phone the text is on the other side.
+    useBench.setState({ side: "order" });
+    requestAnimationFrame(() => selectLine(more[0].id, { focus: true }));
   };
 
   return (
@@ -62,13 +98,26 @@ export function EditTextDialog({ doc, about, onClose }: { doc: SourceDoc; /** Th
       title="Edit the text"
       description={
         before !== null
-          ? `Your changes from before are still here. They are read as a new request. ${ORIGINAL_STAYS}`
+          ? `Your changes from before are still here. ${KEPT}`
           : start.name
-            ? `Type or paste what ${start.name} says where the cursor is. It is read as a new request. ${ORIGINAL_STAYS}`
-            : `Corrections are read as a new request. ${ORIGINAL_STAYS}`
+            ? `Type or paste what ${start.name} says where the cursor is. It goes on this order, and what you decided so far stays.`
+            : KEPT
       }
       footer={leaving.footer(
         <>
+          {isEdited ? (
+            <Button
+              variant="quiet"
+              className="mr-auto -ml-3.5 max-sm:w-full max-sm:justify-start"
+              onClick={() => {
+                field.current!.value = came;
+                typed(came);
+                field.current!.focus();
+              }}
+            >
+              Back to what came in
+            </Button>
+          ) : null}
           <Button onClick={leaving.ask}>Cancel</Button>
           <Button variant="primary" onClick={readAgain}>
             Read it again
@@ -82,12 +131,7 @@ export function EditTextDialog({ doc, about, onClose }: { doc: SourceDoc; /** Th
         data-autofocus
         spellCheck={false}
         defaultValue={before ?? start.text}
-        onInput={({ currentTarget: { value } }) => {
-          const differs = value !== start.text;
-          setChanged(differs);
-          keepEdited(doc.id, differs ? value : null);
-          leaving.forget();
-        }}
+        onInput={({ currentTarget: { value } }) => typed(value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
           event.preventDefault();

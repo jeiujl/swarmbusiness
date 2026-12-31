@@ -46,6 +46,7 @@ import { changeTo, type DetailsChange } from "@/lib/order-details";
 import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
 import { usableDesk } from "@/lib/saved-check";
+import { carried } from "@/lib/corrected";
 import { checkDay } from "@/lib/session";
 import { tooLong, type TooLong } from "@/lib/too-long";
 import { keepTyped } from "@/lib/typed";
@@ -161,6 +162,7 @@ interface Actions {
   /**
    * Drops every choice made on a document and runs it again. A quote filed from
    * it stays on file: a customer may have it. Filing again makes its next revision.
+   * Its text stays as it was put right, because that is no choice about the order.
    */
   restart: (docId: string) => void;
 
@@ -203,6 +205,12 @@ interface Actions {
   putBack: (docId: string, before: Before) => void;
   /** One click on one line: takes the recommended fix, if any, and signs it off. */
   approveLine: (docId: string, lineId: string) => void;
+  /**
+   * Puts the text of a request right and reads it again as the same order. What
+   * was decided goes along with its words. Says why when it is too long for one
+   * order, and nothing changes then.
+   */
+  correctText: (docId: string, text: string) => TooLong | null;
   /** Picks the account by hand. undefined goes back to the engine's answer. */
   setCustomer: (docId: string, customerId: string | null | undefined) => void;
   /**
@@ -631,10 +639,10 @@ export const useDesk = create<DeskState>()(
 
         restart: (docId) => {
           const { work, book, docId: onBench } = get();
-          const { owner, quoteId = null, approved, answers } = workOf({ work }, docId) ?? {};
+          const { owner, text, quoteId = null, approved, answers } = workOf({ work }, docId) ?? {};
           if (approved) return;
           set({
-            work: { ...work, [docId]: { ...newWork(book), owner, quoteId, ...(answers && { answers }) } },
+            work: { ...work, [docId]: { ...newWork(book), owner, quoteId, ...(text !== undefined && { text }), ...(answers && { answers }) } },
             ...(onBench === docId ? { stage: 0, activeLineId: null } : {}),
           });
         },
@@ -702,6 +710,22 @@ export const useDesk = create<DeskState>()(
 
         acceptFixes: (docId) =>
           change(docId, ({ result, work, ctx }) => ({ decisions: acceptFixes(result, work.decisions, ctx) })),
+
+        correctText: (docId, text) => {
+          keepTyped();
+          const { book, ...state } = get();
+          const open = openOrder({ ...state, book }, docId);
+          if (!open || open.work.approved || text === open.doc.text) return null;
+          const { doc, work, ctx, behind = [], again } = open;
+          const result = resultFor({ ...doc, text }, work.customerId, book, ctx.rules);
+          const refused = tooLong(result.lines.length);
+          if (refused) return refused;
+          const customerId = work.customerId === undefined ? result.header.customerId : work.customerId;
+          const now = { lines: result.lines, book, customerId, added: work.added };
+          const { asksAgain: _, ...standing } = carried({ ...work, behind, asksAgain: again !== undefined }, doc.text, text, now);
+          change(docId, () => ({ ...standing, text: text === docOf(state, docId)!.text ? undefined : text }));
+          return null;
+        },
 
         setCustomer: (docId, customerId) => {
           keepTyped();

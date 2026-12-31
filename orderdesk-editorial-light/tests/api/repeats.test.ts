@@ -68,6 +68,18 @@ describe("Idempotency-Key", () => {
     expect(theirs.body.id).not.toBe(ours.body.id);
   });
 
+  it("belongs to the API key that calls, and to the person it speaks for", async () => {
+    const same = { "Idempotency-Key": "counted-alike" };
+    const file = (client: Client) => client.post<OrderBody>("/documents", { text: "3 QO120" }, same);
+    const [first, second] = [await file(await shop.as({ personId: REP.id })), await file(await shop.as({ personId: MANAGER.id }))];
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.headers.get("idempotent-replayed")).toBeNull();
+    expect(second.body.id).not.toBe(first.body.id);
+    // One API key for the whole company names the person with each call.
+    expect((await file(api.for(REP.id))).status).toBe(201);
+    expectProblem(await file(api.for(MANAGER.id)), 409, "idempotency-key-reused");
+  });
+
   it("does not hold on to a call that failed", async () => {
     const order = await handIn(api, "2 QO120");
     const key = { "Idempotency-Key": "try-again" };
@@ -88,7 +100,7 @@ describe("Idempotency-Key", () => {
     expect(first.body.token).toMatch(/^od_/);
     expect(second.body).toEqual({ key: first.body.key, token: null });
     const { rows } = (await server.db.execute(
-      sql`select body from idempotency_keys where key = 'key-1'`,
+      sql`select body from idempotency_keys where key like '% key-1'`,
     )) as unknown as { rows?: { body: string }[] };
     if (rows) expect(rows[0].body).not.toContain(first.body.token!);
   });

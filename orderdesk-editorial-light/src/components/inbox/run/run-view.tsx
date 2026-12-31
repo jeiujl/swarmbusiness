@@ -95,10 +95,10 @@ function Steps({ docIds, step, answers }: Pick<Session, "docIds" | "step" | "ans
   const me = useMe();
   const opens = useOpenOrders(docIds);
   const orders = useMemo(() => opens.filter((open) => open !== null), [opens]);
-  const list = useMemo(() => questionList(orders, answers, me), [orders, answers, me]);
+  const quotes = useQuotes();
+  const list = useMemo(() => questionList(orders, answers, me, quotes), [orders, answers, me, quotes]);
   const sorted = useMemo(() => sortOut(orders), [orders]);
   const ticks = useSession((s) => s.ticks);
-  const quotes = useQuotes();
   const going = useMemo(() => goingOut(sorted.ready, ticks, list, quotes), [sorted, ticks, list, quotes]);
   switch (step) {
     case DECIDE:
@@ -121,7 +121,6 @@ function NothingToRun({ asked }: { asked: boolean }) {
     <Centre>
       <EmptyState
         title={asked ? "Nothing left to do in these requests" : "Nothing new to run"}
-        className="px-0!"
         action={<LinkButton href="/inbox">Back to the inbox</LinkButton>}
       >
         {asked

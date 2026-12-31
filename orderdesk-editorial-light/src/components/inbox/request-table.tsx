@@ -5,12 +5,12 @@ import { memo, useMemo } from "react";
 import { OrderLink } from "@/components/shell/order-link";
 import { Checkbox, Quoted, Skeleton, Th } from "@/components/ui";
 import { PERSON_BY_ID } from "@/data/company";
-import { firstWords } from "@/lib/documents";
+import { cameFrom, firstWords } from "@/lib/documents";
 import { money, plural, receivedLabel } from "@/lib/format";
 import { groupLabel, groupOf, type Group, type InboxRow } from "@/lib/inbox";
 import { accountName, type InboxFilters } from "@/lib/inbox-filters";
 import type { ListKeys } from "@/lib/list";
-import { CHANNEL_ICON, needLabel, StandingMark, Subject } from "./words";
+import { CHANNEL_ICON, Hurry, needLabel, StandingMark, Subject } from "./words";
 
 /*
  * The list measures itself, not the window: beside the presenter's notes or on a
@@ -29,7 +29,7 @@ const CELL = "h-14 border-b border-line px-3 align-middle @max-[68rem]:px-2 @max
 /** Where each cell goes when the row folds: into two lines, then into three. */
 const AT = {
   check: "@max-[60rem]:row-span-2 @max-[38rem]:row-span-3",
-  from: "@max-[60rem]:col-start-2 @max-[60rem]:row-start-1",
+  from: "@max-[60rem]:col-start-2 @max-[60rem]:row-start-1 @max-[38rem]:col-end-4 @max-[38rem]:pr-20",
   request: "@max-[60rem]:col-start-2 @max-[60rem]:row-start-2",
   need: "@max-[60rem]:col-start-3 @max-[60rem]:row-start-1 @max-[38rem]:col-start-2 @max-[38rem]:row-start-3",
   value: "@max-[60rem]:col-start-4 @max-[60rem]:row-start-1 @max-[38rem]:col-start-3 @max-[38rem]:row-start-2",
@@ -110,7 +110,7 @@ export function RequestTable({
           <Th role="columnheader" sort={by("need", "")} className="w-[11.8%] @max-[68rem]:w-[11%]">Needed</Th>
           <Th role="columnheader" align="right" sort={by("value", "-")} className="w-26 @max-[68rem]:w-24">Value</Th>
           <Th role="columnheader" className="w-[20.4%] @max-[68rem]:w-[19.4%]">Where it stands</Th>
-          <Th role="columnheader" align="right" sort={by("received", "-")} className="w-23 @max-[68rem]:w-21">Arrived</Th>
+          <Th role="columnheader" align="right" sort={by("received", "-")} className="w-26 @max-[68rem]:w-24">Arrived</Th>
         </tr>
         {/* Folded, the columns are gone and sorting is in the menu above. */}
         <tr role="row" className="hidden border-b border-line px-2 py-1.5 @max-[60rem]:block">
@@ -203,7 +203,7 @@ const Request = memo(function Request({
         <span className="flex items-center gap-1.5 text-small text-ink-3 @max-[60rem]:hidden">
           <Channel aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="truncate">
-            {account || !open ? (doc.from?.name ?? "Pasted here") : "No account on file"}
+            {account || !open ? (doc.from?.name ?? cameFrom(doc)) : "No account on file"}
           </span>
         </span>
       </td>
@@ -212,7 +212,8 @@ const Request = memo(function Request({
           <OrderLink
             doc={doc}
             {...itemProps(id)}
-            className="font-medium text-ink outline-none after:absolute after:inset-0 after:content-['']"
+            // Cut to a box of its own: a pasted one is a button, and a button that is too long gets no dots.
+            className="inline-block max-w-full truncate align-bottom font-medium text-ink outline-none after:absolute after:inset-0 after:content-['']"
           >
             <Subject doc={doc} className="text-ink!" />
           </OrderLink>
@@ -245,7 +246,7 @@ const Request = memo(function Request({
 function Need({ row: { open }, now }: { row: InboxRow; now: Date }) {
   if (!open) return <Skeleton className="h-4 w-16" />;
   const need = needLabel(open, now);
-  const rush = open.result.header.rush?.value;
+  const { rush } = open.result.header;
   return (
     <>
       {need ? (
@@ -254,9 +255,9 @@ function Need({ row: { open }, now }: { row: InboxRow; now: Date }) {
         <span className="sr-only">No date</span>
       )}
       {rush ? (
-        <span className={clsx("truncate", need && "block @max-[60rem]:inline")}>
+        <span className={clsx("truncate text-small", need && "block @max-[60rem]:inline")}>
           <span className="sr-only">Rush: </span>
-          <Quoted className="rounded-sheet bg-canary px-1 text-small text-ink!">{rush}</Quoted>
+          <Hurry rush={rush} />
         </span>
       ) : null}
     </>

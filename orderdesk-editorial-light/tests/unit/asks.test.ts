@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksOn, askedBefore, byNeed } from "@/lib/asks";
+import { asksOn, askedBefore, askedLabel, byNeed, type Ask } from "@/lib/asks";
 import type { LineDecision } from "@/lib/types";
 import { makeOrder } from "./make-orders";
 
@@ -58,6 +58,18 @@ describe("how often an account has asked before", () => {
     ];
     const before = askedBefore(asks, now[2]);
     expect(before.map((request) => request.map(({ id }) => id))).toEqual([["RFQ-2:L1"], ["RFQ-1:L1", "RFQ-1:L2"]]);
+  });
+
+  it("says how often, and what came of it", () => {
+    const said = (...earlier: Ask[][]) => askedLabel(askedBefore([...now, ...earlier.flat()], now[0]));
+    const yes = order("RFQ-1", { L1: decision("08:00", "approved") });
+    const no = order("RFQ-2", { L1: decision("09:00", "declined") });
+    expect(said(yes)).toBe("Once, approved");
+    expect(said(no)).toBe("Once, declined");
+    expect(said(order("RFQ-1", { L1: decision("08:00", "approved"), L2: decision("08:01", "declined") }))).toBe("Once, approved in part");
+    expect(said(order("RFQ-1", { L1: decision("08:00", "waiting") }))).toBe("Once, still waiting");
+    expect(said(yes, no)).toBe("2 times, 1 approved");
+    expect(said(no, order("RFQ-3", { L1: decision("08:00", "declined") }))).toBe("2 times, none approved");
   });
 
   it("does not take everybody without an account for one of them", () => {

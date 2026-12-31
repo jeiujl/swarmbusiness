@@ -31,6 +31,8 @@ import {
   reviseOrder,
   takeSubstitute,
 } from "@/components/order/actions";
+import { useFirstAnswer } from "@/components/order/answer";
+import { mainStepLabel } from "@/components/order/answer-steps";
 import { cannotAccept, hasWords, linesOf, type LineView } from "@/components/order/line-view";
 import { setAsideWithUndo, startOverWithUndo } from "@/components/order/order-header";
 import { somethingToAsk } from "@/components/order/reply";
@@ -187,6 +189,7 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
   const lines = useMemo(() => linesOf(open), [open]);
   const quotes = useQuotes();
   const locked = whyLocked(open, stage);
+  const answered = useFirstAnswer(stage < STAGES.length ? null : open);
 
   useCommands(
     useMemo((): Command[] => {
@@ -196,18 +199,21 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
       return [
         {
           id: "order.approve",
-          label: nextStepLabel(readiness, order),
+          label: answered ? mainStepLabel(answered) : nextStepLabel(readiness, order),
           group: ORDER,
           keys: "mod+enter",
           icon: FileCheck2,
           keywords: ["approve", "file", "quote", "finish"],
-          disabled:
-            locked ??
-            (readiness.kind === "empty"
-              ? "There is nothing to quote"
-              : readiness.kind === "waiting"
-                ? "A manager has to answer first"
-                : undefined),
+          disabled: answered
+            ? work.setAside
+              ? "It is out of the queue"
+              : undefined
+            : (locked ??
+              (readiness.kind === "empty"
+                ? "There is nothing to quote"
+                : readiness.kind === "waiting"
+                  ? "A manager has to answer first"
+                  : undefined)),
           run: () => nextStep(open),
         },
         {
@@ -309,7 +315,7 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
         },
         ...lineCommands(lines, active, locked, active ? picksOn(active, open, quotes) : []),
       ];
-    }, [open, stage, lines, activeLineId, quotes, locked, previous, next, goTo, router]),
+    }, [open, stage, lines, activeLineId, quotes, locked, answered, previous, next, goTo, router]),
   );
   return null;
 }

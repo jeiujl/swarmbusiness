@@ -93,6 +93,48 @@ test("a walk-in is named on the quote, and asked for an address when the goods a
   await expect(desk.sheet).not.toContainText("Counter sale");
 });
 
+test("a day that is long over is asked about once, and is not on the quote", async ({ desk, page }) => {
+  const mail = [
+    `From: ${ACCOUNT.contacts[0].name} <${ACCOUNT.contacts[0].email}>`,
+    "Subject: parts",
+    "Date: Thu, 10 Dec 2026 08:12:00 -0600",
+    "",
+    `4 ${PART.mpn}`,
+    `2 ${OTHER.mpn}`,
+    "need by Friday",
+  ].join("\n");
+  await desk.go("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose a file" }).click();
+  await (await chooser).setFiles({ name: "from december.eml", mimeType: "message/rfc822", buffer: Buffer.from(mail) });
+  await desk.reviewed();
+
+  const asked = desk.main.getByText("They needed it by Fri, Dec 11. That was 32 days ago.");
+  await expect(asked).toBeVisible();
+  await expect(fact(desk, "Need by")).toHaveText(/Fri, Dec 11, 32 days ago$/);
+
+  await test.step("one press leaves it out, and one takes that back", async () => {
+    await desk.main.getByRole("button", { name: "Leave the date out" }).click();
+    await expect(asked).toBeHidden();
+    await expect(fact(desk, "Need by")).toHaveText(/None, set by you$/);
+    await expect(desk.main.getByRole("button", { name: "Edit details" }), "the keyboard stays in the header").toBeFocused();
+    await desk.toast("The date is off the order").getByRole("button", { name: "Undo" }).click();
+    await expect(asked).toBeVisible();
+  });
+
+  await test.step("the other sets a new one", async () => {
+    await desk.main.getByRole("button", { name: "Set another day" }).click();
+    await expect(details(desk).getByLabel("Need by")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(details(desk)).toBeHidden();
+  });
+
+  await desk.approve();
+  await expect(desk.sheet).toContainText(PART.mpn);
+  await expect(desk.sheet).not.toContainText("Dec 11");
+  await expect(desk.sheet).not.toContainText("Needed by");
+});
+
 test("a half-filled form is not thrown away by one key, and nothing moves as an order is approved", async ({ desk, page }) => {
   await desk.paste(HURRY);
   await desk.command("Edit details");

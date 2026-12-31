@@ -129,10 +129,10 @@ export const lastingKey = (line: ReadLine): string =>
 
 /** Stands for every line of a text: somebody was done with the order as a whole. */
 const wholeText = (length: number, customerId: string | null): DecidedAt => ({ start: 0, end: length, skuId: null, qty: 0, customerId });
-const isWhole = ({ start, skuId, qty }: DecidedAt): boolean => start === 0 && skuId === null && qty === 0;
+export const isWhole = ({ start, skuId, qty }: DecidedAt): boolean => start === 0 && skuId === null && qty === 0;
 
 /** The same words, read as the same item and count, and what was picked for them is still to be had. */
-function holds({ at, ...decision }: LineDecision, line: ReadLine, reading: Reading): boolean {
+export function holds({ at, ...decision }: LineDecision, line: ReadLine, reading: Reading): boolean {
   if (!at || (decision.skuId && !reading.book.sku(decision.skuId))) return false;
   const now = readAs(line, decision, reading);
   return wordsKey(at) === wordsKey(now) && (!at.uom || !now.uom || at.uom === now.uom);
@@ -144,7 +144,7 @@ export interface Again {
   message: string;
   /** False when nobody decided on these words, only on the order they are in. */
   isOwn: boolean;
-  because: "catalog" | "account";
+  because: "catalog" | "account" | "text";
 }
 
 export interface Placed {
@@ -199,11 +199,13 @@ export function place(stored: Decisions, reading: Reading, isFiled = false): Pla
   const ask = (span: Span, saying: (line: ReadLine) => Again) => {
     for (const line of lines) if (!decisions[line.id] && overlaps(line.source, span)) again.set(line.id, saying(line));
   };
-  const because = (at: DecidedAt) => (at.customerId === customerId ? "catalog" : "account");
+  const because = (at: DecidedAt) => (at.reworded ? "text" : at.customerId === customerId ? "catalog" : "account");
   // What somebody said about the very words comes last, because it says more than the rest.
   const own = behind.filter(isDecided).sort((a, b) => Number(isWhole(b.at!)) - Number(isWhole(a.at!)));
-  for (const { span, wasUnread } of added) {
-    if (span && wasUnread) ask(span, () => ({ message: "These words were added by hand, and now they are read as a line as well.", isOwn: true, because: "catalog" }));
+  for (const { span, wasUnread, reworded } of added) {
+    if (span && wasUnread) {
+      ask(span, () => ({ message: "These words were added by hand, and now they are read as a line as well.", isOwn: true, because: reworded ? "text" : "catalog" }));
+    }
   }
   for (const decision of own) {
     const at = decision.at!;
@@ -303,7 +305,7 @@ export function sayAgain(again: Placed["again"], lines: Pick<OrderLine, "id">[])
   const at = lines.flatMap(({ id }, i) => (again.has(id) ? [i + 1] : []));
   if (at.length === 0) return undefined;
   const reasons = [...again.values()];
-  const what = reasons.some(({ because }) => because === "account") ? "account" : "catalog";
+  const what = (["account", "text", "catalog"] as const).find((one) => reasons.some(({ because }) => because === one));
   const them = at.length === 1 ? "it" : "them";
   return reasons.every(({ isOwn }) => isOwn)
     ? `The ${what} changed since you decided on ${linesAt(at)}. Look at ${them} again.`

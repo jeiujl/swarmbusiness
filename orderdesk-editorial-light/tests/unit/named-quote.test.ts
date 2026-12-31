@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { heldBack } from "@/components/inbox/run/questions";
-import { aboutQuote, afterNo, answerFirst, answerLabel, isUndecided, leavesQueue, outcomeOf, quoteNamed, quotesNamed, stepsAfter } from "@/lib/named-quote";
+import { briefOf, choicesFor, GROUP_LABEL, heldBack, questionList, suggestionFor, wordingOf } from "@/components/inbox/run/questions";
+import { byNextToDo, groupLabel, groupOf, standingDetail, standingLabel } from "@/lib/inbox";
+import { aboutQuote, afterNo, answerFirst, answerHeading, answerLabel, answersIn, leavesQueue, outcomeOf, quoteNamed, quotesNamed, stepsAfter } from "@/lib/named-quote";
+import { settledAs } from "@/lib/quotes";
 import type { Quote } from "@/lib/types";
 import { at, event, filed, KETTLE, line, NOW } from "./export-fixtures";
-import { makeOrder, type LineSpec, type OrderSpec } from "./make-orders";
+import { makeOrder, makeRow, RENEE, type LineSpec, type OrderSpec } from "./make-orders";
 
 const GOOD = { validUntil: at(1, 30) };
 const quote = filed("Q-10432", at(1, 12), GOOD);
@@ -73,9 +75,10 @@ describe("what is said about that quote", () => {
   });
 
   it("leaves a yes open until somebody said yes or no", () => {
-    expect(isUndecided(quote, NOW)).toBe(true);
-    expect(isUndecided(filed("Q-10432", at(1, 2), { validUntil: at(1, 10) }), NOW)).toBe(true);
-    expect(isUndecided(filed("Q-10432", at(1, 12), GOOD, event("lost", at(1, 13))), NOW)).toBe(false);
+    expect(settledAs(quote)).toBeNull();
+    expect(settledAs(filed("Q-10432", at(1, 2), { validUntil: at(1, 10) }))).toBeNull();
+    expect(settledAs(filed("Q-10432", at(1, 12), GOOD, event("lost", at(1, 13))))).toBe("lost");
+    expect(settledAs(filed("Q-10432", at(1, 12), GOOD, event("won", at(1, 13)), event("revised", at(1, 14))))).toBeNull();
   });
 });
 
@@ -90,27 +93,27 @@ const OTHER: LineSpec[] = [{ mpn: "PLAIN2", qty: 5, text: "5 PLAIN2" }];
 
 describe("what their words call for", () => {
   it("is what closes the quote, but never where something changes", () => {
-    expect(stepsAfter("yes", sent, NOW)).toEqual(["won"]);
-    expect(stepsAfter("no", sent, NOW)).toEqual(["lost"]);
-    expect(stepsAfter("changes", sent, NOW)).toEqual(["revise", "won"]);
-    expect(stepsAfter("asks", sent, NOW)).toEqual(["won", "lost"]);
+    expect(stepsAfter("yes", sent)).toEqual(["won"]);
+    expect(stepsAfter("no", sent)).toEqual(["lost"]);
+    expect(stepsAfter("changes", sent)).toEqual(["revise", "won"]);
+    expect(stepsAfter("asks", sent)).toEqual(["won", "lost"]);
   });
 
   it("is nothing that is on file already", () => {
-    expect(stepsAfter("yes", won, NOW)).toEqual([]);
-    expect(stepsAfter("no", won, NOW)).toEqual(["lost"]);
-    expect(stepsAfter("no", lost, NOW)).toEqual([]);
-    expect(stepsAfter("changes", won, NOW)).toEqual(["revise"]);
-    expect(stepsAfter("asks", lost, NOW)).toEqual([]);
+    expect(stepsAfter("yes", won)).toEqual([]);
+    expect(stepsAfter("no", won)).toEqual(["lost"]);
+    expect(stepsAfter("no", lost)).toEqual([]);
+    expect(stepsAfter("changes", won)).toEqual(["revise"]);
+    expect(stepsAfter("asks", lost)).toEqual([]);
   });
 
   it("stops an order only where there is one", () => {
-    expect(afterNo(sent, NOW)).toBe("Nobody has ordered it yet, so there is nothing to stop.");
-    expect(afterNo(won, NOW)).toBe("It is an order by now, and goes on until somebody stops it.");
-    expect(afterNo({ ...won, events: [...won.events, event("released", at(1, 14, 12))] }, NOW)).toBe(
+    expect(afterNo(sent)).toBe("Nobody has ordered it yet, so there is nothing to stop.");
+    expect(afterNo(won)).toBe("It is an order by now, and goes on until somebody stops it.");
+    expect(afterNo({ ...won, events: [...won.events, event("released", at(1, 14, 12))] })).toBe(
       "It is an order, and went to the ERP on Jan 14. It goes on there until somebody stops it.",
     );
-    expect(afterNo(lost, NOW)).toBe("Quote Q-10432 is marked as lost, so nothing goes on.");
+    expect(afterNo(lost)).toBe("Quote Q-10432 is marked as lost, so nothing goes on.");
   });
 });
 
@@ -128,11 +131,54 @@ describe("in the inbox", () => {
     expect(label(wrote("Is Q-10432 still good? And 5 PLAIN2", OTHER))).toBeNull();
     expect(label(wrote("5 PLAIN2 please", OTHER))).toBeNull();
   });
+
+  it("and by its parts again once the answer is on file", () => {
+    const more = wrote("Cancel Q-10432. Please quote 5 PLAIN2", OTHER);
+    expect(label(more)?.label).toBe("Called off");
+    expect(label(more, [lost])).toBeNull();
+    expect(label(wrote("Go ahead with Q-10432"), [won])?.label).toBe("Said yes");
+  });
+
+  it("is never called ready when it is the goods of a quote once more", () => {
+    expect(label(wrote("Q-10432\n3 PLAIN1", QUOTED))).toEqual({ label: "Names a quote", detail: "These are its goods" });
+  });
+
+  it("stands above everything else that is to do, under a name of its own", () => {
+    const row = (id: string, text: string, spec: OrderSpec = {}) => {
+      const made = makeRow(id, { text, ...spec });
+      return { ...made, answer: answerLabel(made.open!, [sent]) };
+    };
+    const urgent = row("RFQ-1", "2 PLAIN2, unit down", { lines: OTHER, rush: "unit down", hoursAgo: 9 });
+    const yes = row("RFQ-2", "Go ahead with Q-10432. PO 5512", { hoursAgo: 1 });
+    const thanks = row("RFQ-3", "Thanks for the help", { hoursAgo: 20 });
+    expect([thanks, urgent, yes].sort(byNextToDo(NOW)).map(({ id }) => id)).toEqual(["RFQ-2", "RFQ-1", "RFQ-3"]);
+    expect(groupLabel(groupOf(yes, NOW), [yes], NOW)).toBe("Answers to a quote");
+    expect([standingLabel(yes), standingDetail(yes)]).toEqual(["Said yes", "\u201cGo ahead with Q-10432.\u201d"]);
+    const away = { ...yes, standing: "aside" as const, answer: { label: "Order for Q-10432", detail: "" } };
+    expect([standingLabel(away), standingDetail(away)]).toEqual(["Order for Q-10432", null]);
+    expect(standingLabel({ ...away, answer: null })).toBe("Not a request");
+  });
+});
+
+describe("the heading of such a message", () => {
+  const heading = (text: string, po?: string) => {
+    const [answer] = answersIn(wrote(text), [sent]);
+    return answerHeading(answer, po);
+  };
+
+  it("says what they said, and brings the PO along", () => {
+    expect(heading("Go ahead with Q-10432. PO 5512", "5512")).toBe("They said yes to Q-10432, PO 5512");
+    expect(heading("Go ahead with Q-10432.")).toBe("They said yes to Q-10432");
+    expect(heading("Please cancel Q-10432", "5512")).toBe("They said no to Q-10432");
+    expect(heading("Q-10432 looks good but skip the gfis")).toBe("They want changes to Q-10432");
+    expect(heading("Is Q-10432 still good?")).toBe("They ask about Q-10432");
+    expect(heading("Q-10432")).toBe("They name Q-10432");
+  });
 });
 
 describe("what comes first when a message answers a quote", () => {
   const first = (open: ReturnType<typeof wrote>, quotes: Quote[] = [sent]) => {
-    const found = answerFirst(open, quotes, NOW);
+    const found = answerFirst(open, quotes);
     return found && [found.answer.quote.id, found.answer.kind, found.steps];
   };
 
@@ -146,6 +192,8 @@ describe("what comes first when a message answers a quote", () => {
     expect(first(wrote("Q-10432\n3 PLAIN1", QUOTED))).toEqual(["Q-10432", "asks", ["won", "lost"]]);
     // Marked by phone, and then the paper comes in.
     expect(first(wrote("Q-10432\n3 PLAIN1", QUOTED), [won])).toEqual(["Q-10432", "asks", []]);
+    // A quote we lost is nobody's order, so there is nothing to file twice.
+    expect(first(wrote("Q-10432\n3 PLAIN1", QUOTED), [lost])).toBeNull();
     // What the quote leaves out is on our paper as well.
     const skipped = { ...sent, notQuoted: [{ text: "35/5 440 round", reason: "We do not stock this." }] };
     expect(first(wrote("Q-10432\n3 PLAIN1\n35/5 440 round", [...QUOTED, { mpn: null, text: "35/5 440 round" }]), [skipped])).toEqual(["Q-10432", "asks", ["won", "lost"]]);
@@ -172,7 +220,7 @@ describe("what comes first when a message answers a quote", () => {
 });
 
 describe("a message that was answered", () => {
-  const leaves = (open: ReturnType<typeof wrote>, step: "won" | "lost" | "revise", quotes: Quote[] = [sent]) => leavesQueue(open, quotes, NOW, "Q-10432", step);
+  const leaves = (open: ReturnType<typeof wrote>, step: "won" | "lost" | "revise", quotes: Quote[] = [sent]) => leavesQueue(open, quotes, "Q-10432", step);
 
   it("leaves the queue when that was all there was in it", () => {
     expect(leaves(wrote("Go ahead with Q-10432. PO 5512"), "won")).toBe(true);
@@ -189,12 +237,12 @@ describe("a message that was answered", () => {
   });
 
   it("is called by what became of it", () => {
-    expect(outcomeOf(wrote("Go ahead with Q-10432. PO 5512"), [won], NOW)).toBe("Order for Q-10432");
-    expect(outcomeOf(wrote("Please cancel Q-10432"), [lost], NOW)).toBe("Called off Q-10432");
-    expect(outcomeOf(wrote("Go ahead with Q-10432, but skip the gfis"), [sent], NOW)).toBe("Changes to Q-10432");
+    expect(outcomeOf(wrote("Go ahead with Q-10432. PO 5512"), [won])).toBe("Order for Q-10432");
+    expect(outcomeOf(wrote("Please cancel Q-10432"), [lost])).toBe("Called off Q-10432");
+    expect(outcomeOf(wrote("Go ahead with Q-10432, but skip the gfis"), [sent])).toBe("Changes to Q-10432");
     // Nobody has written the yes down, so it is no order yet.
-    expect(outcomeOf(wrote("Go ahead with Q-10432. PO 5512"), [sent], NOW)).toBeNull();
-    expect(outcomeOf(wrote("Thanks for lunch"), [won], NOW)).toBeNull();
+    expect(outcomeOf(wrote("Go ahead with Q-10432. PO 5512"), [sent])).toBeNull();
+    expect(outcomeOf(wrote("Thanks for lunch"), [won])).toBeNull();
   });
 });
 
@@ -204,5 +252,42 @@ describe("in the morning run", () => {
     expect(heldBack(open, [], [sent])).toEqual({ label: "Said yes", detail: "\u201cgo ahead with Q-10432, 3 PLAIN1\u201d" });
     expect(heldBack(makeOrder("RFQ-1", { text: "3 PLAIN1. When does Q-10432 ship?", lines: [{}] }), [], others)).toEqual({ label: "Names a quote", detail: "Q-10432 is on file already" });
     expect(heldBack(open, [], [])).toBeNull();
+  });
+
+  const asked = (text: string, quotes: Quote[] = [sent]) => {
+    const open = wrote(text);
+    const po = /PO (\d+)/.exec(text);
+    if (po) open.result.header.po = { value: po[1], span: { start: 0, end: 0 } };
+    const [question] = questionList([open], [], RENEE, quotes);
+    const choices = choicesFor(question, RENEE, quotes);
+    return { ...wordingOf(question, quotes), brief: briefOf(question, quotes), labels: choices.map(({ label }) => label), first: choices[0].act.do, suggested: suggestionFor(question, RENEE, quotes) };
+  };
+
+  it("is called what it is, and closed with the button for it", () => {
+    expect(asked("Go ahead with Q-10432, PO 5512")).toEqual({
+      title: "They said yes to Q-10432, PO 5512",
+      detail: "\u201cGo ahead with Q-10432, PO 5512\u201d",
+      brief: "They said yes to Q-10432, PO 5512",
+      labels: ["Mark as won", "Write back", "Keep it in the inbox"],
+      first: "close",
+      suggested: null,
+    });
+    expect(asked("Please cancel Q-10432").labels).toEqual(["Mark as lost", "Write back", "Keep it in the inbox"]);
+    expect(asked("Q-10432 looks good but skip the gfis").labels).toEqual(["Revise the quote", "Write back", "Keep it in the inbox"]);
+  });
+
+  it("is answered first where they ask about it, and never taken for chatter", () => {
+    const { labels, first, suggested } = asked("Can I still cancel Q-10432?");
+    expect(labels).toEqual(["Write back", "Mark as won", "Mark as lost", "Keep it in the inbox"]);
+    expect([first, suggested]).toEqual(["reply", null]);
+  });
+
+  it("stands under a heading of its own, before the parts", () => {
+    const list = questionList([wrote("Thanks!"), wrote("Go ahead with Q-10432")], [], RENEE, [sent]);
+    expect(list.map(({ group }) => GROUP_LABEL[group])).toEqual(["Answers to a quote", "No parts in the message"]);
+  });
+
+  it("leaves the queue where the answer is on file", () => {
+    expect(asked("Go ahead with Q-10432, PO 5512", [won]).labels).toEqual(["Set the message aside", "Write back", "Keep it in the inbox"]);
   });
 });

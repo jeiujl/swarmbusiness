@@ -136,7 +136,7 @@ function Waiting({ waiting, asks }: { waiting: Ask[]; asks: Ask[] }) {
         </Notice>
       )}
       {waiting.length === 0 ? (
-        <EmptyState title="Nothing waits for an answer" className="px-0!">
+        <EmptyState title="Nothing waits for an answer">
           When a rep asks to sell something under its floor, it comes here with the reason and what it costs.
         </EmptyState>
       ) : (

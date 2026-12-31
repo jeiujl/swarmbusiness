@@ -47,6 +47,8 @@ export interface Work {
    * an OpenOrder has them by the numbers of today.
    */
   decisions: Decisions;
+  /** What the request says since somebody put its text right. Absent means it is read as it came in. */
+  text?: string;
   /** Lines put on the order by hand. */
   added?: AddedLine[];
   /** Set when a person picked the account. Absent means the engine's answer stands. */
@@ -80,6 +82,7 @@ export interface Work {
 export type FloorOverrides = Partial<Record<CategoryId, Partial<Record<Tier, number>>>>;
 
 export interface OpenOrder {
+  /** With its text as it was put right, if it was. */
   doc: SourceDoc;
   result: EngineResult;
   work: Work;
@@ -139,28 +142,39 @@ export function withFloors(floors: FloorOverrides): MarginRules {
   return rules;
 }
 
-const resultsByRules = new WeakMap<MarginRules, Map<string, EngineResult>>();
+const corrected = new WeakMap<SourceDoc, SourceDoc>();
+
+/** The request as it is read now. The one that came in stays as it is. */
+export function docAsRead(came: SourceDoc, { text = came.text }: Pick<Work, "text">): SourceDoc {
+  if (text === came.text) return came;
+  const last = corrected.get(came);
+  const doc = last?.text === text ? last : { ...came, text };
+  corrected.set(came, doc);
+  return doc;
+}
+
+const resultsByRules = new WeakMap<MarginRules, Map<string, { text: string; result: EngineResult }>>();
 
 const resultKey = (doc: SourceDoc, customerId: string | null | undefined, book: BookIndex) =>
   [book.version, doc.id, customerId === undefined ? "detect" : customerId].join("|");
 
-/** Runs the engine once per document, account, catalog and set of floors. */
+/** Runs the engine once per document, account, catalog and set of floors, and again when its text was put right. */
 export function resultFor(
   doc: SourceDoc,
   customerId: string | null | undefined,
   book: BookIndex,
   rules: MarginRules,
 ): EngineResult {
-  const results = resultsByRules.get(rules) ?? new Map<string, EngineResult>();
+  const results = resultsByRules.get(rules) ?? new Map<string, { text: string; result: EngineResult }>();
   resultsByRules.set(rules, results);
   const key = resultKey(doc, customerId, book);
   const known = results.get(key);
-  if (known) return known;
+  if (known?.text === doc.text) return known.result;
   const result = runEngine(
     { text: doc.text, from: doc.from, subject: doc.title, receivedAt: doc.receivedAt, customerId, rules },
     book,
   );
-  results.set(key, result);
+  results.set(key, { text: doc.text, result });
   return result;
 }
 
@@ -211,16 +225,17 @@ const orders = new WeakMap<
 >();
 
 export function assemble(
-  doc: SourceDoc,
+  came: SourceDoc,
   work: Work,
   currentFloors: FloorOverrides,
   currentBook: BookIndex,
 ): OpenOrder {
   const floors = work.floors ?? currentFloors;
   const book = bookFor(work, currentBook);
-  const last = orders.get(doc);
+  const last = orders.get(came);
   if (last && last.work === work && last.floors === floors && last.book === book) return last.open;
 
+  const doc = docAsRead(came, work);
   const rules = withFloors(floors);
   const read = resultFor(doc, work.customerId, book, rules);
   const customerId = work.customerId === undefined ? read.header.customerId : work.customerId;
@@ -235,7 +250,7 @@ export function assemble(
     ...{ doc, result, work: { ...work, decisions }, ctx, order, readiness: readiness(order), behind },
     ...(!work.approved && again.size > 0 && { again: sayAgain(again, result.lines) }),
   };
-  orders.set(doc, { work, floors, book, open });
+  orders.set(came, { work, floors, book, open });
   return open;
 }
 
@@ -259,8 +274,8 @@ export function hasBeenRead(
   floors: FloorOverrides,
   current: BookIndex,
 ): boolean {
-  const results = resultsByRules.get(withFloors(work.floors ?? floors));
-  return results?.has(resultKey(doc, work.customerId, bookFor(work, current))) ?? false;
+  const known = resultsByRules.get(withFloors(work.floors ?? floors))?.get(resultKey(doc, work.customerId, bookFor(work, current)));
+  return known !== undefined && known.text === docAsRead(doc, work).text;
 }
 
 /* ------------------------------------------------------------------ */

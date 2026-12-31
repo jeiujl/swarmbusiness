@@ -4,9 +4,9 @@ import { create } from "zustand";
 import { LEFT_OFF } from "@/components/order/actions";
 import { findSource, useBench } from "@/components/workbench/bench";
 import { lastingKey, type Before } from "@/lib/decisions";
-import { byNextToDo, isOpen, standingOf } from "@/lib/inbox";
+import { answerOn, byNextToDo, isOpen, standingOf } from "@/lib/inbox";
 import { today } from "@/lib/session";
-import { docOf, openOrder, personOf, useDesk, type OpenOrder } from "@/lib/store";
+import { allQuotes, docOf, openOrder, personOf, useDesk, type OpenOrder } from "@/lib/store";
 import {
   nextOpen,
   questionList,
@@ -67,7 +67,10 @@ function ordersNow(): OpenOrder[] {
   return session().docIds.flatMap((id) => openOrder(desk, id) ?? []);
 }
 
-const listNow = () => questionList(ordersNow(), session().answers, personOf(useDesk.getState()));
+function listNow() {
+  const desk = useDesk.getState();
+  return questionList(ordersNow(), session().answers, personOf(desk), allQuotes(desk));
+}
 
 /* ------------------------------------------------------------------ */
 /* Coming and going                                                    */
@@ -99,7 +102,11 @@ export function pause() {
 
 /** What is due soonest first, now that everything has been read. */
 function inOrder(): string[] {
-  const rows = ordersNow().map((open) => ({ id: open.doc.id, doc: open.doc, owner: "", standing: standingOf(open), open }));
+  const quotes = allQuotes(useDesk.getState());
+  const rows = ordersNow().map((open) => {
+    const standing = standingOf(open);
+    return { id: open.doc.id, doc: open.doc, owner: "", standing, open, answer: answerOn(open, standing, quotes) };
+  });
   return rows.sort(byNextToDo(today())).map((row) => row.id);
 }
 
@@ -142,6 +149,7 @@ function carryOut({ docId, view }: RunQuestion, { act }: Choice, reason: string)
     case "type":
     case "source":
     case "reply":
+    case "close":
     case "look-back":
       return null;
   }

@@ -34,7 +34,22 @@ export interface LeftOver extends Span {
   kind: LeftKind;
   /** Their words it goes by. Without a place in the text where they come from the subject, or where there are none. */
   words: string;
+  /** The row of the first picture in the message, for whoever types in what it shows. */
+  picture: Span | null;
 }
+
+/** What the page and the run say of it. */
+export const LEFT_WORDS: Record<LeftKind, { heading: string; note: string }> = {
+  sales: { heading: "No parts in this message", note: "It reads like somebody who wants to sell to you." },
+  nothing: { heading: "No parts in this message", note: "Nobody asks for anything in it." },
+  subject: { heading: "What they want is in the subject", note: "It does not stand in the text, so it was not read. Read both as one request." },
+  picture: { heading: "There is a picture in this message", note: "We do not read pictures, and what they want may be in it. Look at it in your mail and type in what it says, or ask them." },
+  elsewhere: { heading: "What they want is not in this text", note: "Look at what they point to and type in what it says, or ask them." },
+  question: { heading: "They ask you something", note: "There is nothing to quote in it, but they wait for an answer." },
+  waiting: { heading: "They wait to hear from you", note: "There is nothing to quote in it. Look into it, then write back or call." },
+  goods: { heading: "They name something we could not place", note: "Add it as a line, or ask them which one they mean." },
+  unclear: { heading: "No parts in this message", note: "" },
+};
 
 const PLACE = "tab|sheet|page|list|attach(?:ed|ment)|pics?|pictures?|photos?|images?|files?|drawings?|prints?|spreadsheet|pdf|screenshot|scan";
 const POINTS = new RegExp(
@@ -67,17 +82,18 @@ function namesGoods(subject: string, receivedAt: string): boolean {
 }
 
 function find({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
-  const without = (kind: LeftKind, words = ""): LeftOver => ({ kind, words, start: 0, end: 0 });
-  const at = (kind: LeftKind, span: Span | undefined): LeftOver => {
-    if (!span) return without(kind);
-    const start = span.start + helloIn(doc.text.slice(span.start, span.end));
-    return { kind, start, end: span.end, words: doc.text.slice(start, span.end).replace(/\s+/g, " ").trim() };
-  };
-  if (result.ignored.some(({ reason }) => SALES.test(reason))) return without("sales");
-
   const text = plain(doc.text);
   const [newest] = splitMessages(doc.text, textRows(text, atomize(text)));
   const rows = newest?.body ?? [];
+  const [pictured] = rows.filter(isPicture);
+  const picture = pictured ? { start: pictured.start, end: pictured.end } : null;
+  const without = (kind: LeftKind, words = ""): LeftOver => ({ kind, words, start: 0, end: 0, picture });
+  const at = (kind: LeftKind, span: Span | undefined): LeftOver => {
+    if (!span) return without(kind);
+    const start = span.start + helloIn(doc.text.slice(span.start, span.end));
+    return { kind, start, end: span.end, words: doc.text.slice(start, span.end).replace(/\s+/g, " ").trim(), picture };
+  };
+  if (result.ignored.some(({ reason }) => SALES.test(reason))) return without("sales");
   const sentences = sentencesOf(text, rows.filter((row) => !isPicture(row) && fileNoteIn(row.text) === null));
   const said = (pattern: RegExp) => sentences.find((one) => pattern.test(one.text));
 
@@ -86,14 +102,13 @@ function find({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
   if (isGiven && subject && (said(SEE_SUBJECT) || namesGoods(subject, doc.receivedAt))) return without("subject", subject);
 
   const meant = said(POINTS) ?? said(POINTS_AT_IT);
-  const hasPicture = rows.some(isPicture);
-  if (hasPicture && meant) return at("picture", meant);
+  if (picture && meant) return at("picture", meant);
   if (said(POINTS)) return at("elsewhere", said(POINTS));
   const isIn = ({ start, end }: Span) => newest !== undefined && rows.length > 0 && start >= rows[0].start && end <= rows.at(-1)!.end;
   const remark = (topic: string) => result.remarks.find((one) => one.topic === topic && isIn(one) && fileNoteIn(`[${doc.text.slice(one.start, one.end)}]`) === null);
   const question = remark("question") ?? said(/\?$/);
   if (question) return at("question", question);
-  if (hasPicture) return without("picture");
+  if (picture) return without("picture");
   const waiting = said(CALL_US) ?? remark("earlier-order") ?? said(TROUBLE);
   if (waiting) return at("waiting", waiting);
   if (remark("goods")) return at("goods", remark("goods"));

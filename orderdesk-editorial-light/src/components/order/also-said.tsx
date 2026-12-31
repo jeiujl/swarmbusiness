@@ -97,9 +97,12 @@ function Sentence({ open, said }: { open: OpenOrder; said: Said }) {
 /** As many as are read at a glance. */
 const AT_FIRST = 6;
 
+const NONE: RemarkId[] = [];
+
 /** What else the message says. It holds nothing up and has no box to tick: it only has to be seen. */
-export function AlsoSaid({ open }: { open: OpenOrder }) {
-  const said = useMemo(() => saidBesides(open), [open]);
+export function AlsoSaid({ open, without = NONE }: { open: OpenOrder; /** Shown further up already. */ without?: RemarkId[] }) {
+  const besides = useMemo(() => saidBesides(open), [open]);
+  const said = besides.filter(({ id }) => !without.includes(id));
   const [all, setAll] = useState(false);
   const lit = useBench((s) => s.factId);
   const more = all ? [] : said.slice(AT_FIRST);

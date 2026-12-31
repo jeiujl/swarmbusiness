@@ -11,6 +11,7 @@ import { ApiProblem } from "@/server/http/problem";
 import { newId } from "@/server/ids";
 import { NobodyKnows } from "@/server/outbound/http";
 import { sendEmail } from "@/server/outbound/resend";
+import { nowKnown } from "@/server/progress";
 import type { Desk } from "@/server/services/desk";
 import { addQuoteEvent, holdQuote } from "@/server/services/quotes";
 
@@ -57,7 +58,8 @@ export const statusOf = ({ status, createdAt }: MessageRow, now: Date): MessageR
 /** Any of these may be on its way to the reader. */
 const MAY_BE_OUT: MessageRow["status"][] = ["sending", "unknown"];
 
-const UNKNOWN = "We do not know whether it went out. Send the same message again, and the service can tell that it is the same one.";
+const TELLS = "the service can tell that it is the same one.";
+const UNKNOWN = `We do not know whether it went out. Send the same message again, and ${TELLS}`;
 
 export async function emailQuote(
   desk: Desk,
@@ -132,6 +134,8 @@ export async function emailQuote(
   } catch (error) {
     // No to this try says nothing about one before it.
     const unknown = error instanceof NobodyKnows || (before !== undefined && MAY_BE_OUT.includes(before));
+    const why = error instanceof ApiProblem ? `${error.detail} ` : "";
+    nowKnown(`${why}${unknown ? UNKNOWN : "The email did not go out."}`);
     await desk.inOne(async ({ db: tx, audit }) => {
       const [after] = await tx
         .update(outboundMessages)
@@ -148,6 +152,7 @@ export async function emailQuote(
   }
 
   const sentAt = new Date();
+  nowKnown(`The email went out, and our note of it may be missing. Send the same message again to have it noted: ${TELLS}`);
   await desk.inOne(async ({ db: tx, audit }) => {
     const held = await holdQuote(tx, organizationId, quoteId);
     const [after] = await tx
@@ -166,4 +171,5 @@ export async function emailQuote(
     if (held.revision !== quote.revision) return;
     await addQuoteEvent(tx, organizationId, held, { kind: "sent", at: sentAt.toISOString(), by });
   });
+  nowKnown("The email went out, and that is on file.");
 }

@@ -99,10 +99,17 @@ export const editText = (about?: Span, lineId?: string) =>
 
 /** The button that opened it may be gone by now, so the keyboard goes back to the line itself. */
 export function closeDialog() {
-  const lineId = useBench.getState().dialog?.lineId;
+  const dialog = useBench.getState().dialog;
   useBench.setState({ dialog: null });
-  if (lineId) requestAnimationFrame(() => rowOf(lineId)?.focus({ preventScroll: true }));
+  if (dialog?.lineId) requestAnimationFrame(() => rowOf(dialog.lineId!)?.focus({ preventScroll: true }));
+  else if (dialog?.kind === "details") stayInHeader();
 }
+
+/** A question in the header goes with its answer, and the button that was pressed goes with it. */
+export const stayInHeader = () =>
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-edit-details]")?.focus({ preventScroll: true });
+  });
 
 /* ------------------------------------------------------------------ */
 /* Finding things on the page                                          */

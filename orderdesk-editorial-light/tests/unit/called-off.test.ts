@@ -56,7 +56,7 @@ describe("such a message on the way through", () => {
     const text = "Please cancel the order.\nDo you deliver on Saturdays?";
     expect(marked(text)).toEqual([off(text)!.words, "Do you deliver on Saturdays?"]);
     expect(marked("Do you deliver on Saturdays?")).toEqual(["Do you deliver on Saturdays?"]);
-    expect(marked("Hi Renee, go ahead with Q-10432. PO 5512")).toEqual(["go ahead with Q-10432. PO 5512"]);
+    expect(marked("Hi Renee, go ahead with Q-10432, PO 5512.")).toEqual(["go ahead with Q-10432, PO 5512."]);
     // Nobody asked us anything, so nothing stands out in it.
     expect(marked("Thanks, got it.")).toEqual([]);
   });

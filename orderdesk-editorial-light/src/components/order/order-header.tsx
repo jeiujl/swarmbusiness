@@ -1,23 +1,23 @@
 "use client";
 
 import clsx from "clsx";
-import { Ellipsis, EyeOff, History, PencilLine, Reply, RotateCcw, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ellipsis, Eye, EyeOff, History, PencilLine, Reply, RotateCcw, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Fact, Facts, KeyHint, Menu, toast } from "@/components/ui";
-import { editDetails, selectFact, turnTo, useBench, writeBack } from "@/components/workbench/bench";
+import { editDetails, selectFact, stayInHeader, turnTo, useBench, writeBack } from "@/components/workbench/bench";
 import type { FactId } from "@/components/workbench/marks";
 import { BRANCH_BY_ID } from "@/data/company";
-import { daysBetween, plural, weekdayDate } from "@/lib/format";
+import { dayLabel, daysBetween, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { pricingLabel } from "@/lib/labels";
 import { outcomeOf } from "@/lib/named-quote";
-import { contactOf, isByHand, lacksAddress, WAY_LABEL, wayOf, type Detail } from "@/lib/order-details";
+import { contactOf, hasPassed, isByHand, lacksAddress, WAY_LABEL, wayOf, type Detail } from "@/lib/order-details";
 import { allQuotes, openOrder, undoable, useDesk, useMe, useQuote, workOf, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
 import { useOutcome } from "./answer";
 import { GUTTER, TextButton } from "./issue-frame";
 import { linesOf } from "./line-view";
-import { NamedQuote, useNamedQuotes } from "./named-quote";
+import { NamedQuote, useHasPage, useNamedQuotes } from "./named-quote";
 import { somethingToAsk } from "./reply";
 
 const VALUE = clsx(
@@ -44,13 +44,17 @@ function Found({ factId, children }: { factId: FactId; children: ReactNode }) {
   );
 }
 
-/** "Tue, Dec 29, in 4 days" */
-function whenLabel(date: string, now: Date): string {
+/** "today", "in 4 days", "20 days ago", "22 months ago" */
+function awayLabel(date: string, now: Date): string {
   const days = daysBetween(now, date);
-  const when =
-    days === 0 ? "today" : days === 1 ? "tomorrow" : days > 1 ? `in ${plural(days, "day")}` : `${plural(-days, "day")} ago`;
-  return `${weekdayDate(date)}, ${when}`;
+  if (Math.abs(days) <= 1) return days === 0 ? "today" : days === 1 ? "tomorrow" : "yesterday";
+  const away = Math.abs(days);
+  const long = away < 60 ? plural(away, "day") : plural(Math.round(away / 30.4), "month");
+  return days > 0 ? `in ${long}` : `${long} ago`;
 }
+
+/** "Tue, Dec 29, in 4 days", "Mar 4, 2025, 22 months ago" */
+const whenLabel = (date: string, now: Date): string => `${dayLabel(date, now)}, ${awayLabel(date, now)}`;
 
 /** can: nothing on the order can be set while it is being read, or once it is filed. What goes away then keeps its room. */
 function HeaderFacts({ open: { doc, result, work }, can }: { open: OpenOrder; can: boolean }) {
@@ -104,7 +108,7 @@ function HeaderFacts({ open: { doc, result, work }, can }: { open: OpenOrder; ca
       {shipsTo ? <Fact label="Ship to">{shipsTo}</Fact> : null}
       {noSubs ? <Fact label="Substitutes">Not wanted</Fact> : null}
       <div className={clsx("-ml-2.5 self-end", !can && "invisible")}>
-        <Button size="sm" variant="quiet" icon={<PencilLine className="size-3.5" />} onClick={() => editDetails()}>
+        <Button size="sm" variant="quiet" data-edit-details="" icon={<PencilLine className="size-3.5" />} onClick={() => editDetails()}>
           Edit details
         </Button>
       </div>
@@ -127,10 +131,16 @@ export function setAsideWithUndo(docId: string) {
   const open = openOrder(state, docId);
   const undo = undoable([docId], () => state.setAside([docId], true));
   toast({
-    title: (open && outcomeOf(open, allQuotes(state), new Date())) ?? "Set aside as not a request",
+    title: (open && outcomeOf(open, allQuotes(state))) ?? "Set aside as not a request",
     body: "It is out of the queue. You can still find it in the inbox.",
     action: { label: "Undo", run: undo },
   });
+}
+
+function leaveDateOut(docId: string) {
+  const undo = undoable([docId], () => useDesk.getState().setDetails(docId, { needBy: null }));
+  stayInHeader();
+  toast({ title: "The date is off the order", action: { label: "Undo", run: undo } });
 }
 
 export function startOverWithUndo(docId: string) {
@@ -170,17 +180,20 @@ export function OrderHeader({
   const can = !revealing && !locked;
   const named = useNamedQuotes(open);
   const outcome = useOutcome(open);
+  const isAside = !useHasPage(open) && work.setAside;
   const quote = useQuote(work.quoteId);
+  const now = useNow();
   const nowhere = !revealing && lacksAddress(header, order);
+  const passed = !revealing && now && header.needBy && hasPassed(header.needBy.value, now) ? header.needBy.value : null;
   const city = BRANCH_BY_ID[branch].city;
   const by = header.customerMatchedBy;
   const how =
     work.customerId !== undefined ? "Chosen by hand" : by ? `Found by ${by[0].toLowerCase()}${by.slice(1)}` : null;
   const isRevision = quote !== null && (!locked || quote.revision > 1);
   /** Keeps its room on a filed order, so that nothing moves as it is approved. */
-  const add = (what: string, field: Detail) => (
-    <span className={clsx("whitespace-nowrap", !can && "invisible")}>
-      <TextButton onClick={() => editDetails(field)}>Add {what}</TextButton>
+  const answer = (label: string, onClick: () => void) => (
+    <span className={clsx("mr-3 inline-block", !can && "invisible")}>
+      <TextButton onClick={onClick}>{label}</TextButton>
     </span>
   );
 
@@ -223,25 +236,31 @@ export function OrderHeader({
                   icon: <RotateCcw className="size-4" />,
                   onSelect: () => startOverWithUndo(doc.id),
                 },
-                {
-                  label: "Not a request",
-                  hint: "Takes it out of the queue",
-                  icon: <EyeOff className="size-4" />,
-                  disabled: work.setAside,
-                  onSelect: () => setAsideWithUndo(doc.id),
-                },
+                work.setAside
+                  ? {
+                      label: "Put it back",
+                      hint: "Into the queue again",
+                      icon: <Eye className="size-4" />,
+                      onSelect: () => useDesk.getState().setAside([doc.id], false),
+                    }
+                  : {
+                      label: "Not a request",
+                      hint: "Takes it out of the queue",
+                      icon: <EyeOff className="size-4" />,
+                      onSelect: () => setAsideWithUndo(doc.id),
+                    },
               ]}
             />
           </div>
         )}
       </div>
       <HeaderFacts open={open} can={can} />
-      {notices.length > 0 || work.setAside || named.length > 0 || nowhere || isRevision ? (
+      {notices.length > 0 || isAside || named.length > 0 || nowhere || passed || isRevision ? (
         <ul className="mt-4 flex flex-col gap-1.5">
-          {work.setAside ? (
+          {isAside ? (
             <li className="flex gap-2 text-ink-2">
               <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>
+              <span data-outcome="" tabIndex={-1} className="rounded-tag">
                 {outcome ?? "Set aside as not a request"}.{" "}
                 <TextButton onClick={() => useDesk.getState().setAside([doc.id], false)}>Put it back</TextButton>
               </span>
@@ -259,13 +278,19 @@ export function OrderHeader({
           ) : null}
           {notices.map(({ kind, note }) => (
             <Notice key={kind}>
-              {note} {kind === "po-required" ? add("the PO", "po") : null}
+              {note} {kind === "po-required" ? answer("Add the PO", () => editDetails("po")) : null}
             </Notice>
           ))}
+          {passed ? (
+            <Notice>
+              They needed it by {dayLabel(passed, now!)}. That was {awayLabel(passed, now!)}.{" "}
+              {answer("Leave the date out", () => leaveDateOut(doc.id))} {answer("Set another day", () => editDetails("needBy"))}
+            </Notice>
+          ) : null}
           {nowhere ? (
             <Notice>
               It goes out {wayOf(header) === "courier" ? "by courier" : "on our truck"} and we have no address for them.{" "}
-              {add("the address", "shipTo")}
+              {answer("Add the address", () => editDetails("shipTo"))}
             </Notice>
           ) : null}
         </ul>

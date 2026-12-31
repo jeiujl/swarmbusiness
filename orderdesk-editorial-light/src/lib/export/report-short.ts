@@ -80,9 +80,9 @@ function branchSection(scope: Scope, rows: Filled[]): Section {
   const rate = (own: Filled[]) => share(asAsked(own).length / own.length);
   return {
     title: "By branch",
-    note: "Filled as asked: the item they named, in full, off the branch's own shelf or by the nightly truck.",
+    note: "In stock as asked: the item they named, in full, off the branch's own shelf or by the nightly truck.",
     table: table({
-      name: "Filled as asked, by branch",
+      name: "In stock as asked, by branch",
       rows: branches,
       empty: "No lines in these days.",
       columns: [
@@ -93,12 +93,12 @@ function branchSection(scope: Scope, rows: Filled[]): Section {
         column("Substituted", "substitute", 1),
         column("Short", "short", 0.7),
         {
-          header: "Filled as asked",
+          header: "In stock as asked",
           share: 1.3,
           right: true,
           cell: ({ own }) => rate(own),
           total: rate(rows),
-          csv: [{ header: "Filled as asked %", value: ({ own }) => rate(own).raw }],
+          csv: [{ header: "In stock as asked %", value: ({ own }) => rate(own).raw }],
         },
       ],
     }),
@@ -233,14 +233,14 @@ export function shortAndSubstituted(scope: Scope): Pick<Report, "lead" | "figure
             }
           : null,
     lead: [
-      `${count(full.length)} of ${plural(lines.length, "line")} ${full.length === 1 ? "was" : "were"} quoted as asked.`,
+      `${count(full.length)} of ${plural(lines.length, "line")} ${full.length === 1 ? "was" : "were"} in stock as asked.`,
       substituted.length > 0 && `Substitutes kept ${money(kept)} on quotes that would have had to wait for stock.`,
       top && top.rows.length > 1 && top.rows.length > (next?.rows.length ?? 0) && `${top.name} ran short most often, ${count(top.rows.length)} times.`,
     ]
       .filter(Boolean)
       .join(" "),
     figures: [
-      { label: "Filled as asked", value: percent(full.length / (lines.length || 1)), note: `${count(full.length)} of ${plural(lines.length, "line")}` },
+      { label: "In stock as asked", value: percent(full.length / (lines.length || 1)), note: `${count(full.length)} of ${plural(lines.length, "line")}` },
       {
         label: "Kept with a substitute",
         value: money(kept),

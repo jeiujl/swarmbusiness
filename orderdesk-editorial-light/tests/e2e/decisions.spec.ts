@@ -181,6 +181,36 @@ test("a part we do not carry is priced from a vendor's answer and quoted as a sp
   await expect(desk.main).toContainText("Quad Cities Controls");
 });
 
+test("a vendor's answer starts from the customer's own words, and nothing moves while it is typed", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `3 ${ITEM.mpn}\n10/3 SO cord, 100 feet`));
+  const dialog = desk.dialog("Find a source for line 2");
+  const toTheAnswer = async () => {
+    await onLine(desk, 2, "Find a source").click();
+    await dialog.getByRole("button", { name: "Enter the answer" }).last().click();
+    await expect(dialog.getByRole("textbox", { name: "Part number" })).toBeFocused();
+  };
+  await toTheAnswer();
+  await expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue("10/3 SO cord");
+  await expect(dialog.getByRole("combobox", { name: "Per" })).toHaveValue("FT");
+  // Nothing was typed yet, so there is nothing to ask about.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await toTheAnswer();
+  await page.keyboard.type("SOOW-10-3");
+  await dialog.getByRole("textbox", { name: "Maker" }).fill("Zorbex");
+  await dialog.getByRole("textbox", { name: "Vendor" }).fill("Quad Cities Controls");
+  await dialog.getByRole("combobox", { name: "Category" }).selectOption({ index: 1 });
+  await dialog.getByRole("spinbutton", { name: "Our cost" }).fill("1.10");
+  const days = dialog.getByRole("spinbutton", { name: "Lead time" });
+  const before = await days.boundingBox();
+  await days.fill("4");
+  await expect(dialog).toContainText("Special order, 4 days");
+  expect((await days.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Message to a vendor" })).toBeFocused();
+});
+
 test("a part we have on file by another unit is for a manager to buy in, and the dialog says so", async ({ desk, page }) => {
   await desk.paste(emailFrom(ACCOUNT, `3 ${ITEM.mpn}\n2 Zorbex ZX-9917 flow sensor`));
   await onLine(desk, 2, "Find a source").click();

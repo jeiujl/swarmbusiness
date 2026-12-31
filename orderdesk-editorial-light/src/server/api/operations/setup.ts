@@ -14,7 +14,7 @@ import {
   ServerStatus,
 } from "@/server/api/schemas";
 import { sha256 } from "@/server/crypto";
-import { connect } from "@/server/db/client";
+import { askForLife, connect } from "@/server/db/client";
 import { idempotencyKeys, rateLimits } from "@/server/db/schema";
 import { SCOPES } from "@/server/domain";
 import { env, missingFor } from "@/server/env";
@@ -51,8 +51,8 @@ export const health = operation({
     description: "Everything answers",
     schema: z.strictObject({ status: z.literal("ok"), time: Moment }).meta({ id: "Health" }),
   },
-  run: async ({ db, now }) => {
-    await db.execute(sql`select 1`);
+  run: async ({ now }) => {
+    await askForLife();
     return { body: { status: "ok" as const, time: now.toISOString() } };
   },
 });

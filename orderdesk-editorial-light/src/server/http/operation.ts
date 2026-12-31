@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { connect, inTransaction, type Db } from "@/server/db/client";
+import { connect, inReading, inTransaction, isNoAnswer, MaybeSaved, type Db } from "@/server/db/client";
 import { sameSecret } from "@/server/crypto";
 import { SCOPES, type Scope } from "@/server/domain";
 import { env, EnvironmentError, missingFor, type ConnectionId } from "@/server/env";
@@ -10,6 +10,7 @@ import { ApiProblem, type ProblemCode } from "@/server/http/problem";
 import { allowanceHeaders, spendAllowance } from "@/server/http/rate-limit";
 import { newId } from "@/server/ids";
 import { databaseError, errorFields, log, type LogFields } from "@/server/log";
+import { whatHappened, withProgress } from "@/server/progress";
 import { deskOn, type Desk } from "@/server/services/desk";
 
 /**
@@ -41,7 +42,7 @@ interface Call<P, Q, B> {
   params: P;
   query: Q;
   body: B;
-  /** The transaction of this call, or the plain database when work is "steps". */
+  /** The transaction of this call, or the plain database when work is "steps" or nobody has signed in. */
   db: Db;
 }
 
@@ -100,6 +101,7 @@ export interface Definition<
   /**
    * whole: everything happens in one transaction, or nothing does.
    * steps: it talks to another service in between, and opens transactions itself.
+   * Left out, it only reads, and gives up on the database sooner.
    */
   work?: "whole" | "steps";
   /** Accepts an Idempotency-Key. Usual for calls that create something. */
@@ -156,7 +158,7 @@ export function operation<
     reply,
     problems: definition.problems ?? [],
     repeatable: definition.repeatable ?? false,
-    answer: (request, params) => answer(definition, request, params),
+    answer: (request, params) => withProgress(() => answer(definition, request, params)),
   };
 }
 
@@ -238,13 +240,15 @@ async function answer<
     const finish = (reply: Reply<z.input<R>>) => toResponse(definition.reply, reply);
 
     if (!repeatKey) {
-      const reply = definition.work === "whole" ? await inTransaction(db, run) : await run(db);
-      response = finish(reply);
+      const { work } = definition;
+      const reads = !work && caller !== null;
+      response = finish(await (work === "whole" ? inTransaction(db, run) : reads ? inReading(db, run) : run(db)));
     } else {
       const held = {
         organizationId: caller!.organization.id,
-        key: repeatKey,
-        fingerprint: `${request.method} ${pathname}${search} ${fingerprint}`,
+        // Two programs of one company may count their calls the same way.
+        key: `${caller!.key.id} ${repeatKey}`,
+        fingerprint: `${caller!.person?.id ?? ""} ${request.method} ${pathname}${search} ${fingerprint}`,
         holdSeconds: 120,
       };
       response =
@@ -259,7 +263,7 @@ async function answer<
           : await inSteps(db, held, () => run(db), definition.reply, finish);
     }
   } catch (error) {
-    const problem = toProblem(error);
+    const problem = toProblem(error, request.method);
     line.code = problem.code;
     // One of ours explains itself. Its detail can hold an address, so it stays out of the log.
     if (!(error instanceof ApiProblem)) Object.assign(line, errorFields(error));
@@ -291,14 +295,18 @@ async function inSteps<T>(
 ): Promise<Response> {
   const first = await claim(db, held);
   if (first) return repeated(first);
+  let reply: Reply<T>;
   try {
-    const reply = await run();
-    await remember(db, held, toRemember(described, reply));
-    return finish(reply);
+    reply = await run();
   } catch (error) {
     await letGo(db, held).catch(() => {});
     throw error;
   }
+  // It is done by now. Whoever asked has to hear that, even where the answer cannot be kept for a repeat.
+  await remember(db, held, toRemember(described, reply)).catch((error) =>
+    log("error", "idempotency-key", { organization: held.organizationId, ...errorFields(error) }),
+  );
+  return finish(reply);
 }
 
 /* ------------------------------------------------------------------ */
@@ -361,58 +369,36 @@ function assertDescribed({ schema }: Described<z.ZodType>, body: unknown): void 
 /* What went wrong                                                     */
 /* ------------------------------------------------------------------ */
 
-const UNREACHABLE = new Set([
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "EPIPE",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "ETIMEDOUT",
-  "CONNECT_TIMEOUT",
-  "CONNECTION_CLOSED",
-  "CONNECTION_ENDED",
-  "CONNECTION_DESTROYED",
-]);
-
-function toProblem(error: unknown): ApiProblem {
+function toProblem(error: unknown, method: string): ApiProblem {
+  // One of ours says itself what has happened.
   if (error instanceof ApiProblem) return error;
   if (error instanceof EnvironmentError) {
     log("error", "settings", { problems: error.problems });
     return new ApiProblem("misconfigured", "One of the server's settings is not right. Its log says which.");
   }
 
-  const busy = () =>
-    new ApiProblem("database-unavailable", "The database is not answering right now.", {
-      headers: { "Retry-After": "5" },
-    });
-  if (connectionCodes(error).some((code) => UNREACHABLE.has(code))) return busy();
+  const maybe = error instanceof MaybeSaved ? "It may have been saved all the same: read it again before you repeat the call." : null;
+  const happened = whatHappened() ?? maybe;
+  const problem = (code: ProblemCode, detail: string, headers?: Record<string, string>) =>
+    new ApiProblem(code, happened ? `${detail} ${happened}` : detail, { headers });
+  /** Whoever wanted to change something has to know where that stands. */
+  const failed = (code: ProblemCode, detail: string, headers?: Record<string, string>) =>
+    problem(code, happened || method === "GET" ? detail : `${detail} Nothing was changed.`, headers);
+  const busy = () => failed("database-unavailable", "The database is not answering right now.", { "Retry-After": "5" });
 
+  if (isNoAnswer(error)) return busy();
   const code = databaseError(error).database?.code;
-  if (!code) return new ApiProblem("internal-error", "This call failed. Nothing was changed.");
-  // Out of connections, shutting down, or slower than we are prepared to wait.
-  if (/^(08|53|57)/.test(code) || code === "55P03") return busy();
+  if (!code) return failed("internal-error", "This call failed.");
+  // Out of connections, taking none, shutting down, or slower than we are prepared to wait.
+  if (/^(08|53|57)/.test(code) || code === "55000" || code === "55P03") return busy();
   if (code === "42P01" || code === "42703" || code === "3F000") {
-    return new ApiProblem(
-      "misconfigured",
-      "The database is not on the current schema. Run npm run db:migrate.",
-    );
+    return problem("misconfigured", "The database is not on the current schema. Run npm run db:migrate.");
   }
   if (code === "28P01" || code === "28000" || code === "3D000") {
-    return new ApiProblem("misconfigured", "The database refused the sign-in in DATABASE_URL.");
+    return problem("misconfigured", "The database refused the sign-in in DATABASE_URL.");
   }
   if (/^(40|23503|23505)/.test(code)) {
-    return new ApiProblem("changed-meanwhile", "This was changed by another call at the same moment.");
+    return problem("changed-meanwhile", "This was changed by another call at the same moment.");
   }
-  return new ApiProblem("internal-error", "This call failed. Nothing was changed.");
-}
-
-/** Error codes on the error, on what caused it, and on the attempts it sums up. */
-function connectionCodes(error: unknown, depth = 0): string[] {
-  if (typeof error !== "object" || error === null || depth > 5) return [];
-  const { code, cause, errors } = error as { code?: unknown; cause?: unknown; errors?: unknown };
-  return [
-    ...(typeof code === "string" ? [code] : []),
-    ...connectionCodes(cause, depth + 1),
-    ...(Array.isArray(errors) ? errors.flatMap((e) => connectionCodes(e, depth + 1)) : []),
-  ];
+  return failed("internal-error", "This call failed.");
 }

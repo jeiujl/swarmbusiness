@@ -171,7 +171,7 @@ function Asked({ sku, onOpen }: { sku: Sku; onOpen: (skuId: string) => void }) {
       <span className="shrink-0 text-right text-small text-ink-2">
         {now ? receivedLabel(open.doc.receivedAt, now) : null}
         <span className="block text-ink-3">
-          {standingLabel({ open, standing: rows.find(({ id }) => id === open.doc.id)!.standing })}
+          {standingLabel({ ...rows.find(({ id }) => id === open.doc.id)!, open })}
         </span>
       </span>
     </li>

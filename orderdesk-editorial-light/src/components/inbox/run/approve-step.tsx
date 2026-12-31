@@ -369,7 +369,7 @@ export function ApproveStep({ list, sorted, going }: { list: RunQuestion[]; sort
         <Rest
           title="Nothing to quote"
           orders={nothing}
-          detail={whyNothing}
+          detail={(order) => whyNothing(order, quotes)}
           action={openIt}
         />
       </div>

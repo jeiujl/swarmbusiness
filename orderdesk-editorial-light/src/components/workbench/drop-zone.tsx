@@ -59,10 +59,13 @@ export function DropZone({
   if (!over && !reading) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-50 bg-desk/95 p-4">
-      <div className="flex h-full flex-col items-center justify-center rounded-panel border-2 border-dashed border-carbon px-6 text-center">
-        <FileDown aria-hidden="true" className="size-6 text-carbon" />
-        <p className="mt-4 text-title font-semibold">{reading ? `Reading ${reading}` : title}</p>
-        <p className={clsx("mt-1.5 text-body text-ink-2", reading && "invisible")}>{hint}</p>
+      <div className="flex h-full items-center justify-center rounded-panel border-2 border-dashed border-carbon">
+        {/* On a ground of its own, so the page behind does not run through the words. */}
+        <div className="flex flex-col items-center rounded-panel bg-desk px-6 py-5 text-center">
+          <FileDown aria-hidden="true" className="size-6 text-carbon" />
+          <p className="mt-4 text-title font-semibold">{reading ? `Reading ${reading}` : title}</p>
+          <p className={clsx("mt-1.5 text-body text-ink-2", reading && "invisible")}>{hint}</p>
+        </div>
       </div>
     </div>
   );

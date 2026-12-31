@@ -9,6 +9,7 @@ import {
   Hourglass,
   Mail,
   MailX,
+  MessageSquareReply,
   MessageSquareText,
   ReceiptText,
   Wrench,
@@ -16,10 +17,10 @@ import {
 } from "lucide-react";
 import { Quoted, Skeleton } from "@/components/ui";
 import { isTheirTitle } from "@/lib/documents";
-import { weekdayDate } from "@/lib/format";
+import { dayLabel } from "@/lib/format";
 import { attentionIn, daysLeft, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
 import type { OpenOrder } from "@/lib/store";
-import type { Channel, SourceDoc } from "@/lib/types";
+import type { Channel, OrderHeader, SourceDoc } from "@/lib/types";
 
 /** How a request's channel, date and state are written, the same in the list, the run and the palette. */
 
@@ -37,6 +38,7 @@ const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
   waiting: { icon: Hourglass, tone: "text-ink-3" },
   empty: { icon: CircleDashed, tone: "text-ink-3" },
   account: { icon: CircleAlert, tone: "text-check" },
+  answer: { icon: MessageSquareReply, tone: "text-carbon" },
   approved: { icon: ReceiptText, tone: "text-ink-3" },
   aside: { icon: MailX, tone: "text-ink-3" },
 };
@@ -45,12 +47,16 @@ const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
 export const Subject = ({ doc, className }: { doc: SourceDoc; className?: string }) =>
   isTheirTitle(doc) ? <Quoted className={className}>{doc.title}</Quoted> : <span className={clsx("text-ink-2", className)}>{doc.title}</span>;
 
+/** Why it is a rush, in their words. A courier that somebody chose here is not a quotation. */
+export const Hurry = ({ rush: { value, span } }: { rush: NonNullable<OrderHeader["rush"]> }) =>
+  span ? <Quoted className="rounded-sheet bg-canary px-1 text-ink!">{value}</Quoted> : <span>{value}</span>;
+
 /** Where it stands, as an icon and a word, with what is behind it on a second line. */
 export function StandingMark({ row }: { row: InboxRow }) {
   const { standing, open } = row;
   if (standing === "todo" && !open) return <Skeleton className="h-4 w-20" />;
   const { icon: Icon, tone } =
-    LOOK[attentionIn(row) ? "account" : standing === "todo" || standing === "waiting" ? open!.readiness.kind : standing];
+    LOOK[row.answer ? "answer" : attentionIn(row) ? "account" : standing === "todo" || standing === "waiting" ? open!.readiness.kind : standing];
   const detail = standingDetail(row);
   return (
     <span className="flex items-start gap-1.5">
@@ -73,14 +79,16 @@ export const Unread = ({ children }: { children: string }) => (
   </span>
 );
 
-/** "Today", "Tomorrow", "2 days late", "Fri, Jan 15". Null when they gave no date. */
+/** "Today", "Tomorrow", "2 days late", "Fri, Jan 15", "Mar 4, 2025, passed". Null when they gave no date. */
 export function needLabel(open: OpenOrder, now: Date): { words: string; late: boolean } | null {
+  const needBy = open.result.header.needBy?.value;
+  if (!needBy) return null;
   const days = daysLeft(open, now);
-  if (days === null) return null;
+  if (days === null) return { words: `${dayLabel(needBy, now)}, passed`, late: false };
   if (days === 0) return { words: "Today", late: false };
   if (days === 1) return { words: "Tomorrow", late: false };
   if (days === -1) return { words: "Yesterday", late: true };
   if (days < 0) return { words: `${-days} days late`, late: true };
-  return { words: weekdayDate(open.result.header.needBy!.value), late: false };
+  return { words: dayLabel(needBy, now), late: false };
 }
 

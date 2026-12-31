@@ -38,7 +38,7 @@ export function Workbench({ rfqId }: { rfqId?: string }) {
     <>
       {sheet ? <Split key={rfq?.id ?? open?.doc.id} sheet={sheet} open={open} /> : <Intake intake={intake} />}
       <DropZone onFile={intake.readFile} />
-      {open && dialog?.kind === "text" ? <EditTextDialog doc={open.doc} about={dialog.about} onClose={closeDialog} /> : null}
+      {open && dialog?.kind === "text" ? <EditTextDialog open={open} about={dialog.about} onClose={closeDialog} /> : null}
     </>
   );
 }

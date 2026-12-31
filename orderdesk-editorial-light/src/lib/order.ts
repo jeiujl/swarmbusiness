@@ -11,7 +11,7 @@ import { holds as holdsOf, volumeIn } from "@/lib/engine/volumes";
 import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { onFile } from "@/lib/on-file";
-import { contactOf, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
+import { contactOf, dayToMeet, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
 import { checkPrice, isFarAbove, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { emptyShelf, leftOf, type Shelf } from "@/lib/shelf";
 import { checkStock, needsStandIn, networkStock } from "@/lib/stock";
@@ -813,7 +813,7 @@ export function buildQuote(
     contact: contactOf(result.header, doc),
     po: result.header.po?.value ?? null,
     job: result.header.job?.value ?? null,
-    needBy: result.header.needBy?.value ?? null,
+    needBy: dayToMeet(result.header, approvedAt),
     rush: result.header.rush != null,
     delivery: result.header.delivery,
     shipTo: result.header.shipTo?.value,

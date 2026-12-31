@@ -9,8 +9,8 @@ import { MarginMoved } from "@/components/order/margin-moved";
 import { OrderLink } from "@/components/shell/order-link";
 import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover, toast } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
-import { accountFor, allowedPrice, askAt, askedBefore, type Ask } from "@/lib/asks";
-import { money, percent, plural, quantity, receivedLabel, unitMoney } from "@/lib/format";
+import { accountFor, allowedPrice, askAt, askedBefore, askedLabel, type Ask } from "@/lib/asks";
+import { money, percent, quantity, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
 import { priceBefore } from "@/lib/order";
@@ -38,7 +38,6 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
   const now = useNow();
   const requests = askedBefore(asks, ask);
   if (requests.length === 0) return <>Never</>;
-  const approved = requests.filter((request) => request.some(({ exception }) => exception.status === "approved")).length;
   return (
     <Popover
       label="Earlier asks from this account"
@@ -46,11 +45,7 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
       bare
       className="rounded-tag text-carbon hover:underline touch:-my-2.5 touch:py-2.5"
       panelClassName="w-96! p-0!"
-      trigger={
-        <>
-          {plural(requests.length, "time")}, {approved === 0 ? "none" : approved} approved
-        </>
-      }
+      trigger={askedLabel(requests)}
     >
       {() => (
         <ul className="divide-y divide-line">

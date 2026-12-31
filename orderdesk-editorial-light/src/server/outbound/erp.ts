@@ -22,8 +22,8 @@ export type Handoff =
   /** Not now, or no: the same body will get the same answer. unsure where the ERP may have the order all the same. */
   | { kind: "later" | "refused"; status: number | null; error: string; unsure: boolean };
 
-/** An ERP may answer with its own order number. */
-const Accepted = z.object({ reference: z.coerce.string().max(200) });
+/** An ERP may answer with its own order number. A number too long to be exact here is another number. */
+const Accepted = z.object({ reference: z.union([z.string().max(200), z.number().refine((n) => Math.abs(n) <= Number.MAX_SAFE_INTEGER)]) });
 
 export async function handOff(delivery: { id: string; event: string; body: string }): Promise<Handoff> {
   const { ERP_WEBHOOK_URL, ERP_WEBHOOK_SECRET } = env();
@@ -49,7 +49,7 @@ export async function handOff(delivery: { id: string; event: string; body: strin
     const { status, unsure } = answer;
     if (status >= 200 && status < 300) {
       const accepted = Accepted.safeParse(jsonOf(answer));
-      return { kind: "delivered", status, reference: accepted.success ? quoted(accepted.data.reference) : null };
+      return { kind: "delivered", status, reference: (accepted.success && quoted(String(accepted.data.reference))) || null };
     }
     return { kind: isPassing(status) ? "later" : "refused", status, error: `The ERP answered ${status}.`, unsure };
   } catch (error) {

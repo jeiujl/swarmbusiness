@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer as createPlainServer } from "node:http";
 import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import { createServer as createBareServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createServer as createSecureServer } from "node:tls";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { isReleased } from "@/lib/quotes";
@@ -585,6 +587,26 @@ describe("what the ERP never gets", () => {
   });
 });
 
+describe("the order number of the ERP", () => {
+  it.each<[string, string | null]>([
+    ['"SO-1"', "SO-1"],
+    ["4711", "4711"],
+    ["null", null],
+    ["false", null],
+    ['{"no":7}', null],
+    ['["SO-1"]', null],
+    ['"  "', null],
+    // Read as a number it would come out as another one.
+    ["12345678901234567890", null],
+  ])("is kept when it is text or a number: %s", async (reference, kept) => {
+    erp.say(() => ({ body: `{"reference":${reference}}` }));
+    const { quote } = await quoteFor(api);
+    const { body } = await api.post<QuoteBody>(`/quotes/${quote.id}/release`);
+    expect(body.erp).toMatchObject({ status: "delivered", reference: kept });
+    expect(body.quote.events!.at(-1)!.note).toBe(kept ? `ERP reference ${kept}` : undefined);
+  });
+});
+
 describe("what we know about a delivery, and what we do not", () => {
   const release = (id: string, client = api) => client.post<QuoteBody>(`/quotes/${id}/release`);
   const run = () => nobody.post<Record<string, number>>("/cron/deliver", undefined, { Authorization: `Bearer ${CRON_SECRET}` });
@@ -783,6 +805,69 @@ describe("what we know about a delivery, and what we do not", () => {
       status: "failed", unsettled: false,
       lastError: "Tried once, and the ERP could not be reached. Not tried again, because the quote was marked as lost.",
     });
+  });
+
+  it.each<[string, () => Server, string]>([
+    ["speaks no https there", () => createPlainServer((_, response) => response.end("{}")), "could not be reached over https"],
+    ["agrees on no secure connection", () => createSecureServer({}), "could not be reached over https"],
+    ["hangs up before there is one", () => createBareServer((socket) => void socket.once("data", () => socket.destroy())), "could not be reached"],
+  ])("knows that an order did not arrive where the ERP %s", async (_, make, words) => {
+    const { quote } = await quoteFor(api);
+    const own = make();
+    await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+    setEnv({ ERP_WEBHOOK_URL: `https://127.0.0.1:${(own.address() as AddressInfo).port}/orders` });
+    try {
+      expect((await release(quote.id)).body.erp).toMatchObject({ status: "pending", lastError: `The ERP ${words}.` });
+    } finally {
+      setEnv({ ERP_WEBHOOK_URL: `${erp.url}/orders?company=07` });
+      own.close();
+    }
+    expect((await lose(quote.id)).warnings).toEqual([]);
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({
+      status: "failed", unsettled: false,
+      lastError: `Tried once, and the ERP ${words}. Not tried again, because the quote was marked as lost.`,
+    });
+  });
+
+  /** While a new version moves in, the one before it still writes rows, and does not count what it sends. */
+  const asBefore = (quoteId: string, more: Partial<typeof erpDeliveries.$inferInsert> = {}) =>
+    server.db.update(erpDeliveries).set({ sent: 0, unsettled: false, ...more }).where(sql`quote_id = ${quoteId}`);
+
+  it("counts what the version before this one sent, and does not claim that the ERP has nothing", async () => {
+    erp.say(() => ({ status: 500 }));
+    const { quote: lost } = await quoteFor(api);
+    await release(lost.id);
+    await asBefore(lost.id);
+    expect((await lose(lost.id)).warnings).toEqual([`Sent once, and the ERP answered 500. ${LOOK(lost.id)}`]);
+
+    erp.say(() => ({ hangUp: true }));
+    const { quote: brokenOff } = await quoteFor(api);
+    await release(brokenOff.id);
+    await asBefore(brokenOff.id, { unsettled: true });
+    expect((await lose(brokenOff.id)).warnings).toEqual([`Sent once, and the ERP broke off without an answer. ${LOOK(brokenOff.id)}`]);
+
+    erp.say(() => ({ status: 429 }));
+    const { quote: refused } = await quoteFor(api);
+    await release(refused.id);
+    await asBefore(refused.id);
+    expect((await lose(refused.id)).warnings).toEqual([]);
+    expect((await deliveriesOf(refused.id))[0].lastError).toBe("Tried once, and the ERP answered 429. Not tried again, because the quote was marked as lost.");
+  });
+
+  it("goes on counting from there, for a person and for the schedule", async () => {
+    for (const again of [(id: string) => release(id), run]) {
+      const { quote } = await quoteFor(api);
+      erp.say(() => ({ status: 500 }));
+      await release(quote.id);
+      await asBefore(quote.id);
+      await due(quote.id);
+      erp.say(() => ({ status: 422 }));
+      await again(quote.id);
+      expect((await deliveriesOf(quote.id))[0]).toMatchObject({
+        status: "failed", sent: 2, unsettled: true,
+        lastError: `Sent twice, and the last time the ERP answered 422. ${LOOK(quote.id)}`,
+      });
+    }
   });
 
   it("knows that an order did not arrive over a connection whose certificate was not accepted", async () => {

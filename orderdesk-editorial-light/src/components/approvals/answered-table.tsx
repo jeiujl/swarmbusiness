@@ -213,7 +213,7 @@ export function AnsweredTable({
 
   if (asks.length === 0) {
     return (
-      <EmptyState title="No answers yet" className="px-0!">
+      <EmptyState title="No answers yet">
         Every price a manager approves or declines is kept here, with the reason.
       </EmptyState>
     );
@@ -229,7 +229,6 @@ export function AnsweredTable({
       {shown.length === 0 ? (
         <EmptyState
           title="No answer matches these filters"
-          className="px-0!"
           action={<Button onClick={() => onChange({ ...ANSWERED_DEFAULTS, state: "answered" })}>Clear the filters</Button>}
         />
       ) : (

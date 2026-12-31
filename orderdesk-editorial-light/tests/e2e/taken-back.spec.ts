@@ -55,7 +55,7 @@ test("a message that calls a quote off closes that quote, with their words as th
   const id = /Q-\d+/.exec(page.url())![0];
 
   await desk.paste(emailFrom(ACCOUNT, `Hi Renee, please cancel ${id}, the GC went another way.`));
-  await expect(desk.main).toContainText("They call an order off");
+  await expect(desk.main.getByRole("heading", { name: `They said no to ${id}` })).toBeVisible();
   await expect(desk.rows).toHaveCount(0);
   await desk.go("/inbox");
   await desk.main.getByRole("searchbox").fill("the GC went another way");
@@ -63,7 +63,7 @@ test("a message that calls a quote off closes that quote, with their words as th
   await expect(inList).toContainText("Called off");
   await expect(inList, "The list shows what they wrote, not the header of the mail").not.toContainText("From:");
   await inList.getByRole("button", { name: "Parts" }).click();
-  await desk.main.getByRole("button", { name: "They called it off" }).click();
+  await desk.main.getByRole("button", { name: "Mark as lost" }).click();
   const why = desk.dialog(`Why did we lose ${id}?`);
   await expect(why.getByRole("textbox", { name: "In their words" })).toHaveValue(`please cancel ${id}, the GC went another way.`);
   await why.getByText("Job cancelled or on hold").click();

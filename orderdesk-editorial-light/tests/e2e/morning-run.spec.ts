@@ -234,7 +234,7 @@ test("an account on credit hold is not ticked, and goes out once somebody ticks 
 
 test("what an account writes without parts stays in the inbox, and is not swept up with the rest", async ({ desk, page }) => {
   await runOf(desk, "RFQ-2033,RFQ-2042");
-  await expect(answers(desk).first()).toContainText("Keep it in the inbox");
+  await expect(answers(desk).first()).toContainText("Write back");
   await expect(page.getByRole("button", { name: "Accept all in No parts in the message" })).toHaveCount(0);
   await desk.press("j");
   await expect(answers(desk).first()).toContainText("It is not a request");
