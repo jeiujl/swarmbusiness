@@ -33,6 +33,7 @@ import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
 import { usableDesk } from "@/lib/saved-check";
 import { checkDay } from "@/lib/session";
+import { withUnsaved } from "@/lib/unsaved";
 import type {
   Brand,
   CategoryId,
@@ -255,8 +256,20 @@ const EMPTY_SAVED: Saved = {
   views: [],
 };
 
-/** Pasted documents kept in this browser. Older ones drop off. */
+/** Pasted documents kept in this browser. Past that the oldest that are done with drop off, and never one that is still open. */
 const MAX_DOCS = 30;
+
+function withDoc({ docs, work }: Pick<Saved, "docs" | "work">, doc: SourceDoc): Pick<Saved, "docs" | "work"> {
+  const all = [doc, ...docs.filter(({ id }) => id !== doc.id)];
+  const isDone = ({ id }: SourceDoc) => id !== doc.id && (work[id]?.approved || work[id]?.setAside);
+  const over = all.length - MAX_DOCS;
+  if (over <= 0) return { docs: all, work };
+  const gone = new Set(all.filter(isDone).slice(-over).map(({ id }) => id));
+  return {
+    docs: all.filter(({ id }) => !gone.has(id)),
+    work: Object.fromEntries(Object.entries(work).filter(([id]) => !gone.has(id))),
+  };
+}
 
 export const personOf = (state: Pick<Saved, "personId">): Person =>
   PERSON_BY_ID[state.personId] ?? PEOPLE[0];
@@ -326,17 +339,25 @@ const shared = sharedStorage<Saved>(KEY);
 const signedIn = box("sessionStorage", true);
 const PERSON_KEY = `${KEY}-person`;
 let isOpen = false;
+/** What was saved when this tab last looked. */
+let seen: Saved | null = null;
 
 /**
- * Takes over what is saved. Whatever is the same stays the same object, and the
- * document this tab has open stays, also when another tab has dropped it. It
- * writes nothing: by the time this tab knows of a change there may be a newer one.
+ * Takes over what is saved. Whatever is the same stays the same object, what
+ * this tab had no room to save stays as well, and so does the document it has
+ * open when another tab has dropped it. It writes nothing: by the time this tab
+ * knows of a change there may be a newer one.
  */
 function takeOver(saved: unknown, now: DeskState): DeskState {
   const desk = usableDesk(saved);
   const here = isOpen ? now.personId : signedIn.get(PERSON_KEY);
   const personId = here && here in PERSON_BY_ID ? here : desk.personId;
-  const next = { ...now, ...keepSame(savedPart(now), { ...desk, personId }) };
+  const mine = savedPart(now);
+  const before = shared.unsaved();
+  const theirs = { ...desk, personId };
+  const held = keepSame(mine, before ? withUnsaved(before, mine, theirs) : theirs);
+  seen = keepSame(held, theirs);
+  const next = { ...now, ...held };
   const open = next.docId && !next.docs.some(({ id }) => id === next.docId) ? now.docs.find(({ id }) => id === next.docId) : null;
   if (!open) return next;
   const work = now.work[open.id];
@@ -353,19 +374,22 @@ function takeOver(saved: unknown, now: DeskState): DeskState {
  */
 export function catchUp() {
   if (!shared.isBehind()) return;
+  const isAhead = shared.unsaved() !== null;
   void useDesk.persist.rehydrate();
-  shared.settle(savedPart(useDesk.getState()));
+  shared.settle(savedPart(useDesk.getState()), isAhead ? seen : null);
+  // Whoever saved something may have made room for what this tab still holds.
+  if (isAhead) useDesk.setState({});
 }
 
-/** The desk behind the copy this tab plays on. Null after a reload, and then it is read again. */
-let own: Saved | null = null;
+/** The desk behind the copy this tab plays on, and what of it was saved. Null after a reload, and then it is read again. */
+let own: { desk: Saved; saved: Saved | null } | null = null;
 
 /** From here on this tab works on a copy that nobody else sees and that goes with the tab. For a show. */
 export function playOnCopy() {
   if (shared.isCopy()) return;
   catchUp();
-  own = savedPart(useDesk.getState());
-  shared.copy(own);
+  own = { desk: savedPart(useDesk.getState()), saved: shared.unsaved() };
+  shared.copy(own.desk);
 }
 
 export const isOnCopy = shared.isCopy;
@@ -373,12 +397,13 @@ export const isOnCopy = shared.isCopy;
 /** Ends that, and gives the tab the real desk again with whatever other tabs did to it meanwhile. */
 export function backToOwn() {
   if (!shared.isCopy()) return;
-  const desk = own ?? EMPTY_SAVED;
+  const { desk, saved } = own ?? { desk: EMPTY_SAVED, saved: null };
   own = null;
   shared.dropCopy();
-  // It is what was saved, so putting it back writes nothing over what others have saved since.
+  // Putting it back writes nothing over what others have saved since.
   shared.settle(desk);
   useDesk.setState(desk);
+  shared.settle(desk, saved);
   catchUp();
 }
 
@@ -513,17 +538,14 @@ export const useDesk = create<DeskState>()(
 
         open: (doc) => {
           checkDay();
-          const { docs, work, book } = get();
+          const { book, ...state } = get();
+          const { docs, work } = doc.origin === "rfq" ? state : withDoc(state, doc);
           const known = workOf({ work }, doc.id) ?? newWork(book, 0);
-          const seen = known.activeAt > 0;
           set({
             docId: doc.id,
             activeLineId: null,
-            stage: seen ? STAGES.length : 0,
-            docs:
-              doc.origin === "rfq"
-                ? docs
-                : [doc, ...docs.filter((d) => d.id !== doc.id)].slice(0, MAX_DOCS),
+            stage: known.activeAt > 0 ? STAGES.length : 0,
+            docs,
             // The clock starts, or picks up again, without counting the time away.
             work: known.approved ? work : { ...work, [doc.id]: { ...known, activeAt: Date.now() } },
           });
@@ -756,7 +778,7 @@ export const useDesk = create<DeskState>()(
         resetDemo: () => {
           // A show plays on a copy. What is lost for good is the desk behind it too.
           if (shared.isCopy()) {
-            own = EMPTY_SAVED;
+            own = { desk: EMPTY_SAVED, saved: null };
             shared.forget();
           }
           set({ ...EMPTY_BENCH, ...EMPTY_SAVED, book: DEMO_BOOK, run: null });

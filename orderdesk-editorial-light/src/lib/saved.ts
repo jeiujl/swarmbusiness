@@ -14,8 +14,10 @@ export interface SharedStorage<S extends object> {
   storage: PersistStorage<S>;
   /** True when what is saved is not what this tab last read or wrote. */
   isBehind: () => boolean;
-  /** What this tab holds is what is saved, so there is nothing to write until it changes. */
-  settle: (state: S) => void;
+  /** What was saved when this tab last looked, while it holds more than that because the browser is full. Otherwise null. */
+  unsaved: () => S | null;
+  /** What this tab holds is what is saved, so there is nothing to write until it changes. Unless saved says otherwise. */
+  settle: (state: S, saved?: S | null) => void;
   /** True also after a reload in the middle. */
   isCopy: () => boolean;
   copy: (state: S) => void;
@@ -103,6 +105,7 @@ export function sharedStorage<S extends object>(key: string): SharedStorage<S> {
   let playing = own.get(copyKey) !== null;
   let text: string | null = null;
   let last: S | null = null;
+  let isAhead = false;
   const isSame = (state: S) => last !== null && (Object.keys(state) as (keyof S)[]).every((field) => state[field] === last![field]);
 
   return {
@@ -114,9 +117,13 @@ export function sharedStorage<S extends object>(key: string): SharedStorage<S> {
       },
       setItem: (name, value) => {
         // Moving over a line changes nothing that is saved.
-        if (isSame(value.state)) return;
+        if (isSame(value.state)) {
+          isAhead = false;
+          return;
+        }
         const next = JSON.stringify(value);
-        if (playing ? !own.set(copyKey, next) : !desk.set(name, next)) return;
+        isAhead = playing ? !own.set(copyKey, next) : !desk.set(name, next);
+        if (isAhead) return;
         if (!playing) text = next;
         last = value.state;
       },
@@ -127,8 +134,10 @@ export function sharedStorage<S extends object>(key: string): SharedStorage<S> {
       const saved = desk.get(key);
       return saved !== null && saved !== text;
     },
-    settle: (state) => {
-      last = state;
+    unsaved: () => (isAhead && !playing ? last : null),
+    settle: (state, saved = null) => {
+      last = saved ?? state;
+      isAhead = saved !== null;
     },
     isCopy: () => playing,
     copy: (state) => {

@@ -17,16 +17,20 @@ import { closeOverlay, useOverlay } from "./overlay";
 
 /** What a reset takes away, in the words of someone who might want to keep it. */
 export function whatIsLost(
-  { quotes, work, docs, floors, book, brand, views }: DeskState,
+  { quotes, work, docs, events, floors, book, brand, views }: DeskState,
   { layouts, calculator }: { layouts: number; calculator: boolean },
 ): string[] {
   const filed = new Set(quotes.map((quote) => quote.id));
   const started = Object.values(work).filter(
     ({ quoteId, touches }) => touches > 0 && !(quoteId && filed.has(quoteId)),
   );
+  const sorted = Object.values(work).filter(({ owner, setAside, touches }) => touches === 0 && (owner || setAside));
+  const marked = Object.keys(events).filter((quoteId) => !filed.has(quoteId));
   const lost: [count: number, one: string, many?: string][] = [
     [quotes.length, "quote approved in this browser", "quotes approved in this browser"],
+    [marked.length, "quote marked as sent, won or lost", "quotes marked as sent, won or lost"],
     [started.length, "order with decisions on it", "orders with decisions on them"],
+    [sorted.length, "request sorted in the inbox", "requests sorted in the inbox"],
     [docs.length, "pasted or dropped request"],
     [views.length, "saved inbox view"],
     [layouts, "layout saved for the ERP file", "layouts saved for the ERP file"],

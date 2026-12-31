@@ -147,6 +147,101 @@ describe("two tabs, two people", () => {
   });
 });
 
+describe("a tab that has no room to save, beside one that saves", () => {
+  /** A tab with a filed order that did not fit, and another one. There is room again. */
+  async function twoTabs() {
+    const [here, there] = [await openTab(), await openTab()];
+    local.state.full = true;
+    const quote = here.desk().approveOrder("RFQ-2041")!;
+    here.desk().decide("RFQ-2049", "L1", { qty: 7 });
+    here.desk().logQuote("Q-10431", "sent");
+    local.state.full = false;
+    expect(local.getItem(KEY)).toBeNull();
+    return { here, there, quote };
+  }
+
+  it("keeps what it filed and decided, and saves it as soon as it fits", async () => {
+    const { here, there, quote } = await twoTabs();
+    there.desk().logQuote("Q-10431", "won", "PO 4471");
+    there.desk().decide("RFQ-2037", "L1", { qty: 3 });
+
+    here.catchUp();
+    expect(here.desk().quotes).toEqual([quote]);
+    expect(here.desk().work["RFQ-2041"]).toMatchObject({ approved: true, quoteId: quote.id });
+    expect(here.desk().work["RFQ-2049"].decisions).toEqual({ L1: { qty: 7 } });
+    expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { qty: 3 } });
+    expect(here.desk().events["Q-10431"].map(({ kind }) => kind)).toEqual(["sent", "won"]);
+
+    expect(kept().quotes).toHaveLength(1);
+    there.catchUp();
+    expect(there.desk().quotes.map(({ id }) => id)).toEqual([quote.id]);
+    expect(there.desk().work["RFQ-2049"].decisions).toEqual({ L1: { qty: 7 } });
+  });
+
+  it("goes on holding it while there is still no room, whatever the other tab saves", async () => {
+    const { here, there, quote } = await twoTabs();
+    for (const qty of [3, 4]) {
+      local.state.full = false;
+      there.desk().decide("RFQ-2037", "L1", { qty });
+      local.state.full = true;
+      here.catchUp();
+      expect(here.desk().quotes).toEqual([quote]);
+      expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { qty } });
+    }
+    expect(kept().quotes).toEqual([]);
+  });
+
+  it("gives its quote another number when the other tab has filed one under the same", async () => {
+    const { here, there, quote } = await twoTabs();
+    const other = there.desk().approveOrder("RFQ-2046")!;
+    expect(other.id).toBe(quote.id);
+
+    here.catchUp();
+    const [mine, theirs] = here.desk().quotes;
+    expect(theirs).toEqual(other);
+    expect(mine).toEqual({ ...quote, id: "Q-10433", formerIds: [quote.id] });
+    expect(here.desk().work["RFQ-2041"].quoteId).toBe("Q-10433");
+    expect(here.desk().work["RFQ-2046"].quoteId).toBe(quote.id);
+    expect(here.nextNumber(here.desk())).toBe("Q-10434");
+  });
+
+  it("still holds it after a show, and lets go when somebody resets the demo", async () => {
+    const { here, there, quote } = await twoTabs();
+    here.playOnCopy();
+    there.desk().decide("RFQ-2037", "L1", { qty: 3 });
+    here.backToOwn();
+    expect(here.desk().quotes).toEqual([quote]);
+    expect(here.desk().work["RFQ-2037"].decisions).toEqual({ L1: { qty: 3 } });
+
+    local.state.full = true;
+    here.desk().approveOrder("RFQ-2046");
+    local.state.full = false;
+    there.desk().resetDemo();
+    here.catchUp();
+    expect(here.desk()).toMatchObject({ quotes: [], work: {} });
+  });
+});
+
+describe("requests that were pasted", () => {
+  const pasted = (n: number) => ({ ...PASTED, id: `paste-${n}`, origin: "paste" as const, channel: "email" as const });
+
+  it("are all kept while they are open, and otherwise the oldest that is done with goes", async () => {
+    const { desk } = await openTab();
+    for (let n = 1; n <= 31; n += 1) desk().open(pasted(n));
+    expect(desk().docs).toHaveLength(31);
+
+    desk().decide("paste-1", "L1", { qty: 77 });
+    desk().setAside(["paste-2", "paste-9"], true);
+    desk().open(pasted(32));
+    const ids = desk().docs.map(({ id }) => id);
+    expect(ids).toHaveLength(30);
+    expect(ids).toContain("paste-1");
+    expect(ids).not.toContain("paste-2");
+    expect(desk().work["paste-1"].decisions).toEqual({ L1: { qty: 77 } });
+    expect(desk().work["paste-2"]).toBeUndefined();
+  });
+});
+
 describe("a number that was given", () => {
   it("is not given again when the quote cannot be read any more", async () => {
     put({ quotes: [{ id: "Q-10440", revision: "broken" }] });
