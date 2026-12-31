@@ -176,6 +176,6 @@ test("the ask sent last stands first, and a price typed for it is still there wh
   await expect(field).toHaveValue(typed.toFixed(2));
   await field.fill("about 8");
   await page.keyboard.press("Escape");
-  await expect(desk.toast('"about 8" is not a price')).toBeVisible();
+  await expect(desk.toast("“about 8” is not a price")).toBeVisible();
   await expect(waiting(desk)).toHaveCount(WAITING.length + 1);
 });

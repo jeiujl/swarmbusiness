@@ -3,6 +3,7 @@ import { aboutLines, type GoodsIn } from "@/lib/engine/about-lines";
 import { readAccount } from "@/lib/engine/account";
 import { flagDuplicates, lineOf } from "@/lib/engine/assemble";
 import { indexCatalog, type CatalogIndex } from "@/lib/engine/book-index";
+import { saidOf } from "@/lib/engine/changes";
 import { noSubsIn, readHeader, type HeaderRead } from "@/lib/engine/header";
 import { noRequestIn } from "@/lib/engine/intent";
 import { askAbout, layOutWithFiles } from "@/lib/engine/files";
@@ -266,6 +267,10 @@ interface Restrictions {
   talk: Set<Draft>;
 }
 
+/** What "no subs" is for, up to where they go on to something else: "on the QO230", and not "and take 2 of the HOM250 off". */
+const NO_SUBS_FOR =
+  /^ (?:on|for) (?:the |any of the |those )?(?:(?!,? ?(?:and|but|then)? ?(?:please |pls |also |then |just )*\b(?:take|make|cancel|drop|add|send|scratch|skip|leave|change|need|want|get|ship|deliver|call|double|we|i|you|can|could|if)\b)(?:[^.;!?]|\.(?=\d))){2,60}/;
+
 /** Who may not get a substitute: everything, or the lines that say so. `told` was said of a line by its place. */
 function restrictions(rows: TextRow[], drafts: Draft[], reader: Reader, index: CatalogIndex, told: Span[]): Restrictions {
   const lines = new Set<Draft>();
@@ -280,7 +285,7 @@ function restrictions(rows: TextRow[], drafts: Draft[], reader: Reader, index: C
     const isGoods = (token: Token) => token.at >= row.from && token.at < row.to && token.kind !== "unknown" && tells(token);
     const here = drafts.filter(({ piece }) => piece.tokens.some(isGoods));
     // "No subs on the QO230. Need 4 QO230 and 2 QO120": as far as the sentence goes.
-    const after = /^ (?:on|for) (?:the |any of the |those )?(?:[^.;!?]|\.(?=\d)){2,60}/.exec(row.text.slice(span.end - row.start));
+    const after = NO_SUBS_FOR.exec(row.text.slice(span.end - row.start));
     const goods = after ? reader.tokens(...atomsIn(reader, span.end, row)).filter((token) => tells(token) && reader.atoms[token.at].start < span.end + after[0].length) : [];
     const words = goods.flatMap((token) => token.means);
     const named = new Set(goods.flatMap(({ kind, hits }) => (kind === "part" ? hits.map(({ item }) => index.items[item]) : [])));
@@ -288,9 +293,12 @@ function restrictions(rows: TextRow[], drafts: Draft[], reader: Reader, index: C
     const isTalk = ({ piece }: Draft) => piece.reading.qty === null && piece.tokens.filter((token) => tells(token) && token.kind !== "unknown").every(({ at }) => goods.some((token) => token.at === at));
     const asked = about.filter((draft) => !isTalk(draft));
     if (asked.length > 0) about.filter(isTalk).forEach((draft) => talk.add(draft));
-    if (about.length > 0) about.forEach((draft) => lines.add(draft));
-    else if (here.length === 1) lines.add(here[0]);
+    const only = about.length > 0 ? about : here.length === 1 ? here : null;
+    if (only) only.forEach((draft) => lines.add(draft));
     else all = true;
+    // "No subs on the QO230": as far as it names them.
+    const end = goods.reduce((far, { next }) => Math.max(far, reader.atoms[next - 1].end), span.end);
+    for (const draft of only ?? drafts) saidOf(draft, { start: span.start, end });
   }
   return { all, lines, said, talk };
 }
@@ -361,12 +369,13 @@ function report(checked: Checked, every: OrderLine[], rows: number, marks: Parti
   const unclear = lines.filter(isUnclear).length;
   const none = "Nothing to check";
   const { priced, short, transfer, offered, needed, under } = checked;
+  const everyOne = priced === 2 ? "Both" : `All ${priced}`;
   const summaries: Record<StageId, string> = {
     read: struck > 0 ? `${plural(every.length, "line")} found, ${struck} taken back` : `${lines.length === 0 ? "No lines" : plural(lines.length, "line")} found in ${plural(rows, "line")} of text`,
     match: lines.length === 0 ? "Nothing to match" : some([[inBand("high"), "sure"], [inBand("check", "low"), "to check"], [unclear, "to ask about"], [inBand("none") - unclear, "not in our catalog"]]),
-    stock: priced === 0 ? none : some([[short, "short"], [transfer, "by transfer"]]) || `${priced === 1 ? "It is" : `All ${priced}`} in stock at the branch`,
+    stock: priced === 0 ? none : some([[short, "short"], [transfer, "by transfer"]]) || `${priced === 1 ? "It is" : everyOne} in stock at the branch`,
     substitute: needed === 0 ? "None needed" : some([[offered, "offered"], [needed - offered, "without one"]]),
-    margin: priced === 0 ? none : under > 0 ? `${under} under the floor` : priced === 1 ? "It clears the floor" : `All ${priced} clear the floor`,
+    margin: priced === 0 ? none : under > 0 ? `${under} under the floor` : priced === 1 ? "It clears the floor" : `${everyOne} clear the floor`,
   };
   return (["read", "match", "stock", "substitute", "margin"] as const).map((id) => ({ id, ms: marks[id] ?? 0, summary: summaries[id] }));
 }

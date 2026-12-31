@@ -133,7 +133,7 @@ export function convertedFor(sku: Sku, piece: Piece, reading: Reading): { unit: 
 }
 
 export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean): OrderLine {
-  const { piece, shared, riddle, leftOff } = draft;
+  const { piece, shared, riddle, leftOff, said } = draft;
   const { answer, loan, price } = piece;
   const reading = shared ?? piece.reading;
   const trusted = (found: Found) => Math.round(found.confidence * (loan?.trust ?? 1));
@@ -176,6 +176,7 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
     substitute: null,
     issues,
     ...(leftOff && { leftOff }),
+    ...(said && { said }),
   };
 }
 

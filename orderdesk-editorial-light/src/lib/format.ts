@@ -58,6 +58,9 @@ export const percentWhole = (fraction: number) =>
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${whole.format(n)} ${n === 1 ? one : many}`;
 
+/** "both", "all 8", and with a word for them "both lines", "all 8 lines" */
+export const allOf = (n: number, many?: string) => `${n === 2 ? "both" : `all ${upToTwo.format(n)}`}${many ? ` ${many}` : ""}`;
+
 const dayMonth = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const weekdayDayMonth = new Intl.DateTimeFormat("en-US", {
   weekday: "short",

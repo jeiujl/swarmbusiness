@@ -1,7 +1,7 @@
 import type { Matcher } from "@/lib/engine/match";
 import { names, type Piece } from "@/lib/engine/pieces";
 import { calledOff, LOWERS, takenBack, type TakenBack, type Which } from "@/lib/engine/taking-back";
-import type { LeftOff } from "@/lib/types";
+import type { LeftOff, Span } from "@/lib/types";
 
 /** Second thoughts: "make that 12", "scratch the 30 amp", "double the wire", "2 more of the straps". */
 
@@ -129,7 +129,21 @@ export interface Changeable {
   changed: string | null;
   /** Their words that take it off again. */
   leftOff: LeftOff | null;
+  /** Where else they speak of it: a new count, a price, no substitutes. */
+  said?: Span[];
 }
+
+/** Nobody says more than this about one line, and a page of "no subs please" says it once. */
+const MOST_SAID = 8;
+
+/** Keeps where they speak of a line, once for each sentence. */
+export function saidOf(line: Pick<Changeable, "said">, { start, end }: Span): void {
+  const said = line.said ?? [];
+  if (said.length < MOST_SAID && !said.some((one) => one.start === start)) line.said = [...said, { start, end }];
+}
+
+/** Which way to look from a line to what changed it. */
+export const wayTo = (isAbove: boolean): string => (isAbove ? "further up" : "further down");
 
 /** Lines they still want. A struck one is not what "that" and "the last one" mean. */
 export const wanted = <Line extends Changeable>(lines: Line[]): Line[] => lines.filter(({ leftOff }) => leftOff === null);
@@ -182,11 +196,14 @@ function takeBack<Line extends Changeable>(lines: Line[], { piece, taken }: Chan
   const was = line.piece.reading.qty;
   if (some && named.length === 1 && (qty === null || (was !== null && qty < was))) {
     line.changed = qty === null || was === null ? `They wrote “${said.text}”. How many do they want?` : `They took ${qty} of the ${was} back in another sentence.`;
+    saidOf(line, said);
     if (qty !== null && was !== null) line.piece = { ...line.piece, reading: { ...line.piece.reading, qty: was - qty, how: null } };
     return true;
   }
   if (single && named.length > 1) {
-    named[named.length - 1].changed = `They wrote “${said.text}”. Do they mean this one?`;
+    const last = named[named.length - 1];
+    last.changed = `They wrote “${said.text}”. Do they mean this one?`;
+    saidOf(last, said);
     return true;
   }
   return strike(named);
@@ -235,7 +252,7 @@ const count = (qty: number | null) => (qty === null ? "no count" : String(qty));
  * of them, so that it may be a line of its own: "actually, 6 QO130 too".
  */
 export function applyChange<Line extends Changeable>(every: Line[], change: Change, matcher: Matcher): boolean {
-  const { cue, piece, back } = change;
+  const { cue, piece, back, said } = change;
   if (cue === "remove") return takeBack(every, change, matcher);
   const lines = wanted(every);
   if (cue === "cancel") {
@@ -252,25 +269,28 @@ export function applyChange<Line extends Changeable>(every: Line[], change: Chan
     const [was, now] = [turned.line.piece, turned.piece].map((one) => one.answer.match!.item.sku.mpn);
     turned.line.piece = turned.piece;
     turned.line.changed = `Changed from ${was} to ${now} in another sentence.`;
+    if (said) saidOf(turned.line, said);
     return true;
   }
   const line = targetOf(lines, change, matcher);
   if (!line) return false;
   const was = line.piece.reading.qty;
+  const where = wayTo((piece.ranges[0]?.[0] ?? Infinity) < (line.piece.ranges[0]?.[0] ?? 0));
   const set = (now: number, words: string) => {
     line.changed = words;
+    if (said) saidOf(line, said);
     line.piece = { ...line.piece, reading: { ...line.piece.reading, qty: now, unit: unit ?? line.piece.reading.unit, vague: null, how: null } };
   };
   switch (cue) {
     case "double":
-      if (was !== null) set(was * 2, `Doubled from ${was} further down.`);
+      if (was !== null) set(was * 2, `Doubled from ${was} ${where}.`);
       return true;
     case "halve":
-      if (was !== null) set(Math.ceil(was / 2), `Cut from ${was} to ${Math.ceil(was / 2)} further down.`);
+      if (was !== null) set(Math.ceil(was / 2), `Cut from ${was} to ${Math.ceil(was / 2)} ${where}.`);
       return true;
     case "more":
       if (qty === null || !(names(piece) || back)) return false;
-      set((was ?? 0) + qty, `${qty} more were added further down, on top of ${count(was)}.`);
+      set((was ?? 0) + qty, `${qty} more were added ${where}, on top of ${count(was)}.`);
       return true;
     default: {
       const named = piece.answer.match;
@@ -282,9 +302,10 @@ export function applyChange<Line extends Changeable>(every: Line[], change: Chan
         const kept = qty === null ? line.piece.reading : piece.reading;
         line.piece = { ...piece, reading: { ...kept, used: qty === null ? [] : kept.used } };
         line.changed = "They changed their mind about this one further up.";
+        if (said) saidOf(line, said);
         return true;
       }
-      if (qty !== null) set(qty, `Changed from ${count(was)} to ${qty} further down.`);
+      if (qty !== null) set(qty, `Changed from ${count(was)} to ${qty} ${where}.`);
       return true;
     }
   }

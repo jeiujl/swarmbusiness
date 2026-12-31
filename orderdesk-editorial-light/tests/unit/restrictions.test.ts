@@ -24,6 +24,8 @@ describe("no substitutes", () => {
     ["4 QO120\n1 QO230\nno subs on the QO230", ["4 SQD-QO120", "1 SQD-QO230 only"]],
     ["4 QO120\n2 rolls romex 12/2\nno subs on the wire", ["4 SQD-QO120", "2 SWR-NMB-12-2-250 only"]],
     ["No subs on the QO230. Need 4 QO230 and 2 QO120", ["4 SQD-QO230 only", "2 SQD-QO120"]],
+    ["4 QO120\n1 QO230\nno subs on the QO230, and make the QO120 6", ["6 SQD-QO120", "1 SQD-QO230 only"]],
+    ["4 QO120\n1 QO230\n6 HOM250\nno subs on the QO230 and QO120", ["4 SQD-QO120 only", "1 SQD-QO230 only", "6 SQD-HOM250"]],
   ])("for one of them, which is not asked for again: %j", (text, lines) => {
     expect(read(text)).toEqual({ all: false, lines, remarks: [] });
   });

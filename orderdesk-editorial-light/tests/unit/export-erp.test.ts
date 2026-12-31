@@ -238,7 +238,7 @@ describe("changing a layout", () => {
     const named = columns.map((column, i) => ({ ...column, header: i === 1 ? " " : i === 2 ? "PO No" : column.header }));
     expect(layoutProblems({ header: true, columns: named })).toEqual([
       "Column 2 has no name.",
-      'More than one column is called "PO No".',
+      "More than one column is called “PO No”.",
     ]);
     // Names do not matter in a file without a header row.
     expect(layoutProblems({ header: false, columns: named })).toEqual([]);

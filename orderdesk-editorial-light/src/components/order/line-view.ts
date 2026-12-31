@@ -123,6 +123,9 @@ const EMPTY_BOX = /^\s*(?:\[\s*\]|\(\s*\)|[\u2610\u25a1\u25a2\u274f\u2751\u2b1c\
 /** A cross in front of it, or a stroke through it. */
 const CROSSED_OUT = /^\s*(?:~|[\u2717\u2718\u274c])/;
 
+/** Whether what they did to a row says it all, and there are no words of theirs to repeat. */
+const isBareMark = ({ how, text }: LeftOff) => how === "marked" && (EMPTY_BOX.test(text) || CROSSED_OUT.test(text));
+
 /** What came of their words, up to the words themselves: "They took lines 2 and 4 back". */
 function tookBack({ how, text }: LeftOff, at: number[]): string {
   if (how === "cancelled") return `They cancel ${atLines(at)}`;
@@ -132,6 +135,9 @@ function tookBack({ how, text }: LeftOff, at: number[]): string {
   return CROSSED_OUT.test(text) ? `They crossed ${which} out` : `They marked ${which}`;
 }
 
+/** The same with their words behind it, where there are any. */
+const inFull = (title: string, words: string | null) => (words ? `${title}: \u201c${words}\u201d` : title);
+
 /** Words of theirs that took something off again, while nobody has decided about it. */
 export interface TakenBack {
   /** Every line those words are about. The first of them asks for all. */
@@ -140,7 +146,8 @@ export interface TakenBack {
   at: number[];
   /** "They took lines 2 and 4 back" */
   title: string;
-  words: string;
+  /** Null when they left a box empty or crossed something out, and wrote nothing. */
+  words: string | null;
   /** Every line that waits for an answer like this one, where a yes to these words leaves nothing to quote. */
   leavesNothing: string[] | null;
 }
@@ -156,7 +163,7 @@ export function takenBackOn({ leftOff }: WorkingLine, lines: WorkingLine[]): Tak
     lineIds: taken.map(({ id }) => id),
     at,
     title: taken.length === lines.length ? "They want none of it any more" : tookBack(leftOff, at),
-    words: leftOff.text,
+    words: isBareMark(leftOff) ? null : leftOff.text,
     leavesNothing: isLast ? open.map(({ id }) => id) : null,
   };
 }
@@ -164,7 +171,7 @@ export function takenBackOn({ leftOff }: WorkingLine, lines: WorkingLine[]): Tak
 export function questionsOn({ n, line }: LineView): OpenQuestion[] {
   // Which item and how many are of no interest on a line that may not be wanted.
   if (line.leftOff) {
-    const message = `${tookBack(line.leftOff, [n])}: \u201c${line.leftOff.text}\u201d.`;
+    const message = `${inFull(tookBack(line.leftOff, [n]), isBareMark(line.leftOff) ? null : line.leftOff.text)}.`;
     return [{ kind: "taken-back", issue: { code: "taken-back", severity: "check", message } }];
   }
   if (line.removed) return [];
@@ -246,11 +253,12 @@ export function settledOn(view: LineView): Settled[] {
   const { read, line, decision } = view;
   const settled: Settled[] = [];
   if (read.leftOff && !line.leftOff) {
-    const words = `\u201c${read.leftOff.text}\u201d`;
+    const did = tookBack(read.leftOff, [view.n]);
+    const words = isBareMark(read.leftOff) ? null : read.leftOff.text;
     settled.push(
       line.removed
-        ? { id: "words", text: `${tookBack(read.leftOff, [view.n])}: ${words}.`, undo: null }
-        : { id: "words", text: `Kept, though they wrote ${words}.`, undo: { removed: undefined } },
+        ? { id: "words", text: `${inFull(did, words)}.`, undo: null }
+        : { id: "words", text: `Kept, though ${words ? `they wrote \u201c${words}\u201d` : did.replace("They", "they")}.`, undo: { removed: undefined } },
     );
   }
   if (line.removed) return settled;

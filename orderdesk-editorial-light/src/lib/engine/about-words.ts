@@ -237,7 +237,7 @@ const PER = String.raw`(?: ?(?:\/|per|a|an) ?(?:ea(?:ch)?|pieces?|pc|pop|foot|ft
 export const MONEY = here(String.raw`(?:\$ ?\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?|\$ ?\d{1,6}(?:\.\d{1,4})?|\$ ?\.\d{2,4}|\d{1,6}\.\d{2,4}|\.\d{2,3})(?!\d)${PER}${ENDS}`);
 export const PRICED = here(String.raw`(?:do|get|hit|meet|match|give (?:me|us)|need|want|offer|sell|be (?:at|around|under|below)) (?=\$|\d|\.\d)`);
 export const ON = here(String.raw` (?:on|for) `);
-export const SET_PRICE = here(String.raw`(?:make|change|drop|lower|get|bring|put|set|do|sell|quote|price|need|want|take) `);
+export const SET_PRICE = here(String.raw`(?:make|change|drop|lower|get|bring|put|set|do|sell|quote|price|need|want|take|hold|keep|leave) `);
 export const AT_PRICE = here(String.raw`(?:'s)?(?: (?:price|pricing|cost))?(?: ?[@:=] ?| - |,? (?:down )?(?:to|at|for|around|under|below|(?:should|must|needs? to|has to|have to) be|to be|needs?|need it|need them|be)(?: (?:at|around|under|below|like))? )`);
 
 const NO_SUBS = String.raw`(?:no|without) (?:subs?|substitut\w{1,6}|alternat\w{1,5}|equals?|equivalents?)`;
@@ -260,6 +260,14 @@ export const HANGS = here(String.raw`[ ,]{1,2}(?:until|till?|'til|if|unless|befo
 /** The end of the sentence, a comma, or a word that something new starts with. */
 export const OVER = here(
   String.raw`(?: ?[.!?]{0,3} ?$| ?[,;:!?()/]| -{1,2} | (?:and|but|so|then|also|plus|because|cause|cuz|since|as|we|i|he|she|they|it|it's|its|we're|we've|i'm|i've|they're|he's|the|customer|found|got|had|have|already|change|need|needs|want|add|just|send|make|keep|everything|rest|all|let|call|no|not|job)\b)`,
+);
+
+/**
+ * A question of its own behind a clause: "and can you do $14.50 on line 3?". What
+ * points back, as "is that right?" and "can you fix it?" do, asks about the clause.
+ */
+export const ASKS_ANEW = new RegExp(
+  String.raw`(?:(?:^|[,;:.!)-]) ?(?:(?:and|but|so|also|then|plus) )?(?:what|when|where|who|which|how|why|any)|(?:^|[,;:.!)-]| ) ?(?:(?:and|but|so|also|then|plus) )?(?:can|could|would|will|do|does|did|is|are|have|has|should|may) (?:you|u|ya|y'?all|we|i|they|he|she|the|there|your|our|my|any|anybody|anyone|somebody|someone|${LINE} ?#? ?\d))(?! (?:think|agree|mean|see|know)\b)(?![^?]*\b(?:it|that|this|them|those|these|right|correct|ok|okay|sure|too late|possible|instead)\b)(?: [^ ?]+){1,40} ?\?\W*$`,
 );
 
 /* ------------------------------------------------------------------ */

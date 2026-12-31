@@ -223,7 +223,8 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     else if (!place.eat(say.POLITELY)) break;
   }
   const isRequest = place.at > verb;
-  const isAsked = /\?\W*$/.test(text) && !isRequest;
+  /** Whether what comes behind a position asks about this. "Can you do $14.50 on line 3?" asks something of its own. */
+  const isAskedFrom = (behind: number) => !isRequest && /\?\W*$/.test(text) && !say.ASKS_ANEW.test(text.slice(behind));
   const first = place.at;
 
   /** Whether the name of a line may stand beside its place. */
@@ -241,7 +242,7 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     for (let n = 0; n < 6 && place.eat(say.TAIL); n++);
     const hangs = place.sees(say.HANGS);
     if (!hangs && !place.sees(say.OVER)) return null;
-    const isOpen = perhaps || hangs || isAsked;
+    const isOpen = perhaps || hangs || isAskedFrom(place.at);
     // Of goods called by name, the reading of the list tells what comes of an if.
     if (isOpen && !what.byPlace) return null;
     const adds = (does === "only" || does === "rest") && (isAlso || say.IN_ADDITION.test(text.slice(behind, place.at)));

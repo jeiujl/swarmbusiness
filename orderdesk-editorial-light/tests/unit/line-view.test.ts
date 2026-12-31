@@ -106,8 +106,22 @@ describe("what a line still needs", () => {
   it("keeps remarks apart from questions", () => {
     const converted = [{ code: "unit-converted" as const, severity: "info" as const, message: "200 ft is 20 sticks." }];
     const line = view({ mpn: "PLAIN1", asked: 11, issues: converted });
-    expect(notesOn(line).map(({ message }) => message)).toEqual(["200 ft is 20 sticks."]);
+    expect(notesOn(line)).toEqual(["200 ft is 20 sticks."]);
     expect(kinds(line)).toEqual(["price"]);
+  });
+
+  it("says of a line that nothing else will do, unless that goes for all of them", () => {
+    const line = view({ mpn: "PLAIN1" });
+    const exact = "They want exactly this one, and nothing in its place.";
+    expect(notesOn(line)).toEqual([]);
+    expect(notesOn({ ...line, exact: true })).toEqual([exact]);
+    expect(notesOn({ ...line, exact: true, line: { ...line.line, removed: true } })).toEqual([]);
+
+    const open = makeOrder("RFQ-1", { lines: [{ mpn: "PLAIN1" }, { mpn: "PLAIN2" }] });
+    open.result.lines[1].noSubs = true;
+    expect(linesOf(open).map((one) => notesOn(one))).toEqual([[], [exact]]);
+    open.result.header.noSubs = true;
+    expect(linesOf(open).map((one) => notesOn(one))).toEqual([[], []]);
   });
 
   it("asks nothing and says nothing about a line that is left off", () => {

@@ -1,6 +1,9 @@
 import type { Atom } from "@/lib/engine/text";
 import type { Span } from "@/lib/types";
 
+/** What may follow "another guy". A "shop vac" and a "time clock" are goods, and so is "another" of them. */
+const GOES_ON = String.raw`(?= (?:will|is|was|has|had|got|did|does|would|can|could|may|might|on|with|for|to|than|who|that|came|took|from|and|or|instead|if|when|but|then|in|at|we|i|they|he|she)\b| ?(?:$|[.,;:!?)\n]))`;
+
 /**
  * Finds what is never part of an item: mail and web addresses, file names,
  * phone numbers, dates with a year, clock times. Their digits would otherwise
@@ -24,6 +27,9 @@ const PATTERNS = [
   /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]\.?m\b\.?)?/g,
   /(?<![\d/.])\d{1,2} ?(?:am|pm|a\.m\.|p\.m\.)(?![a-z])/g,
   /(?<![\d/.])\d{1,3}(?:st|nd|rd|th)(?![a-z])/g,
+  // "The GC went another way", "one way or another", "another guy will pick it up": nothing to count.
+  /(?<![a-z\d-])one way or (?:another|the other)(?![a-z\d-])/g,
+  new RegExp(`(?<![a-z\\d-])another (?:way|route|direction|guy|person|contractor|company|supplier|vendor|distributor|shop|store|outfit|day|time|week|month)${GOES_ON}`, "g"),
 ];
 
 const ADDRESS_CHARACTER = /[\w.+-]/;

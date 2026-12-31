@@ -72,7 +72,7 @@ describe("a file nobody could read", () => {
   });
 
   it("is asked about in a reply", () => {
-    expect(whatToAsk(view)).toBe('"po.xls": I could not read that. Can you type what it says into your reply?');
+    expect(whatToAsk(view)).toBe("“po.xls”: I could not read that. Can you type what it says into your reply?");
   });
 
   it("stands on the quote with what they can do about it, and nothing about formats", () => {

@@ -2,9 +2,10 @@
 
 import clsx from "clsx";
 import { PencilLine, Plus, Reply } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button, Quoted, toast } from "@/components/ui";
 import { answerThem, editText, focusSoon, pointAt, selectFact, startLine, turnTo, useBench } from "@/components/workbench/bench";
+import type { RemarkId } from "@/components/workbench/marks";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { GUTTER, TextButton, Unfold } from "./issue-frame";
 import { readPicked } from "./new-line";
@@ -49,9 +50,34 @@ function Step({ open, said: { id, words, step } }: { open: OpenOrder; said: Said
   );
 }
 
+/** Words of theirs that light up where they stand in the message, and show the way there. */
+export function SaidWords({ id, children }: { id: RemarkId; children: ReactNode }) {
+  const lit = useBench((s) => s.factId === id);
+  return (
+    <button
+      type="button"
+      data-fact={id}
+      aria-pressed={lit}
+      onClick={() => {
+        turnTo("document");
+        selectFact(id);
+      }}
+      className="relative -mx-1 rounded-tag px-1 text-left touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-1.5"
+    >
+      <Quoted
+        className={clsx(
+          "underline decoration-dotted decoration-1 underline-offset-4",
+          lit ? "marker decoration-transparent [--marker:var(--color-canary-2)]" : "decoration-ink-3",
+        )}
+      >
+        {children}
+      </Quoted>
+    </button>
+  );
+}
+
 function Sentence({ open, said }: { open: OpenOrder; said: Said }) {
   const { id, words, note } = said;
-  const lit = useBench((s) => s.factId === id);
   return (
     <li
       onPointerMove={(event) => {
@@ -60,25 +86,7 @@ function Sentence({ open, said }: { open: OpenOrder; said: Said }) {
       className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5 py-1.5"
     >
       <div className="min-w-0 flex-1 basis-64">
-        <button
-          type="button"
-          data-fact={id}
-          aria-pressed={lit}
-          onClick={() => {
-            turnTo("document");
-            selectFact(id);
-          }}
-          className="relative -mx-1 rounded-tag px-1 text-left touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-1.5"
-        >
-          <Quoted
-            className={clsx(
-              "underline decoration-dotted decoration-1 underline-offset-4",
-              lit ? "marker decoration-transparent [--marker:var(--color-canary-2)]" : "decoration-ink-3",
-            )}
-          >
-            {words}
-          </Quoted>
-        </button>
+        <SaidWords id={id}>{words}</SaidWords>
         {note ? <p className="mt-0.5 text-small text-pretty text-ink-2">{note}</p> : null}
       </div>
       <Step open={open} said={said} />

@@ -395,6 +395,7 @@ const ReadLine = z
       .meta({ description: "What to offer instead, because the match is short or late" }),
     issues: z.array(Issue),
     leftOff: LeftOff.optional().meta({ description: "Absent on a line they want" }),
+    said: z.array(Span).optional().meta({ description: "Where else in the text they speak of the line: a new count, a price, no substitutes" }),
   })
   .meta({ id: "ReadLine", description: "One line as the engine read it" });
 

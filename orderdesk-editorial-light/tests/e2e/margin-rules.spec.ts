@@ -77,7 +77,7 @@ test("a floor is taken the way people write it, and what cannot be saved is said
   await expect(bar(desk)).toContainText(`The target here is ${TARGET}, and a floor cannot be above it.`);
   await cell().fill("a lot");
   await cell().press("Tab");
-  await expect(bar(desk)).toContainText('"a lot" is not a number.');
+  await expect(bar(desk)).toContainText("“a lot” is not a number.");
   await bar(desk).getByRole("button", { name: "Go to it" }).click();
   await expect(cell()).toBeFocused();
 

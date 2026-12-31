@@ -36,6 +36,7 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
   const pane = useLiveAfterLoad(revealing);
   const lines = useMemo(() => linesOf(open), [open]);
   const adding = useBench((s) => s.adding !== null);
+  const isEmpty = lines.length === 0 && !adding;
   const dialog = useBench((s) => s.dialog);
   const about = lines.find(({ line }) => line.id === dialog?.lineId);
 
@@ -43,12 +44,8 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
     <div ref={pane} className="@container/order">
       <OrderHeader open={open} revealing={revealing} locked={locked} />
       <StageStrip result={open.result} stage={stage} />
-      {lines.length > 0 || adding ? (
-        <LineList open={open} lines={lines} stage={stage} revealing={revealing} locked={locked} />
-      ) : revealing ? null : (
-        <NoLines open={open} />
-      )}
-      {revealing ? null : <AlsoSaid open={open} />}
+      {isEmpty ? null : <LineList open={open} lines={lines} stage={stage} revealing={revealing} locked={locked} />}
+      {revealing ? null : isEmpty ? <NoLines open={open} /> : <AlsoSaid open={open} />}
       {about && dialog?.kind === "ask" ? (
         <AskDialog view={about} order={open} price={dialog.price} />
       ) : null}

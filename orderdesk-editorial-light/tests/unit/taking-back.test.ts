@@ -32,6 +32,25 @@ describe("goods they name and do not want after all", () => {
     expect(linesOf(text)).toEqual(kept);
   });
 
+  it.each<[text: string, words: string]>([
+    ["2 QO230 (never mind)", "(never mind)"],
+    ["2 QO230 (nvm, found one)", "(nvm, found one)"],
+    ["1 T6 thermostat (we have one, never mind)", "(we have one, never mind)"],
+    ["2 QO230 (already got these, skip it)", "(already got these, skip it)"],
+    ["2 QO230, nevermind found one", "nevermind found one"],
+    ["2 QO230 nevermind we have one", "nevermind we have one"],
+    ["2 QO230 - scratch that", "scratch that"],
+  ])("goes with a word behind it: %s", (line, words) => {
+    const text = `6 QO120\n${line}`;
+    expect(linesOf(text)).toEqual(["6 QO120"]);
+    expect(struckOf(text)[0]).toContain(`: ${words}`);
+  });
+
+  it.each(["2 QO230 (have one)", "2 QO230 (have one already)", "2 QO230, never mind the packaging", "2 QO230, never mind the brand"])(
+    "stays when that is not what they say: %s",
+    (line) => expect(linesOf(`6 QO120\n${line}`)).toEqual(["6 QO120", "2 QO230"]),
+  );
+
   it("takes all of them when they say so and several fit", () => {
     const list = "4 QO120\n3 QO330\n2 QO230\n1 QO360";
     expect(linesOf(`${list}\ndon't need the 3 pole ones`)).toEqual(["4 QO120", "2 QO230"]);
@@ -43,7 +62,7 @@ describe("goods they name and do not want after all", () => {
     const text = "4 QO130\n2 QO230\n1 QO330\nscratch the 30 amp breaker";
     expect(struckOf(text)).toEqual([]);
     expect(checksOf(text).flat()).toEqual(["qty-unclear"]);
-    expect(read(text).lines.flatMap(({ issues }) => issues.map(({ message }) => message)).join()).toContain('"scratch the 30 amp breaker"');
+    expect(read(text).lines.flatMap(({ issues }) => issues.map(({ message }) => message)).join()).toContain("“scratch the 30 amp breaker”");
   });
 
   it("goes on over an and, and stops at the next thing they ask for", () => {

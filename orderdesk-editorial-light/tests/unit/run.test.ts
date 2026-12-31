@@ -118,7 +118,7 @@ describe("the answers on offer", () => {
     const question = find("price", RENEE, orders({ lines: [{ asked: 11 }], work: { decisions: { L1: declined } } }));
     expect(wordingOf(question)).toEqual({
       title: "Dale Brandt declined $11.00",
-      detail: '"Not at this volume." Our floor is $12.35, 19.0% margin.',
+      detail: "“Not at this volume.” Our floor is $12.35, 19.0% margin.",
     });
     expect(choicesFor(question, RENEE).map(({ id }) => id)).toEqual(["floor", "usual", "type"]);
   });

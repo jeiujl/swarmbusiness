@@ -321,8 +321,8 @@ describe("account review", () => {
     expect(points?.items).toEqual([
       "Q-10502, $143.05 for Tower B, went out 10 days ago. It is good through February 3.",
       "Q-10505 is approved but has not been sent.",
-      'We lost Q-10503, $143.05 for "parts for tmrw". 4% over, they said.',
-      'They asked for "unicorn clamps", which we do not carry.',
+      "We lost Q-10503, $143.05 for “parts for tmrw”. 4% over, they said.",
+      "They asked for “unicorn clamps”, which we do not carry.",
       "We were short of Square D C25BNB230. Check stock before you go.",
       "1 price of theirs was under the floor. Holding it kept $16.20.",
     ]);

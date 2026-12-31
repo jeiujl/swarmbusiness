@@ -229,7 +229,7 @@ export function shortAndSubstituted(scope: Scope): Pick<Report, "lead" | "figure
               body:
                 lines.length === 1
                   ? "The one line from these days was in stock at one of the branches."
-                  : `All ${count(lines.length)} lines from these days were in stock at one of the branches.`,
+                  : `${lines.length === 2 ? "Both" : `All ${count(lines.length)}`} lines from these days were in stock at one of the branches.`,
             }
           : null,
     lead: [

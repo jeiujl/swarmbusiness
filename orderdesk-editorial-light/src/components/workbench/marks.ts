@@ -34,8 +34,8 @@ export interface Run {
   others: string[];
   /** The first words of that line in the document. */
   first: boolean;
-  /** Not the line itself, but the words that took it off again. */
-  back: boolean;
+  /** Not the line itself, but words elsewhere that speak of it: a new count, or that they do not want it after all. */
+  beside: boolean;
   pieces: Piece[];
 }
 
@@ -51,7 +51,7 @@ export interface TextRow {
   /** The order line this row belongs to, when it belongs to just one. */
   lineId: string | null;
   others: string[];
-  back: boolean;
+  beside: boolean;
 }
 
 export interface TextBlock {
@@ -73,7 +73,7 @@ export const isBlank = (row: TextRow): boolean => row.cells.every((cell) => word
 
 interface Mark extends Span {
   lineId?: string;
-  back?: true;
+  beside?: true;
   part?: SourcePartKind;
   fact?: FactId;
   remark?: RemarkId;
@@ -93,11 +93,11 @@ function marksOf(result: EngineResult | null): Mark[] {
     { start: source.start, end: source.end, lineId: id },
     ...source.parts.map(({ start, end, kind }) => ({ start, end, part: kind })),
   ]);
-  const taken = result.lines.flatMap(({ id, leftOff }): Mark[] =>
-    leftOff ? [{ start: leftOff.start, end: leftOff.end, lineId: id, back: true }] : [],
+  const beside = result.lines.flatMap(({ id, leftOff, said = [] }) =>
+    [...said, ...(leftOff ? [leftOff] : [])].map(({ start, end }): Mark => ({ start, end, lineId: id, beside: true })),
   );
   const remarks = result.remarks.map(({ start, end }): Mark => ({ start, end, remark: `said-${start}` }));
-  return [...facts, ...lines, ...taken, ...remarks];
+  return [...facts, ...lines, ...beside, ...remarks];
 }
 
 /** Every row of the text with its line break, so nothing is lost between them. */
@@ -122,7 +122,7 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
     // Words added by hand can stand inside a longer line. They are the closer fit.
     const [owner, ...more] = here.filter((mark) => mark.lineId).sort((a, b) => size(a) - size(b));
     const lineId = owner?.lineId ?? null;
-    const back = owner?.back ?? false;
+    const beside = owner?.beside ?? false;
     const piece: Piece = {
       start,
       text: text.slice(start, cuts[i + 1]),
@@ -131,11 +131,12 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
       remark: here.find((mark) => mark.remark)?.remark ?? null,
     };
     const last = runs.at(-1);
-    if (last?.lineId === lineId && last.back === back) last.pieces.push(piece);
+    if (last?.lineId === lineId && last.beside === beside) last.pieces.push(piece);
     else {
-      const others = more.filter((mark) => size(mark) === size(owner)).map((mark) => mark.lineId!);
-      const first = lineId !== null && !back && !seen.has(lineId);
-      runs.push({ start, lineId, others, first, back, pieces: [piece] });
+      const same = new Set(more.filter((mark) => size(mark) === size(owner)).map((mark) => mark.lineId!));
+      const others = [...same].filter((id) => id !== lineId);
+      const first = lineId !== null && !beside && !seen.has(lineId);
+      runs.push({ start, lineId, others, first, beside, pieces: [piece] });
       if (first) seen.add(lineId);
     }
   }
@@ -157,6 +158,9 @@ function cellRanges(row: Span, cells: (Span | null)[]): (Span & { next: number }
   });
 }
 
+/** Space, and the "> " of a quoted row unless there is nothing else in it. */
+const BEFORE_WORDS = /^[\s>]*(?=[^\s>])|^\s*/;
+
 export function layOut(
   text: string,
   result: EngineResult | null,
@@ -174,9 +178,10 @@ export function layOut(
   }
 
   const reasonFor = (row: Span, i: number): string | null => {
-    const words = { start: row.start + typed[i].length - typed[i].trimStart().length, end: row.start + typed[i].length };
-    if (words.start >= words.end) return null;
-    return result?.ignored.find((span) => span.start <= words.start && span.end >= words.end)?.reason ?? null;
+    if (typed[i].trim() === "") return null;
+    const start = row.start + BEFORE_WORDS.exec(typed[i])![0].length;
+    const end = row.start + typed[i].length;
+    return result?.ignored.find((span) => span.start <= start && span.end >= end)?.reason ?? null;
   };
 
   const blocks: (TextBlock & { table: number })[] = [];
@@ -206,7 +211,7 @@ export function layOut(
       cells,
       lineId: one?.lineId ?? null,
       others: one?.others ?? [],
-      back: one !== null && owned.every((run) => run.back),
+      beside: one !== null && owned.every((run) => run.beside),
     };
     if (last && last.kind === kind && last.table === table && last.ignored === ignored) {
       last.rows.push(drawn);

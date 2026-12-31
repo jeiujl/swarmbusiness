@@ -10,7 +10,7 @@ const read = (text: string) =>
   runEngine({ text, receivedAt: "2027-01-12T15:00:00.000Z" }).lines.map((line) => {
     const said = line.issues.map((issue) => issue.message);
     if (!line.match) return `${line.qty} ? ${isUnclear(line) ? said.join(" ") : "no item"}`;
-    const other = said.join(" ").match(/They (?:wrote|also wrote) "?(\d+)(?: more")?(?: as well|\.)/)?.[1];
+    const other = said.join(" ").match(/They (?:wrote|also wrote) “?(\d+)(?: more”)?(?: as well|\.)/)?.[1];
     return `${line.qty} ${line.match.skuId}${other ? ` (or ${other})` : ""}`;
   });
 

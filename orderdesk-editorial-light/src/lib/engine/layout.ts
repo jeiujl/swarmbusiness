@@ -1,4 +1,5 @@
 import { splitMessages, spanOfRows, type Message } from "@/lib/engine/messages";
+import { isNameRow } from "@/lib/engine/names";
 import type { TextRow } from "@/lib/engine/rows";
 import { plain } from "@/lib/engine/text";
 import type { Span } from "@/lib/types";
@@ -55,11 +56,13 @@ const longest = 14;
 export type ItemTest = (row: TextRow, counted?: boolean) => boolean;
 
 /** Finds where the signature starts and ends, as positions in the rows. `name` is the sender's. */
-function signatureIn(rows: TextRow[], isItem: ItemTest, name: string | null): [from: number, to: number] | null {
+function signatureIn(raw: string, rows: TextRow[], isItem: ItemTest, name: string | null): [from: number, to: number] | null {
+  const firstName = name?.split(" ")[0];
   for (let i = 0; i < rows.length; i++) {
     const { text } = rows[i];
     const dashes = /^-{2,3}$/.test(text);
-    const signs = i > 0 && name !== null && text.replace(/[^a-z ]/g, "").trim() === name;
+    const written = text.replace(/[^a-z ]/g, "").trim();
+    const signs = i > 0 && name !== null && (written === name || (written === firstName && rows[i].opens));
     if (!dashes && !signs && !SIGN_OFF.test(text) && !SENT_FROM.test(text)) continue;
     let j = i + 1;
     while (j < rows.length && j - i < longest && !isItem(rows[j], dashes) && !/^p\.?s\b/.test(rows[j].text) && !GOES_ON.test(rows[j].text)) j++;
@@ -84,10 +87,14 @@ function signatureIn(rows: TextRow[], isItem: ItemTest, name: string | null): [f
   }
   while (start < rows.length && marks > 0 && rows.length - start > marks + 3) start++;
   const signed = rows.length - start === 1 && /^[-~]\s?[a-z]+$/.test(rows[start].text);
-  return start < rows.length && (marks > 0 || signed) ? [start, rows.length] : null;
+  if (start < rows.length && (marks > 0 || signed)) return [start, rows.length];
+  // "Mike" below an empty row, or below the end of a sentence.
+  const [above, last] = rows.slice(-2);
+  const isLast = last !== undefined && (last.opens || /[.!?]$/.test(above.text)) && !/:$/.test(above.text);
+  return isLast && isNameRow(raw.slice(last.start, last.end).trim()) && !isItem(last) ? [rows.length - 1, rows.length] : null;
 }
 
-function cut(message: Message, isItem: ItemTest, name: string | null): Section {
+function cut(raw: string, message: Message, isItem: ItemTest, name: string | null): Section {
   let rows = message.body;
   const aside: Ignored[] = [];
   const setAside = (some: TextRow[], reason: string) => {
@@ -107,7 +114,7 @@ function cut(message: Message, isItem: ItemTest, name: string | null): Section {
     setAside(rows.slice(0, 1), "Greeting");
     rows = rows.slice(1);
   }
-  const signed = signatureIn(rows, isItem, name && plain(name).replace(/[^a-z ]/g, ""));
+  const signed = signatureIn(raw, rows, isItem, name && plain(name).replace(/[^a-z ]/g, ""));
   const signature = signed ? rows.slice(...signed) : [];
   setAside(signature, "Signature");
   return { ...message, aside, signature, request: signed ? [...rows.slice(0, signed[0]), ...rows.slice(signed[1])] : rows };
@@ -115,4 +122,4 @@ function cut(message: Message, isItem: ItemTest, name: string | null): Section {
 
 /** The messages of a document, each with its request told apart from the rest. `sender` wrote the first one. */
 export const layOut = (raw: string, rows: TextRow[], isItem: ItemTest, sender: string | null): Section[] =>
-  splitMessages(raw, rows).map((message, i) => cut(message, isItem, message.from?.name ?? (i === 0 ? sender : null)));
+  splitMessages(raw, rows).map((message, i) => cut(raw, message, isItem, message.from?.name ?? (i === 0 ? sender : null)));

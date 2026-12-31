@@ -5,7 +5,7 @@ import { useId, useMemo } from "react";
 import { Landing, Step, StepBody } from "@/components/shell/task";
 import { Button, Field, KeyHint, Select, TextInput } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
-import { count, plural } from "@/lib/format";
+import { allOf, count, plural } from "@/lib/format";
 import { canCheck, PRICE_FIELDS, type ColumnMap, type PriceFieldInfo, type PriceRow, type PriceTable } from "@/lib/price-file";
 import { useBook } from "@/lib/store";
 import { CHECK, FILE, go, setBrand, setColumn } from "./session";
@@ -110,7 +110,7 @@ function recognized(rows: PriceRow[], columns: ColumnMap): string {
   if (!canCheck(columns)) return "Choose the cost, or another column to update.";
   const known = rows.filter(({ before }) => before !== null).length;
   if (known === 0) return "None of these part numbers is in the catalog. Is this the right column?";
-  return `We carry ${known === rows.length ? `all ${plural(rows.length, "part number")}` : `${count(known)} of the ${plural(rows.length, "part number")}`} in it.`;
+  return `We carry ${known === rows.length ? (known === 1 ? "the one part number" : allOf(known, "part numbers")) : `${count(known)} of the ${plural(rows.length, "part number")}`} in it.`;
 }
 
 export function ColumnsStep({

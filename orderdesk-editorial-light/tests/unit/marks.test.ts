@@ -168,6 +168,15 @@ describe("laying out a document", () => {
     expect(blocks.map((block) => block.note).filter(Boolean)).toEqual(["Greeting", reason]);
   });
 
+  it("does not count the mark in front of a quoted row as one of its words", () => {
+    const thread = "cancel all of it\n> 4 QO120\n>\n> 2 QO230\n> \nthanks";
+    const reason = "Older message in the thread";
+    const [said, quoted, ...rest] = layOut(thread, read([], [{ start: thread.indexOf("4 QO120"), end: thread.indexOf("\nthanks"), reason }]));
+    expect([said.ignored, said.rows.length]).toEqual([null, 1]);
+    expect([quoted.ignored, quoted.note, quoted.rows.length]).toEqual([reason, reason, 4]);
+    expect(rest.map((block) => block.ignored)).toEqual([null]);
+  });
+
   it("gives it again when something else stands between", () => {
     const thread = "> old\nneed 2 hom120\n> older";
     const blocks = layOut(thread, read([], [

@@ -1,0 +1,50 @@
+import { isEveryday, isFiller, isTrade } from "@/lib/engine/words";
+
+/** Tells a person's name from any other word, where it stands alone under a message. */
+
+/** "Mortar" on the last row may be something they want, so a name is only one that many people have. */
+const FIRST_NAMES = new Set(
+  `aaron abby abel abraham adam adrian agnes al alan albert alberto alejandro alex alexis alfonso alfred alfredo alice alicia allen allison alvin amanda amber amy ana andre andrea andres andrew andy angel angela anita ann anna anne annette anthony antonio april ariel armando arnold art arthur arturo ashley austin
+  barb barbara barry becky ben benito benjamin bernard bernie beth betty beverly bill billy blake bob bobby bonnie brad bradley brandon brandy brenda brent bret brett brian bridget brittany brooke bruce bryan bryce butch byron
+  caleb calvin cameron carl carla carlos carmen carol caroline carrie casey cassie cathy cecil cedric cesar chad charlene charles charlie chase chelsea cheryl chris christian christina christine christopher chuck cindy clarence claudia clay clayton cliff clifford clint clinton clyde cody colin colleen connie connor cory corey courtney craig cristian crystal curt curtis cynthia
+  dale damon dan dana daniel danielle danny darin darla darlene darrell darren daryl dave david dawn dean deb debbie deborah debra dee denise dennis derek derrick diana diane diego dolores dominic don donald donna doreen doris dorothy doug douglas drew duane dustin dwayne dwight dylan
+  earl ed eddie edgar eduardo edward edwin efrain eileen elaine elena eli elias elizabeth ellen emilio emily emma enrique eric erica erik erin ernest ernesto ernie esteban ethan eugene eva evan evelyn
+  felipe felix fernando florence floyd frances francisco frank franklin fred freddy frederick
+  gabe gabriel gail garrett gary gavin gene george gerald gerardo gilbert gina gladys glen glenn gloria gordon greg gregory guillermo gus gustavo
+  hank hannah harold harry harvey hector heather heidi helen henry herb herbert herman holly homer howard hugh hugo humberto
+  ian ignacio irene isaac isabel ismael israel ivan
+  jack jackie jacob jaime jake james jamie jan jane janet janice jared jason javier jay jean jeanette jeff jeffrey jen jenna jennifer jenny jeremy jerome jerry jesse jessica jesus jill jim jimmy jo joan joanne joaquin jodi jody joe joel joey johanna john johnny jon jonathan jordan jorge jose joseph josh joshua joyce juan juanita judy julia julian julie julio justin
+  karen karl kate katherine kathleen kathy katie kayla keith kelly ken kendra kenneth kenny kent kerry kevin kim kimberly kirk kris kristen kristin kurt kyle
+  lamar larry laura lauren laurie lawrence leah lee leo leon leonard leroy leslie lester lewis liam linda lindsay lisa liz logan lois lonnie loren lorenzo lori lorraine louis lucas lucy luis luke lupe lydia lyle lynn
+  mack manny manuel marc marcia marco marcos marcus margaret maria marie mario marisol mark marlene marsha marshall martha martin marty marvin mary mateo matt matthew maureen maurice max megan melanie melissa melvin mercedes michael michele michelle miguel mike mildred miles milton mindy misty mitch mitchell moises molly monica morgan morris
+  nancy natalie nate nathan nathaniel neal ned neil nelson nestor nicholas nick nicole noah noel nora norm norma norman
+  olga oliver olivia omar orlando oscar owen
+  pablo pam pamela pat patricia patrick patty paul paula pedro peggy pete peter phil philip phillip phyllis preston
+  rachel rafael ralph ramiro ramon randall randy raul ray raymond rebecca regina reggie renee rene ricardo rich richard rick ricky riley rob robbie robert roberta roberto robin rocio rodney rodolfo roger roland ron ronald ronnie rosa rosario rose rosemary ross roy ruben ruby rudy russ russell rusty ruth ryan
+  sal sally salvador sam samantha sammy samuel sandra sandy santiago santos sara sarah saul scott sean sergio seth shane shannon sharon shaun shawn sheila shelly sheri sherry shirley sid silvia simon sofia sonia spencer stacey stacy stan stanley stella stephanie stephen steve steven stewart stuart sue susan suzanne sylvia
+  tammy tanner tanya tara ted teresa terrence terri terry theresa thomas tiffany tim timothy tina todd tom tomas tommy toni tony tonya tracy travis trent trevor trey tricia trisha troy tyler
+  valerie vanessa vern vernon veronica vic vicki vickie victor victoria vince vincent virginia vivian
+  wade wallace wally walt walter wanda warren wayne wendy wes wesley will willie wilma
+  xavier yolanda yvonne zach zachary`.trim().split(/\s+/),
+);
+
+const isKnown = (word: string) => isFiller(word) || isEveryday(word) || isTrade(word);
+
+/** Whether a row holds somebody's name and nothing else: "Mike", "Mike T.", "Mike O'Brien". */
+export function isNameRow(row: string): boolean {
+  if (!/^[A-Z][a-z]{1,14}(?: [A-Z](?:\.|[A-Za-z'-]{1,20}\.?)?){0,2}[.,!]?$/.test(row)) return false;
+  const [first, ...rest] = row.toLowerCase().replace(/[.,!]/g, "").split(" ");
+  return FIRST_NAMES.has(first) && rest.every((word) => word.length === 1 || !isKnown(word));
+}
+
+const THANKS = String.raw`(?:(?:many|much) )?(?:thanks|thank you|thx|tks|ty|gracias)(?: (?:again|much|a lot|a bunch|so much|very much|in advance))?|(?:(?:kind|warm|best) )?regards|best|sincerely|cheers|respectfully|saludos`;
+/** "Thanks, Mike" signs. "Thanks Mike" may as well speak to him. */
+const SIGNED = new RegExp(String.raw`^(?:(?:${THANKS}) ?[,.!-][,.! -]{0,3}|[-~\s]{1,4})`, "i");
+const SIGN_OFF = new RegExp(String.raw`^(?:${THANKS}|sent)\b`, "i");
+const FULL_NAME = /^[A-Z][A-Za-z.'-]{1,20}(?: [A-Z][A-Za-z.'-]{0,20}){0,2},?$/;
+
+/** The name in a row of a signature: "Mike Torres", "- Mike", "Thanks, Mike". */
+export function nameIn(row: string): string | null {
+  const name = row.trim().replace(SIGNED, "");
+  return FULL_NAME.test(name) && !SIGN_OFF.test(name) ? name.replace(/(?<=[a-z])\.$|,$/, "") : null;
+}

@@ -16,7 +16,7 @@ describe("reading a floor", () => {
 
   it("says what is wrong with anything else", () => {
     expect(readFloor("", 0.26)).toEqual({ problem: "Type a number." });
-    expect(readFloor("about 20", 0.26)).toEqual({ problem: '"about 20" is not a number.' });
+    expect(readFloor("about 20", 0.26)).toEqual({ problem: "“about 20” is not a number." });
     expect(readFloor("-3", 0.26)).toEqual({ problem: "A floor is between 0% and 90%." });
     expect(readFloor("95", 0.99)).toEqual({ problem: "A floor is between 0% and 90%." });
     expect(readFloor("27", 0.26)).toEqual({

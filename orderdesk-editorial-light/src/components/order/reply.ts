@@ -51,11 +51,13 @@ const WHICH_ITEM: Record<NoMatch, string> = {
   none: "can you send the part number, or a photo of the label?",
 };
 
-/** '"6 QO120" and "2 QO230": you also wrote "leave off the breakers". Do you still want them?' */
-function stillWanted({ at, words }: TakenBack, lines: LineView[]): string {
-  if (at.length === lines.length) return `You wrote “${words}”. Do you still want any of it?`;
+/** "“6 QO120” and “2 QO230”: you also wrote “leave off the breakers”. Do you still want them?" */
+function stillWanted({ at, words, title }: TakenBack, lines: LineView[]): string {
+  const many = at.length > 1;
+  if (at.length === lines.length) return `You ${words ? `wrote “${words}”` : many ? "crossed all of it out" : "crossed it out"}. Do you still want any of it?`;
   const which = at.length > 3 ? `${at.length} of the lines` : listed(at.map((n) => `“${asWritten(lines[n - 1].read)}”`));
-  return `${which}: you also wrote “${words}”. Do you still want ${at.length > 1 ? "them" : "it"}?`;
+  const mark = title.includes("empty") ? (many ? "left their boxes empty" : "left its box empty") : many ? "crossed them out" : "crossed it out";
+  return `${which}: you ${words ? `also wrote “${words}”` : mark}. Do you still want ${many ? "them" : "it"}?`;
 }
 
 /**

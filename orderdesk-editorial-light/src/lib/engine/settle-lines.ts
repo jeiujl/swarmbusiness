@@ -1,7 +1,7 @@
 import type { About, Thing } from "@/lib/engine/about-lines";
 import { wantsChange } from "@/lib/engine/about-words";
 import { readingsOf, type Reading } from "@/lib/engine/amounts";
-import { namedBy, numbered, STUFF, wanted } from "@/lib/engine/changes";
+import { namedBy, numbered, saidOf, STUFF, wanted, wayTo } from "@/lib/engine/changes";
 import { elsewhere, type Draft, type LineFinder } from "@/lib/engine/lines";
 import type { Matcher } from "@/lib/engine/match";
 import { names, type Piece } from "@/lib/engine/pieces";
@@ -232,8 +232,13 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
       if (!isThere) continue;
       const { start, end } = one.around;
       const said = reader.text.slice(start, end) + (BY_THEN.exec(reader.text.slice(end, end + 60))?.[0] ?? "");
-      if (!loose && wantsChange(said)) for (const { line } of all) line.changed ??= `${quoted(raw, one.around)} Is this line right as it stands?`;
-      else settled.beside.push(one.around);
+      if (loose || !wantsChange(said)) settled.beside.push(one.around);
+      else {
+        for (const { line } of all) {
+          line.changed ??= `${quoted(raw, one.around)} Is this line right as it stands?`;
+          saidOf(line, one.around);
+        }
+      }
       continue;
     }
     const words = quoted(raw, one);
@@ -243,19 +248,26 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
         const live = every.filter(({ leftOff }) => leftOff === null);
         if (live.length === 0) continue;
         const [last, was] = [live[live.length - 1], readOf(live[0]).qty];
+        const isPart = one.some !== null || (live.length === 1 && qty !== null && was !== null && qty < was);
+        if (!isOneOf && !isPart) {
+          for (const line of live) strike(line, one);
+          continue;
+        }
+        saidOf(last, one);
         if (isOneOf) last.changed = `${words} Do they mean this one?`;
         else if (one.some && live.length === 1 && some && was !== null && some < was) recount(last, { qty: was - some, unit: null }, `They took ${some} of the ${was} back in another sentence.`, false);
-        else if (one.some || (live.length === 1 && qty !== null && was !== null && qty < was)) last.changed = `${words} How many do they want?`;
-        else for (const line of live) strike(line, one);
+        else last.changed = `${words} How many do they want?`;
       }
       continue;
     }
+    for (const { line } of all) saidOf(line, one);
     if (does === "exact") {
       settled.exact.push(...all.map(({ line }) => line));
       continue;
     }
     for (const { line, isSure } of all) {
       const { qty: was, unit } = readOf(line);
+      const where = wayTo(one.start < startOf(reader, line));
       if (does === "swap") {
         if (!turned(line, finder.reads(atomsIn(reader, one.wants!)), matcher)) line.changed = `${words} Is this line right as it stands?`;
       } else if (does === "price") {
@@ -265,14 +277,14 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
       } else if (does === "double" || does === "halve") {
         const now = was === null ? null : does === "double" ? was * 2 : Math.ceil(was / 2);
         if (now === null) line.changed ??= `${words} How many do they want?`;
-        else recount(line, { qty: now, unit: null }, does === "double" ? `Doubled from ${was} further down.` : `Cut from ${was} to ${now} further down.`, isSure);
+        else recount(line, { qty: now, unit: null }, does === "double" ? `Doubled from ${was} ${where}.` : `Cut from ${was} to ${now} ${where}.`, isSure);
       } else {
         const reading = numberIn(one.wants!);
         const isOtherUnit = reading !== null && reading.unit !== null && reading.unit !== "EA" && reading.unit !== unit;
         // "Add 2 boxes to line 3", which was counted by the piece.
         if (!reading || (does === "more" && isOtherUnit && was !== null)) line.changed ??= `${words} How many do they want?`;
-        else if (does === "more") recount(line, { qty: (was ?? 0) + reading.qty!, unit: null }, `${reading.qty} more were added further down, on top of ${count(was)}.`, isSure);
-        else if (was !== reading.qty || isOtherUnit) recount(line, reading, `Changed from ${count(was)} to ${reading.qty} further down.`, isSure);
+        else if (does === "more") recount(line, { qty: (was ?? 0) + reading.qty!, unit: null }, `${reading.qty} more were added ${where}, on top of ${count(was)}.`, isSure);
+        else if (was !== reading.qty || isOtherUnit) recount(line, reading, `Changed from ${count(was)} to ${reading.qty} ${where}.`, isSure);
       }
     }
   }

@@ -15,8 +15,9 @@ import {
 } from "@/components/order/line-view";
 import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
+import { calledOffIn } from "@/lib/called-off";
 import type { Answer } from "@/lib/decisions";
-import { percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
+import { allOf, percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
 import { attentionOn, type Attention } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
 import { quoteNamed } from "@/lib/named-quote";
@@ -266,12 +267,15 @@ function severalOf({ result }: OpenOrder, { at }: TakenBack, most = 5): string {
   return more > 0 ? `${named.join(", ")} and ${more} more` : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`;
 }
 
+/** They cancel an order from before, and that is all they write. */
+const CALLS_OFF = "They call an order off";
+
 /** The question in words: what is the matter, and what there is to know about it. quotes are all that were filed. */
 export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quotes: Quote[] = []): Wording {
   const line = view?.line;
   switch (kind) {
     case "taken-back":
-      return { title: taken!.title, detail: taken!.at.length > 1 ? severalOf(open, taken!) : `\u201c${taken!.words}\u201d` };
+      return { title: taken!.title, detail: taken!.at.length > 1 ? severalOf(open, taken!) : taken!.words && `\u201c${taken!.words}\u201d` };
     case "match":
       return {
         title: candidatesOn(view!).length > 1 && issue?.severity !== "check" ? "Which of these is it?" : "Is it this one?",
@@ -319,20 +323,23 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
     }
     case "no-match":
       return { title: "We do not carry this", detail: issue?.message ?? null };
-    case "empty":
+    case "empty": {
+      const off = calledOffIn(open);
+      if (off) return { title: CALLS_OFF, detail: `\u201c${off.words}\u201d` };
       return {
         title: "Nothing here to quote",
         detail: `We read ${plural(linesOfText(open.doc.text), "line")} and found no quantities, part numbers or descriptions of parts.`,
       };
+    }
   }
 }
 
 /** What is open about it in a few words, for a list. */
-export function briefOf({ kind, view, taken }: RunQuestion): string {
+export function briefOf({ kind, view, open, taken }: RunQuestion): string {
   const line = view?.line;
   switch (kind) {
     case "taken-back":
-      return taken!.at.length > 1 ? taken!.title : `${taken!.title}: \u201c${taken!.words}\u201d`;
+      return taken!.at.length > 1 || !taken!.words ? taken!.title : `${taken!.title}: \u201c${taken!.words}\u201d`;
     case "match": {
       const known = candidatesOn(view!);
       return known.length > 1 ? `${known.length} could fit` : `Perhaps ${line!.sku?.mpn}`;
@@ -353,13 +360,13 @@ export function briefOf({ kind, view, taken }: RunQuestion): string {
     case "no-match":
       return "No match";
     case "empty":
-      return "No parts in it";
+      return calledOffIn(open) ? CALLS_OFF : "No parts in it";
   }
 }
 
 /** Their words, short enough for a list. For several lines at once, the words that took them off. */
 export const wordsOf = ({ view, open, taken }: RunQuestion): string =>
-  taken && taken.at.length > 1 ? taken.words : view ? asWritten(view.read) : open.doc.title;
+  taken && taken.at.length > 1 ? (taken.words ?? severalOf(open, taken)) : view ? asWritten(view.read) : open.doc.title;
 
 /** Which lines of the order it is about: "line 2", "lines 1, 2 and 4". Null for the whole message. */
 export const placeOf = ({ view, taken }: RunQuestion): string | null =>
@@ -456,10 +463,10 @@ function takenBackChoices(open: OpenOrder, { lineIds, leavesNothing }: TakenBack
   return [
     leavesNothing
       ? { ...setAside, label: "Set the message aside", act: { do: "aside", lineIds: leavesNothing } }
-      : { ...leaveItOff, label: n > 1 ? `Leave all ${n} off` : leaveItOff.label, act: { do: "decide", change: LEFT_OFF, lineIds } },
+      : { ...leaveItOff, label: n > 1 ? `Leave ${allOf(n)} off` : leaveItOff.label, act: { do: "decide", change: LEFT_OFF, lineIds } },
     {
       id: "back",
-      label: n > 1 ? `Keep all ${n}` : "Keep it",
+      label: n > 1 ? `Keep ${allOf(n)}` : "Keep it",
       why: `${n > 1 ? "They go" : "It goes"} on the quote all the same.`,
       act: { do: "decide", change: { removed: false }, lineIds },
       said: "Kept",
@@ -476,12 +483,12 @@ const keepIt: Choice = {
   said: "Kept in the inbox",
 };
 
-function writeBack(open: OpenOrder, label: string): Choice {
+function writeBack(open: OpenOrder, label: string, message = "with what is not clear"): Choice {
   const own = open.doc.channel === "text" ? "phone" : "mail";
   return {
     id: "reply",
     label,
-    why: `Opens a message with what is not clear, to send from your own ${own}.`,
+    why: `Opens a message ${message}, to send from your own ${own}.`,
     act: { do: "reply" },
     said: "",
   };
@@ -558,7 +565,7 @@ function lateChoice(view: LineView): Choice {
         ? `Send it in ${wait}`
         : network > 0
           ? `Send ${quantity(network)} now and ${quantity(short)} in ${wait}`
-          : `Send all ${quantity(qty)} in ${wait}`,
+          : `Send ${qty === 1 ? "it" : allOf(qty)} in ${wait}`,
     why: "The quote says when it ships.",
     after: whatIf(view, { acceptShort: true }),
     act: { do: "decide", change: { acceptShort: true } },
@@ -692,6 +699,8 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
         },
       ];
     case "empty": {
+      const off = calledOffIn(open);
+      if (off) return [writeBack(open, "Write back", off.isNamed ? "that says you will look into it" : "that asks which order they mean"), keepIt, setAside];
       const ask = writeBack(open, "Ask what they need");
       // What an account writes about is for somebody to answer, parts or not.
       return open.ctx.customer ? [keepIt, ask, setAside] : [setAside, ask, keepIt];

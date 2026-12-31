@@ -43,34 +43,34 @@ describe("what to ask about a line", () => {
   });
 
   it("offers the choices by what tells the items apart", () => {
-    expect(ask(filters, FILTERS)).toBe('"2 filters": is that 16x25x1 or 20x20x1?');
+    expect(ask(filters, FILTERS)).toBe("“2 filters”: is that 16x25x1 or 20x20x1?");
   });
 
   it("falls back to part numbers when nothing on file tells them apart", () => {
     const line = { mpn: "PLAIN1", alternatives: ["PLAIN2"], text: "2 of the plain ones", band: "low" as const };
-    expect(ask(line)).toBe('"2 of the plain ones": is that Test PLAIN1 or Test PLAIN2?');
+    expect(ask(line)).toBe("“2 of the plain ones”: is that Test PLAIN1 or Test PLAIN2?");
   });
 
   it("asks whether a single guess is right", () => {
-    expect(ask({ mpn: "PLAIN1", text: "2 plan1", band: "low" })).toBe('"2 plan1": do you mean Test PLAIN1?');
+    expect(ask({ mpn: "PLAIN1", text: "2 plan1", band: "low" })).toBe("“2 plan1”: do you mean Test PLAIN1?");
   });
 
   it("names the choices when their words fit several items, and none is taken for them", () => {
     const several: Issue = { code: "no-match", severity: "stop", message: "They do not say which one. Several items fit." };
     const line = { mpn: null, alternatives: ["F-16x25x1", "F-20x20x1"], text: "2 filters", issues: [several] };
-    expect(ask(line, FILTERS)).toBe('"2 filters": is that 16x25x1 or 20x20x1?');
+    expect(ask(line, FILTERS)).toBe("“2 filters”: is that 16x25x1 or 20x20x1?");
   });
 
   it("asks for a number or a label when nothing on file fits", () => {
     expect(ask({ mpn: null, text: "need 2 of these" })).toBe(
-      '"need 2 of these": can you send the part number, or a photo of the label?',
+      "“need 2 of these”: can you send the part number, or a photo of the label?",
     );
   });
 
   it("asks how many, on its own and after which one", () => {
-    expect(ask({ mpn: "PLAIN1", text: "PLAIN1", issues: [howMany] })).toBe('"PLAIN1": how many do you need?');
+    expect(ask({ mpn: "PLAIN1", text: "PLAIN1", issues: [howMany] })).toBe("“PLAIN1”: how many do you need?");
     expect(ask({ ...filters, issues: [unclear, howMany] }, FILTERS)).toBe(
-      '"2 filters": is that 16x25x1 or 20x20x1? And how many do you need?',
+      "“2 filters”: is that 16x25x1 or 20x20x1? And how many do you need?",
     );
   });
 
@@ -94,7 +94,7 @@ describe("the message", () => {
         "",
         "One question before I can price all of it:",
         "",
-        '"2 whatsits": can you send the part number, or a photo of the label?',
+        "“2 whatsits”: can you send the part number, or a photo of the label?",
         "",
         "The other 2 lines are clear.",
         "",
@@ -107,8 +107,8 @@ describe("the message", () => {
   it("numbers several questions, so they can be answered by number", () => {
     const { body } = reply({ lines: [{ mpn: null, text: "2 whatsits" }, filters] }, { items: FILTERS });
     expect(body).toContain("2 questions before I can price all of it:");
-    expect(body).toContain('1. "2 whatsits": ');
-    expect(body).toContain('2. "2 filters": is that 16x25x1 or 20x20x1?');
+    expect(body).toContain("1. “2 whatsits”: ");
+    expect(body).toContain("2. “2 filters”: is that 16x25x1 or 20x20x1?");
     expect(body).not.toContain("clear");
   });
 
@@ -151,14 +151,14 @@ describe("an answer to a question of theirs", () => {
   it("quotes it, and leaves room for the answer where the cursor stands", () => {
     const { body, at } = answering([{ mpn: "PLAIN1" }], null);
     expect(body).toBe(
-      'Hi Mike,\n\nYou asked: "what did we pay last time"\n\n\nRenee Kowalczyk\nPecatonica Supply Co., 815-555-0140',
+      "Hi Mike,\n\nYou asked: “what did we pay last time”\n\n\nRenee Kowalczyk\nPecatonica Supply Co., 815-555-0140",
     );
-    expect(body.slice(0, at!)).toBe('Hi Mike,\n\nYou asked: "what did we pay last time"\n');
+    expect(body.slice(0, at!)).toBe("Hi Mike,\n\nYou asked: “what did we pay last time”\n");
   });
 
   it("starts with the answer when the file has it, and still asks what is open", () => {
     const { body, at } = answering([{ mpn: null, text: "2 whatsits" }], "You paid $15.47 for C230A, 104 days ago.");
-    expect(body).toContain('last time"\nYou paid $15.47 for C230A, 104 days ago.\n\nOne question before I can price it:');
+    expect(body).toContain("last time”\nYou paid $15.47 for C230A, 104 days ago.\n\nOne question before I can price it:");
     expect(body.slice(0, at!)).toMatch(/104 days ago\.$/);
   });
 });

@@ -2,6 +2,7 @@
 
 import { Check, EyeOff } from "lucide-react";
 import { Button, KeyHint, Quoted } from "@/components/ui";
+import { allOf } from "@/lib/format";
 import { useOrder } from "@/lib/store";
 import { agreeTakenBack, keepTakenBack } from "./actions";
 import { AskWriter } from "./ask-writer";
@@ -24,7 +25,12 @@ export function TakenBackQuestion({ view }: { view: LineView }) {
       tone="ask"
       title={
         <>
-          {title}: <Quoted className="font-normal text-ink!">{words}</Quoted>
+          {title}
+          {words ? (
+            <>
+              : <Quoted className="font-normal text-ink!">{words}</Quoted>
+            </>
+          ) : null}
         </>
       }
       actions={
@@ -35,11 +41,11 @@ export function TakenBackQuestion({ view }: { view: LineView }) {
             icon={leavesNothing ? <EyeOff className="size-3.5" /> : <Check className="size-3.5" />}
             onClick={() => agreeTakenBack(view)}
           >
-            {leavesNothing ? "Set the message aside" : many ? `Leave all ${lineIds.length} off` : "Leave it off"}
+            {leavesNothing ? "Set the message aside" : many ? `Leave ${allOf(lineIds.length)} off` : "Leave it off"}
             <KeyHint keys="a" />
           </Button>
           <Button size="sm" variant="quiet" onClick={() => keepTakenBack(view)}>
-            {many ? `Keep all ${lineIds.length}` : "Keep it"}
+            {many ? `Keep ${allOf(lineIds.length)}` : "Keep it"}
           </Button>
           <AskWriter n={view.n} />
         </>

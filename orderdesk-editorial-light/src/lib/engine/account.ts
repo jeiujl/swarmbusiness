@@ -1,4 +1,5 @@
 import type { Section } from "@/lib/engine/layout";
+import { nameIn } from "@/lib/engine/names";
 import { plain } from "@/lib/engine/text";
 import { isOurs } from "@/lib/ours";
 import type { Customer, EngineInput, Ours } from "@/lib/types";
@@ -64,32 +65,43 @@ function bySignature(customers: Customer[], text: string, people: string[]): Cus
   );
 }
 
-/** A person's name standing on a row of its own at the top of a signature. */
-function signedName(raw: string, sections: Section[]): string | null {
-  for (const { signature } of sections) {
-    for (const row of signature.slice(0, 3)) {
-      const text = raw.slice(row.start, row.end).replace(/^[-~\s]{1,4}/, "");
-      const after = /^(?:thanks|thank you|thx|regards|best|cheers|gracias)[,!. -]{1,4}([A-Z][a-z]{1,20}(?: [A-Z][A-Za-z.'-]{0,20}){0,2})[.,]?$/.exec(text);
-      if (after) return after[1];
-      if (/^[A-Z][A-Za-z.'-]{1,20}(?: [A-Z][A-Za-z.'-]{0,20}){0,2},?$/.test(text) && !/^(?:thanks|thank you|thx|regards|best|sincerely|cheers|sent|gracias|saludos)\b/i.test(text)) {
-        return text.replace(/,$/, "");
-      }
-    }
-  }
-  return null;
+/** Who signed it, by the first rows of the signature. "Thanks, Renee" speaks to one of us. */
+function signedName(raw: string, { signature }: Section, ours: Ours | undefined): string | null {
+  const name = signature.slice(0, 3).map(({ start, end }) => nameIn(raw.slice(start, end))).find((one) => one !== null);
+  const isUs = ours?.people.some((person) => wordsIn(person)[0] === plain(name ?? "")) ?? false;
+  return isUs ? null : (name ?? null);
+}
+
+interface Writer {
+  name: string | null;
+  email: string | null;
+}
+
+/** The name we know them by: "Mike" of Dorsey Mechanical is Mike Alvarez. */
+function knownAs({ name, email }: Writer, customer: Customer | null): string | null {
+  const contacts = customer?.contacts ?? [];
+  const byMail = contacts.find((contact) => contact.email.toLowerCase() === email?.toLowerCase());
+  if (byMail) return byMail.name;
+  const said = wordsIn(name ?? "");
+  const byName = said.length > 0 ? contacts.filter((contact) => said.every((word) => wordsIn(contact.name).includes(word))) : [];
+  return byName.length === 1 ? byName[0].name : name;
 }
 
 /** `own` are the messages we wrote ourselves. */
 export function readAccount(input: EngineInput, sections: Section[], customers: Customer[], own: Set<Section>, ours: Ours | undefined): AccountRead {
   const { text: raw } = input;
-  const senders = [
-    ...(input.from ? [{ name: input.from.name ?? null, email: input.from.email ?? null }] : []),
-    ...sections.filter((section) => !own.has(section)).map((section) => section.from).filter((from) => from !== null),
-  ].filter((sender) => !isOurs(sender, ours));
+  const theirs = sections.filter((section) => !own.has(section));
+  const isTheir = (sender: Writer) => (sender.name !== null || sender.email !== null) && !isOurs(sender, ours);
+  const from: Writer[] = input.from ? [{ name: input.from.name ?? null, email: input.from.email ?? null }] : [];
+  const senders = [...from, ...theirs.map((section) => section.from).filter((sender) => sender !== null)].filter(isTheir);
+  /** Everybody who wrote to us, the newest first. Under a message without a sender, the name it is signed with will do. */
+  const writers = [
+    ...from,
+    ...theirs.map((section): Writer => ({ name: section.from?.name ?? signedName(raw, section, ours), email: section.from?.email ?? null })),
+  ].filter(isTheir);
   const slice = (rows: { start: number; end: number }[]) => rows.map((row) => raw.slice(row.start, row.end)).join("\n");
 
-  const signed = signedName(raw, sections);
-  const people = [...senders.map(({ name }) => name), signed].filter((name) => name !== null);
+  const people = writers.map(({ name }) => name).filter((name) => name !== null);
 
   let customer: Customer | null = null;
   let by: MatchedBy | null = null;
@@ -107,7 +119,5 @@ export function readAccount(input: EngineInput, sections: Section[], customers: 
     by = chosen && chosen === customer ? by : null;
     customer = chosen;
   }
-  const mail = senders.find((sender) => sender.email)?.email?.toLowerCase();
-  const known = customer?.contacts.find((contact) => contact.email.toLowerCase() === mail);
-  return { customer, by, contact: known?.name ?? senders.find((sender) => sender.name)?.name ?? signed };
+  return { customer, by, contact: writers.map((writer) => knownAs(writer, customer)).find((name) => name !== null) ?? null };
 }

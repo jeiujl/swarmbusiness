@@ -10,11 +10,11 @@ const lit = (piece: Piece) => piece.part === "qty" || piece.part === "item";
 /** What the hand runs over on its way: the space in "12 QO120", the comma in "20A, white". */
 const isBetween = ({ part, fact, text }: Piece) => !part && !fact && /^[\s,;:()-]{1,3}$/.test(text);
 
-/** The words that took a line off again: the edge of a stroke, and all of it while the line is lit. */
-const TAKEN_BACK =
+/** Words elsewhere that speak of a line: the edge of a stroke, and all of it while the line is lit. */
+const BESIDE =
   "marker-line text-ink [--marker:var(--color-canary-2)] group-data-active/mark:[background-position-y:50%] group-data-active/mark:[background-size:100%_var(--stroke)]";
 
-function PieceText({ piece, bridge, back, sweep }: { piece: Piece; bridge: boolean; back: boolean; sweep: number | null }) {
+function PieceText({ piece, bridge, beside, sweep }: { piece: Piece; bridge: boolean; beside: boolean; sweep: number | null }) {
   const { part, fact, remark } = piece;
   const style = sweep === null ? undefined : ({ animationDelay: `${sweep}ms` } satisfies CSSProperties);
   const words = lit(piece) || bridge ? (
@@ -27,8 +27,8 @@ function PieceText({ piece, bridge, back, sweep }: { piece: Piece; bridge: boole
     >
       {piece.text}
     </mark>
-  ) : back ? (
-    <mark className={TAKEN_BACK}>{piece.text}</mark>
+  ) : beside ? (
+    <mark className={BESIDE}>{piece.text}</mark>
   ) : part ? (
     <span
       className={clsx(
@@ -96,7 +96,7 @@ function Pieces({ run, sweep }: { run: Run; sweep: number | null }) {
       bridge={
         isBetween(piece) && [run.pieces[i - 1], run.pieces[i + 1]].every((next) => next && lit(next))
       }
-      back={run.back}
+      beside={run.beside}
       sweep={sweep}
     />
   ));
@@ -104,8 +104,8 @@ function Pieces({ run, sweep }: { run: Run; sweep: number | null }) {
 
 /** The line whose words are here, if they are any line's. */
 export function lineAt(target: EventTarget): string | null {
-  const data = (target as Element).closest<HTMLElement>("[data-line-mark], [data-line-mark-more], [data-line-mark-back]")?.dataset;
-  return data?.lineMark ?? (data?.lineMarkMore ?? data?.lineMarkBack)?.split(" ")[0] ?? null;
+  const data = (target as Element).closest<HTMLElement>("[data-line-mark], [data-line-mark-more], [data-line-mark-beside]")?.dataset;
+  return data?.lineMark ?? (data?.lineMarkMore ?? data?.lineMarkBeside)?.split(" ")[0] ?? null;
 }
 
 /** The words of an order line, or of several. Selecting them selects the first. */
@@ -113,7 +113,7 @@ export function LineMark({
   lineId,
   others,
   first,
-  back = false,
+  beside = false,
   row = false,
   children,
   className,
@@ -122,8 +122,8 @@ export function LineMark({
   /** Lines that stand for the same words. */
   others: string[];
   first: boolean;
-  /** They took the line off again with these words. */
-  back?: boolean;
+  /** These are words elsewhere that speak of the line. */
+  beside?: boolean;
   /** The whole table row stands for the line. */
   row?: boolean;
   children: ReactNode;
@@ -134,8 +134,8 @@ export function LineMark({
   return (
     <span
       data-line-mark={first ? lineId : undefined}
-      data-line-mark-more={back ? undefined : more}
-      data-line-mark-back={back ? more : undefined}
+      data-line-mark-more={beside ? undefined : more}
+      data-line-mark-beside={beside ? more : undefined}
       data-active={active || undefined}
       role={first ? "button" : undefined}
       tabIndex={first ? (active ? 0 : -1) : undefined}
@@ -155,7 +155,7 @@ export function LineMark({
 export function CellText({ cell, whole = false, sweep }: { cell: Cell; whole?: boolean; sweep: number | null }) {
   return cell.runs.map((run) =>
     run.lineId && !whole ? (
-      <LineMark key={run.start} lineId={run.lineId} others={run.others} first={run.first} back={run.back}>
+      <LineMark key={run.start} lineId={run.lineId} others={run.others} first={run.first} beside={run.beside}>
         <Pieces run={run} sweep={sweep} />
       </LineMark>
     ) : (

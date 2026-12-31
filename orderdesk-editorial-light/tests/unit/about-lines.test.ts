@@ -43,6 +43,10 @@ describe("lines called by their place", () => {
     ["double line 2 please", "4 4 6 3"],
     ["line 1 10, line 2 20, line 3 5", "10 20 5 3"],
     ["change line 2 to 0", "4 x 6 3"],
+    ["Line 2 should be 10, and can you do $14.50 on line 3?", "4 10 6$14.5 3"],
+    ["make line 2 10, and can you hold line 3 at 14.50?", "4 10 6$14.5 3"],
+    ["line 2 is 10 not 2, what is the price on line 3?", "4 10 6 3"],
+    ["line 2 should be 10, do you have line 3 in stock?", "4 10 6 3"],
   ])("get the count they name: %s", (said, want) => expect(after(said)).toBe(want));
 
   it.each([
@@ -52,6 +56,13 @@ describe("lines called by their place", () => {
     ["approved, minus item 4", "4 2 6 x"],
     ["we have everything except lines 2 and 3", "x 2 6 x"],
     ["also send line 3", "4 2 6 3"],
+    ["go ahead with lines 1 and 3, and line 3 should be 10", "4 x 10 x"],
+    ["cancel lines 1 and 2, line 4 should be 10", "x x 6 10"],
+    ["cancel line 1 and line 2 should be 10", "x 10 6 3"],
+    ["go ahead with line 1 and line 3, line 2 is not needed", "4 x 6 x"],
+    ["go ahead with line 1, line 2 and line 3 are not needed", "4 x x x"],
+    ["lines 1 and 2 are fine, line 3 and line 4 are not needed", "4 2 x x"],
+    ["cancel line 1 and line 3", "x 2 x 3"],
   ])("are all they want, or all but: %s", (said, want) => expect(after(said)).toBe(want));
 
   it.each([
@@ -69,6 +80,9 @@ describe("lines called by their place", () => {
     ["cancel line 3 (QO230)", "4 2? 6 3"],
     ["is line 3 needed?", "4 2 6? 3"],
     ["double check line 2", "4 2? 6 3"],
+    ["line 2 should be 10, right?", "4 2? 6 3"],
+    ["line 2 should be 10, is that right?", "4 2? 6 3"],
+    ["line 2 is not needed, do you think?", "4 2? 6 3"],
   ])("are looked at by a person when it is not plain: %s", (said, want) => expect(after(said)).toBe(want));
 
   it.each([
@@ -95,6 +109,12 @@ describe("lines called by their place", () => {
     const { lines } = read(`${said}\n\nOn Tue, Jan 5, 2027 at 9:14 AM Jim Dorsey wrote:\n> 4 QO120\n> 2 QO230\n> 6 HOM250`);
     expect(lines.map(({ qty, leftOff }) => (leftOff ? "x" : qty))).toEqual([4, "x", 6]);
     expect(lines[1].leftOff?.text).toBe(said);
+  });
+});
+
+describe("two things in one sentence that cannot be told apart", () => {
+  it("are asked about, and what is sure is struck", () => {
+    expect(after("go ahead with line 1, line 2, and line 3 are not needed")).toBe("4? x x 3");
   });
 });
 

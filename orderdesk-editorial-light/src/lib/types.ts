@@ -520,6 +520,8 @@ export interface OrderLine {
   issues: Issue[];
   /** Absent on a line they want. */
   leftOff?: LeftOff;
+  /** Where else in the text they speak of it: a new count, a price, no substitutes. */
+  said?: Span[];
 }
 
 /** A header field and the words it was read from. */

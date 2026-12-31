@@ -42,9 +42,9 @@ function found(part: Part): Step {
   const left = lines - settled;
   const verdict: Words =
     left === 0
-      ? say`All ${several(lines, "line")} are settled. Nobody had to look anything up.`
+      ? say`${lines === 1 ? "The one line is" : lines === 2 ? "Both lines are" : `All ${several(lines, "line")} are`} settled. Nobody had to look anything up.`
       : settled === 0
-        ? say`It stopped on ${left === 1 ? "that line" : `all ${several(left, "line")}`}, and says why on each.`
+        ? say`It stopped on ${left === 1 ? "that line" : left === 2 ? "both lines" : `all ${several(left, "line")}`}, and says why on each.`
         : say`${capital(few(settled))} of the ${several(lines, "line")} need nothing from anybody. It stopped on ${few(left)}.`;
   return {
     id: "found",

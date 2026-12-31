@@ -8,7 +8,7 @@ import { useWidth } from "@/components/charts";
 import { Popover } from "@/components/ui";
 import { TIER_LABEL, TIERS, type Category } from "@/data/categories";
 import { floorLabel } from "@/lib/floors";
-import { percent, plural, quantity, unitMoney } from "@/lib/format";
+import { allOf, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { heldTo, type Sold } from "@/lib/impact";
 import { marginPct } from "@/lib/pricing";
 import type { MarginRule, Tier } from "@/lib/types";
@@ -368,7 +368,7 @@ export function MarginStrip({
           bare
           align="end"
           className="mt-2 ml-2 rounded-tag text-small text-carbon hover:underline touch:min-h-10"
-          trigger={lines.length === 1 ? "See it as a list" : `See all ${lines.length} as a list`}
+          trigger={lines.length === 1 ? "See it as a list" : `See ${allOf(lines.length)} as a list`}
           panelClassName="w-96"
         >
           {() => <PriceList lines={lines} next={next} />}

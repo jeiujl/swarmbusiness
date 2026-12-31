@@ -54,8 +54,26 @@ describe("a line they took back, on the order", () => {
   });
 
   it("says how they did it", () => {
-    const marked = order([PLAIN, { leftOff: by("- NO", 40, "marked") }]);
-    expect(takenOn(marked, 2)!.title).toBe("They marked it");
+    const marked = (text: string, times = 1) => {
+      const leftOff = by(text, 40, "marked");
+      return takenOn(order([PLAIN, ...Array.from({ length: times }, () => ({ leftOff }))]), 2)!.title;
+    };
+    expect(["- NO", "(on hold)", "[ ]", "\u2610", "( )", "~~2 PLAIN2~~", "\u2717"].map((text) => marked(text))).toEqual([
+      "They marked it",
+      "They marked it",
+      "They left its box empty",
+      "They left its box empty",
+      "They left its box empty",
+      "They crossed it out",
+      "They crossed it out",
+    ]);
+    expect([marked("[ ]", 2), marked("~~all of it~~", 2)]).toEqual(["They left the boxes of lines 2 and 3 empty", "They crossed lines 2 and 3 out"]);
+    // An empty box has no words to repeat.
+    const box = order([PLAIN, { mpn: "PLAIN2", qty: 2, leftOff: by("[ ]", 40, "marked") }]);
+    expect(takenOn(box, 2)!.words).toBeNull();
+    expect(questionsOn(linesOf(box)[1])[0].issue.message).toBe("They left its box empty.");
+    const settledAs = (removed: boolean) => settledOn(linesOf(order([PLAIN, { mpn: "PLAIN2", qty: 2, leftOff: by("[ ]", 40, "marked") }], { work: { decisions: { L2: { removed } } } }))[1])[0].text;
+    expect([settledAs(true), settledAs(false)]).toEqual(["They left its box empty.", "Kept, though they left its box empty."]);
     const many = order([PLAIN, ...Array.from({ length: 6 }, () => ({ leftOff: BREAKERS }))]);
     expect(takenOn(many, 2)!.title).toBe("They took 6 lines back");
     const part = order([PLAIN, { leftOff: by("cancel the PLAIN1", 40, "cancelled") }]);
@@ -113,13 +131,15 @@ describe("lines they took back, in the reply", () => {
     writeReply({ doc: open.doc, writer: "Sam", lines: linesOf(open), me: "Renee Kowalczyk", brand }).body;
 
   it("are asked about once", () => {
-    expect(asks(order(one))).toEqual([null, '"2 PLAIN2": you also wrote "scratch the PLAIN2". Do you still want it?']);
+    expect(asks(order(one))).toEqual([null, "“2 PLAIN2”: you also wrote “scratch the PLAIN2”. Do you still want it?"]);
     expect(asks(order(several))).toEqual([
       null,
-      '"6 PLAIN1" and "2 PLAIN2": you also wrote "leave off the breakers". Do you still want them?',
+      "“6 PLAIN1” and “2 PLAIN2”: you also wrote “leave off the breakers”. Do you still want them?",
       null,
     ]);
-    expect(asks(order(all))).toEqual(['You wrote "please cancel this order". Do you still want any of it?', null]);
+    expect(asks(order(all))).toEqual(["You wrote “please cancel this order”. Do you still want any of it?", null]);
+    expect(asks(order([PLAIN, { mpn: "PLAIN2", qty: 2, leftOff: by("[ ]", 40, "marked") }]))[1]).toBe("“2 PLAIN2”: you left its box empty. Do you still want it?");
+    expect(asks(order([PLAIN, { mpn: "PLAIN2", qty: 2, leftOff: by("~~2 PLAIN2~~", 40, "marked") }]))[1]).toBe("“2 PLAIN2”: you crossed it out. Do you still want it?");
     expect(somethingToAsk(linesOf(order(one)))).toBe(true);
     expect(somethingToAsk(linesOf(order(one, { work: { decisions: { L2: { removed: true } } } })))).toBe(false);
   });
@@ -142,7 +162,7 @@ describe("lines they took back, in the document", () => {
 
   it("have the words that took them off marked as theirs, and not as the line itself", () => {
     const mine = runs.filter((run) => run.lineId === "L2");
-    expect(mine.map((run) => [wordsIn(run), run.first, run.back])).toEqual([
+    expect(mine.map((run) => [wordsIn(run), run.first, run.beside])).toEqual([
       ["2 PLAIN2", true, false],
       ["scratch the PLAIN2", false, true],
     ]);
@@ -155,7 +175,7 @@ describe("lines they took back, in the document", () => {
     const mine = layOut(above, result)
       .flatMap((block) => block.rows.flatMap((row) => row.cells.flatMap((cell) => cell.runs)))
       .filter((run) => run.lineId === "L2");
-    expect(mine.map((run) => [wordsIn(run), run.first, run.back])).toEqual([
+    expect(mine.map((run) => [wordsIn(run), run.first, run.beside])).toEqual([
       ["skip the PLAIN2 below", false, true],
       ["2 PLAIN2", true, false],
     ]);
@@ -176,7 +196,7 @@ describe("lines they took back, in the morning run", () => {
       "lines 3 and 4",
       "They took lines 3 and 4 back",
     ]);
-    expect(labels(question)).toEqual(["Leave all 2 off", "Keep all 2", "Ask Sam first"]);
+    expect(labels(question)).toEqual(["Leave both off", "Keep both", "Ask Sam first"]);
     expect(takenFor(question, choicesFor(question, RENEE)[0])).toEqual({ item: null, qty: null, doubt: "They took lines 3 and 4 back." });
     expect(needsALook(question)).toBeNull();
   });
