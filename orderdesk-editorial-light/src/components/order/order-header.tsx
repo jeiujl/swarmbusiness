@@ -110,7 +110,8 @@ export function OrderHeader({
             <KeyHint keys="." />
           </Button>
         ) : locked ? null : (
-          <div className="flex items-center gap-1 max-sm:mt-1 max-sm:-ml-2.5">
+          // Without a border around it, the words of the button stand under the name.
+          <div className={clsx("flex items-center gap-1 max-sm:mt-1", customer && "max-sm:-ml-2.5")}>
             <AccountPicker docId={doc.id} customer={customer} />
             <Menu
               label="More for this order"

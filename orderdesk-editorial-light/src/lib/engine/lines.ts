@@ -1,5 +1,5 @@
 import { NO_QUANTITY, readingsOf, type Reading } from "@/lib/engine/amounts";
-import { asksFor, countedBy, HINTED, TELLING } from "@/lib/engine/asking";
+import { asksFor, countedBy, evidenceOf, HINTED, TELLING } from "@/lib/engine/asking";
 import type { CatalogIndex } from "@/lib/engine/book-index";
 import { completed, underHeading } from "@/lib/engine/borrow";
 import { takesBackItself, type Change, type Changeable } from "@/lib/engine/changes";
@@ -254,8 +254,11 @@ export class LineFinder {
     const pieces = this.accompanied(read, prose);
 
     let kept = 0;
+    /** "QO120 dual function? forget those": goods they thought of a moment ago, and that are no line. */
+    let idle = false;
     for (const [i, { group, piece }] of pieces.entries()) {
       if (group.cue) {
+        if (group.cue === "remove" && idle && !names(piece)) continue;
         const written = this.written(group);
         const goods = group.tokens.find((token) => tells(token) || token.kind === "number");
         const { atoms } = this.reader;
@@ -267,6 +270,7 @@ export class LineFinder {
       }
       const before = group.along ? pieces[i - 1]?.piece.reading : this.echoed(group);
       const asks = before ? group.asked !== false : asksFor(piece, group, prose) && !(titled && this.isTitle({ group, piece }));
+      idle = names(piece) && !asks;
       const gives = (other: Weighed) => other.group.sentence === group.sentence && other.piece.reading.each && other.piece.reading.qty !== null;
       // "10 each of A and B, and 4 each of C and D"
       const giver = pieces.slice(0, i).findLast(gives) ?? pieces.slice(i + 1).find(gives);
@@ -280,7 +284,7 @@ export class LineFinder {
         this.found.push({ mention: this.draft(piece), asks });
       } else if (asks) {
         const as = before && piece.reading.qty === null && before.qty !== null ? { changed: `${group.echo === null ? "No count of their own" : "Counted by the line before it"}, so ${before.qty} of these${group.echo === null ? " as well" : ""}.` } : {};
-        this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group, groups), ...as }) });
+        this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group, groups, prose), ...as }) });
         kept++;
       } else if (countedBy(piece) >= FIRM && !names(piece) && (group.asked === true || piece.reading.prior >= LABELLED)) {
         this.found.push({ count: this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." }) });
@@ -302,10 +306,13 @@ export class LineFinder {
   }
 
   /** What the count of a group is for one of: "each unit gets 4 of these, 12 of those". */
-  private perOne({ tokens, sentence }: Group, groups: Group[]): string | null {
+  private perOne({ tokens, sentence }: Group, groups: Group[], prose: boolean): string | null {
     const known = severalIn(tokens) ?? this.several;
     const own = oneOf(tokens, known);
-    this.per = own?.word ?? this.per;
+    // "One alarm per unit. We would also like 2 boxes of batteries.": the next sentence is about all of it again.
+    if (own?.leads) this.per = own.word;
+    else if (own) return own.word;
+    else if (prose && !groups.some((group) => group.sentence === sentence && oneOf(group.tokens, known))) this.per = null;
     if (this.per || !known) return this.per;
     // "4 QO120 and 2 QO230 for each of the three panels": the end of the sentence holds for its start.
     const later = groups.filter((group) => group.sentence === sentence).map((group) => oneOf(group.tokens, known)).find((one) => one?.forAll);
@@ -333,7 +340,7 @@ export class LineFinder {
     const kept: Weighed[] = [];
     for (const one of pieces) {
       const last = kept.at(-1);
-      const whole = last && this.isLoose(last, one) ? this.joined(last, one, prose) : null;
+      const whole = last && (this.isLoose(last, one) ? this.joined(last, one, prose) : this.described(last, one, prose));
       if (whole) kept[kept.length - 1] = whole;
       else kept.push(one);
     }
@@ -360,6 +367,18 @@ export class LineFinder {
     // "10 siemens 20a singles. q120": the number of what was just asked for.
     if (parts.length > 0) return group.counts === 0 && group.tokens.length < 4 && !before.tokens.some((token) => token.kind === "part");
     return group.counts < FIRM && before.sentence === group.sentence;
+  }
+
+  /** "24 filters, 20x20x1" and "20 filters 20x20x1. They want MERV 13.": a size or a rating, and nothing that is one. */
+  private described(first: Weighed, second: Weighed, prose: boolean): Weighed | null {
+    if (first.group.cue || second.group.cue || first.group.counts < FIRM || second.group.along || second.group.price) return null;
+    const { number, noun, detail, strange } = evidenceOf(second.piece);
+    const own = evidenceOf(first.piece);
+    if (number || noun || !detail || strange.length > 0 || countedBy(second.piece) >= HINTED || !own.noun) return null;
+    const whole = this.together(first, second, prose);
+    const sure = whole.piece.answer.match?.confidence ?? 0;
+    // Without a size of its own it is this one or none.
+    return sure > (own.figure ? (first.piece.answer.match?.confidence ?? 0) : 0) ? whole : null;
   }
 
   private together({ group: before }: Weighed, { group }: Weighed, prose: boolean): Weighed {

@@ -20,10 +20,10 @@ const CANCEL =
 /** "Drop it at gate 4", "drop the stuff off": that is where it goes. */
 const ELSEWHERE = "(?: [a-z0-9/-]{1,14}){0,3} (?:at|off|by|in|on|with|to|there|here|outside|behind|near|down|over|today|tomorrow|before|after)\\b";
 const REMOVE = new RegExp(
-  String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b(?!${ELSEWHERE})|hold ${ONE} (?:[a-z0-9/#.-]{1,14} ){1,4}(?:for now|off|until|till)\b|(?:take|leave|strike|pull|cross) ${ONE} (?:[a-z0-9/#.-]{1,14} ){0,4}(?:off|out)\b(?! (?:at|by|to|front|back|there|on the))|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
+  String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b(?!${ELSEWHERE})|hold ${ONE} (?:[a-z0-9/#.-]{1,14} ){1,4}(?:for now|off|until|till)\b|hold (?:off on )?(?:that|this|the last) one\b(?= ?(?:[.,;)]|$))|(?:wait|actually|oh|sorry)[,. ]{1,3}no (?!make|wait|it|that|i\b|we\b|the\b|not\b|sorry|\d)[a-z]|(?:take|leave|strike|pull|cross) ${ONE} (?:[a-z0-9/#.-]{1,14} ){0,4}(?:off|out)\b(?! (?:at|by|to|front|back|there|on the))|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
 );
 /** "12 not 10", "6 of the BR115 not 4". */
-const NOT_THAT = String.raw`\b\d{1,5} (?:[a-z0-9/-]{1,14} ){0,4}not \d{1,5}\b`;
+const NOT_THAT = String.raw`\b\d{1,5} (?:[a-z0-9/-]{1,14} ){0,4}(?:not|instead of|rather than) \d{1,5}\b`;
 /** "But only 2 of the 60s this time." */
 const ONLY_SOME = String.raw`\b(?:only|just) (?:(?:need|want|take|send|do|get) )?(?:\d{1,4}|half|one|two|three|four|five|six|ten) of (?:the|those|these|them)\b`;
 const SET = new RegExp(
@@ -95,6 +95,8 @@ function turnedBy<Line extends Changeable>(lines: Line[], { piece, back }: Chang
   return best;
 }
 
+/** Sure enough of an item to put it in the place of another. */
+const SURE = 70;
 const count = (qty: number | null) => (qty === null ? "no count" : String(qty));
 
 /**
@@ -141,7 +143,9 @@ export function applyChange<Line extends Changeable>(lines: Line[], change: Chan
       set((was ?? 0) + qty, `${qty} more were added further down, on top of ${count(was)}.`);
       return true;
     default: {
-      const other = names(piece) && piece.answer.match && piece.answer.match.item !== line.piece.answer.match?.item;
+      const named = piece.answer.match;
+      // "Make the 6305s 6": words that point at a line and would find nothing sure alone name no other item.
+      const other = names(piece) && named && named.item !== line.piece.answer.match?.item && (back || named.confidence >= SURE);
       if (qty === null && !other) return false;
       // "Make that QO130": the count stays and the item goes.
       if (other && back) {

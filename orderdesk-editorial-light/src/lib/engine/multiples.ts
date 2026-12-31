@@ -80,8 +80,9 @@ function perIn(tokens: Token[], known: Several | null): Per | null {
  * The thing a list is for one of: "unit" for "each unit gets", "per unit:".
  * "Each gets" is about whatever was counted last, which `known` says.
  */
-export function oneOf(tokens: Token[], known: Several | null): { word: string; forAll: boolean } | null {
-  return tokens.some(({ value }) => COSTING.test(value)) ? null : perIn(tokens, known);
+export function oneOf(tokens: Token[], known: Several | null): { word: string; forAll: boolean; leads: boolean } | null {
+  const per = tokens.some(({ value }) => COSTING.test(value)) ? null : perIn(tokens, known);
+  return per && { ...per, leads: !tokens.slice(0, per.from).some(isCount) };
 }
 
 /** The atoms of "per panel" and "for each of the three panels", which say nothing about the goods. */

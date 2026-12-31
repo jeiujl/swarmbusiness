@@ -191,7 +191,7 @@ export class Reader {
     const scanned = this.scannedCount(at);
     if (scanned) return scanned;
     const named = namedFactAt(atoms, at) ?? stagesAt(atoms, at) ?? plugShapeAt(atoms, at);
-    if (named) return this.make("fact", at, named.next, { means: named.means });
+    if (named) return this.make(named.means.length > 0 ? "fact" : "skip", at, named.next, { means: named.means });
     const phrase = phraseAt(atoms, at, atoms.length);
     if (phrase) return this.meaningful(at, phrase.next, phrase.means);
     const figure = figureAt(atoms, at, raw);

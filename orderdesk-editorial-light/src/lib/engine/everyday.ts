@@ -9,14 +9,14 @@ export const EVERYDAY_WORDS = `
 ability able above absolutely accept acceptable access according accurate achieve across action active activity actual actually addition
 additional address admin advance advantage advice advise affect afford afraid after afternoon again age ago agree agreed agreement ahead
 ahora ahorita aint algo alguien alguna algunos alive alli allow allowed almost alone along already alright although always am amazing amigo
-among angry announce annual another answer antes anybody anyhow anymore anyone anything anyway apart apologies apologise apologize appear
-applied apply appointment appreciate approach approval apr aqui area arent arrange arrive arrived arrives article asap aside ask asked asks
-assist assistance assume assumed assuming attach attached attachment attachments attempt attention attorney aug august aunque available
-average avoid aware away awesome awful ayer baby back background bad bakery bank barely based basically basis bear beat beautiful became
+among angry announce annual another answer antes anybody anyhow anymore anyone anything anyway apart apartment apartments apologies apologise apologize appear
+applied apply appointment appreciate apprentice approach approval apr aqui area arent arrange arrive arrived arrives article asap aside ask asked asks
+assist assistance assume assumed assuming attach attached attachment attachments attempt attention attic attorney aug august aunque available
+average avoid aware away awesome awful ayer baby back background bad bakery bank barely barn barns based basement basically basis bear beat beautiful became
 because become becomes been before begin beginning behalf behind being believe belong below benefit best bet better between beyond bids bien
-big bill birthday bit bite blame bless boat bom booked boss both bother bottom bought boy briefly bring bringing broke broken brother
-brought budget buena buenas bueno buenos build builder building buildings built bunch burn burned burnt business busy but buy buyer buying
-bye calendar call called calling calls calm came can can't cancel canceled cancelled cannot cant capacity care careful carefully carried
+big bill birthday bit bite blame bless blew boat bom booked boss both bother bottom bought boy briefly bring bringing brings broke broken brother
+brought budget buena buenas bueno buenos build builder building buildings built bunch burn burned burnt business busted busy but buy buyer buying buzzing
+bye cafeteria calendar call called calling calls calm came can can't cancel canceled cancelled cannot cant capacity care careful carefully carried
 carry carrying casa cash casi catch caught cause causing certain certainly chance chances change changed changes changing chat check checked
 checking cheers child children choice choose chose church city claim clarify claro classroom clean clearly client clients clinic close
 closed closer closes closing club cold colleague colleagues collect come comes comfort comfortable coming comment comments committed
@@ -41,32 +41,32 @@ extended extremely eyes face facilities facility fact facts fail failed failing 
 famous fantastic far farmer fashion fast fault favorite fax feb february feedback feel feeling fees felt few fewer field fifth figure
 figured file files fill filled filling fin final finally financial find finding fine finish finished finishing firm first fix fixed fixing
 flight floor floors fly folks follow followed following follows fool football force foreman forever forget forgive forgot formal former
-forth fortune forward forwarded forwarding found foundation fourth free freight frequently fresh friday friend friendly friends front frozen
-fue fueron full fun function funds funny further future game gave general gente gentle gentleman genuine getting gimme girl given gives
+forth fortune forward forwarded forwarding found foundation fourth free freight frequently fresh friday fried friend friendly friends front frozen
+fue fueron full fun function funds funny further future game garage gave general gente gentle gentleman genuine gets getting gimme girl given gives
 giving glad global go goal goes going gone gonna goodness gosh gotcha gotta gotten government grab grabbed grand grant grateful great
-groundbreaking group grow growth guarantee guarantees guess guest guide guy guys habit hace hacen hacer had hadnt haga half hand handled
+groundbreaking group grow growth guarantee guarantees guess guest guide guy guys gym habit hace hacen hacer had hadnt haga half hallway hallways hand handled
 handling hands hang happen happened happening happens happy hard has hasnt hasta hate haul hauled have haven't havent having hay he head
-headache heads health hear heard hearing heart hecho hell help helped helpful helping helps hence her here heres hers herself hes hide
-highest highly hill him himself hint hired history hit hizo hola hold holding holiday holidays home honest honestly honor hope hopeful
-hopefully hoping horrible hosting hotel hour hourly hours house household how however hows hoy huge human humble hundreds hungry hurry hurt
+headache heads health hear heard hearing heart hecho hell help helped helper helpful helping helps hence her here heres hers herself hes hide
+highest highly hill him himself hint hired history hit hizo hola hold holding holds holiday holidays home honest honestly honor hope hopeful
+hopefully hoping horrible hosting hotel hour hourly hours house household how however hows hoy huge human humble humming hundreds hungry hurry hurt
 husband i i'd i'll i'm i've idea ideas identify if ignore igual ill im image imagine immediate immediately impact implement important
 impossible impressed improve improvement incase inch inches include including income incorrect increase incredible indeed independent
 indicate individual industry info inform informed initial initially innovative inside inspect inspection inspector install installation
 installed installer installers installing instance instead institution instruct instructions insurance intend intended interest interested
 interesting internal interrupt into introduce introduction inventory investment invite invoice invoiced invoices involve involved isnt issue
-issues itself ive jale jan january jefe job jobs joke judge jueves jul july jump jun june junk jurisdiction justify keep keeping kept kick
+issues itself ive jale jan january jefe job jobs joke judge jueves jul july jump jun june junk jurisdiction justify kaput keep keeping keeps kept kick
 kicked kid kids killed killing kinda kindly kitchen knew knock knocked know knowledge known lack lady land landlord language largest last
 lastly late later laugh lawyer lazy le leader leaders leading leaking learn learned lease least leave leaving left legacy legal lemme leo
 les less lesson let let's lets letter letting level levels liability license lie life lifetime likely limited line lines list lista listed
 listen lists literally literature little live living llamar llega llegar lo load loaded loading loan lobby local locally located location
-locations log logged longer looked looks lose lost lot lots loud love loved lovely loves low lucky luego lugar lunes mad made mail mailed
+locations log logged longer looked looks lose lost lot lots loud love loved lovely loves low lucky luego lugar lunch lunes mad made mail mailed
 mailing main maintain maintained maintenance major majority maker makers makes making mal mall man manage managed management manager
-managers manana mande manufacture manufacturer manufacturers manufacturing many mar march marked market marketing married martes mas master
-matters maximum mayor me mean meanwhile measure measured measurement measurements medical meet meeting mejor member members memory menos
+managers manana mande manufacture manufacturer manufacturers manufacturing many mar march marina marked market marketing married martes mas master
+matters maximum mayor me mean meanwhile measure measured measurement measurements medical meet meeting mejor melted member members memory menos
 mention mentioned mentions merry mess message messages messed met method mi mid middle miercoles might miles million mind mine minimum minor
 minus minute minutes mis miserable misma mismo miss missed missing mission mistake mistakes mix modern mom moment momento monday money month
 monthly months mood moon moq more morning most mother mountain mouth move moved moving much muchas mucho multiple must muy myself nada nadie
-name named names narrow nation natural nature near nearby nearest nearly necesita necesitamos necesitan necessarily necessary neighbor
+name named names narrow nation natural nature near nearby nearest nearly necesita necesitamos necesitan necessarily necessary needs neighbor
 neighborhood neither nervous net never next ni nice night nights ningun nobody noise none nonprofit noon nor normally north nosotros note
 noted notes nothing notice noticed notify nov november now nowhere nuestra nuestro nueva nuevo numbers numerous nunca obra obvious obviously
 occasionally occupied occurred october odd offer offered offering offers office officer official officially often ojala old once only oops
@@ -82,20 +82,20 @@ posting potentially practice precio prefer preference preferred prepare prepared
 previously print printed printing prior priority private probable problem problems procedure proceed process processed processing
 procurement produce produced production products professional profit progress project projects promise promised promo promotion prompt
 promptly pronto proof proper properly property proposal proposed protect protection proud prove proven provide provided provider provides
-providing proximo proyecto public publication puede pueden puedes pues pull pulled purchase purchased purchases purchasing pure pushed
-pushing put quality quantities quarter quarterly question questions quick quickly quien quiere quieren quit quite quiza quoted quotes
+providing proximo proyecto public publication puede pueden puedes pues pull pulled pulls purchase purchased purchases purchasing pure pushed
+pushing put quality quantities quarter quarterly question questions quick quickly quien quiere quieren quit quite quits quiza quoted quotes
 quoting raise ran rare rarely rate rates rather reach reached reaching react read reads ready real realize realized really reason reasonable
 reasonably reasons receipt receive received receiving recent recently reception recognize recommend recommendation recommendations
-recommended record records recover reduce ref refer reference references referring refund refuse regard regarding regards region regional
+recommended record records recover rectory reduce ref refer reference references referring refund refuse regard regarding regards region regional
 register regret regulations related relationship relatively released relevant reliable remain remaining remarks remember reminder removal
 remove removed removing rent rental rented repair repaired repairs repeat replied replies reply report reported reporting reports represent
 representative request requested requesting requests require required requirement requirements requires resale research reserve reserved
 resident residential residents resolve resolved resource respect respetar respond response responsibility responsible rest restaurant
 restaurants restock result results resume retail retire return returned returning returns revenue review reviewed reviewing revise revised
 revision rich ride right rights rise risk river road roads role roof roofers room rooms rough route routine rude ruin rule rules run running
-rush sabado sabe saber safely said sake sale sales salesman salesperson sample samples satisfied saturday save saved saves saving savings
+rush rusted sabado sabe saber safely said sake sale sales salesman salesperson sample samples satisfied saturday save saved saves saving savings
 saw say says schedule scheduled schedules scheduling scheme school schools scope score scrap script se sea season seat second secret secure
-see seek seems seen selected selecting selection sell seller selling sells sending senior senor sense sensitive sent sep separate separately
+see seek seems seen selected selecting selection sell seller selling sells sending sends senior senor sense sensitive sent sep separate separately
 sept september serious seriously serve served service services serving session setting settings settle setup several severe shape share
 shared sharing she shelf shelves shes shift shifts shipment shipments shipped shipping ships shock shoot shop shopping short shortage
 shortly shot should shouldnt shout show showed showing shown shows shutdown shutting si sick side sidewalk sido siempre signature signed
@@ -108,22 +108,22 @@ sticking stickler still stocked stocking stocks stood stop stopped stopping stor
 strict strictly strong stronger struggle struggling student students study stuff stupid su subject submit submittal submittals submitted
 subscribe subscription substantial succeed success successful suck sudden suddenly suffer suggest suggested suggestion suggestions suit
 suitable summary summer sunday superintendent supervisor supplied supplier suppliers supply support supported supporting supposed supposedly
-sure surprise surprised surrounding survey survive sus swing switched system systems take taken takeoff takes taking tal talk talked talking
+sure surprise surprised surrounding survey survive sus swapping swing switched swollen system systems take taken takeoff takes taking tal talk talked talking
 tambien tanto tardes target targets task tasks tax taxes te teacher team teams tear tech technical technically technician technicians
-technology tell temporarily temporary tenant tenants tend tenemos tener tenga tengo tentative term terminate terms terrible tested testing
+technology tell tells temporarily temporary tenant tenants tend tenemos tener tenga tengo tentative term terminate terms terrible tested testing
 text texted texting than thank thankful thanksgiving thats their theirs themselves theory there therefore theres theyd theyre thin thing
 things thinking third thorough thoroughly thought thousands threw through throughout throw throwing thrown thru thumb thursday ti ticket tie
-tied tiempo tiene tienen tight till time times tiny tip tired title toda todas todavia today todo todos together told tomorrow tone tonight
+tied tiempo tiene tienen tight till time times tiny tip tired title toast toda todas todavia today todo todos together told tomorrow tone tonight
 tons too took top topic totally touch tough tour toward towards town towns trabajo track tracked tracking trade traditional traer traffic
 train trained training transaction transfer transferred translate transport trash travel treat treated trend trial trick tricky tried trip
-triple trips trouble truck trucks truly trust truth try trying tu tuesday turn turned turning turns twice two types typically u ugh ultima
+triple tripped trips trouble truck trucks truly trust truth try trying tu tuesday turn turned turning turns twice two types typically u ugh ultima
 ultimately ultimo unable uncle under understand understanding understood unfortunately unhappy unique unit united units university unknown
-unless unlike unlikely unlimited unnecessary unsubscribe unsure until unusual upcoming update updated updates upgrade upgraded upon upper
+unless unlike unlikely unlimited unnecessary unsubscribe unsure until unusual upcoming update updated updates upgrade upgraded upgrading upon upper
 upset upside ur urgent urgente urgently us use used useful useless user users using usted ustedes usually va vacant vacation valid valuable
 value vamos van vans variety various vary vast veces vendor vendors ver verbal verify version versus very vez via victim viene viernes view
 village violation visible visit visited visiting visitor voice volume volunteer voy wage wages wait waiting wake walk walked walking walks
-wanna warehouse warm warn warned warning was wasnt waste watch watching wave way ways we we'd we'll we're we've weak weather wed wedding
-wednesday week weekend weekly weeks weight weird welcome went were werent west weve what whats when whenever where wherever whether which
+wanna wants warehouse warm warn warned warning was wasnt waste watch watching wave way ways we we'd we'll we're we've weak weather wed wedding
+wednesday week weekend weekly weeks weight weird welcome welded went were werent west weve what whats when whenever where wherever whether which
 while who whoever whole wholesale whom whose why widely wife wild will willing win window winner winter wise wish wished wishes wit within
 without witness wives woman women won't wonder wondered wonderful wondering wont woodworker word worded words work worked worker workers
 working works workshop world worried worries worry worse worst worth would wouldn't wouldnt wow wrapped write writes writing written wrong

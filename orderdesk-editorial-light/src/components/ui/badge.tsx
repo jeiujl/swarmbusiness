@@ -45,8 +45,6 @@ const BAND: Record<ConfidenceBand, { tone: Tone; bars: number; label: string }> 
   none: { tone: "stop", bars: 0, label: "No match" },
 };
 
-export const confidenceLabel = (band: ConfidenceBand) => BAND[band].label;
-
 /** Three bars like signal strength, so the level reads without colour. */
 function SignalBars({ filled }: { filled: number }) {
   return (

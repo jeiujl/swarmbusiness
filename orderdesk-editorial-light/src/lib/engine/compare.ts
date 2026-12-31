@@ -84,6 +84,8 @@ function covers(item: Item, name: string, asked: string, accepted: Set<string>):
   }
   // "Approx 3000 lumens" is a class of lamp, and 2950 is in it.
   if (name === "lumens") return [...accepted].some((value) => Math.abs(Number(value) - Number(asked)) <= Number(value) * 0.08);
+  // The trade says brass for the bronze body of a valve.
+  if (name === "material") return asked === "brass" && accepted.has("bronze");
   if (name === "hp" && accepted.size > 1) {
     // A motor marked 1/2-1/6 HP does every size in between.
     const sizes = [...accepted].filter((v) => !/\d-\d+\//.test(v) || /^\d+-\d+\/\d+$/.test(v)).map(worth).filter((v) => v > 0);

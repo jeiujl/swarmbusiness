@@ -27,7 +27,7 @@ const TALKING = oneOf(
   "quantities are", "counts? (?:below|above)?(?: ?are)", "(?:listed|shown) (?:in|on)",
 );
 const ASKING = oneOf(
-  "need(?:s|ed|ing)?", "want(?:s|ed)?", "(?:send|get|give|grab|ship|hook|set|bring|deliver|order) (?:me|us|over|out)",
+  "need(?:s|ed|ing)?", "want(?:s|ed)?", "(?:would|'d)(?: also| really)? like", "(?:send|get|give|grab|ship|hook|set|bring|deliver|order) (?:me|us|over|out)",
   "(?:send|get|grab|ship|bring|deliver|order|buy|take|quote|price|include)(?= (?:\\d|an? |the |some |more |another |one |two |three |four |five |six |ten |couple ))",
   "(?<!(?:your|the|an?|this|that|my|our|last|old|unit|list|target|same) )(?:quotes?|quoted|prices?|priced)", "pricing", "ordering",
   "looking (?:for|to (?:get|buy|order))", "(?:can|could) (?:you|i|we)", "do you(?: guys)?(?: still)? (?:have|stock|carry|got|sell|keep)",

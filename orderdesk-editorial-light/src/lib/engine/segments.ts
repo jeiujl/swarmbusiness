@@ -353,7 +353,10 @@ export class Grouper {
       if (this.claimed(token.at) || token.kind === "skip" || this.startOf(token.at) < echoed) return;
       if (token.value === "(") depth++;
       if (token.value === ")") depth = Math.max(0, depth - 1);
-      const stop = depth === 0 && !whole ? this.breaksAt(all, k) : null;
+      const said = segments[segments.length - 1].tokens;
+      // "We would also like 2 boxes": the verb is still to come.
+      const isAdverb = token.value === "also" && said.length > 0 && !said.some((before) => speaks(before) || isCount(before));
+      const stop = depth === 0 && !whole && !isAdverb ? this.breaksAt(all, k) : null;
       if (stop) {
         cut(stop === "sentence");
         if (stop === "sentence") sentence = k + 1;

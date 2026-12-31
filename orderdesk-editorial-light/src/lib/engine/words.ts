@@ -78,7 +78,9 @@ const listOf = (list: string) => new Set(list.trim().split(/\s+/));
 const filler = listOf(FILLER_WORDS);
 const everyday = listOf(EVERYDAY_WORDS);
 export const isFiller = (word: string) => filler.has(word);
-export const isEveryday = (word: string) => everyday.has(word);
+/** "She'll", "that's": two everyday words in one. */
+const CONTRACTED = /^(?:i|you|he|she|it|we|they|who|that|there|here|what)'(?:ll|d|re|ve|s|m)$/;
+export const isEveryday = (word: string) => everyday.has(word) || CONTRACTED.test(word);
 const describing = listOf(DESCRIBING_WORDS);
 /** Says what an item is like, not what it is. */
 export const isDescribing = (word: string) => describing.has(word);

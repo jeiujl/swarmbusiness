@@ -142,7 +142,9 @@ export function readRequest(sections: Section[], finder: LineFinder, matcher: Ma
   const read = [top];
 
   const cancelled = newest.some((one) => "change" in one && one.change.cue === "cancel");
-  const changesOnly = !holdsLines(newest) || newest.some((one) => "change" in one && names(one.change.piece) && one.change.cue !== "set");
+  // "Make the 6305s 6, and add a tube of dope": what changes was asked for further down.
+  const first = newest.find((one) => "change" in one || "draft" in one);
+  const changesOnly = !holdsLines(newest) || (first && "change" in first) || newest.some((one) => "change" in one && names(one.change.piece) && one.change.cue !== "set");
   const thanks = JUST_THANKS.test(said) && !POINTS_BACK.test(said);
   if (!cancelled && !thanks && (changesOnly || POINTS_BACK.test(said))) {
     const accepts = ACCEPTS.test(said);

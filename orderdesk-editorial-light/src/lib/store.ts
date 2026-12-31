@@ -63,12 +63,6 @@ export const STAGES: { id: StageId; label: string }[] = [
   { id: "margin", label: "Margin" },
 ];
 
-/**
- * idle: the workbench is empty. running: stages are being revealed. review: a
- * person is deciding. approved: a quote is filed and the order is read-only.
- */
-export type Phase = "idle" | "running" | "review" | "approved";
-
 interface Bench {
   /** The document on the workbench. */
   docId: string | null;
@@ -692,14 +686,6 @@ export function useOrder(docId?: string): OpenOrder | null {
     () => (id && now ? openOrder({ docs, work, floors, book }, id) : null),
     [id, now, docs, work, floors, book],
   );
-}
-
-export function usePhase(): Phase {
-  const open = useOrder();
-  const stage = useDesk((s) => s.stage);
-  if (!open) return "idle";
-  if (open.work.approved) return "approved";
-  return stage < STAGES.length ? "running" : "review";
 }
 
 /** Every quote on file, newest first. Empty until hydrated. */

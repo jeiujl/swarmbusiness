@@ -36,7 +36,8 @@ export function StageStrip({ result, stage }: { result: EngineResult; stage: num
       aria-label="How it was read"
       className={clsx("border-y border-line bg-desk py-3", GUTTER)}
     >
-      <ol className="grid grid-cols-5 gap-x-3">
+      {/* "Substitute" is wider than a fifth of a phone. */}
+      <ol className="grid grid-cols-[1fr_1fr_1fr_1.2fr_1fr] gap-x-3 @min-lg/order:grid-cols-5">
         {STAGES.map(({ id, label }, i) => {
           const done = stage > i;
           const report = reports.find((r) => r.id === id);

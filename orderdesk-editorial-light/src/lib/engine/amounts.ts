@@ -51,7 +51,7 @@ const PAIRED = new Set(["plier", "stripper", "cutter", "snip", "glove", "glasses
 const WHOSE = new Set(["my", "your", "our", "their", "his", "her", "mi", "su", "tu"]);
 const WHEN = new Set(["at", "by", "before", "after", "until", "till", "since"]);
 /** In front of these, a "one" at the end counts: "from a 90 percent furnace, need one". */
-const WANTING = new Set(["need", "needs", "want", "wants", "get", "send", "take", "give", "me", "us", "order", "grab", "just", "only", "qty", "quantity", "x"]);
+const WANTING = new Set(["need", "needs", "want", "wants", "get", "gets", "send", "take", "give", "me", "us", "order", "grab", "just", "only", "qty", "quantity", "x"]);
 /** Between two counts, these take the first one back: "10, no wait, 12". */
 const SORRY = new Set(["sorry", "wait", "oops", "whoops", "actually", "rather", "correction", "scratch", "mean", "meant", "er", "perdon"]);
 /** A run of dots or dashes that leads the eye across to the count. */
@@ -155,14 +155,16 @@ class Counter {
     const { tokens } = this;
     const before = this.value(k - 1);
     const label = before === ":" || before === "=" || before === "." || before === "#" ? this.value(k - 2) : before;
-    if (before === "not") return NEVER;
-    if (this.value(next) === "not" && tokens[next + 1] !== undefined && isCount(tokens[next + 1])) return 100;
+    if (this.isDenied(k)) return NEVER;
+    if (tokens.slice(next + 1, next + 3).some((other, i) => isCount(other) && this.isDenied(next + 1 + i))) return 100;
     if (QUANTITY_WORDS.has(label) || QUANTITY_WORDS.has(this.value(next))) return 100;
     if (this.countsNothing(k, next, unit) || this.isEitherSupply(k, next)) return NEVER;
     const leads = this.leads(k);
     const trails = this.trails(k, next);
     if (trails && isLeader(before)) return 96;
     if (this.wrapped(k, next)) return leads || trails ? 95 : 70;
+    // "1 SPP6 (sorry 2)"
+    if (this.value(next) === ")" && SORRY.has(before) && this.value(k - 2) === "(") return 97;
     if (isMeasure(unit)) {
       // "500' roll" says how long the roll is.
       const packed = tokens[next]?.unit && !isMeasure(tokens[next].unit) && tokens[next].kind !== "number";
@@ -231,8 +233,15 @@ class Counter {
 
   /** "Not 10" in "6 BR115 not 4". */
   private denial(): { range: [number, number]; words: string } | null {
-    const k = this.tokens.findIndex((token, i) => i > 1 && isCount(token) && this.value(i - 1) === "not");
-    return k < 0 ? null : { range: [this.tokens[k - 1].at, this.tokens[k].next], words: `not ${this.value(k)}` };
+    const k = this.tokens.findIndex((token, i) => i > 1 && isCount(token) && this.isDenied(i));
+    if (k < 0) return null;
+    const from = this.value(k - 1) === "not" ? k - 1 : k - 2;
+    return { range: [this.tokens[from].at, this.tokens[k].next], words: `not ${this.value(k)}` };
+  }
+
+  /** "Not 10", "instead of 10". */
+  private isDenied(k: number): boolean {
+    return this.value(k - 1) === "not" || (k > 1 && /^(?:instead of|rather than)$/.test(`${this.value(k - 2)} ${this.value(k - 1)}`));
   }
 
   /** The 10 of "x 10, sorry 12": a count taken back at once, with nothing but small words up to the new one. */

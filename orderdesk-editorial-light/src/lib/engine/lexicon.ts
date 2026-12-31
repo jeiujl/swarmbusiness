@@ -315,6 +315,7 @@ kit: kits
 /** Nouns people swap freely. An item called one of them also answers to the others. */
 export const LOOSE_NOUNS = `
 wire: cable cord
+threadedrod: rod
 fanblade: blade
 cable: wire
 cord: cable wire

@@ -44,8 +44,11 @@ const tailSpan = (found: RegExpMatchArray & { start: number }, group: string): S
 const PO = /(?<![a-z\d])(?:p\.?\s?\/?\s?o\.?|purchase order|orden de compra)(?![a-z])(?!\s?box)\s{0,2}(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)?\s{0,2}(?:is|will be|[:=#-])?\s{0,3}(?:#\s?)?([a-z\d][a-z\d/_.-]{1,24})/g;
 const NO_PO = /^(?:tbd|n\/?a|none|pending|to|will|is|needed|required|attached|follows?|coming|later|and|for|no|with|when|once|if|asap|soon|on|please)$/;
 
+/** What a scanner makes of a printed label: "P.0. N0." and "SH1P TO". No longer and no shorter. */
+const asPrinted = (row: TextRow): TextRow => ({ ...row, text: row.text.replace(/(?<=[a-z]\.?)0(?=[a-z.: ])|0(?=[a-z])/g, "o").replace(/(?<=[a-z])1(?=[a-z])/g, "i") });
+
 function readPo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
-  for (const row of rows) {
+  for (const row of rows.map(asPrinted)) {
     for (const found of inRow(row, PO)) {
       const written = found[1].replace(/[._/-]{1,5}$/, "");
       if (NO_PO.test(written)) continue;
@@ -64,7 +67,7 @@ function readPo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; cla
 const JOB_LABEL = /^(?:job|project|jobsite|job site|site|proj)(?: (?:name|#|no\.?|number|ref))?\s?(?:[:=]|#|-(?= )| is\b)\s{0,4}(.{2,80})$/g;
 const JOB_INLINE = /\b(?:job|project)(?: name)?(?: is|:) (?:called )?(?:the )?([a-z\d][a-z\d .'&-]{2,48}?)(?=[,.;!?(]|$| - | and | need| po\b)/g;
 const FOR_THE_JOB = /\b(?:for|on|at) (?:the |our |my )?((?:[a-z\d][a-z\d'.&-]{0,20} ){1,5})(?:job|project|jobsite|site|remodel|build)\b/g;
-const NOT_A_JOB = /^(?:this|that|a|an|same|next|new|big|small|current|other|another|one|each|every|whole|rest|the|small|quick|any|different|upcoming|job|my|our|your)(?: (?:this|that|big|small|new|same|next|other|little|upcoming))?\s?$/;
+const NOT_A_JOB = /^(?:plan room|web|ftp|bid|this|that|a|an|same|next|new|big|small|current|other|another|one|each|every|whole|rest|the|small|quick|any|different|upcoming|job|my|our|your)(?: (?:this|that|big|small|new|same|next|other|little|upcoming))?\s?$/;
 
 const tidy = (value: string) => value.replace(/\s{1,40}/g, " ").replace(/[\s,.;:-]{1,10}$/, "").trim();
 
@@ -189,7 +192,7 @@ function readShipTo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>;
   return null;
 }
 
-const WILL_CALL = /\b(?:will[ -]?call|(?:i'll|we'll|i will|we will|i can|we can|gonna|going to|can|to|he'll|guys will|driver will|someone will|i'm|we're) (?:just |come |be )?(?:pick(?:ing)? (?:it |them |this |these |everything |the order )?up|grab|swing by|stop by|come (?:by|get))|pick(?:ing)? (?:it|them|this|these|everything) up|for pick ?up|pick ?up (?:at|from|today|tomorrow|order|in the)|customer pick ?up|hold (?:it |them |this |these )?at (?:the |your )?counter|swing(?:ing)? by|paso por|pasar por|recoger|recojo)\b/;
+const WILL_CALL = /\b(?:will[ -]?call|(?:i'll|we'll|i will|we will) be by|pickin'? (?:it |them )?up|send(?:ing)? (?:a|my|our|the) (?:driver|runner|guy|truck)|(?:i'll|we'll|i will|we will|i can|we can|gonna|going to|can|to|he'll|guys will|driver will|someone will|i'm|we're) (?:just |come |be )?(?:pick(?:ing)? (?:it |them |this |these |everything |the order )?up|grab|swing by|stop by|come (?:by|get))|pick(?:ing)? (?:it|them|this|these|everything) up|for pick ?up|pick ?up (?:at|from|today|tomorrow|order|in the)|customer pick ?up|hold (?:it |them |this |these )?at (?:the |your )?counter|swing(?:ing)? by|paso por|pasar por|recoger|recojo)\b/;
 const FOR_DELIVERY = /\b(?:ship(?:ped)? (?:to|it|them)|deliver(?:ed|y)?(?: to)?|drop ?ship|put (?:it|them) on (?:the|your) truck|send (?:it|them) (?:out|to)|entregar|entrega)\b/;
 
 function readDelivery(rows: TextRow[]): "delivery" | "will-call" {
@@ -202,7 +205,17 @@ function readDelivery(rows: TextRow[]): "delivery" | "will-call" {
 const LABELLED =
   /^\W{0,3}(?:attn|attention|contact|phone|tel|fax|cell|e-?mail|terms|account|acct|customer|cust|company|vendor|supplier|buyer|requested by|requestor|requester|ordered by|quote(?: (?:due|by|no|number|to))?|rfq|rfp|bid|proposal|page|date|address|bill to|sold to|tax|freight|fob|f\.o\.b|payment|deliver(?:y|ies)?|required|needed|need by|location|building|salesperson|sales rep|rep|ship via|shipping|reference|ref|po|p\.o\.|purchase order|job|project|site|subject|re|due|closing|cc|from|to|prepared by|approved by|department|dept|cost code|valid|subtotal|total|notes?)\b[^:\t\d]{0,24}(?::|#|\t)/;
 
-const NEVER_A_LINE = /\bpage \d{1,3} of \d{1,3}\b|\bnet \d{2}\b/g;
+/** The head of a printed form, where the labels stand side by side: "P.O. NO.  44712    DATE  01/12/27". */
+const FORM_LABEL =
+  /(?<![a-z])(?:p\.?o\.? ?(?:no|num|number|#)|purchase order|(?:order|req|requisition|quote|rfq|cust|customer|vendor|job|acct|account) ?(?:no|num|number|#)|date|dept|department|buyer|requested by|ordered by|approved(?: by)?|(?:needed|required|due) by|ship (?:to|via)|terms|attn|f\.?o\.?b|phone|fax|page)(?![a-z])/g;
+const isFormHead = ({ text }: TextRow) => {
+  const labels = [...text.matchAll(FORM_LABEL)];
+  return labels.length > 1 && /^\W{0,3}$/.test(text.slice(0, labels[0].index)) && / {2}|\t|:/.test(text.trim());
+};
+
+/** Where to look and which issue of it: "sheet 4 of 11", "Drawing E-201 Rev 2". */
+const NEVER_A_LINE =
+  /\b(?:page|sheet|sht\.?) \d{1,3} of \d{1,3}\b|\bnet \d{2}\b|\b(?:drawings?|dwgs?\.?|sheets?) (?:no\.? |# ?)?[a-z]{1,2}-?\d{1,3}(?:\.\d{1,3})?(?: (?:thru|through|to|and|&|-) [a-z]{1,2}-?\d{1,3}(?:\.\d{1,3})?)?(?:,? rev(?:ision)?\.? ?[a-z\d]{1,2}\b)?/g;
 
 /** Reads the header out of the rows of the messages that count. */
 export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
@@ -212,7 +225,8 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const shipTo = readShipTo(page, rows);
   const claims: Span[] = [po?.claim, job?.claim, shipTo?.claim, ...(needBy?.claims ?? [])].filter((span) => span != null);
   for (const row of rows) {
-    if (LABELLED.test(row.text)) claims.push({ start: row.start, end: row.end });
+    const printed = asPrinted(row);
+    if (LABELLED.test(printed.text) || isFormHead(printed)) claims.push({ start: row.start, end: row.end });
     claims.push(...placesIn(row, page.isPart));
     for (const found of inRow(row, NEVER_A_LINE)) claims.push({ start: found.start, end: found.start + found[0].length });
   }

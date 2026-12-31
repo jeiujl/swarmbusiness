@@ -71,6 +71,10 @@ const LABEL_OF = new Map<string, FactKey>(
 const LABEL_BEFORE: Record<string, FactKey> = {
   merv: "merv", sch: "schedule", sched: "schedule", schedule: "schedule", size: "size", awg: "awg", hp: "hp",
 };
+/** On a nameplate the label comes first, and nothing there is a count: "V 208-230  PH 1  HZ 60  RPM 1075". Null says nothing about an item of ours. */
+const PLATE: Record<string, FactKey | null> = {
+  v: "volts", volts: "volts", ph: "phase", rpm: "rpm", fr: "frame", hz: null, sf: null, fla: null, rla: null, lra: null,
+};
 /** "coil 24", "bobina de 24". */
 const COIL = /^(?:coil|bobina)$/;
 const COIL_VOLTS = /^(?:12|24|48|110|115|120|208|220|230|240|277|480)$/;
@@ -199,6 +203,9 @@ function dimensionsAt(atoms: Atom[], first: string, after: number, raw: string, 
     next = pastInches(atoms, side.next, side.value);
   }
   if (sides.length < 2) return null;
+  // "404 x2" at the end of a row is two of them.
+  const [mark, times] = [atoms[after], atoms[after + 1]];
+  if (sides.length === 2 && Number(first) >= 20 && mark.gap === SPACED && near(times, TOUCHING) && Number(sides[1]) <= 12 && !near(atoms[next], SPACED)) return null;
   // "7.5 mfd oval 440 x 4" is four of them. Nothing measures 440 by 4.
   // The same goes for the bend of "3/4 pvc 90 x 12".
   if (sides.length === 2 && (SUPPLIES.has(Number(first)) || BENDS.has(first)) && Number.isInteger(Number(sides[1]))) return null;
@@ -344,9 +351,17 @@ export function namedFactAt(atoms: Atom[], at: number): { next: number; means: M
     const letter = near(atoms[j + 1], TOUCHING) && /^[a-d]$/.test(atoms[j + 1].text) ? atoms[j + 1].text : "";
     return { next: letter ? j + 2 : j + 1, means: [coolant(after.text, letter)] };
   }
+  const plate = !(near(atoms[at]) && atoms[at - 1]?.kind === "number") && after.kind === "number" ? PLATE[word] : undefined;
+  if (plate !== undefined) {
+    const read = readNumber(atoms, j)!;
+    const { value, links, next } = chainAt(atoms, read) ?? { ...read, links: [] };
+    return { next, means: plate === null ? [] : factOf(plate, value, links) };
+  }
   const before = LABEL_BEFORE[word];
   if (before && after.kind === "number") {
     const { value, next } = readNumber(atoms, j)!;
+    // "Size 20x25x1" is all three of them.
+    if (before === "size" && near(atoms[next]) && ACROSS.has(atoms[next].text) && atoms[next + 1]?.kind === "number") return null;
     return { next, means: [attribute(before, value), numberKey(value)] };
   }
   if (COIL.test(word)) {

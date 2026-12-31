@@ -280,18 +280,6 @@ function newIds(state: DeskState): string[] {
 }
 
 /**
- * The requests still to be done, next one first, for whoever is signed in. The same
- * order the inbox opens with. Browser only.
- */
-export function queueIds(state: DeskState, now: Date): string[] {
-  return newIds(state)
-    .map((id) => rowFor(state, id, openOrder(state, id)))
-    .filter((row) => row.standing === "todo")
-    .sort(byNextToDo(now))
-    .map((row) => row.id);
-}
-
-/**
  * What a run without a list of its own takes: every request whose next move is
  * this person's. A rep cannot move one that waits on a manager, so theirs is the
  * count beside Inbox. A manager is the one it waits for. Browser only.
