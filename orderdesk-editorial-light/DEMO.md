@@ -104,7 +104,7 @@ Download the business case with their company name on it, and send it after the 
 
 This is the part people remember. On an empty workbench (press `n`), paste any order they send you, or drop the file on the page. PDF, `.eml`, Word, Excel, CSV and plain text all work.
 
-Tell them first that it is matched against the demo catalog of 750 items. If they sell something that is not in it, the line will say that we do not carry it, which is the right answer. A photo or a scan without a text layer needs a key for the reading service, and says so.
+Tell them first that it is matched against the demo catalog of 750 items. If they sell something that is not in it, the line will say that we do not carry it, which is the right answer. The button then says **Approve without line 3**, and the quote tells the customer that we do not stock it. A photo or a scan without a text layer needs a key for the reading service, and says so.
 
 ## Pitch mode
 

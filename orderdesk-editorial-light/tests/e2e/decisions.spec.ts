@@ -1,6 +1,7 @@
 import { money } from "@/lib/format";
 import { ASK_REASONS } from "@/lib/labels";
 import { expect, startsWith, test, type Desk } from "./support/app";
+import { letItSend } from "./support/server";
 import { ACCOUNT, emailFrom, PLENTY, priceFor, priceUnderFloor, SHORT, SUBSTITUTE } from "./support/world";
 
 /** Every answer a person can give on a line, and what it does to the order and to the quote. */
@@ -75,6 +76,26 @@ test("a rep asks for a price under the floor, a manager allows it, and the quote
     await expect(desk.sheet).toContainText((ASKED * 10).toFixed(2));
     await expect(desk.main).toContainText("Dale Brandt allowed it");
   });
+});
+
+test("the server takes a price a manager allowed when the rep emails the quote", async ({ desk, page }) => {
+  const handed = await letItSend(page);
+  await desk.goWithKey("/");
+  await desk.paste(pushyBuyer);
+  await onLine(desk, 1, "Ask for approval").click();
+  await desk.dialog("Ask for a price on line 1").getByRole("button", { name: "Ask Dale Brandt" }).click();
+  await desk.switchTo("Dale Brandt");
+  await desk.press("g a");
+  await page.getByRole("button", { name: `Approve ${money(ASKED)}` }).first().click();
+  await desk.switchTo("Renee Kowalczyk");
+  await desk.press("g w");
+  await desk.approve();
+
+  await page.getByRole("button", { name: "Email it" }).click();
+  const dialog = desk.dialog(startsWith("Email quote"));
+  await dialog.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(handed).toHaveLength(1);
 });
 
 test("an ask can be withdrawn, and the line is open again", async ({ desk }) => {

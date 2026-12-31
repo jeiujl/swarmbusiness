@@ -87,29 +87,35 @@ const allowedBefore = (line: QuoteLine, earlier: Quote | null) =>
 
 const money = (value: number) => `$${value.toFixed(2)}`;
 
-/** Refuses prices under the floor, unless a manager is asking or has said yes to them before. */
-function withExceptions(lines: QuoteLine[], earlier: Quote | null, caller: Caller) {
+/**
+ * Refuses prices under the floor, unless a manager is asking or has said yes to them before.
+ * managers are the ones whose name on a line is enough.
+ */
+function withExceptions(lines: QuoteLine[], earlier: Quote | null, caller: Caller, managers: string[]) {
   const under = lines.filter((line) => isUnderFloor(line) && !allowedBefore(line, earlier));
   const floorOf = ({ cost, floorPct = 0 }: QuoteLine) => money(priceForMargin(cost, floorPct));
-  const [first] = under;
+  const isAllowed = ({ exception }: QuoteLine) => exception !== undefined && managers.includes(exception.approvedBy);
+  const open = under.filter((line) => !isAllowed(line));
+  const [first] = open;
   const manager =
     first &&
     requireManager(caller, {
       why: `Line ${first.position}, ${first.mpn}, is at ${money(first.unitPrice)} and its floor is ${floorOf(first)}.`,
-      errors: under.map((line) => ({
+      errors: open.map((line) => ({
         path: `lines[${lines.indexOf(line)}].unitPrice`,
         message: `Is under the floor of ${floorOf(line)}`,
       })),
     });
   return {
     belowFloor: under.map(({ position }) => position),
-    lines: lines.map(({ exception, ...line }): QuoteLine => {
-      if (under.some(({ position }) => position === line.position)) {
-        const reason = exception?.reason ?? "No reason was given";
-        return { ...line, exception: { reason, approvedBy: manager!.name } };
-      }
-      const before = isUnderFloor(line) ? allowedBefore(line, earlier) : undefined;
-      return before ? { ...line, exception: before } : line;
+    lines: lines.map((line): QuoteLine => {
+      const { exception, ...sold } = line;
+      if (!isUnderFloor(line)) return sold;
+      const before = allowedBefore(line, earlier);
+      if (before) return { ...sold, exception: before };
+      if (isAllowed(line)) return line;
+      const reason = exception?.reason ?? "No reason was given";
+      return { ...sold, exception: { reason, approvedBy: manager!.name } };
     }),
   };
 }
@@ -120,12 +126,13 @@ export function checkFigures(
   earlier: Quote | null,
   { book, rules }: DeskBook,
   caller: Caller,
+  managers: string[],
 ): CheckedQuote {
   const account = accountOf(given, book);
   checkItems(given, book);
   const tier = account?.tier ?? "counter";
   const own = given.lines.map((line) => withOwnFigures(line, book.sku(line.skuId), tier, rules));
-  const { lines, belowFloor } = withExceptions(own, earlier, caller);
+  const { lines, belowFloor } = withExceptions(own, earlier, caller, managers);
   const cost = cents(lines.reduce((sum, line) => sum + line.cost * line.qty, 0));
   const entered = lines.filter((line) => !book.sku(line.skuId));
   return {

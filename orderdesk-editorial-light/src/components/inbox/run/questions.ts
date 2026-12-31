@@ -587,10 +587,10 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
       return [
         {
           id: "open",
-          label: "Say we are sourcing it",
-          why: "The quote goes out for the rest and lists this line as being sourced.",
+          label: "Say we do not stock it",
+          why: "The quote goes out for the rest, and offers to find a source for this one.",
           act: { do: "decide", change: { approved: true } },
-          said: "Being sourced",
+          said: "Not stocked",
         },
         ...itemChoices(view!, 2),
         {

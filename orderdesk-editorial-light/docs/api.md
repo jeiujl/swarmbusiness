@@ -72,7 +72,7 @@ What a key reads includes cost and margin. It belongs on your own machines, neve
 
 Changes are recorded under the name of the key, unless the call says who is at work: `OrderDesk-Person: renee`. `GET /people` lists the ids. A key can also belong to one person, and then it speaks for nobody else.
 
-Only a manager can answer a price under the floor, or file a quote that has one. Whoever holds a shared key can name any manager, so where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever name is in the call.
+Only a manager can answer a price under the floor, or file a quote that has one. A shared key can name any manager: in the call, or in `exception.approvedBy` on the line, which is what the screens send after a manager has allowed a price there. So where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever names come along.
 
 A floor rests on the cost and the category of an item and on the tier of an account. A call made for a rep can therefore not change a cost or a category, add an item, or give an account a tier with lower floors. A key that names nobody can, because that is how a program keeps them in step with your ERP. Do not hand such a key to a rep.
 

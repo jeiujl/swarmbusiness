@@ -147,11 +147,24 @@ describe("a price under the floor", () => {
   });
 
   it("goes by who a shared key speaks for", async () => {
-    const quote = quoteWith("Q-6003", { line: CHEAP });
+    const quote = quoteWith("Q-6003", { line: { unitPrice: 7 } });
     const nameless = expectProblem(await store(shop.api, quote), 403, "manager-required");
     expect(nameless.detail).toContain("Name the manager in the OrderDesk-Person header");
     expectProblem(await store(shop.api.for(REP.id), quote), 403, "manager-required");
     expect((await store(shop.api.for(MANAGER.id), quote)).status).toBe(201);
+  });
+
+  it("is filed for a rep on a shared key when the line names the manager who allowed it", async () => {
+    const strangers = [REP.name, "Pat Doyle", ""];
+    for (const approvedBy of strangers) {
+      const quote = quoteWith("Q-6007", { line: { unitPrice: 7, exception: { ...ALLOWED, approvedBy } } });
+      expect((await store(shop.api.for(REP.id), quote)).status, approvedBy).toBeGreaterThanOrEqual(400);
+    }
+    const { status, body } = await store(shop.api.for(REP.id), quoteWith("Q-6007", { line: CHEAP }));
+    expect(status).toBe(201);
+    expect(body.quote.lines[0].exception).toEqual(ALLOWED);
+    const [entry] = await auditOf("Q-6007");
+    expect(entry).toMatchObject({ action: "quote.stored", by: REP.name, detail: { belowFloor: [1] } });
   });
 
   it("is noticed on a revision as well", async () => {

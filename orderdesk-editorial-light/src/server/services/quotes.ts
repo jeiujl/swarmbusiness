@@ -6,6 +6,7 @@ import { eventToRow, quoteFromRows, quoteToRows } from "@/server/db/map";
 import {
   erpDeliveries,
   organizations,
+  people,
   quoteEvents,
   quoteLines,
   quoteRevisions,
@@ -299,6 +300,19 @@ function signedBy({ key, person }: Desk["caller"], quote: Quote): Quote {
 }
 
 /**
+ * Whose name on a line is enough for a price under its floor. A shared key can
+ * name any manager. A key of someone's own speaks for nobody else.
+ */
+async function managersNamedBy({ organization, key }: Desk["caller"], tx: Db): Promise<string[]> {
+  if (!key || key.personId) return [];
+  const rows = await tx
+    .select({ name: people.name })
+    .from(people)
+    .where(and(eq(people.organizationId, organization.id), eq(people.role, "manager")));
+  return rows.map(({ name }) => name);
+}
+
+/**
  * Stores a quote under the number it was given in the browser.
  *
  * Sending the same one again changes nothing, and events that were added since
@@ -324,7 +338,7 @@ export async function storeQuote(
   await countOnFrom(tx, organizationId, number);
 
   const file = async (wanted: Quote, earlier: Quote | null) => {
-    const checked = checkFigures(wanted, earlier, await desk(), caller);
+    const checked = checkFigures(wanted, earlier, await desk(), caller, await managersNamedBy(caller, tx));
     await fileQuote(tx, organizationId, asStored(organizationId, checked.quote), {
       eventsOnFile: earlier?.events.length ?? 0,
     });

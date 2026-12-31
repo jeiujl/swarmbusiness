@@ -1,4 +1,5 @@
 import { expect, startsWith, test, type Desk, type Page } from "./support/app";
+import { letItSend, type Handed } from "./support/server";
 import { ACCOUNT, emailFrom, PLENTY } from "./support/world";
 
 /** Two reps number their quotes in two browsers. When both reach the same number, both still get their quote out. */
@@ -9,18 +10,9 @@ interface Sent {
   events: { at: string }[];
 }
 
-/**
- * The server as it is, except that email and the ERP count as set up and answer
- * yes. Just before our quote arrives, the rep at the next desk takes its number.
- */
-async function withSomebodyFaster(page: Page): Promise<{ sent: { path: string; body: string }[] }> {
-  const sent: { path: string; body: string }[] = [];
-  await page.route("**/api/v1/status", async (route) => {
-    const answer = await route.fetch();
-    const status = await answer.json();
-    for (const connection of status.connections ?? []) connection.ready = true;
-    await route.fulfill({ response: answer, json: status });
-  });
+/** Just before our quote arrives, the rep at the next desk takes its number. */
+async function withSomebodyFaster(page: Page): Promise<{ sent: Handed[] }> {
+  const sent = await letItSend(page);
   let first = true;
   await page.route("**/api/v1/quotes", async (route) => {
     if (first) {
@@ -32,11 +24,6 @@ async function withSomebodyFaster(page: Page): Promise<{ sent: { path: string; b
       await page.request.post("/api/v1/quotes", { data: theirs, headers });
     }
     await route.continue();
-  });
-  await page.route(/\/api\/v1\/quotes\/Q-\d+\/(send|release)$/, async (route) => {
-    const { pathname } = new URL(route.request().url());
-    sent.push({ path: pathname, body: route.request().postData() ?? "" });
-    await route.fulfill({ json: { erp: { status: "delivered" } } });
   });
   return { sent };
 }

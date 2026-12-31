@@ -65,7 +65,7 @@ function Consequence({ children }: { children: ReactNode }) {
 /** What the quote says about the lines that have no item. */
 function saidOf({ lineIds: { length }, toAsk }: Extract<Readiness, { kind: "partial" }>): string {
   const them = length === 1 ? "it" : "them";
-  if (toAsk === 0) return `The quote says we are sourcing ${them}`;
+  if (toAsk === 0) return `The quote says we do not stock ${them}`;
   return toAsk === length ? `The quote asks about ${them}` : "The quote says where they stand";
 }
 

@@ -57,7 +57,7 @@ function Lines({ open }: { open: OpenOrder }) {
               <span title={line.source.text} className="truncate @max-[40rem]:whitespace-normal">
                 <Quoted>{line.source.text}</Quoted>{" "}
                 <span className="text-ink-2">
-                  {isUnclear(line) ? "The quote asks them what this is." : "The quote says we are sourcing it."}
+                  {isUnclear(line) ? "The quote asks them what this is." : "The quote says we do not stock it."}
                 </span>
               </span>
             )}

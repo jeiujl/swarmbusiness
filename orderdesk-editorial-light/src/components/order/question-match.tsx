@@ -179,7 +179,7 @@ export function NoMatchQuestion({ view, issue }: { view: LineView; issue: Issue 
       <p className="mt-0.5 text-body text-pretty text-ink-2">
         {unclear
           ? "If it stays open, the quote asks them which item it is."
-          : "If it stays open, the quote says we are sourcing it."}
+          : "If it stays open, the quote says we do not stock it."}
       </p>
     </IssueFrame>
   );
