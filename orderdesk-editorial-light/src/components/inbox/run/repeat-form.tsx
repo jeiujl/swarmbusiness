@@ -10,6 +10,7 @@ import { useCommands, type Command } from "@/lib/commands";
 import { money, plural, quantity } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import type { PastOrder, Repeated } from "@/lib/repeat";
+import { useTyped } from "@/lib/typed";
 
 /**
  * What they had on an earlier order, with every count open to change, because
@@ -42,6 +43,12 @@ export function RepeatForm({
     });
     if (items.length > 0) onAdd(items);
   }, [past, counts, onAdd]);
+  useTyped({
+    save: () => {
+      if (counts.some((qty, i) => qty !== past.items[i].qty)) add();
+      return true;
+    },
+  });
   useCommands(
     useMemo(
       (): Command[] => [

@@ -17,6 +17,7 @@ import {
   type QuoteBody,
   type TestServer,
 } from "./support/server";
+import { draftQuote } from "./support/quote";
 import { startStub, type Said, type Stub } from "./support/stub";
 
 /** Mail and ERP, played by a server in this process. */
@@ -132,7 +133,9 @@ describe("sending a quote", () => {
     const { quote } = await quoteFor(api);
     const key = { "Idempotency-Key": "send-1" };
     mail.say(() => ({ hangUp: true }));
-    expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }, key), 504, "service-unreachable");
+    const lost = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }, key), 504, "service-unreachable");
+    expect(lost.detail).toContain("We do not know whether it went out.");
+    expect((await api.get<QuoteBody>(`/quotes/${quote.id}`)).body.emails).toMatchObject([{ status: "unknown", sentAt: null }]);
     const first = mail.heard[0].headers["idempotency-key"];
     mail.say(() => ({ body: { id: "z" } }));
     const sent = await api.post(`/quotes/${quote.id}/send`, { to }, key);
@@ -166,6 +169,94 @@ describe("sending a quote", () => {
     const { quote } = await quoteFor(api);
     const busy = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }), 504, "service-unreachable");
     expect(busy.detail).toContain("Try again in a minute");
+    expect((await api.get<QuoteBody>(`/quotes/${quote.id}`)).body.emails).toMatchObject([{ status: "unknown" }]);
+  });
+
+  describe("when nobody knows whether it went out", () => {
+    const send = (id: string, more: object = {}, headers = {}) => api.post<QuoteBody>(`/quotes/${id}/send`, { to, ...more }, headers);
+    const keys = () => [...new Set(mail.heard.map((one) => one.headers["idempotency-key"]))];
+    const emailsOf = async (id: string) => (await api.get<QuoteBody>(`/quotes/${id}`)).body.emails;
+    const auditOf = async (id: string) =>
+      (await api.get<PageBody<{ action: string; detail: object }>>(`/audit-log?targetId=${id}`)).body.data;
+
+    it.each<[string, Said]>([
+      ["no answer", { hangUp: true }],
+      ["a 500", { status: 500 }],
+      ["a 503", { status: 503 }],
+      ["a 408", { status: 408 }],
+      ["an answer nobody can read", { status: 200, body: "OK" }],
+    ])("says so after %s, and uses the same key for the same message", async (_, said) => {
+      mail.say(() => said);
+      const { quote } = await quoteFor(api);
+      const { detail } = (await send(quote.id)).body as unknown as { detail: string };
+      expect(detail).toContain("We do not know whether it went out.");
+      expect(await emailsOf(quote.id)).toMatchObject([{ status: "unknown", sentAt: null }]);
+      expect((await auditOf(quote.id))[0]).toMatchObject({ action: "quote.send-unknown", detail: { revision: 1 } });
+
+      mail.say(() => ({ body: { id: "now" } }));
+      expect((await send(quote.id, {}, { "Idempotency-Key": `other-${quote.id}` })).status).toBe(200);
+      expect(keys()).toHaveLength(1);
+      expect(await emailsOf(quote.id)).toMatchObject([{ status: "sent" }]);
+    });
+
+    it("takes another key for another text, address or revision", async () => {
+      mail.say(() => ({ hangUp: true }));
+      const { quote, orderId } = await quoteFor(api);
+      await send(quote.id);
+      await send(quote.id, { message: "Another text" });
+      await send(quote.id, { cc: ["shop@harlanmech.example"] });
+      await api.post(`/orders/${orderId}/revise`);
+      await api.post(`/orders/${orderId}/approve`);
+      await send(quote.id);
+      expect(keys()).toHaveLength(4);
+      expect((await emailsOf(quote.id)).map(({ status }) => status)).toEqual(["unknown", "unknown", "unknown", "unknown"]);
+    });
+
+    it("is not talked out of it by a no that comes later", async () => {
+      const no: Said = { status: 403, body: { message: "Not now." } };
+      mail.say(inTurn({ status: 500 }, no));
+      const { quote } = await quoteFor(api);
+      const refused = expectProblem(await send(quote.id), 502, "service-refused");
+      expect(refused.detail).toContain("We do not know whether it went out.");
+      expect(await emailsOf(quote.id)).toMatchObject([{ status: "unknown" }]);
+      mail.say(() => no);
+      expectProblem(await send(quote.id), 502, "service-refused");
+      expect(await emailsOf(quote.id)).toMatchObject([{ status: "unknown" }]);
+    });
+
+    it("knows that it did not where the service said no, or not now, or was not there", async () => {
+      for (const status of [422, 429]) {
+        mail.say(() => ({ status, headers: { "Retry-After": "0.01" } }));
+        const { quote } = await quoteFor(api);
+        expect((await send(quote.id)).status).toBeGreaterThanOrEqual(500);
+        expect(await emailsOf(quote.id)).toMatchObject([{ status: "failed" }]);
+      }
+      const gone = await startStub();
+      await gone.close();
+      const { quote } = await quoteFor(api);
+      setEnv({ RESEND_API_URL: gone.url });
+      try {
+        expectProblem(await send(quote.id), 504, "service-unreachable");
+      } finally {
+        setEnv({ RESEND_API_URL: mail.url });
+      }
+      expect(await emailsOf(quote.id)).toMatchObject([{ status: "failed" }]);
+    });
+
+    it("sends one message when the same one is asked for twice at once", async () => {
+      const { quote } = await quoteFor(api);
+      let go!: () => void;
+      const waiting = new Promise<void>((resolve) => (go = resolve));
+      mail.say(async () => (await waiting, { body: { id: "one" } }));
+      const both = [send(quote.id), send(quote.id)];
+      while (mail.heard.length < 2) await new Promise((resolve) => setTimeout(resolve, 10));
+      go();
+      expect((await Promise.all(both)).map(({ status }) => status)).toEqual([200, 200]);
+      expect(keys()).toHaveLength(1);
+      const { body } = await api.get<QuoteBody>(`/quotes/${quote.id}`);
+      expect(body.emails).toMatchObject([{ status: "sent" }]);
+      expect(body.quote.events!.map(({ kind }) => kind)).toEqual(["approved", "sent"]);
+    });
   });
 
   it("writes a subject on one line, whatever the request was called", async () => {
@@ -321,6 +412,9 @@ describe("releasing a quote to the ERP", () => {
   });
 });
 
+/** How every record ends where the ERP may have the order. */
+const LOOK = (quoteId: string) => `We do not know whether it has it. Look for order ${quoteId} there.`;
+
 describe("what the ERP never gets", () => {
   const release = (id: string, more?: object) => api.post<QuoteBody>(`/quotes/${id}/release`, more);
   const run = () => nobody.post<Record<string, number>>("/cron/deliver", undefined, { Authorization: `Bearer ${CRON_SECRET}` });
@@ -347,30 +441,35 @@ describe("what the ERP never gets", () => {
     expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 0 });
     expect(revisionsHeard()).toEqual([1, 2]);
     const [first] = await deliveriesOf(quote.id);
-    expect(first).toMatchObject({ status: "failed", nextAttemptAt: null, lastStatus: 503 });
-    expect(first.lastError).toBe("The ERP answered 503. Not tried again, because revision 2 replaced it.");
+    expect(first).toMatchObject({ status: "failed", nextAttemptAt: null, lastStatus: 503, unsettled: true });
+    expect(first.lastError).toBe(`Sent once, and the ERP answered 503. ${LOOK(quote.id)}`);
   });
 
-  it("is a revision that was replaced before a try began", async () => {
-    erp.say(() => ({ status: 503 }));
+  it("is a revision that was replaced before the first try began", async () => {
     const { quote, orderId } = await quoteFor(api);
     await release(quote.id);
+    // As if the process had taken it up and stopped before it called the ERP.
+    await server.db
+      .update(erpDeliveries)
+      .set({ status: "pending", nextAttemptAt: new Date(0), deliveredAt: null, attempts: 0, sent: 0, lastStatus: null, lastError: "-", reference: null })
+      .where(sql`quote_id = ${quote.id}`);
     await revise(orderId!);
-    // As if a try had picked it up a moment before the revision was filed.
-    await server.db.update(erpDeliveries).set({ status: "pending", nextAttemptAt: new Date(0) }).where(sql`quote_id = ${quote.id}`);
     erp.heard.length = 0;
-    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 1 });
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 0 });
     expect(erp.heard).toHaveLength(0);
     expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "failed", lastError: "Not sent, because revision 2 replaced it." });
   });
 
   it("is an order that was lost while it waited", async () => {
-    erp.say(() => ({ status: 503 }));
+    erp.say(() => ({ status: 429 }));
     const { quote } = await quoteFor(api);
     await release(quote.id);
-    await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+    const lost = await api.post<QuoteBody>(`/quotes/${quote.id}/events`, { kind: "lost" });
+    // 429 is the ERP's own word that it has nothing.
+    expect(lost.body.warnings).toEqual([]);
     expect((await deliveriesOf(quote.id))[0]).toMatchObject({
-      status: "failed", nextAttemptAt: null, lastError: "Not sent, because the quote was marked as lost.",
+      status: "failed", nextAttemptAt: null, unsettled: false,
+      lastError: "Tried once, and the ERP answered 429. Not tried again, because the quote was marked as lost.",
     });
     erp.say(() => ({ body: {} }));
     await due();
@@ -380,14 +479,16 @@ describe("what the ERP never gets", () => {
 
   it("is an order that was lost while the ERP was being asked", async () => {
     const { quote } = await quoteFor(api);
+    let told: string[] = [];
     erp.say(async () => {
-      await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+      told = (await api.post<QuoteBody>(`/quotes/${quote.id}/events`, { kind: "lost" })).body.warnings;
       return { status: 503 };
     });
-    expectProblem(await release(quote.id), 409, "quote-lost");
-    expect((await deliveriesOf(quote.id))[0]).toMatchObject({
-      status: "failed", lastError: "The ERP answered 503. Not tried again, because the quote was marked as lost.",
-    });
+    const lost = expectProblem(await release(quote.id), 409, "quote-lost");
+    expect(told).toEqual([`Sent once, and the ERP has not answered yet. ${LOOK(quote.id)}`]);
+    const known = `Sent once, and the ERP answered 503. ${LOOK(quote.id)}`;
+    expect(lost.detail).toContain(known);
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "failed", lastError: known });
   });
 
   it("is the same order again because its answer was too long to read", async () => {
@@ -450,7 +551,9 @@ describe("what we know about a delivery, and what we do not", () => {
     erp.heard.map((one) => [JSON.parse(one.body).quote.revision, one.headers["orderdesk-delivery"]] as const);
   const auditOf = async (quoteId: string) =>
     (await api.get<PageBody<{ action: string; by: string; detail: Record<string, unknown> }>>(`/audit-log?targetId=${quoteId}`)).body.data;
-  const LOOK = (quoteId: string) => `We do not know whether the ERP has it. Look for order ${quoteId} there.`;
+  const lose = async (quoteId: string) =>
+    (await api.post<QuoteBody>(`/quotes/${quoteId}/events`, { kind: "lost" })).body;
+  const warningsOf = async (quoteId: string) => (await api.get<QuoteBody>(`/quotes/${quoteId}`)).body.warnings;
 
   /** Writing down that an order arrived fails this many times. The count outlives a transaction that is undone. */
   async function whileWritingFails(times: number, work: () => Promise<void>) {
@@ -492,59 +595,107 @@ describe("what we know about a delivery, and what we do not", () => {
     expect(erp.heard).toHaveLength(1);
   });
 
-  it("asks again under the same id when nobody knows how a try ended, even after a revision", async () => {
-    const { id, orderId } = await takenButNotNoted();
-    await revise(orderId);
-    expect((await deliveriesOf(id))[0]).toMatchObject({ status: "pending", lastError: null });
+  const CUT_SHORT = "Sent once, and we have no answer from the ERP on record.";
+
+  it("asks again under the same id when nobody knows how a try ended", async () => {
+    const { id } = await takenButNotNoted();
+    expect((await deliveriesOf(id))[0]).toMatchObject({ status: "pending", lastError: null, sent: 1 });
     await due(id);
     expect((await run()).body).toEqual({ delivered: 1, waiting: 0, failed: 0 });
     const [first, second] = heard();
     expect(second).toEqual(first);
-    expect((await deliveriesOf(id))[0]).toMatchObject({ status: "delivered", reference: "SO-77", attempts: 2 });
+    expect((await deliveriesOf(id))[0]).toMatchObject({ status: "delivered", reference: "SO-77", attempts: 2, sent: 2 });
     expect((await auditOf(id))[0]).toMatchObject({ action: "quote.released", detail: { revision: 1, reference: "SO-77" } });
-    // It is the earlier revision that went, so the one that counts is still to be released.
-    expect((await api.get<QuoteBody>(`/quotes/${id}`)).body.quote.events!.map(({ kind }) => kind)).toEqual(["approved", "revised"]);
   });
 
-  it("settles the earlier revision before the next one goes", async () => {
-    const { id, orderId } = await takenButNotNoted();
-    await revise(orderId);
-    await due(id);
-    expect((await release(id)).status).toBe(200);
-    expect(heard().map(([revision]) => revision)).toEqual([1, 1, 2]);
-    expect((await deliveriesOf(id)).map(({ status }) => status)).toEqual(["delivered", "delivered"]);
-  });
-
-  it("never sends the earlier one after the next one, and says what nobody knows", async () => {
-    const { id, orderId } = await takenButNotNoted();
-    await revise(orderId);
-    await due(id);
-    erp.say(({ body }) => (JSON.parse(body).quote.revision === 1 ? { status: 503 } : { body: { reference: "SO-78" } }));
-    expect((await release(id)).status).toBe(200);
-    expect(heard().map(([revision]) => revision)).toEqual([1, 1, 2]);
-    const [first, second] = await deliveriesOf(id);
-    expect(first).toMatchObject({
-      status: "failed", nextAttemptAt: null, lastError: `The ERP answered 503. Not tried again, because revision 2 replaced it. ${LOOK(id)}`,
-    });
-    expect(second).toMatchObject({ status: "delivered", reference: "SO-78" });
-    await due(id);
+  it("does not ask again once the quote is lost or replaced, and says what nobody knows", async () => {
+    const replaced = await takenButNotNoted();
+    await due(replaced.id);
+    await revise(replaced.orderId);
+    const lost = await takenButNotNoted();
+    await due(lost.id);
+    expect((await lose(lost.id)).warnings).toEqual([`${CUT_SHORT} ${LOOK(lost.id)}`]);
+    erp.heard.length = 0;
     expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 0 });
+    for (const { id } of [replaced, lost]) {
+      const said = `${CUT_SHORT} ${LOOK(id)}`;
+      expect((await deliveriesOf(id))[0]).toMatchObject({ status: "failed", nextAttemptAt: null, unsettled: true, lastError: said });
+      expect(await warningsOf(id)).toEqual([said]);
+    }
+    // The next revision goes by itself, and the warning stays with it.
+    expect((await release(replaced.id)).body.warnings).toHaveLength(1);
+    expect(heard().map(([revision]) => revision)).toEqual([2]);
   });
 
-  it("asks again when the ERP broke off without an answer, even for a quote that was lost since", async () => {
+  it("stops at the last moment, when the quote is lost after a try was taken up", async () => {
+    const { id } = await takenButNotNoted();
+    await lose(id);
+    // The try was still running then, so its row was left alone.
+    expect((await deliveriesOf(id))[0]).toMatchObject({ status: "pending" });
+    await due(id);
+    erp.heard.length = 0;
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 1 });
+    expect(erp.heard).toHaveLength(0);
+    expect((await deliveriesOf(id))[0]).toMatchObject({ status: "failed", sent: 1, attempts: 1, lastError: `${CUT_SHORT} ${LOOK(id)}` });
+  });
+
+  it.each<[string, Said]>([
+    ["answered 408", { status: 408 }],
+    ["answered 500", { status: 500 }],
+    ["answered 502", { status: 502 }],
+    ["answered 503", { status: 503 }],
+    ["answered 524", { status: 524 }],
+    ["broke off without an answer", { hangUp: true }],
+  ])("does not claim that an order is not there when the ERP %s", async (words, said) => {
+    const { quote, orderId } = await quoteFor(api);
+    const { id } = quote;
+    erp.say(() => said);
+    expect((await release(id)).body).toMatchObject({ erp: { status: "pending", lastError: `The ERP ${words}.` }, warnings: [] });
+    const sentence = `Sent once, and the ERP ${words}. ${LOOK(id)}`;
+
+    await api.post(`/orders/${orderId}/revise`);
+    const { body } = await api.post<QuoteBody>(`/orders/${orderId}/approve`);
+    expect(body.warnings).toEqual([sentence]);
+    const [row] = await deliveriesOf(id);
+    expect(row).toMatchObject({ status: "failed", nextAttemptAt: null, unsettled: true, lastError: sentence });
+    expect((await auditOf(id)).find(({ action }) => action === "quote.delivery-unknown")).toMatchObject({
+      detail: { deliveryId: row.id, revision: 1, note: sentence },
+    });
+    erp.heard.length = 0;
+    await due(id);
+    await run();
+    expect(erp.heard).toHaveLength(0);
+  });
+
+  it("tells whoever stores a later revision or news from a browser", async () => {
+    erp.say(() => ({ status: 502 }));
+    const id = "Q-7400";
+    const first = draftQuote(id);
+    await api.post("/quotes", first);
+    await release(id);
+    const revised = { kind: "revised" as const, at: "2027-02-01T10:00:00.000Z", by: REP.name };
+    const second = { ...draftQuote(id, { line: { qty: 3 } }), sourceTitle: first.sourceTitle, revision: 2, events: [...first.events, revised] };
+    const sentence = `Sent once, and the ERP answered 502. ${LOOK(id)}`;
+    expect((await api.post<QuoteBody>("/quotes", second)).body.warnings).toEqual([sentence]);
+
+    await release(id);
+    const lost = { ...second, events: [...second.events, { kind: "lost" as const, at: "2027-02-02T10:00:00.000Z", by: REP.name }] };
+    expect((await api.post<QuoteBody>("/quotes", lost)).body.warnings).toEqual([sentence, sentence]);
+    const noted = (await auditOf(id)).filter(({ action }) => action === "quote.delivery-unknown");
+    expect(noted.map(({ detail }) => detail.revision).sort()).toEqual([1, 1, 2]);
+  });
+
+  it("counts every try, whoever asked for it", async () => {
     const { quote } = await quoteFor(api);
-    erp.say(() => ({ hangUp: true }));
-    expect((await release(quote.id)).status).toBe(202);
-    await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
-    expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "pending" });
-    erp.say(() => ({ status: 503 }));
-    await due(quote.id);
-    // This answer is no, but it says nothing about the first try.
-    expect((await run()).body).toEqual({ delivered: 0, waiting: 1, failed: 0 });
-    erp.say(() => ({ body: { reference: "SO-79" } }));
-    await due(quote.id);
-    expect((await run()).body).toEqual({ delivered: 1, waiting: 0, failed: 0 });
-    expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "delivered", reference: "SO-79" });
+    erp.say(() => ({ status: 502 }));
+    await release(quote.id);
+    erp.say(() => ({ status: 422 }));
+    // No to this one says nothing about the one before.
+    const refused = expectProblem(await release(quote.id), 502, "service-refused");
+    const sentence = `Sent twice, and the last time the ERP answered 422. ${LOOK(quote.id)}`;
+    expect(refused.detail).toBe(sentence);
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "failed", attempts: 1, sent: 2, lastError: sentence });
+    expect((await lose(quote.id)).warnings).toEqual([sentence]);
   });
 
   it("says that nobody knows when the tries are used up", async () => {
@@ -552,17 +703,19 @@ describe("what we know about a delivery, and what we do not", () => {
     erp.say(() => ({ hangUp: true }));
     await release(quote.id);
     expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "pending", unsettled: true });
-    await server.db.update(erpDeliveries).set({ attempts: WAITS.length }).where(sql`quote_id = ${quote.id}`);
+    await server.db.update(erpDeliveries).set({ attempts: WAITS.length, sent: WAITS.length }).where(sql`quote_id = ${quote.id}`);
     await due(quote.id);
     expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 1 });
-    expect((await deliveriesOf(quote.id))[0].lastError).toBe(`The ERP broke off without an answer. ${LOOK(quote.id)}`);
+    expect((await deliveriesOf(quote.id))[0].lastError).toBe(
+      `Sent 8 times, and the last time the ERP broke off without an answer. ${LOOK(quote.id)}`,
+    );
 
     // Every try was cut short on this side.
     const { id } = await takenButNotNoted();
-    await server.db.update(erpDeliveries).set({ attempts: WAITS.length + 1 }).where(sql`quote_id = ${id}`);
+    await server.db.update(erpDeliveries).set({ attempts: WAITS.length + 1, sent: WAITS.length + 1 }).where(sql`quote_id = ${id}`);
     await due(id);
     expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 1 });
-    expect((await deliveriesOf(id))[0].lastError).toBe(`None of 8 tries came to an end. ${LOOK(id)}`);
+    expect((await deliveriesOf(id))[0].lastError).toBe(`Sent 8 times, and we have no answer from the ERP on record. ${LOOK(id)}`);
   });
 
   it("knows that an order did not arrive where nobody picked up", async () => {
@@ -575,9 +728,10 @@ describe("what we know about a delivery, and what we do not", () => {
     } finally {
       setEnv({ ERP_WEBHOOK_URL: `${erp.url}/orders?company=07` });
     }
-    await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+    expect((await lose(quote.id)).warnings).toEqual([]);
     expect((await deliveriesOf(quote.id))[0]).toMatchObject({
-      status: "failed", lastError: "Not sent, because the quote was marked as lost.",
+      status: "failed", unsettled: false,
+      lastError: "Tried once, and the ERP could not be reached. Not tried again, because the quote was marked as lost.",
     });
   });
 

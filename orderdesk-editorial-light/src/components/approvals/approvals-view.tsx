@@ -19,6 +19,7 @@ import { money, unitMoney } from "@/lib/format";
 import { useFilters, useNow } from "@/lib/hooks";
 import { useGoTo } from "@/lib/inbox";
 import { useListKeys } from "@/lib/list";
+import { useSettling } from "@/lib/settling";
 import { useMe } from "@/lib/store";
 import { AnsweredTable } from "./answered-table";
 import { accountOf, AskItem } from "./ask-item";
@@ -87,6 +88,7 @@ function Waiting({ waiting, asks }: { waiting: Ask[]; asks: Ask[] }) {
     [waiting, goTo],
   );
   const list = useListKeys({ ids, noun: "asks", open, selectable: false });
+  const settling = useSettling(waiting.length);
   // The keys always answer something you can see marked, from the first moment on.
   const current = waiting.find(({ id }) => id === list.at) ?? waiting[0];
 
@@ -138,7 +140,7 @@ function Waiting({ waiting, asks }: { waiting: Ask[]; asks: Ask[] }) {
           When a rep asks to sell something under its floor, it comes here with the reason and what it costs.
         </EmptyState>
       ) : (
-        <ul aria-label="Waiting for an answer" className="@container mt-1 pl-5 max-sm:pl-3">
+        <ul aria-label="Waiting for an answer" className="@container mt-1 pl-5 max-sm:pl-3" {...settling}>
           {waiting.map((ask) => (
             <AskItem
               key={ask.id}

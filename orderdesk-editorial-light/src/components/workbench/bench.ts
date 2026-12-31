@@ -127,6 +127,10 @@ export function keepInView(element: HTMLElement): () => void {
   return stop;
 }
 
+/** Takes the keyboard to something that is only about to be drawn. */
+export const focusSoon = (selector: string) =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }));
+
 /** Takes the keyboard to where a line is started. */
 export const focusAddLine = () =>
   document.querySelector<HTMLElement>("[data-add-line]")?.focus({ preventScroll: true });

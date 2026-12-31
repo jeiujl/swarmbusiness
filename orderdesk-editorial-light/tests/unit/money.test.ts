@@ -74,7 +74,7 @@ describe("a yes covers what the manager saw", () => {
   const dearer = (cost: number) => ({ ...ctx, book: indexBook({ version: "dearer", customers: BOOK.customers, skus: [{ ...PLAIN, cost }] }) });
 
   it("writes down the item, count, cost, floor and account it was given on", () => {
-    expect(allowed().exception!.terms).toEqual({ skuId: PLAIN.id, qty: 10, cost: 10, floorPrice: 12.35, customerId: "C-1" });
+    expect(allowed().exception!.terms).toEqual({ skuId: PLAIN.id, uom: "EA", qty: 10, cost: 10, floorPrice: 12.35, customerId: "C-1" });
   });
 
   it("covers the line as it was, and anything better for us", () => {
@@ -229,7 +229,9 @@ describe("a part bought in that we stock ourselves", () => {
   it("rests the floor on the higher of the two costs", () => {
     expect(costOf(typed({}))).toBe(10);
     expect(costOf(typed({ mpn: "PLAIN-1", cost: 12 }))).toBe(12);
-    expect(costOf(typed({ brand: "Somebody else" }))).toBe(4);
+    // A maker's name is one person's word. Our number is enough.
+    expect(costOf(typed({ brand: "Somebody else" }))).toBe(10);
+    expect(costOf(typed({ mpn: "PLAIN-10" }))).toBe(4);
   });
 
   it("goes by our own category for it", () => {

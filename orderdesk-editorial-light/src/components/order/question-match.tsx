@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { Reply, Search, Truck } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
 import { editLine, findSource, writeBack } from "@/components/workbench/bench";
 import { unitMoney } from "@/lib/format";
@@ -10,6 +10,7 @@ import { stockLabel } from "@/lib/labels";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { pastOrders } from "@/lib/repeat";
 import { useDesk, useOrder, useQuotes } from "@/lib/store";
+import { useTyped } from "@/lib/typed";
 import type { Candidate, Issue, Sku } from "@/lib/types";
 import { candidatesOn, choicesOn, leaveOff, pickItem } from "./actions";
 import { differences } from "./attributes";
@@ -19,6 +20,7 @@ import { ItemName } from "./item-name";
 import { whatIf, type LineView } from "./line-view";
 import { PastOrders } from "./past-orders";
 import { writerOf } from "./reply";
+import { useMovedOn } from "./use-moved-on";
 
 const band = (confidence: number) =>
   confidence >= 90 ? "high" : confidence >= 70 ? "check" : "low";
@@ -191,7 +193,24 @@ export function QuantityQuestion({ view, issue }: { view: LineView; issue: Issue
   const { line, docId, n } = view;
   const decide = useDesk((s) => s.decide);
   const [qty, setQty] = useState<number | null>(line.qty || null);
-  const set = () => qty !== null && decide(docId, line.id, { qty });
+  const typed = useRef(false);
+  const work = useDesk((s) => s.work[docId]);
+  const set = () => {
+    typed.current = false;
+    if (qty !== null) decide(docId, line.id, { qty });
+  };
+  useTyped({
+    save: () => {
+      if (typed.current) set();
+      return true;
+    },
+    keep: () => {
+      if (typed.current && useDesk.getState().work[docId] === work) set();
+    },
+  });
+  useMovedOn(line.id, () => {
+    if (typed.current) set();
+  });
   return (
     <IssueFrame
       tone="check"
@@ -200,6 +219,12 @@ export function QuantityQuestion({ view, issue }: { view: LineView; issue: Issue
         <>
           <form
             className="flex items-center gap-2"
+            onInput={() => (typed.current = true)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              typed.current = false;
+              setQty(line.qty || null);
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               set();

@@ -7,6 +7,7 @@ import { useCommands, type Command } from "@/lib/commands";
 import { orderPo, poWords } from "@/lib/export/acceptance";
 import { daysBetween, plural, shortDate } from "@/lib/format";
 import { erpFileReplaced, isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
+import { useSettling } from "@/lib/settling";
 import { useDesk } from "@/lib/store";
 import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
 import { markSent, useOpenRequest, useRequest } from "./actions";
@@ -136,6 +137,7 @@ export function QuoteNextStep({ quote, now }: { quote: Quote; now: Date }) {
   // Once the customer has answered, the page has another main action, or none.
   const leads = status !== "won" && status !== "lost";
   const close = () => setTask(null);
+  const settling = useSettling(status);
 
   useCommands(
     useMemo(
@@ -153,7 +155,7 @@ export function QuoteNextStep({ quote, now }: { quote: Quote; now: Date }) {
       <p ref={sentence} tabIndex={-1} className="rounded-tag text-body text-pretty text-ink-2">
         {standing(quote, status, now, request != null)}
       </p>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2" {...settling}>
         {ready.map((step, i) => (
           <Button key={step} variant={leads && i === 0 ? "primary" : "secondary"} onClick={actions[step].run}>
             {actions[step].label}

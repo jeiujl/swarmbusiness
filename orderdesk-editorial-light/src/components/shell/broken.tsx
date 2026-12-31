@@ -4,10 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Page } from "@/components/ui/page";
 import { forgetEverything } from "@/lib/forget";
+import { useSettling } from "@/lib/settling";
 
 function Reset({ onKeep }: { onKeep: () => void }) {
+  const settling = useSettling();
   return (
-    <div role="group" aria-label="Reset the demo?">
+    <div role="group" aria-label="Reset the demo?" {...settling}>
       <p className="max-w-[60ch] text-pretty">
         Everything done in this browser is lost for good: approved quotes, decisions on orders, pasted requests and
         settings.
@@ -21,7 +23,7 @@ function Reset({ onKeep }: { onKeep: () => void }) {
           onClick={() => {
             forgetEverything();
             // The page is loaded anew, because whatever broke may still be in memory.
-            window.location.assign("/");
+            window.location.assign(window.location.origin);
           }}
         >
           Reset the demo

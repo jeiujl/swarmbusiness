@@ -14,7 +14,7 @@ import type { Desk } from "@/server/services/desk";
 import { emailQuote } from "@/server/services/email";
 import { releaseQuote } from "@/server/services/erp";
 import { listQuotes } from "@/server/services/lists";
-import { addQuoteEvent, holdQuote, readQuote, readQuotes, storeQuote } from "@/server/services/quotes";
+import { addNews, holdQuote, readQuote, readQuotes, storeQuote } from "@/server/services/quotes";
 
 /** Approved quotes. Every call on one quote answers with everything on file about it. */
 
@@ -230,7 +230,7 @@ async function noteDown(
   const settled = kind === "won" || kind === "lost";
   const known = settled ? quoteStatus(quote, new Date(0)) === kind : chapter.some((e) => e.kind === kind);
   if (known) return;
-  await addQuoteEvent(desk.db, desk.caller.organization.id, quote, {
+  await addNews(desk, quote, {
     kind,
     at: desk.now.toISOString(),
     by: desk.caller.by,

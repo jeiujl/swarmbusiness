@@ -14,14 +14,16 @@ import {
 } from "@/components/workbench/bench";
 import { money, percent } from "@/lib/format";
 import { useDesk, useMe } from "@/lib/store";
+import { useTyped } from "@/lib/typed";
 import type { LineDecision } from "@/lib/types";
-import { leaveOff, pickItem, resetLine } from "./actions";
+import { leaveOff, moveOrderOn, pickItem, resetLine } from "./actions";
 import { PRICE_FIELD, qtyField } from "./fields";
 import { GUTTER, Unfold } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { ItemSearch } from "./item-search";
 import { itemWords, whatIf, type LineView } from "./line-view";
 import { MarginScale } from "./margin-scale";
+import { useMovedOn } from "./use-moved-on";
 
 /** Quantity, price and item of one line, changed in place under the line itself. */
 export function LineEditor({ view, field }: { view: LineView; field: EditField }) {
@@ -39,9 +41,11 @@ export function LineEditor({ view, field }: { view: LineView; field: EditField }
     rowOf(view.line.id)?.focus({ preventScroll: true });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
+    const approves = event.key === "Enter" && (event.metaKey || event.ctrlKey);
+    if (event.key !== "Escape" && !approves) return;
     event.preventDefault();
-    done();
+    if (approves) moveOrderOn(view.docId);
+    else done();
   };
 
   return (
@@ -83,6 +87,10 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
   const { line, docId, n } = view;
   const me = useMe();
   const decide = useDesk((s) => s.decide);
+  const work = useDesk((s) => s.work[docId]);
+  const form = useRef<HTMLFormElement>(null);
+  const settled = useRef(false);
+  const [stuck, setStuck] = useState<string | null>(null);
   const [qty, setQty] = useState<number | null>(line.qty);
   // Undefined until someone types a price, so it can go on following the quantity.
   const [typed, setTyped] = useState<number | null>();
@@ -103,19 +111,70 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
   const changed = Object.keys(change).length > 0;
   const asks = under && typed != null && typed !== line.unitPrice;
 
+
+  /** The field that cannot be saved the way it is, and why. */
+  const problem = (): { at: EditField; why: string } | null => {
+    if (qty === null) return { at: "qty", why: "Enter a quantity or cancel" };
+    if (unitPrice === null) return { at: "price", why: "Enter a price or cancel" };
+    if (!asks) return null;
+    const way = me.role === "manager" ? "Approve it here" : "Ask for approval";
+    return { at: "price", why: `This price is under the floor. ${way} or cancel` };
+  };
+  /** Takes the figures over, once. */
+  const keep = () => {
+    if (settled.current || problem()) return;
+    settled.current = true;
+    if (changed) decide(docId, line.id, change);
+  };
+  const leave = () => {
+    settled.current = true;
+    onDone();
+  };
+
   const save = () => {
     if (qty === null || unitPrice === null) return;
     if (changed) {
       decide(docId, line.id, change);
       announce(`Line ${n} changed`);
     }
-    onDone();
+    leave();
     if (asks) askAbout(line.id, unitPrice);
   };
 
+  useTyped({
+    save: () => {
+      const { at, why } = problem() ?? {};
+      if (at) {
+        setStuck(`${why}, then approve the order.`);
+        form.current!.querySelector<HTMLInputElement>(`[data-figure=${at}]`)!.focus();
+        return false;
+      }
+      keep();
+      closeEditor();
+      return true;
+    },
+    // An order that was reset or started over in the meantime has no use for it.
+    keep: () => {
+      if (changed && useDesk.getState().work[docId] === work) keep();
+    },
+  });
+  useMovedOn(line.id, () => {
+    if (problem()) return;
+    keep();
+    closeEditor();
+  });
+
   return (
     <form
+      ref={form}
       className="min-w-0"
+      onInput={() => setStuck(null)}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        leave();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         save();
@@ -128,6 +187,8 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
               id={id}
               {...aria}
               data-autofocus={field === "qty" || undefined}
+              data-figure="qty"
+              keepWrong
               value={qty}
               onChange={setQty}
               {...qtyField(line.sku!.uom)}
@@ -141,6 +202,8 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
               id={id}
               {...aria}
               data-autofocus={field === "price" || undefined}
+              data-figure="price"
+              keepWrong
               value={unitPrice}
               onChange={setTyped}
               {...PRICE_FIELD}
@@ -149,8 +212,15 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
         </Field>
         <MarginScale price={check} at={unitPrice ?? check.offered} className="mt-6 min-w-56 flex-1 @max-lg/order:w-full @max-lg/order:flex-none" />
       </div>
-      <p className="mt-2 text-small text-ink-2" aria-live="polite">
-        {margin === null || total === null ? (
+      <p
+        key={stuck ? "stuck" : "figures"}
+        role={stuck ? "alert" : undefined}
+        aria-live={stuck ? undefined : "polite"}
+        className="mt-2 text-small text-ink-2"
+      >
+        {stuck ? (
+          <span className="font-medium text-stop">{stuck}</span>
+        ) : margin === null || total === null ? (
           "Enter a price."
         ) : (
           <>
@@ -173,7 +243,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
         <Button type="submit" size="sm" disabled={qty === null || unitPrice === null || (!changed && !asks)}>
           {asks ? (me.role === "manager" ? "Approve this price" : "Ask for approval") : "Save"}
         </Button>
-        <Button size="sm" variant="quiet" onClick={onDone}>
+        <Button size="sm" variant="quiet" onClick={leave}>
           Cancel
         </Button>
         <span className="ml-auto flex gap-1">
@@ -183,7 +253,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
               variant="quiet"
               onClick={() => {
                 resetLine(view);
-                onDone();
+                leave();
               }}
             >
               Reset line
@@ -194,7 +264,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
             variant="quiet"
             onClick={() => {
               leaveOff(view);
-              onDone();
+              leave();
             }}
           >
             Leave off

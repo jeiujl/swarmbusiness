@@ -7,6 +7,7 @@ import { PEOPLE } from "@/data/company";
 import { money, percent } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
 import { approveAll, quotable, workingOrder } from "@/lib/order";
+import { useSettling } from "@/lib/settling";
 import { useMe, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import type { OrderTotals, Readiness } from "@/lib/types";
@@ -114,9 +115,11 @@ function NextStep({ open }: { open: OpenOrder }) {
 
 /** What the order comes to and the button that moves it on. Always in view. open is null while it is being read. */
 export function ApproveBar({ open }: { open: OpenOrder | null }) {
+  const settling = useSettling(open?.doc.id);
   return (
     <section
       aria-label="Total and approval"
+      {...settling}
       className="@container border-t border-line bg-paper"
     >
       <div className={clsx("flex min-h-21 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3", GUTTER)}>

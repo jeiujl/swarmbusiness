@@ -26,7 +26,8 @@ function reasonFor({ line, decision, ctx }: LineView): string {
     return `${exception.decidedBy} declined ${unitMoney(exception.price)}${why}`;
   }
   const lapsed = outgrown(line, exception, ctx);
-  if (lapsed) return `${lapsed} ${limit}`;
+  // A cost that went up may have been said already.
+  if (lapsed) return lapsed.endsWith(limit.replace("It costs us", "It now costs")) ? lapsed : `${lapsed} ${limit}`;
   if (decision.price != null) return `You priced it at ${asked}. ${limit}`;
   if (price!.basis === "requested") return `They asked for ${asked}. ${limit}`;
   const paid = ctx.customer?.lastPaid[sku!.id];

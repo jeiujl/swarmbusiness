@@ -2,6 +2,7 @@ import { announce } from "@/components/ui";
 import {
   clearBench,
   closeDialog,
+  focusSoon,
   keepInView,
   repeatFrom,
   rowOf,
@@ -10,12 +11,15 @@ import {
   withoutRow,
 } from "@/components/workbench/bench";
 import { isAdded } from "@/lib/added-lines";
-import { money, plural, unitMoney } from "@/lib/format";
+import { plural, unitMoney } from "@/lib/format";
+import { nextStepLabel } from "@/lib/labels";
 import { noMatchOf } from "@/lib/no-match";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
-import { useDesk, type OpenOrder } from "@/lib/store";
+import { openOrder, useDesk, type OpenOrder } from "@/lib/store";
+import { TOUR } from "@/lib/tour";
+import { saveTyped } from "@/lib/typed";
 import type { Candidate, LineDecision, Quote, Span } from "@/lib/types";
-import { cannotAccept, questionsOn, type LineView } from "./line-view";
+import { cannotAccept, linesOf, questionsOn, type LineView } from "./line-view";
 
 /** What a person can do to a line. Buttons and shortcuts call the same functions. */
 
@@ -26,9 +30,17 @@ const decide = ({ docId, line }: LineView, change: LineDecision, said: string) =
 
 /** Takes the recommended fix, if there is one, and signs the line off. */
 export function acceptLine(view: LineView) {
-  if (cannotAccept(view)) return;
+  const now = withTyped(view.docId);
+  const line = now && linesOf(now).find(({ line }) => line.id === view.line.id);
+  if (!line || cannotAccept(line)) return;
+  if (questionsOn(line).length > questionsOn(view).length) return selectLine(view.line.id, { focus: true });
   useDesk.getState().approveLine(view.docId, view.line.id);
   announce(`Line ${view.n} accepted`);
+}
+
+/** The order with everything on it that was still being typed. Null when some of that cannot be saved, which the field says itself. */
+function withTyped(docId: string): OpenOrder | null {
+  return saveTyped() ? openOrder(useDesk.getState(), docId) : null;
 }
 
 /** The tick is a switch: pressing it again takes the sign-off back, and only that. */
@@ -138,16 +150,30 @@ export const candidatesOn = ({ read }: Pick<LineView, "read">): Candidate[] =>
 export const canSubstitute = (view: LineView): boolean =>
   view.read.substitute !== null && questionsOn(view).some(({ kind }) => kind === "stock");
 
+/** Goes to the first line that asks something it did not ask before. */
+function showNewQuestion(before: OpenOrder, now: OpenOrder) {
+  const asked = new Map(linesOf(before).map((view) => [view.line.id, questionsOn(view).length]));
+  const raised = linesOf(now).find((view) => questionsOn(view).length > (asked.get(view.line.id) ?? 0));
+  if (raised) selectLine(raised.line.id, { focus: true });
+}
+
 /** The one button that moves the order forward, and what mod+enter does. */
-export function nextStep({ doc, readiness }: OpenOrder) {
+export function nextStep(before: OpenOrder) {
+  const now = withTyped(before.doc.id);
+  if (!now) return;
+  const { doc, order, readiness } = now;
+  // A figure that was still being typed can ask for more than the button said when it was pressed.
+  if (readiness.kind !== "ready" && nextStepLabel(readiness, order) !== nextStepLabel(before.readiness, before.order)) {
+    return showNewQuestion(before, now);
+  }
   switch (readiness.kind) {
     case "ready":
     case "partial":
     case "fixes": {
-      const quote = useDesk.getState().approveOrder(doc.id);
-      if (!quote) return;
+      if (!useDesk.getState().approveOrder(doc.id)) return;
       clearBench();
-      announce(`Quote ${quote.id} is filed for ${money(quote.totals.total)}`);
+      // Its heading says what happened, so nothing else has to.
+      focusSoon("[data-filed]");
       return;
     }
     case "look":
@@ -156,4 +182,16 @@ export function nextStep({ doc, readiness }: OpenOrder) {
     case "empty":
       return;
   }
+}
+
+/** The same from inside a field, where the shortcut does not reach. */
+export function moveOrderOn(docId: string) {
+  const open = openOrder(useDesk.getState(), docId);
+  if (open) nextStep(open);
+}
+
+/** Opens a filed order again. The keyboard goes to the button that files it. */
+export function reviseOrder(docId: string) {
+  useDesk.getState().revise(docId);
+  focusSoon(`[data-tour="${TOUR.approve}"]`);
 }

@@ -133,6 +133,7 @@ export function NumberInput({
   className,
   before,
   after,
+  keepWrong = false,
   onBlur,
   onKeyDown,
   ...props
@@ -147,6 +148,11 @@ export function NumberInput({
     decimals?: number;
     /** Digits that count. The ones beyond decimals only show when they are there. */
     maxDecimals?: number;
+    /**
+     * What is not a number within the limits counts as null, and stays, marked, when
+     * the field is left. Otherwise the last good one stands, and comes back.
+     */
+    keepWrong?: boolean;
   }) {
   // While someone types, their own text stands; otherwise the value is shown tidied up.
   const [draft, setDraft] = useState<string | null>(null);
@@ -159,6 +165,7 @@ export function NumberInput({
     if (text.trim() === "") return onChange(null);
     const next = parseNumber(text);
     if (next != null && next >= min && next <= max) onChange(Math.min(max, Math.max(min, roundTo(next, maxDecimals))));
+    else if (keepWrong) onChange(null);
   };
 
   return (
@@ -177,7 +184,7 @@ export function NumberInput({
       aria-invalid={invalid || props["aria-invalid"]}
       onChange={(event) => commit(event.target.value)}
       onBlur={(event) => {
-        setDraft(null);
+        if (!keepWrong || !invalid) setDraft(null);
         onBlur?.(event);
       }}
       onKeyDown={(event) => {

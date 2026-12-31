@@ -14,6 +14,7 @@ import {
 } from "@/components/workbench/bench";
 import { workingLine } from "@/lib/order";
 import { useDesk, type OpenOrder } from "@/lib/store";
+import { useTyped } from "@/lib/typed";
 import { addItem } from "./actions";
 import { GUTTER, Unfold } from "./issue-frame";
 import { ItemSearch } from "./item-search";
@@ -41,6 +42,16 @@ export const AddLine = () => (
 export function NewLineRow({ open: { doc, ctx }, picked }: { open: OpenOrder; picked: Picked | null }) {
   const row = useRef<HTMLLIElement>(null);
   const [qty, setQty] = useState<number | null>(picked?.qty ?? 1);
+  const [stuck, setStuck] = useState(false);
+  useTyped({
+    save: () => {
+      const item = row.current!.querySelector<HTMLInputElement>("[role=combobox]")!;
+      if (!picked && qty === 1 && !item.value.trim()) return true;
+      setStuck(true);
+      item.focus();
+      return false;
+    },
+  });
   const cancel = () => {
     // Words are picked in the document, so there is no button to go back to.
     if (picked) return withoutRow(NEW_LINE, stopLine);
@@ -67,6 +78,7 @@ export function NewLineRow({ open: { doc, ctx }, picked }: { open: OpenOrder; pi
         if (event.movementX || event.movementY) useDesk.getState().setActiveLine(NEW_LINE);
       }}
       onFocus={() => useDesk.getState().setActiveLine(NEW_LINE)}
+      onInput={() => setStuck(false)}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -106,9 +118,16 @@ export function NewLineRow({ open: { doc, ctx }, picked }: { open: OpenOrder; pi
                 />
               </div>
             </div>
-            <Button size="sm" variant="quiet" className="mt-2 -ml-2.5" onClick={cancel}>
-              Cancel
-            </Button>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Button size="sm" variant="quiet" className="-ml-2.5" onClick={cancel}>
+                Cancel
+              </Button>
+              {stuck ? (
+                <p role="alert" className="text-small font-medium text-stop">
+                  Pick an item or cancel this line, then approve the order.
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
       </Unfold>

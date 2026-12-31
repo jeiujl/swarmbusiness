@@ -90,6 +90,7 @@ const isException = shaped<PriceException>({
   terms: maybe(
     shaped<ExceptionTerms>({
       skuId: isText,
+      uom: maybe(isUom),
       qty: isNumber,
       cost: isNumber,
       floorPrice: isNumber,

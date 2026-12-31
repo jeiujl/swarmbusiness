@@ -181,6 +181,16 @@
     inset: auto 1rem 1rem auto;
     bottom: calc(anchor(--page-foot top, 0px) + 1rem);
   }
+  /* The heights of .page-foot, for a browser that cannot be asked where it is. */
+  @supports not (anchor-name: --page-foot) {
+    body:has(main :is(.page-foot, [data-floating-bar])) .toasts {
+      bottom: 5rem;
+
+      @media (width < 40rem) {
+        bottom: 8.25rem;
+      }
+    }
+  }
 
   /*
    * Lines go out of sight softly at the lower edge of what scrolls. This stands behind the last

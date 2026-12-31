@@ -800,6 +800,8 @@ export const outboundMessages = pgTable(
     providerId: text("provider_id"),
     toAddresses: text("to_addresses").array().notNull(),
     subject: text("subject").notNull(),
+    /** Of everything the reader gets to see. The same message again is known by it. */
+    fingerprint: text("fingerprint"),
     sentBy: text("sent_by").notNull(),
     /** Why it failed, in our words. */
     error: text("error"),
@@ -830,7 +832,10 @@ export const erpDeliveries = pgTable(
     status: text("status").$type<DeliveryStatus>().notNull().default("pending"),
     body: text("body").notNull(),
     releasedBy: text("released_by").notNull(),
+    /** Since a person last asked for it. Decides how long to wait. */
     attempts: integer("attempts").notNull().default(0),
+    /** Every time it was sent, from the first. */
+    sent: integer("sent").notNull().default(0),
     /** When to try again. Moved forward before each try, so two workers never send the same one. */
     nextAttemptAt: moment("next_attempt_at"),
     /** Some try may have reached the ERP without anybody here hearing how it ended. */

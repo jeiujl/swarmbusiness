@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, Stepper } from "@/components/ui";
+import { useSettling } from "@/lib/settling";
 
 /**
  * The frame of a task that takes the whole window: where you are in it, one step
@@ -82,10 +83,16 @@ export function Step({
   actions: ReactNode;
   className?: string;
 }) {
+  const settling = useSettling();
   return (
     <>
-      <div className={clsx("min-h-0 flex-1 overflow-y-auto", className)}>{children}</div>
-      <footer className="page-foot flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-6 py-3 max-sm:px-4">
+      <div className={clsx("min-h-0 flex-1 overflow-y-auto", className)} {...settling}>
+        {children}
+      </div>
+      <footer
+        {...settling}
+        className="page-foot flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-6 py-3 max-sm:px-4"
+      >
         <div className="min-w-0 text-ink-2">{status}</div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>
       </footer>

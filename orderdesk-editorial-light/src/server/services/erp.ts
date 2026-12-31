@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, lte, ne, or, sql } from "drizzle-orm";
 import type { Quote } from "@/lib/types";
 import { inTransaction, type Db } from "@/server/db/client";
 import { TO_CHANGE } from "@/server/db/locks";
@@ -8,20 +8,29 @@ import { newId } from "@/server/ids";
 import { errorFields, log } from "@/server/log";
 import { handOff, type Handoff } from "@/server/outbound/erp";
 import { pause } from "@/server/outbound/http";
-import { recordChanges } from "@/server/services/audit";
+import { auditor } from "@/server/services/audit";
+import {
+  deliveriesOf,
+  deliveryKey,
+  isRunning,
+  lastWord,
+  noteUnknown,
+  whyNotToRelease,
+  type DeliveryRow,
+} from "@/server/services/deliveries";
 import type { Desk } from "@/server/services/desk";
 import { checkCurrent } from "@/server/services/email";
-import { addQuoteEvent, holdQuote, whyNotToRelease } from "@/server/services/quotes";
+import { addQuoteEvent, holdQuote } from "@/server/services/quotes";
 
 /**
  * Releasing quotes to the ERP. What is sent is written down first, so an order
  * is never lost between the two systems: whatever could not be handed over is
- * tried again by POST /cron/deliver, with the same body under the same id.
+ * tried again by POST /cron/deliver, with the same body under the same id, for as
+ * long as the quote may still go.
  *
  * A try can also end without anybody here knowing how: the process stops, or the
  * ERP takes the order and the line breaks. Such a delivery is unsettled until the
- * ERP says yes to it under the same id. When it can no longer be asked, the row
- * says that nobody knows.
+ * ERP says yes to it under the same id. deliveries.ts says how the record puts it.
  */
 
 const MINUTE = 60_000;
@@ -33,11 +42,6 @@ export const WAITS = [1 * MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR, 1
 /** While a try is running, nobody else picks the delivery up. Well over the time a try can take. */
 const LEASE = 2 * MINUTE;
 
-export type DeliveryRow = typeof erpDeliveries.$inferSelect;
-
-const keyOf = ({ organizationId, id }: Pick<DeliveryRow, "organizationId" | "id">) =>
-  and(eq(erpDeliveries.organizationId, organizationId), eq(erpDeliveries.id, id));
-
 /**
  * Counts the try and takes the delivery for as long as it can last. Where the try
  * before it was cut short, the ERP may have the order, and nobody here knows.
@@ -45,66 +49,66 @@ const keyOf = ({ organizationId, id }: Pick<DeliveryRow, "organizationId" | "id"
 const lease = (now: Date) => ({
   status: "pending" as const,
   attempts: sql`${erpDeliveries.attempts} + 1`,
+  sent: sql`${erpDeliveries.sent} + 1`,
   nextAttemptAt: new Date(now.getTime() + LEASE),
   unsettled: sql`${erpDeliveries.unsettled} or (${erpDeliveries.status} = 'pending' and ${erpDeliveries.lastError} is null)`,
   lastError: null,
 });
 
-const isRunning = ({ status, lastError, nextAttemptAt }: DeliveryRow, now: Date) =>
-  status === "pending" && lastError === null && nextAttemptAt! > now;
+/** What came of a try. stopped where the ERP was not called at all. */
+type Outcome = Handoff | { kind: "stopped" };
 
-/** For the record, where nothing else can be said. */
-const nobodyKnows = (quoteId: string) =>
-  `We do not know whether the ERP has it. Look for order ${quoteId} there.`;
-
-/** What came of a try, or why there was none. */
-type Outcome = Handoff | { kind: "stopped"; status: null; error: string };
-
-/** Where the quote stands by now. The transaction holds it. */
-async function standing(tx: Db, { organizationId, quoteId, revision }: DeliveryRow) {
-  const held = await holdQuote(tx, organizationId, quoteId);
-  const why = whyNotToRelease(held, revision);
-  if (!why) return { held, why, overtaken: false };
-  const [later] = await tx
-    .select({ id: erpDeliveries.id })
-    .from(erpDeliveries)
-    .where(
-      and(
-        eq(erpDeliveries.organizationId, organizationId),
-        eq(erpDeliveries.quoteId, quoteId),
-        gt(erpDeliveries.revision, revision),
-      ),
-    )
-    .limit(1);
-  // Once a later revision is on its way, an earlier one must not arrive behind it.
-  return { held, why, overtaken: later !== undefined };
-}
-
-interface Try {
-  requestId: string;
-  /** To find out about an earlier revision while the next one is held back. */
-  settling?: boolean;
-}
-
-/** Asks the ERP, unless the quote has moved on or the tries are used up. */
-async function outcomeOf(db: Db, row: DeliveryRow, { requestId, settling = false }: Try): Promise<Outcome> {
-  const { organizationId, id, attempts, body, unsettled } = row;
+/** Asks the ERP, unless the quote may not go any more or the tries are used up. */
+async function outcomeOf(db: Db, row: DeliveryRow, requestId: string): Promise<Outcome> {
+  const { organizationId, id, quoteId, revision, attempts, body } = row;
   // Tries that were cut short, by a restart for one, count as well.
-  if (attempts > WAITS.length + 1) {
-    return { kind: "stopped", status: null, error: `None of ${attempts - 1} tries came to an end.` };
-  }
-  const { why, overtaken } = await inTransaction(db, (tx) => standing(tx, row));
-  if (why && !unsettled) return { kind: "stopped", status: null, error: `Not sent, because ${why}.` };
-  if (why && overtaken && !settling) {
-    return { kind: "stopped", status: null, error: `Not tried again, because ${why}.` };
-  }
+  if (attempts > WAITS.length + 1) return { kind: "stopped" };
+  const quote = await inTransaction(db, (tx) => holdQuote(tx, organizationId, quoteId));
+  if (whyNotToRelease(quote, revision)) return { kind: "stopped" };
   try {
-    // The ERP takes each delivery id once, so this also tells whether it has the order.
     return await handOff({ id, event: "quote.released", body });
   } catch (error) {
     log("error", "erp-delivery", { requestId, organization: organizationId, delivery: id, ...errorFields(error) });
     return { kind: "later", status: null, error: "The call to the ERP failed on our side.", unsure: true };
   }
+}
+
+type Change = Partial<typeof erpDeliveries.$inferInsert>;
+
+const delivered = ({ status, reference }: Extract<Handoff, { kind: "delivered" }>, at: Date): Change => ({
+  status: "delivered",
+  nextAttemptAt: null,
+  deliveredAt: at,
+  lastStatus: status,
+  lastError: null,
+  reference,
+  unsettled: false,
+});
+
+/** Without a yes, it waits for the next try or ends here. */
+function notDelivered(row: DeliveryRow, outcome: Exclude<Outcome, { kind: "delivered" }>, why: string | null, at: Date): Change {
+  if (outcome.kind === "stopped") {
+    // It was counted when it was taken up, and then the ERP was not called.
+    const before = { ...row, sent: row.sent - 1 };
+    return {
+      status: "failed",
+      nextAttemptAt: null,
+      attempts: row.attempts - 1,
+      sent: before.sent,
+      lastError: lastWord(before, why),
+    };
+  }
+  const { kind, status, error } = outcome;
+  const unsettled = row.unsettled || outcome.unsure;
+  const known = { unsettled, lastStatus: status, lastError: error };
+  const wait = kind === "later" && !why ? WAITS[row.attempts - 1] : undefined;
+  if (wait) return { ...known, status: "pending", nextAttemptAt: new Date(at.getTime() + wait) };
+  return {
+    ...known,
+    status: "failed",
+    nextAttemptAt: null,
+    lastError: lastWord({ ...row, ...known }, kind === "later" ? why : null),
+  };
 }
 
 /** Writes down what came of a try, unless the delivery has moved on without it. */
@@ -117,63 +121,40 @@ async function noteOutcome(
   const { organizationId, quoteId, revision, releasedBy } = row;
   const at = new Date();
   // It may have been revised or lost while the ERP was being asked.
-  const { held, why, overtaken } = await standing(tx, row);
-  const delivered = outcome.kind === "delivered";
-  const unsettled = !delivered && (row.unsettled || (outcome.kind === "later" && outcome.unsure));
-  const goesOn = outcome.kind === "later" && (!why || (unsettled && !overtaken));
-  const wait = goesOn ? WAITS[row.attempts - 1] : undefined;
-  const change: Partial<typeof erpDeliveries.$inferInsert> = delivered
-    ? {
-        status: "delivered",
-        nextAttemptAt: null,
-        deliveredAt: at,
-        lastStatus: outcome.status,
-        lastError: null,
-        reference: outcome.reference,
-        unsettled,
-      }
-    : {
-        status: wait ? "pending" : "failed",
-        nextAttemptAt: wait ? new Date(at.getTime() + wait) : null,
-        lastStatus: outcome.status,
-        lastError: [
-          outcome.error,
-          ...(outcome.kind === "later" && !goesOn ? [`Not tried again, because ${why}.`] : []),
-          ...(unsettled && !wait ? [nobodyKnows(quoteId)] : []),
-        ].join(" "),
-        unsettled,
-      };
+  const held = await holdQuote(tx, organizationId, quoteId);
+  const arrived = outcome.kind === "delivered";
+  const change = arrived
+    ? delivered(outcome, at)
+    : notDelivered(row, outcome, whyNotToRelease(held, revision), at);
   // That the ERP has it stays true, whatever a slower try has to say. Any other news is only for the try at hand.
-  const stillOurs = delivered
+  const stillOurs = arrived
     ? ne(erpDeliveries.status, "delivered")
     : and(
         eq(erpDeliveries.status, "pending"),
         eq(erpDeliveries.attempts, row.attempts),
         eq(erpDeliveries.nextAttemptAt, row.nextAttemptAt!),
       );
-  const [after] = await tx.update(erpDeliveries).set(change).where(and(keyOf(row), stillOurs)).returning();
-  log(delivered ? "info" : "warn", "erp-delivery", {
+  const [after] = await tx.update(erpDeliveries).set(change).where(and(deliveryKey(row), stillOurs)).returning();
+  log(arrived ? "info" : "warn", "erp-delivery", {
     requestId,
     organization: organizationId,
     delivery: row.id,
     quote: quoteId,
     attempt: row.attempts,
     status: after?.status ?? "overtaken",
-    answered: outcome.status,
+    answered: outcome.kind === "stopped" ? null : outcome.status,
   });
   if (!after) {
-    const [current] = await tx.select().from(erpDeliveries).where(keyOf(row));
+    const [current] = await tx.select().from(erpDeliveries).where(deliveryKey(row));
     return { row: current, quote: held };
   }
-  if (!delivered) return { row: after, quote: held };
+  const { audit } = auditor(tx, { organizationId, by: releasedBy, requestId });
+  if (!arrived) {
+    if (after.status === "failed" && after.unsettled) await noteUnknown(audit, after, after.lastError!);
+    return { row: after, quote: held };
+  }
 
-  await recordChanges(tx, { organizationId, by: releasedBy, requestId }, [
-    {
-      action: "quote.released",
-      targetId: quoteId,
-      detail: { deliveryId: row.id, revision, reference: outcome.reference },
-    },
-  ]);
+  await audit("quote.released", quoteId, { deliveryId: row.id, revision, reference: outcome.reference });
   if (held.revision !== revision) return { row: after, quote: held };
   const quote = await addQuoteEvent(tx, organizationId, held, {
     kind: "released",
@@ -188,11 +169,11 @@ async function noteOutcome(
 const PAUSES = [200, 1000];
 
 /** Makes one try, and writes down what came of it. The delivery has to be leased. */
-async function attempt(db: Db, row: DeliveryRow, asked: Try): Promise<{ row: DeliveryRow; quote: Quote }> {
-  const outcome = await outcomeOf(db, row, asked);
+async function attempt(db: Db, row: DeliveryRow, requestId: string): Promise<{ row: DeliveryRow; quote: Quote }> {
+  const outcome = await outcomeOf(db, row, requestId);
   for (let i = 0; ; i++) {
     try {
-      return await inTransaction(db, (tx) => noteOutcome(tx, row, outcome, asked.requestId));
+      return await inTransaction(db, (tx) => noteOutcome(tx, row, outcome, requestId));
     } catch (error) {
       // What the ERP said cannot be asked for twice, so it is worth more than one try to keep it.
       if (i >= PAUSES.length) throw error;
@@ -213,31 +194,21 @@ export async function releaseQuote(
   const taken = await desk.inOne(async ({ db: tx, audit }) => {
     const quote = await holdQuote(tx, organizationId, quoteId);
     const { revision } = quote;
-    const all = await tx
-      .select()
-      .from(erpDeliveries)
-      .where(and(eq(erpDeliveries.organizationId, organizationId), eq(erpDeliveries.quoteId, quoteId)))
-      .orderBy(asc(erpDeliveries.revision));
+    const all = await deliveriesOf(tx, organizationId, quoteId);
     const before = all.find((delivery) => delivery.revision === revision);
-    if (before?.status === "delivered") return { row: before, quote, go: false, open: [] };
+    if (before?.status === "delivered") return { row: before, quote, go: false };
     checkCurrent(quote, desk.now, expected);
-    if (before && isRunning(before, desk.now)) return { row: before, quote, go: false, open: [] };
+    if (before && isRunning(before, desk.now)) return { row: before, quote, go: false };
 
-    // Earlier revisions nobody knows about. They are settled before this one goes.
-    const open: DeliveryRow[] = [];
-    for (const delivery of all) {
-      if (delivery.revision >= revision || delivery.status !== "pending" || isRunning(delivery, desk.now)) continue;
-      open.push(...(await tx.update(erpDeliveries).set(lease(desk.now)).where(keyOf(delivery)).returning()));
-    }
     if (before) {
       // Asked for by a person, so the count of automatic tries starts over.
       const [row] = await tx
         .update(erpDeliveries)
         .set({ ...lease(desk.now), attempts: 1, releasedBy: by })
-        .where(keyOf(before))
+        .where(deliveryKey(before))
         .returning();
       await audit("quote.release-asked", quoteId, { deliveryId: before.id, revision, again: true });
-      return { row, quote, go: true, open };
+      return { row, quote, go: true };
     }
     const id = newId("dlv");
     const body = JSON.stringify({
@@ -258,22 +229,29 @@ export async function releaseQuote(
         releasedBy: by,
         createdAt: desk.now,
         attempts: 1,
+        sent: 1,
         nextAttemptAt: new Date(desk.now.getTime() + LEASE),
       })
       .returning();
     await audit("quote.release-asked", quoteId, { deliveryId: id, revision });
-    return { row, quote, go: true, open };
+    return { row, quote, go: true };
   });
   if (!taken.go) return taken;
 
-  const { requestId } = desk;
-  for (const row of taken.open) await attempt(desk.db, row, { requestId, settling: true });
-  const done = await attempt(desk.db, taken.row, { requestId });
-  if (done.row.status === "delivered") return done;
-  checkCurrent(done.quote, new Date(), done.row.revision);
-  if (done.row.status === "pending") return done;
-  throw new ApiProblem("service-refused", `${done.row.lastError} The quote is on file but not in the ERP.`, {
-    extra: { serviceStatus: done.row.lastStatus, deliveryId: done.row.id },
+  const { row, quote } = await attempt(desk.db, taken.row, desk.requestId);
+  if (row.status === "delivered") return { row, quote };
+  // Whoever asked has to hear that the ERP may have it, even where the quote has moved on.
+  const unknown = row.status === "failed" && row.unsettled ? ` ${row.lastError}` : "";
+  try {
+    checkCurrent(quote, new Date(), row.revision);
+  } catch (error) {
+    throw unknown && error instanceof ApiProblem
+      ? new ApiProblem(error.code, `${error.detail}${unknown}`, error.more)
+      : error;
+  }
+  if (row.status === "pending") return { row, quote };
+  throw new ApiProblem("service-refused", unknown.trim() || `${row.lastError} The quote is on file but not in the ERP.`, {
+    extra: { serviceStatus: row.lastStatus, deliveryId: row.id },
   });
 }
 
@@ -300,11 +278,11 @@ export async function deliverDue(
       return tx
         .update(erpDeliveries)
         .set(lease(now))
-        .where(or(...found.map(keyOf)))
+        .where(or(...found.map(deliveryKey)))
         .returning();
     });
     if (due.length === 0) break;
-    const done = await Promise.allSettled(due.map((row) => attempt(db, row, { requestId })));
+    const done = await Promise.allSettled(due.map((row) => attempt(db, row, requestId)));
     for (const [i, result] of done.entries()) {
       if (result.status === "rejected") {
         // The others go on. This one comes up again when its lease is over.

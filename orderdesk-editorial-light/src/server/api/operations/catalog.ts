@@ -93,7 +93,7 @@ export const putItems = operation({
   tag: "Catalog",
   summary: "Add or change items",
   description:
-    "As JSON, the way to sync from an ERP: send only what is different, and stock for the branches that moved. As text/csv, a vendor's price file with whatever columns it has: they are recognized by their headings and contents. Either way everything is saved or nothing is, unless skipProblems says otherwise. New items, costs and categories move the floors, so a call made for a rep cannot change them. Open orders are worked out again with the new figures, approved ones stay as they are.",
+    "As JSON, the way to sync from an ERP: send only what is different, and stock for the branches that moved. As text/csv, a vendor's price file with whatever columns it has: they are recognized by their headings and contents. Either way everything is saved or nothing is, unless skipProblems says otherwise. Floors rest on the catalog, so a call made for a rep cannot add an item, or change the cost, category, selling unit, pack, part number, maker, description, substitutes or replaced numbers of one. Stock, lead time, aliases and list price are open to everybody. A second item with the same maker and part number is refused, whoever asks. Open orders are worked out again with the new figures, approved ones stay as they are.",
   access: "write",
   cost: 10,
   query: z.strictObject({
@@ -132,11 +132,12 @@ export const deleteItem = operation({
   path: "/items/{itemId}",
   tag: "Catalog",
   summary: "Take an item out of the catalog",
-  description: "Requests no longer match it and nothing offers it as a substitute. Quotes that have it stay as they are.",
+  description: "Requests no longer match it and nothing offers it as a substitute. Quotes that have it stay as they are. A call made for a rep cannot do this: bought in under the same number, the part would cost whatever somebody types.",
   access: "write",
   params: z.strictObject({ itemId: id.meta({ example: "SQD-QO120" }) }),
   work: "whole",
   reply: { status: 204, description: "It is gone" },
+  problems: ["manager-required"],
   run: async (context) => {
     await removeItem(context, context.params.itemId);
     return {};
@@ -184,7 +185,7 @@ export const putCustomers = operation({
   tag: "Catalog",
   summary: "Add or change accounts",
   description:
-    "Send only what is different. domains decide which account a sender belongs to, and lastPaid is what an account is offered again when no price was asked for. A call made for a rep cannot give an account a tier with lower floors. Accounts are never deleted, because orders and quotes refer to them.",
+    "Send only what is different. domains decide which account a sender belongs to, and lastPaid is what an account is offered again when no price was asked for. A call made for a rep cannot set a tier, because floors rest on it, so a new account starts as counter there. Accounts are never deleted, because orders and quotes refer to them.",
   access: "write",
   cost: 10,
   body: json(
@@ -229,12 +230,13 @@ export const putRules = operation({
   tag: "Catalog",
   summary: "Change the margin rules",
   description:
-    "Needs the admin scope: a floor a rep can move is not a floor. Categories you leave out stay as they are. Open orders are checked against the new floors at once.",
+    "Needs the admin scope, and no call made for a rep can do it: a floor a rep can move is not a floor. Categories you leave out stay as they are. Open orders are checked against the new floors at once.",
   access: "admin",
   body: json(z.strictObject({ rules: z.array(MarginRule).min(1).max(CATEGORY_IDS.length) }), {
     example: RULE_CHANGES,
   }),
   work: "whole",
   reply: { status: 200, description: "One rule for every category", schema: RulesList },
+  problems: ["manager-required"],
   run: async (context) => ({ body: { data: await changeRules(context, context.body.rules) } }),
 });

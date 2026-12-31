@@ -122,6 +122,8 @@ test("the list is worked from the keyboard, and what is copied has no cost in it
 /* Price files                                                         */
 /* ------------------------------------------------------------------ */
 
+/** A second click on the same spot sooner than this counts as half of a double click, and a new step ignores it. */
+const HUMAN_PACE = 450;
 const [DEARER, SLIPPED] = PLENTY;
 const NEW_COST = roundCents(DEARER.cost * 1.1);
 
@@ -164,6 +166,7 @@ test("a price file is mapped, checked and put to use, and an open order is price
   await expect(desk.main.getByRole("tabpanel")).toContainText("NOT-A-PART");
   await page.getByRole("button", { name: startsWith("Update 2 items") }).click();
   await expect(desk.main.getByRole("heading", { name: "2 items updated" })).toBeVisible();
+  await page.waitForTimeout(HUMAN_PACE);
 
   await page.getByRole("link", { name: "See the catalog" }).or(page.getByRole("button", { name: startsWith("See the catalog") })).click();
   await expect(desk.main).toContainText("Prices from winter.csv");
@@ -182,8 +185,11 @@ test("the sample price file shows which open orders it puts under the floor", as
   await desk.go("/catalog/import");
   await page.getByRole("button", { name: "Use the sample" }).click();
   await page.getByRole("button", { name: /^Check \d+ rows/ }).click();
+  await expect(page.getByRole("button", { name: /^Update \d+ and add \d+/ })).toBeVisible();
+  await page.waitForTimeout(HUMAN_PACE);
   await page.getByRole("button", { name: /^Update \d+ and add \d+/ }).click();
   await expect(desk.main.getByRole("heading", { name: /^\d+ items updated, \d+ added$/ })).toBeVisible();
+  await page.waitForTimeout(HUMAN_PACE);
   await expect(desk.main.getByRole("list", { name: "Prices under the floor" }).getByRole("listitem").first()).toBeVisible();
   await page.getByRole("button", { name: /^Go through (that order|those \d+ orders)/ }).click();
   await expect(page).toHaveURL(/\/inbox\/run\?ids=/);

@@ -1,15 +1,16 @@
 import { BRANCHES } from "@/data/company";
+import { beyond, type Offer } from "@/lib/allowance";
 import type { BookIndex } from "@/lib/book";
 import { money, unitMoney } from "@/lib/format";
+import { isSamePart, needsOwnUnit, onFile, partOf, saysOtherwise } from "@/lib/on-file";
 import { marginPct, marginStatus, priceForMargin } from "@/lib/pricing";
-import type { Customer, MarginRules, Quote, QuoteLine, Sku, Tier } from "@/lib/types";
+import type { Customer, MarginRules, Quote, QuoteLine, Sku, Tier, Uom } from "@/lib/types";
 import { CATEGORY_IDS } from "@/server/domain";
 import { invalid } from "@/server/http/body";
 import { requireManager } from "@/server/http/auth";
 import { ApiProblem, type FieldError } from "@/server/http/problem";
 import type { DeskBook } from "@/server/services/book";
 import type { Desk } from "@/server/services/desk";
-import { itemOnFile, partOf, saysOtherwise } from "@/server/services/on-file";
 
 /**
  * What the server makes of a quote that was approved in a browser.
@@ -28,9 +29,17 @@ export interface CheckedQuote {
     belowFloor?: number[];
     /** Lines under the floor that rest on what a manager said to the revision before, and who that was. */
     allowedBefore?: { position: number; by: string }[];
-    /** Costs that came along with a part to be bought in, whose word they are, and our own where we have one. */
-    costEntered?: { position: number; cost: number; by: string; onFile?: number }[];
+    /** Costs that came along with a part to be bought in, whose word they are, and our own where the number is one of ours. */
+    costEntered?: ({ position: number; cost: number; by: string } & Partial<OwnCost>)[];
   };
+}
+
+/** Our own figure beside a cost that somebody entered. */
+interface OwnCost {
+  itemOnFile: string;
+  /** By the unit that was entered, or by the one below when our file cannot say. */
+  costOnFile: number;
+  uomOnFile?: Uom;
 }
 
 type Caller = Desk["caller"];
@@ -49,9 +58,30 @@ function accountOf(quote: Quote, book: DeskBook["book"]): Customer | null {
   });
 }
 
-/** The item a line is about. A part to be bought in can be one of ours as well. */
-const ourItem = (line: QuoteLine, book: BookIndex): Sku | null =>
-  book.sku(line.skuId) ?? (isBoughtIn(line) ? itemOnFile(book, line) : null);
+/** The item of ours a line is about. A part to be bought in is one when it has our maker and number. */
+function ourItem(line: QuoteLine, book: BookIndex): Sku | null {
+  const listed = book.sku(line.skuId);
+  if (listed || !isBoughtIn(line)) return listed;
+  const found = onFile(book, line)?.item;
+  return found && isSamePart(found, line) ? found : null;
+}
+
+/** For the audit log. Nothing where the number is none of ours. */
+export function ownCost(book: BookIndex, part: Pick<Sku, "mpn" | "uom">): OwnCost | undefined {
+  const found = onFile(book, part);
+  if (!found) return undefined;
+  const { item, cost } = found;
+  return { itemOnFile: item.id, costOnFile: cost ?? item.cost, ...(cost === null && { uomOnFile: item.uom }) };
+}
+
+/**
+ * Why a cost cannot be taken: the number is one of ours, and our file has no cost by
+ * that unit to hold it against. A manager may know that it is another maker's part.
+ */
+export function noCostToCompare(book: BookIndex, part: Pick<Sku, "mpn" | "uom">, { person }: Pick<Caller, "person">): string | null {
+  const found = onFile(book, part);
+  return found && found.cost === null && person?.role !== "manager" ? needsOwnUnit(found) : null;
+}
 
 const CITIES = BRANCHES.map(({ city }) => `In stock, ${city}`);
 const NUMBER = String.raw`\d[\d,.]*`;
@@ -79,15 +109,17 @@ function noteOnFile({ skuId, substitution }: QuoteLine, book: BookIndex): string
   return null;
 }
 
-function checkItems({ lines }: Quote, book: BookIndex): void {
+function checkItems({ lines }: Quote, book: BookIndex, caller: Caller): void {
   const errors = lines.flatMap((line, i): FieldError[] => {
     const at = `lines[${i}]`;
-    const ours = ourItem(line, book);
-    const known = ours !== null || isBoughtIn(line);
-    const otherwise = ours && saysOtherwise(ours, book.sku(line.skuId) ? line : { ...ours, uom: line.uom });
+    const listed = book.sku(line.skuId);
+    const known = listed !== null || isBoughtIn(line);
+    const otherwise = listed && saysOtherwise(listed, line);
+    const unit = !listed && known ? noCostToCompare(book, line, caller) : null;
     return [
       ...(known ? [] : [{ path: `${at}.skuId`, message: "Is not in the catalog on the server" }]),
       ...(otherwise ? [{ path: at, message: otherwise }] : []),
+      ...(unit ? [{ path: `${at}.uom`, message: unit }] : []),
       ...(known && !otherwise && line.substitution && !noteOnFile(line, book)
         ? [{ path: `${at}.substitution.note`, message: "Our file does not have this item in the place of that one" }]
         : []),
@@ -107,12 +139,15 @@ const floorFor = (category: QuoteLine["category"], tier: Tier, rules: MarginRule
 /** The line as our file has it: what it is called, what it costs and which floor it has. */
 function withOwnFigures(line: QuoteLine, book: BookIndex, tier: Tier, rules: MarginRules): QuoteLine {
   const ours = ourItem(line, book);
-  // A part we buy in may cost more than ours. Were it to cost less, that is one person's word.
-  const cost = !ours ? line.cost : book.sku(line.skuId) ? ours.cost : Math.max(ours.cost, line.cost);
-  const category = ours?.category ?? line.category;
+  const listed = book.sku(line.skuId);
+  // A part we buy in may cost more than ours. Were it to cost less, that is one person's word,
+  // and so is the maker's name. Our number alone is enough for our cost and our category.
+  const found = listed ? { item: listed, cost: listed.cost } : onFile(book, line);
+  const cost = listed ? listed.cost : Math.max(found?.cost ?? 0, line.cost);
+  const category = found?.item.category ?? line.category;
   const { substitution, compliance: said, ...rest } = line;
   const { mpn, brand, description } = ours ?? line;
-  const compliance = ours ? ours.compliance : said;
+  const compliance = ours ? ours.compliance : (said ?? found?.item.compliance);
   const note = noteOnFile(line, book);
   return {
     ...rest,
@@ -136,13 +171,23 @@ const isUnderFloor = ({ unitPrice, cost, floorPct = 0 }: QuoteLine): boolean => 
 const sameCustomer = (a: Quote["customer"], b: Quote["customer"]): boolean =>
   a.id === b.id && (a.id !== null || a.name === b.name);
 
-/** Whether a yes to one line also holds for another: the same item, no more of it, and no worse for us. */
+const floorOf = ({ cost, floorPct = 0 }: QuoteLine): number => priceForMargin(cost, floorPct);
+
+/** A line of a quote as an offer. Both are for the same customer by the time they are compared. */
+const offerOf = (line: QuoteLine): Offer => ({
+  skuId: line.skuId,
+  part: partOf(line),
+  uom: line.uom,
+  qty: line.qty,
+  cost: line.cost,
+  floorPrice: floorOf(line),
+  customerId: null,
+  unitPrice: line.unitPrice,
+});
+
+/** Whether a yes to one line also holds for another. */
 const covers = (allowed: QuoteLine, line: QuoteLine): boolean =>
-  allowed.skuId === line.skuId &&
-  partOf(allowed) === partOf(line) &&
-  line.qty <= allowed.qty &&
-  line.unitPrice >= allowed.unitPrice &&
-  (!isBoughtIn(line) || line.cost >= allowed.cost);
+  beyond({ by: "", price: allowed.unitPrice, seen: offerOf(allowed) }, offerOf(line)) === null;
 
 type Exception = NonNullable<QuoteLine["exception"]>;
 
@@ -174,17 +219,16 @@ function withExceptions(
 ) {
   const carried = carriedOver(lines.filter(isUnderFloor), customer, earlier);
   const under = lines.filter((line) => isUnderFloor(line) && !carried.has(line));
-  const floorOf = ({ cost, floorPct = 0 }: QuoteLine) => money(priceForMargin(cost, floorPct));
   const isAllowed = ({ exception }: QuoteLine) => exception !== undefined && managers.includes(exception.approvedBy);
   const open = under.filter((line) => !isAllowed(line));
   const [first] = open;
   const manager =
     first &&
     requireManager(caller, {
-      why: `Line ${first.position}, ${first.mpn}, is at ${unitMoney(first.unitPrice)} and its floor is ${floorOf(first)}.`,
+      why: `Line ${first.position}, ${first.mpn}, is at ${unitMoney(first.unitPrice)} and its floor is ${money(floorOf(first))}.`,
       errors: open.map((line) => ({
         path: `lines[${lines.indexOf(line)}].unitPrice`,
-        message: `Is under the floor of ${floorOf(line)}`,
+        message: `Is under the floor of ${money(floorOf(line))}`,
       })),
     });
   return {
@@ -214,7 +258,7 @@ export function checkFigures(
   managers: string[],
 ): CheckedQuote {
   const account = accountOf(given, book);
-  checkItems(given, book);
+  checkItems(given, book, caller);
   const tier = account?.tier ?? "counter";
   const customer = { ...given.customer, name: account?.name ?? given.customer.name, tier };
   const own = given.lines.map((line) => withOwnFigures(line, book, tier, rules));
@@ -222,10 +266,7 @@ export function checkFigures(
   const cost = cents(lines.reduce((sum, line) => sum + line.cost * line.qty, 0));
   const costEntered = given.lines
     .filter((line) => !book.sku(line.skuId))
-    .map((line) => {
-      const onFile = itemOnFile(book, line)?.cost;
-      return { position: line.position, cost: line.cost, by: caller.by, ...(onFile !== undefined && { onFile }) };
-    });
+    .map((line) => ({ position: line.position, cost: line.cost, by: caller.by, ...ownCost(book, line) }));
   return {
     quote: {
       ...given,

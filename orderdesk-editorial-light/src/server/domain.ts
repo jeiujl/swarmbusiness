@@ -62,5 +62,5 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export const DELIVERY_STATUSES = ["pending", "delivered", "failed"] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
-export const MESSAGE_STATUSES = ["sending", "sent", "failed"] as const;
+export const MESSAGE_STATUSES = ["sending", "sent", "unknown", "failed"] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];

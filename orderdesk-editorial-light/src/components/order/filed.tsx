@@ -11,8 +11,10 @@ import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { isUnclear } from "@/lib/no-match";
 import { withoutItem } from "@/lib/order";
 import { erpFileReplaced, quoteStatus } from "@/lib/quotes";
+import { useSettling } from "@/lib/settling";
 import { useDesk, useMe, useQuote, type OpenOrder } from "@/lib/store";
 import type { Person, Quote, QuoteStatus } from "@/lib/types";
+import { reviseOrder } from "./actions";
 import { GUTTER } from "./issue-frame";
 
 /** What has become of the quote, the way the headline says it. */
@@ -81,6 +83,7 @@ export function Filed({ open }: { open: OpenOrder }) {
   const now = useNow();
   const goTo = useGoTo();
   const { nextToDo } = useNeighbours(doc.id);
+  const settling = useSettling(quote !== null && now !== null);
   if (!quote || !now) return null;
 
   const { totals, customer } = quote;
@@ -94,11 +97,12 @@ export function Filed({ open }: { open: OpenOrder }) {
     <section
       aria-label={`Quote ${quote.id}`}
       className={clsx("animate-settle border-t border-line bg-paper pt-4 pb-4", GUTTER)}
+      {...settling}
     >
       <div className="flex gap-3">
         <Icon aria-hidden="true" className={clsx("mt-1 size-5 shrink-0", mark)} />
         <div className="min-w-0">
-          <h2 className="text-title font-semibold text-balance proportional-nums">
+          <h2 data-filed="" tabIndex={-1} className="text-title font-semibold text-balance proportional-nums outline-none">
             {quote.id} {is}, {money(totals.total)}
           </h2>
           <p className="mt-0.5 text-pretty text-ink-2">
@@ -114,7 +118,7 @@ export function Filed({ open }: { open: OpenOrder }) {
         <LinkButton href={`/quotes/${quote.id}`}>Open quote</LinkButton>
         <Downloads quote={quote} />
         <div className="ml-auto flex gap-2 max-sm:ml-0">
-          <Button variant="quiet" onClick={() => useDesk.getState().revise(doc.id)}>
+          <Button variant="quiet" onClick={() => reviseOrder(doc.id)}>
             Revise
           </Button>
           {nextToDo ? (

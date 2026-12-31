@@ -90,7 +90,7 @@ describe("a manager's answer", () => {
     const docId = paste("10 PLAIN1");
     const lineId = ask(docId);
     const { exception } = desk().work[docId].decisions[lineId];
-    expect(exception!.terms).toEqual({ skuId: PLAIN.id, qty: 10, cost: 10, floorPrice: 12.35, customerId: "C-1" });
+    expect(exception!.terms).toEqual({ skuId: PLAIN.id, uom: "EA", qty: 10, cost: 10, floorPrice: 12.35, customerId: "C-1" });
     expect(lineOn(docId).ready).toBe(true);
 
     desk().decide(docId, lineId, { qty: 1000 });

@@ -17,9 +17,12 @@ interface Spot {
   x: number;
   y: number;
 }
+interface Press extends Spot {
+  at: number;
+}
 
-let before: Spot | null = null;
-let last: Spot | null = null;
+let before: Press | null = null;
+let last: Press | null = null;
 
 if (typeof window !== "undefined") {
   window.addEventListener(
@@ -27,13 +30,15 @@ if (typeof window !== "undefined") {
     ({ detail, clientX: x, clientY: y }) => {
       if (detail === 0) return;
       before = last;
-      last = { x, y };
+      last = { x, y, at: performance.now() };
     },
     true,
   );
 }
 
-const isSameSpot = ({ x, y }: Spot) => before !== null && Math.hypot(x - before.x, y - before.y) < SAME_SPOT_PX;
+/** The click before this one was on the same spot, and what is there now was not there yet. */
+const isSecond = ({ x, y }: Spot, since: number) =>
+  before !== null && before.at <= since && Math.hypot(x - before.x, y - before.y) < SAME_SPOT_PX;
 
 /** Goes on the element around what is new. shown says what stands there now, so it counts again when that changes. */
 export function useSettling(shown: unknown = null) {
@@ -44,7 +49,8 @@ export function useSettling(shown: unknown = null) {
   return {
     onClickCapture: (event: MouseEvent) => {
       const isKey = event.detail === 0;
-      if (isKey || performance.now() - since.current > SETTLE_MS || !isSameSpot({ x: event.clientX, y: event.clientY })) return;
+      if (isKey || performance.now() - since.current > SETTLE_MS) return;
+      if (!isSecond({ x: event.clientX, y: event.clientY }, since.current)) return;
       event.preventDefault();
       event.stopPropagation();
     },

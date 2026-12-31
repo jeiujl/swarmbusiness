@@ -13,8 +13,10 @@ import type {
   QuoteSummary,
   Reading,
 } from "@/server/api/schemas";
-import { erpDeliveries, outboundMessages } from "@/server/db/schema";
+import { outboundMessages } from "@/server/db/schema";
+import { deliveriesOf, warningsOf } from "@/server/services/deliveries";
 import type { Desk } from "@/server/services/desk";
+import { statusOf } from "@/server/services/email";
 import type { KeyRow } from "@/server/services/keys";
 import type { ListedException, QuoteListRow } from "@/server/services/lists";
 import { ENDED, warningsOn, type StoredOrder } from "@/server/services/orders";
@@ -134,16 +136,8 @@ export async function quoteAnswer(
 ): Promise<z.input<typeof QuoteOnFile>> {
   const organizationId = caller.organization.id;
   const { quote, orderId, revisions } = await readQuote(db, organizationId, quoteId, revision);
-  const [delivery] = await db
-    .select()
-    .from(erpDeliveries)
-    .where(
-      and(
-        eq(erpDeliveries.organizationId, organizationId),
-        eq(erpDeliveries.quoteId, quoteId),
-        eq(erpDeliveries.revision, quote.revision),
-      ),
-    );
+  const deliveries = await deliveriesOf(db, organizationId, quoteId);
+  const delivery = deliveries.find((row) => row.revision === quote.revision);
   const mail = await db
     .select()
     .from(outboundMessages)
@@ -155,6 +149,7 @@ export async function quoteAnswer(
     orderId,
     revisions,
     quote,
+    warnings: warningsOf(deliveries, { ...quote, revision: revisions }, now),
     erp: delivery
       ? {
           id: delivery.id,
@@ -173,7 +168,7 @@ export async function quoteAnswer(
     emails: mail.map((message) => ({
       id: message.id,
       revision: message.revision,
-      status: message.status,
+      status: statusOf(message, now),
       to: message.toAddresses,
       subject: message.subject,
       sentBy: message.sentBy,

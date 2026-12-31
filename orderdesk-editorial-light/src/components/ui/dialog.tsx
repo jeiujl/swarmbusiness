@@ -3,8 +3,11 @@
 import clsx from "clsx";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { useSettling } from "@/lib/settling";
 import { IconButton } from "./button";
 
+/** Where people write something that would be a loss. Words to search by are not. */
+const TEXT = "textarea, input:not([type=radio], [type=checkbox], [type=file], [type=search], [role=combobox])";
 const FIELDS = "input:not([type=hidden]), select, textarea, button, a[href]";
 
 /** Focus goes to [data-autofocus], else to the first control in the body, else to Close. */
@@ -54,7 +57,10 @@ export function useBackdrop(onClose: () => void): Pick<ComponentProps<"dialog">,
   };
 }
 
-/** A centred dialog for a short task or a question. Its content starts fresh every time it opens. */
+/**
+ * A centred dialog for a short task or a question. Its content starts fresh every
+ * time it opens. A click beside it closes it, until something was written in it.
+ */
 export function Dialog({
   open,
   onClose,
@@ -80,7 +86,15 @@ export function Dialog({
 }) {
   const id = useId();
   const ref = useModal(open);
-  const backdrop = useBackdrop(onLeave ? () => {} : onClose);
+  const typed = useRef(false);
+  useEffect(() => {
+    typed.current = false;
+  }, [open]);
+  const backdrop = useBackdrop(() => {
+    if (!onLeave && !typed.current) onClose();
+  });
+  // Its backdrop now lies over the button that opened it.
+  const settling = useSettling(open);
   return (
     <dialog
       ref={ref}
@@ -91,6 +105,10 @@ export function Dialog({
         if (event.target === event.currentTarget) onClose();
       }}
       {...backdrop}
+      {...settling}
+      onInput={(event) => {
+        if ((event.target as Element).matches(TEXT)) typed.current = true;
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !onLeave || event.defaultPrevented) return;
         event.preventDefault();

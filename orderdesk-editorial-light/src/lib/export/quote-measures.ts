@@ -48,7 +48,7 @@ export const CLOSING = {
   gap: 9,
   notes: 298,
   noteGap: 3,
-  totals: 196,
+  totals: 210,
   totalsLine: 14,
   totalGap: 3,
   totalLine: 22,

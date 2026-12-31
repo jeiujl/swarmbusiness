@@ -92,6 +92,7 @@ test("the reset dialog lists branding only when somebody changed it", async ({ p
   const dialog = desk.dialog("Reset the demo?");
   await expect(dialog.getByText("1 quote approved in this browser")).toBeVisible();
   await expect(dialog.getByText("Changes to the branding on quotes")).toBeHidden();
+  await expect(dialog.getByText("The numbers in the ROI calculator")).toBeHidden();
 });
 
 test("words typed on the workbench are still there after a reload", async ({ page, desk }) => {
@@ -207,4 +208,23 @@ test("costs from a price file are still there after a reload, until the demo is 
   await dialog.getByRole("button", { name: "Reset the demo" }).click();
   await desk.go("/catalog");
   await expect(desk.main.getByText(/Prices from /)).toBeHidden();
+});
+
+test("a notice stays off the approve button in a browser without CSS anchors", async ({ page, desk }) => {
+  await page.route(/\.css/, async (route) => {
+    const answer = await route.fetch();
+    const css = (await answer.text()).replaceAll("anchor(--page-foot", "unknown(--page-foot").replaceAll(/@supports not \(anchor-name:[^)]*\)/g, "@supports (display: block)");
+    await route.fulfill({ response: answer, body: css });
+  });
+  await desk.go("/rfq/RFQ-2041");
+  await desk.reviewed();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    if (width === 390) await page.getByRole("button", { name: "Order", exact: true }).click();
+    await desk.command("Copy the request's text");
+    const notice = page.getByRole("list", { name: "Notifications" }).getByRole("listitem").last();
+    await expect(notice).toBeVisible();
+    const [shown, button] = [await notice.boundingBox(), await desk.nextStep.boundingBox()];
+    expect(shown!.y + shown!.height, `at ${width}`).toBeLessThanOrEqual(button!.y);
+  }
 });

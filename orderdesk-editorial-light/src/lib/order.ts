@@ -1,11 +1,13 @@
 import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS } from "@/data/company";
 import { isAdded, isAnswered } from "@/lib/added-lines";
+import { beyond, type Offer } from "@/lib/allowance";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { applyChange } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
 import { unitOf } from "@/lib/engine/units";
 import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { isUnclear } from "@/lib/no-match";
+import { onFile } from "@/lib/on-file";
 import { checkPrice, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
 import { soldAlike, soldQty } from "@/lib/units-sold";
@@ -72,28 +74,21 @@ export function orderContext(
   };
 }
 
-/** What our own catalog says one of these costs us, in the unit it is bought in. Null when it is not in there. */
-function costOnFile({ brand, mpn, uom }: SourcedItem, book: BookIndex): number | null {
-  const ours = book.named(brand, mpn);
-  if (!ours) return null;
-  if (ours.uom === uom) return ours.cost;
-  return ours.pack?.unit === uom ? roundPrice(ours.cost / ours.pack.qty) : null;
-}
-
 /**
  * Gives a sourced part the shape of a catalog item, so pricing and quoting treat it alike.
  * One that is in our catalog after all goes by the higher of the two costs and by our category:
  * a cost typed too low would take its floor down with it.
  */
 export function sourcedSku(lineId: string, item: SourcedItem, book: BookIndex): Sku {
-  const cost = Math.max(item.cost, costOnFile(item, book) ?? 0);
+  const ours = onFile(book, item);
+  const cost = Math.max(item.cost, ours?.cost ?? 0);
   return {
     id: `SPECIAL-${lineId}`,
     mpn: item.mpn,
     brand: item.brand,
     description: item.description,
     kind: "special order",
-    category: book.named(item.brand, item.mpn)?.category ?? item.category,
+    category: ours?.item.category ?? item.category,
     attrs: {},
     uom: item.uom,
     cost,
@@ -144,40 +139,19 @@ function stockIssue(stock: StockCheck, decision: LineDecision): Issue | null {
 /* What a manager's yes covers                                         */
 /* ------------------------------------------------------------------ */
 
-/** A line at a price, for an account. */
-type Offer = ExceptionTerms & { unitPrice: number };
-
-/** Less than a hundredth of a cent is no difference in price. */
-const SAME = 0.00005;
-
 /** The line as it stands, to keep with a manager's answer. */
 export function termsOf({ sku, qty, price }: WorkingLine, { customer }: Pick<OrderContext, "customer">): ExceptionTerms | undefined {
   if (!sku || !price) return undefined;
-  return { skuId: sku.id, qty, cost: price.cost, floorPrice: price.floorPrice, customerId: customer?.id ?? null };
+  return { skuId: sku.id, uom: sku.uom, qty, cost: price.cost, floorPrice: price.floorPrice, customerId: customer?.id ?? null };
 }
 
-/**
- * Why a yes does not cover a line, in plain words, or null when it does. It covers the
- * item, count, cost, floor and account the manager saw, and anything better for us.
- */
-function beyond(exception: PriceException, now: Offer): string | null {
-  const { terms, decidedBy } = exception;
-  const price = exception.granted ?? exception.price;
-  const allowed = `${decidedBy} allowed ${unitMoney(price)}`;
-  if (terms && now.skuId !== terms.skuId) return `${allowed} for another item.`;
-  if (terms && now.customerId !== terms.customerId) return `${allowed} for another account.`;
-  if (now.unitPrice < price - SAME) return `${allowed}. This is ${unitMoney(now.unitPrice)}.`;
-  if (!terms) return null;
-  if (now.qty > terms.qty) return `${allowed} for ${quantity(terms.qty)}. This is ${quantity(now.qty)}.`;
-  if (now.cost > terms.cost + SAME) return `${allowed} when it cost us ${unitMoney(terms.cost)}. It now costs ${unitMoney(now.cost)}.`;
-  if (now.floorPrice > terms.floorPrice + SAME) return `${allowed} when our floor was ${unitMoney(terms.floorPrice)}. It is now ${unitMoney(now.floorPrice)}.`;
-  return null;
-}
+const beyondYes = ({ terms, decidedBy, granted, price }: PriceException, now: Offer): string | null =>
+  beyond({ by: decidedBy!, price: granted ?? price, seen: terms }, now);
 
 /** Why the yes on file no longer covers this line. Null when it does, and when there is none. */
 export function outgrown(line: WorkingLine, exception: PriceException | undefined, ctx: Pick<OrderContext, "customer">): string | null {
   const terms = termsOf(line, ctx);
-  return terms && exception?.status === "approved" ? beyond(exception, { ...terms, unitPrice: line.unitPrice }) : null;
+  return terms && exception?.status === "approved" ? beyondYes(exception, { ...terms, unitPrice: line.unitPrice }) : null;
 }
 
 function marginIssue(
@@ -208,7 +182,7 @@ function marginIssue(
       message: `${gap} ${exception.askedBy} asked a manager to approve ${unitMoney(unitPrice)}.`,
     };
   }
-  const why = exception?.status === "approved" ? beyond(exception, offer) : null;
+  const why = exception?.status === "approved" ? beyondYes(exception, offer) : null;
   if (exception?.status === "approved" && why === null) {
     return {
       code: status,
@@ -353,7 +327,7 @@ export function workingLine(
 
   const shortage = stockIssue(stock, decision);
   if (shortage) issues.push(shortage);
-  const offer = { skuId: sku.id, qty, cost: sku.cost, floorPrice: price.floorPrice, customerId: ctx.customer?.id ?? null, unitPrice };
+  const offer = { skuId: sku.id, uom: sku.uom, qty, cost: sku.cost, floorPrice: price.floorPrice, customerId: ctx.customer?.id ?? null, unitPrice };
   const thin = marginIssue(unitPrice, margin, price, decision.exception, offer);
   if (thin) issues.push(thin);
 

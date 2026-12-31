@@ -26,12 +26,17 @@ export interface Answer {
   status: number;
   headers: Headers;
   bytes: Uint8Array<ArrayBuffer>;
+  /** The service may have acted on this try, or on one before it, whatever it says now. */
+  unsure: boolean;
 }
 
-/** The call never got as far as the service, so the service cannot have acted on it. */
-export class NeverArrived extends ApiProblem {}
+/** The service may have acted on the call, and nobody here knows. */
+export class NobodyKnows extends ApiProblem {}
 
-/** What the system says when there was no connection to send anything over. */
+/**
+ * What the system says when there was no connection to send anything over. Only
+ * then is it certain that a call without an answer was not acted on.
+ */
 const NO_CONNECTION = new Set([
   "ECONNREFUSED",
   "ENOTFOUND",
@@ -45,10 +50,10 @@ const BROKEN_OFF = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
 function unanswered(service: string, timeoutMs: number, error: unknown): ApiProblem {
   const { name, cause } = error instanceof Error ? error : { name: "", cause: null };
   if (name === "TimeoutError") {
-    return new ApiProblem("service-unreachable", `${service} did not answer within ${timeoutMs / 1000} seconds.`);
+    return new NobodyKnows("service-unreachable", `${service} did not answer within ${timeoutMs / 1000} seconds.`);
   }
   const code = String((cause as { code?: unknown } | null | undefined)?.code);
-  const Kind = NO_CONNECTION.has(code) ? NeverArrived : ApiProblem;
+  const Kind = NO_CONNECTION.has(code) ? ApiProblem : NobodyKnows;
   return new Kind(
     "service-unreachable",
     BROKEN_OFF.has(code) ? `${service} broke off without an answer.` : `${service} could not be reached.`,
@@ -60,6 +65,11 @@ export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve
 /** Statuses that say "not now" rather than "no". */
 export const isPassing = (status: number): boolean =>
   status === 408 || status === 425 || status === 429 || status >= 500;
+
+/** A 4xx is the service's own word that it did nothing. Except 408: it may have had enough of the call by then. */
+const saysNo = (status: number): boolean => status >= 400 && status < 500 && status !== 408;
+
+const isDone = (status: number): boolean => status >= 200 && status < 300;
 
 /** How long the service asks us to stay away, within reason. */
 function waitFor(answer: Answer | null, attempt: number): number {
@@ -78,7 +88,7 @@ async function once({
   maxBytes,
   statusIsEnough = false,
   followRedirects = false,
-}: Outgoing): Promise<Answer> {
+}: Outgoing): Promise<Omit<Answer, "unsure">> {
   let bytes: Uint8Array<ArrayBuffer> | null;
   let response: Response;
   try {
@@ -97,7 +107,7 @@ async function once({
     throw unanswered(service, timeoutMs, error);
   }
   if (!bytes) {
-    throw new ApiProblem("service-refused", `${service} sent more than ${sizeLabel(maxBytes)}.`);
+    throw new NobodyKnows("service-refused", `${service} sent more than ${sizeLabel(maxBytes)}.`);
   }
   return { status: response.status, headers: response.headers, bytes };
 }
@@ -105,14 +115,21 @@ async function once({
 /** One call, tried again where that is allowed. Whatever status comes back is the caller's to judge. */
 export async function call(outgoing: Outgoing): Promise<Answer> {
   const { retries = 0, signal } = outgoing;
+  let unsure = false;
   for (let attempt = 0; ; attempt++) {
+    const isLast = () => attempt >= retries || signal?.aborted;
     let answer: Answer | null = null;
     try {
-      answer = await once(outgoing);
-      if (!isPassing(answer.status) || attempt >= retries || signal?.aborted) return answer;
+      const { status, ...rest } = await once(outgoing);
+      unsure ||= !saysNo(status) && !isDone(status);
+      answer = { status, ...rest, unsure };
+      if (!isPassing(status) || isLast()) return answer;
     } catch (error) {
-      const silent = error instanceof ApiProblem && error.code === "service-unreachable";
-      if (!silent || attempt >= retries || signal?.aborted) throw error;
+      if (!(error instanceof ApiProblem)) throw error;
+      unsure ||= error instanceof NobodyKnows;
+      if (error.code !== "service-unreachable" || isLast()) {
+        throw unsure ? new NobodyKnows(error.code, error.detail, error.more) : error;
+      }
     }
     await pause(waitFor(answer, attempt));
   }

@@ -423,6 +423,7 @@ export const EngineResult = z
 const ExceptionTerms = z
   .strictObject({
     skuId: id,
+    uom: UnitOfMeasure.optional().meta({ description: "Left out where the answer is from before units were kept" }),
     qty: z.number().positive(),
     cost: Amount,
     floorPrice: Amount,
@@ -431,7 +432,7 @@ const ExceptionTerms = z
   .meta({
     id: "ExceptionTerms",
     description:
-      "The line as the manager saw it. The yes stands for this item and account, for no more of it, and while neither the cost nor the floor goes up. After that the line has to be asked about again.",
+      "The line as the manager saw it. The yes stands for this item, unit and account, for no more of it, and while neither the cost nor the floor goes up. After that the line has to be asked about again.",
   });
 
 export const PriceException = z
@@ -810,12 +811,16 @@ const ErpDelivery = z
     id,
     revision: Count,
     status: z.enum(DELIVERY_STATUSES).meta({
-      description: "pending is tried again by itself, failed waits for a person to release it again",
+      description:
+        "pending is tried again by itself for as long as the quote may still go. delivered means that the ERP said yes. failed is not sent again by itself, and lastError says whether the ERP may have it.",
     }),
-    attempts: Count,
+    attempts: Count.meta({ description: "Tries since a person last asked for it" }),
     nextAttemptAt: Moment.nullable(),
-    lastStatus: z.number().nullable().meta({ description: "The HTTP status the ERP answered with" }),
-    lastError: z.string().nullable(),
+    lastStatus: z.number().nullable().meta({ description: "The HTTP status the ERP last answered with" }),
+    lastError: z.string().nullable().meta({
+      description:
+        "What came of it, in a sentence or two. It only says that the ERP has nothing where the ERP said so, or was not reached at all.",
+    }),
     reference: z.string().nullable().meta({ description: "The order number the ERP gave it" }),
     releasedBy: z.string(),
     createdAt: Moment,
@@ -827,7 +832,10 @@ const SentEmail = z
   .strictObject({
     id,
     revision: Count,
-    status: z.enum(MESSAGE_STATUSES),
+    status: z.enum(MESSAGE_STATUSES).meta({
+      description:
+        "failed did not go out. unknown may have: the email service was reached and gave no clear answer. Sending the same message again uses the same key, so within a day the service does not send it twice.",
+    }),
     to: z.array(z.string()),
     subject: z.string(),
     sentBy: z.string(),
@@ -842,6 +850,10 @@ export const QuoteOnFile = z
     orderId: z.string().nullable().meta({ description: "null for a quote approved in a browser" }),
     revisions: Count.meta({ description: "How many revisions there are. They can be read with ?revision=" }),
     quote: Quote,
+    warnings: z.array(z.string()).meta({
+      description:
+        "A sentence for each revision that was replaced or lost while nobody knew whether the ERP had it. Somebody has to look there.",
+    }),
     erp: ErpDelivery.nullable().meta({ description: "The hand-off of this revision, once it is released" }),
     emails: z.array(SentEmail).meta({ description: "The last first" }),
   })

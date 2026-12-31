@@ -12,6 +12,7 @@ import { useBench } from "@/components/workbench/bench";
 import { useCommands, type Command } from "@/lib/commands";
 import { plural } from "@/lib/format";
 import { useDesk, useMe, useQuotes } from "@/lib/store";
+import { saveTyped } from "@/lib/typed";
 import { AcceptAllDialog } from "./accept-all-dialog";
 import { Message } from "./message";
 import { Outline } from "./outline";
@@ -23,6 +24,10 @@ function takeBack() {
   const said = undoLast();
   if (said) announce(`Taken back: ${said}`);
 }
+
+const toApproval = () => {
+  if (saveTyped()) go(APPROVE);
+};
 
 const KEYS = [
   ["enter", "our suggestion"],
@@ -61,7 +66,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       const step = (by: 1 | -1) => () => {
         const i = current ? list.indexOf(current) : by === 1 ? -1 : list.length;
         const next = list[i + by];
-        if (next) show(next.id);
+        if (next && saveTyped()) show(next.id);
       };
       const common = { group: "Morning run" };
       return [
@@ -77,7 +82,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
           label: "Go to approval",
           // With questions open, Enter belongs to the question.
           keys: left === 0 && !current ? "enter" : "mod+enter",
-          run: () => go(APPROVE),
+          run: toApproval,
         },
       ];
     }, [list, current, acceptable, last, left]),
@@ -96,7 +101,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       acceptable={acceptable}
       onShow={(question) => {
         setDrawer(null);
-        show(question.id);
+        if (saveTyped()) show(question.id);
       }}
       onAcceptAll={setAccepting}
     />
@@ -107,7 +112,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
       lineId={lineId}
       onLine={(docId, lineId) => {
         const other = list.find(({ docId: doc, view }) => doc === docId && view?.line.id === lineId);
-        if (other) show(other.id);
+        if (other && saveTyped()) show(other.id);
       }}
     />
   ) : null;
@@ -131,7 +136,7 @@ export function DecideStep({ list, ready }: { list: RunQuestion[]; ready: number
         ) : null
       }
       actions={
-        <Button variant={left === 0 ? "primary" : "secondary"} onClick={() => go(APPROVE)}>
+        <Button variant={left === 0 ? "primary" : "secondary"} onClick={toApproval}>
           {left === 0 || ready === 0 ? "Go to approval" : `Approve the ${ready} that ${ready === 1 ? "is" : "are"} ready`}
           {left === 0 && !current ? <KeyHint keys="enter" onInk /> : null}
         </Button>

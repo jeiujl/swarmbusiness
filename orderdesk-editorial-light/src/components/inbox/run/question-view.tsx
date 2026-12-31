@@ -18,6 +18,8 @@ import { accountName } from "@/lib/inbox-filters";
 import { ASK_REASONS } from "@/lib/labels";
 import type { PastOrder } from "@/lib/repeat";
 import { useMe, useQuotes } from "@/lib/store";
+import { useSettling } from "@/lib/settling";
+import { useTyped } from "@/lib/typed";
 import { needLabel } from "../words";
 import { ChoiceForm, ChoiceRow, choiceFrame } from "./choice-row";
 import { ItemPicker } from "./item-picker";
@@ -108,6 +110,17 @@ function TypedChoice({
   const [value, setValue] = useState<number | null>(null);
   const typed = typedChoice(question, value, me);
   const { after, act } = typed ?? {};
+  const [stuck, setStuck] = useState(false);
+  useTyped({
+    save: () => {
+      const field = document.getElementById(fieldId) as HTMLInputElement;
+      if (!typed && !field.value.trim()) return true;
+      if (typed && act?.do !== "ask") return answer(question, typed);
+      setStuck(true);
+      field.focus();
+      return false;
+    },
+  });
   return (
     <ChoiceForm keys={keys} given={given?.choiceId === "type"} label={<label htmlFor={fieldId}>{choice.label}</label>}>
       <form
@@ -121,17 +134,26 @@ function TypedChoice({
           id={fieldId}
           value={value}
           onChange={setValue}
+          onInput={() => setStuck(false)}
+          keepWrong
           {...(isPrice ? PRICE_FIELD : qtyField(view!.line.sku?.uom))}
           after={isPrice ? undefined : view!.line.sku?.uom}
           onKeyDown={(event) => {
-            if (event.key === "Escape") event.currentTarget.blur();
+            if (event.key !== "Escape") return;
+            setValue(null);
+            setStuck(false);
+            event.currentTarget.blur();
           }}
           className="w-36!"
         />
         <Button type="submit" size="sm" disabled={!typed}>
           {typed?.label ?? (isPrice ? "Use this price" : "Set quantity")}
         </Button>
-        {after ? (
+        {stuck ? (
+          <p role="alert" className="text-small font-medium text-stop">
+            {typed ? `${typed.label} first, or clear the field.` : "Enter a number or clear the field first."}
+          </p>
+        ) : after ? (
           <p className="text-small text-ink-2" aria-live="polite">
             {percent(after.marginPct)} margin
             {act?.do === "ask" && me.role === "rep" ? ", under the floor, so a manager has to approve it" : null}
@@ -213,6 +235,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
   const [past, setPast] = useState<PastOrder | null>(null);
   const [searching, setSearching] = useState(false);
   const fieldId = useId();
+  const settling = useSettling(asking ?? past);
 
   const commit = useCallback(
     (choice: Choice, reason?: string) => {
@@ -276,7 +299,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
   );
 
   return (
-    <article className="@container w-full max-w-[46rem]">
+    <article className="@container w-full max-w-[46rem]" {...settling}>
       <About question={question} />
       {view ? (
         <p className="mt-6 text-heading text-pretty">

@@ -28,6 +28,7 @@ import { InboundEvent } from "@/server/outbound/resend";
 import { changePeople, listPeople, removePerson } from "@/server/services/catalog";
 import { deliverDue } from "@/server/services/erp";
 import { receiveEmail } from "@/server/services/inbound";
+import { checkNewKey } from "@/server/services/floors";
 import { createKey, listKeys, revokeKey } from "@/server/services/keys";
 import { listChanges } from "@/server/services/lists";
 import { changeBrand, readOrganization } from "@/server/services/organizations";
@@ -159,7 +160,7 @@ export const postKey = operation({
   tag: "Setup",
   summary: "Make an API key",
   description:
-    "The token is in the answer once and cannot be looked up later, because only its hash is stored. Give every program a key of its own with the scopes it needs, so that one can be replaced without touching the others.",
+    "The token is in the answer once and cannot be looked up later, because only its hash is stored. Give every program a key of its own with the scopes it needs, so that one can be replaced without touching the others. A call made for a rep can only make a key for that rep.",
   access: "admin",
   body: json(NewApiKey, { example: NEW_KEY }),
   work: "whole",
@@ -176,8 +177,10 @@ export const postKey = operation({
       })
       .meta({ id: "CreatedKey" }),
   },
+  problems: ["manager-required"],
   run: async (context) => {
     const { db, caller, body, now } = context;
+    checkNewKey(context, body);
     const { sandbox } = await connect();
     const expiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
     if (expiresAt && expiresAt <= now) {
@@ -265,11 +268,12 @@ export const putPeople = operation({
   path: "/people",
   tag: "Setup",
   summary: "Add or change people",
-  description: "People you leave out stay as they are.",
+  description: "People you leave out stay as they are. Who is a manager is not for a call made for a rep to say.",
   access: "admin",
   body: json(z.strictObject({ people: z.array(Person).min(1).max(500) }), { example: PEOPLE }),
   work: "whole",
   reply: { status: 200, description: "Everyone, by id", schema: PeopleList },
+  problems: ["manager-required"],
   run: async (context) => ({ body: { data: await changePeople(context, context.body.people) } }),
 });
 

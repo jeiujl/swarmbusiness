@@ -559,6 +559,8 @@ export interface EngineResult {
 /** The line as it stood when a manager answered. A yes covers this, and nothing worse for us. */
 export interface ExceptionTerms {
   skuId: string;
+  /** Absent on an answer from before units were kept. */
+  uom?: Uom;
   qty: number;
   cost: number;
   floorPrice: number;

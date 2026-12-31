@@ -59,6 +59,7 @@ function Lines({ label, lines, children }: { label: string; lines: MovedLine[]; 
                   <span className="text-ink-2">at {unitMoney(entry.line.unitPrice)}</span>
                 </p>
                 {children(entry)}
+                {entry.lapsed ? <p className="basis-full text-small text-pretty text-check">{entry.lapsed}</p> : null}
               </li>
             ))}
           </ul>
@@ -93,13 +94,12 @@ function Effects({ impact }: { impact: CostImpact }) {
             {plural(orders, "open order")} now {orders === 1 ? "has" : "have"} a price under the floor
           </h3>
           <Lines label="Prices under the floor" lines={stopped}>
-            {({ was, short, line, lapsed }) => (
+            {({ was, short, line }) => (
               <div className="flex flex-wrap items-baseline justify-end gap-x-6 text-right">
                 <Change from={percent(was)} to={percent(line.marginPct)} />
-                <span className="text-small text-ink-2 @min-[48rem]:w-44">
+                <span className="text-small text-ink-2 @min-[48rem]:min-w-48">
                   Floor {percent(line.price!.floorPct)}, {money(short)} short
                 </span>
-                {lapsed ? <p className="w-full text-small text-check">{lapsed}</p> : null}
               </div>
             )}
           </Lines>

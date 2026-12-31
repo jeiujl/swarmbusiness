@@ -10,6 +10,7 @@ import {
 import { spend } from "@/lib/desk";
 import { runEngine } from "@/lib/engine";
 import { nextStepLabel } from "@/lib/labels";
+import { isSamePart, onFile } from "@/lib/on-file";
 import {
   approveAll,
   buildQuote,
@@ -49,7 +50,7 @@ import { ApiProblem, notFound } from "@/server/http/problem";
 import { newId } from "@/server/ids";
 import type { DeskBook } from "@/server/services/book";
 import type { Desk } from "@/server/services/desk";
-import { itemOnFile } from "@/server/services/on-file";
+import { noCostToCompare, ownCost } from "@/server/services/filing";
 import { fileQuote, holdQuote, nextQuoteId } from "@/server/services/quotes";
 
 /**
@@ -414,24 +415,27 @@ export async function decideLine(
 ): Promise<StoredOrder> {
   const before = await holdOpenOrder(desk, orderId);
   const line = lineOf(before, lineId);
-  const ours = given.sourced && itemOnFile(before.ctx.book, given.sourced);
-  if (given.sourced && ours && given.sourced.uom !== ours.uom) {
-    throw invalid("body", [
-      { path: "sourced.uom", message: `Our file has ${ours.brand} ${ours.mpn} by ${ours.uom}. Give what it costs by that` },
-    ]);
-  }
+  const { book } = before.ctx;
+  const { sourced } = given;
+  const unit = sourced && noCostToCompare(book, sourced, desk.caller);
+  if (unit) throw invalid("body", [{ path: "sourced.uom", message: unit }]);
+  const ours = sourced && onFile(book, sourced)?.item;
   // An item from the catalog takes the place of a part to be bought in, and the other way round.
   const change = {
     ...(given.skuId && { sourced: undefined }),
-    ...(given.sourced && { skuId: undefined }),
+    ...(sourced && { skuId: undefined }),
     ...given,
-    // One we have on file is called what our file calls it, and has the category that sets its floor.
-    ...(given.sourced &&
+    // One we have on file has the category that sets its floor, and is called what our file calls it.
+    ...(sourced &&
       ours && {
-        sourced: { ...given.sourced, mpn: ours.mpn, brand: ours.brand, description: ours.description, category: ours.category },
+        sourced: {
+          ...sourced,
+          ...(isSamePart(ours, sourced) && { mpn: ours.mpn, brand: ours.brand, description: ours.description }),
+          category: ours.category,
+        },
       }),
   };
-  if (change.skuId && !before.ctx.book.sku(change.skuId)) {
+  if (change.skuId && !book.sku(change.skuId)) {
     throw new ApiProblem("validation-failed", `There is no item ${change.skuId}.`, {
       errors: [{ path: "skuId", message: "Is not in your catalog" }],
     });
@@ -439,14 +443,14 @@ export async function decideLine(
   const after = await saveOrder(desk, before, {
     decisions: {
       ...before.decisions,
-      [lineId]: decided(line, before.decisions[lineId], change, before.ctx.book),
+      [lineId]: decided(line, before.decisions[lineId], change, book),
     },
   });
   await desk.audit("order.line-changed", orderId, {
     lineId,
     fields: Object.keys(given),
     // There is no other source for this figure than whoever made the change.
-    ...(given.sourced && { costEntered: given.sourced.cost, ...(ours && { costOnFile: ours.cost }) }),
+    ...(sourced && { costEntered: sourced.cost, ...ownCost(book, sourced) }),
   });
   return after;
 }
@@ -577,7 +581,7 @@ function snapshotOf({ ctx, result, order }: StoredOrder, decisions: Decisions): 
     result.lines.flatMap((line) => {
       const { skuId, sourced } = decisions[line.id] ?? {};
       // A part bought in goes by our own cost and category when it is in the catalog after all.
-      return [line.match?.skuId, skuId, sourced && ctx.book.named(sourced.brand, sourced.mpn)?.id];
+      return [line.match?.skuId, skuId, sourced && onFile(ctx.book, sourced)?.item.id];
     }),
   );
   return {
@@ -619,7 +623,7 @@ export async function approveOrder(
   });
   // The contractor is told to ask for this person. When a program approves, the quote names the branch instead.
   if (!desk.caller.person) quote.approval.by = "";
-  await fileQuote(desk.db, organizationId, quote, { orderId, eventsOnFile: earlier?.events.length ?? 0 });
+  await fileQuote(desk, organizationId, quote, { orderId, eventsOnFile: earlier?.events.length ?? 0 });
 
   await desk.db
     .update(orders)

@@ -213,7 +213,7 @@ function priceWording({ line, decision, ctx }: LineView): Wording {
     };
   }
   const lapsed = outgrown(line, exception, ctx);
-  if (lapsed) return { title: lapsed, detail };
+  if (lapsed) return { title: lapsed, detail: lapsed.includes("It now costs") ? limit : detail };
   if (decision.price != null) return { title: `It was priced at ${unitMoney(unitPrice)}`, detail };
   if (basis === "requested") return { title: `They want ${sku!.mpn} at ${unitMoney(unitPrice)}`, detail };
   const paid = ctx.customer?.lastPaid[sku!.id];

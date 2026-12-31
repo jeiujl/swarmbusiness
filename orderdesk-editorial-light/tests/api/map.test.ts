@@ -11,6 +11,7 @@ import { newId } from "@/server/ids";
 import { loadBook, readCustomers, readItems, writeCustomers, writeItems } from "@/server/services/book";
 import { listPeople } from "@/server/services/catalog";
 import { createOrganization } from "@/server/services/organizations";
+import { auditor } from "@/server/services/audit";
 import { fileQuote, readQuotes } from "@/server/services/quotes";
 import type { Caller } from "@/server/http/auth";
 import { startServer, type TestServer } from "./support/server";
@@ -145,7 +146,7 @@ const FULL_EXCEPTION: Full<PriceException> = {
   decidedAt: "2026-12-01T10:05:00.000Z",
   granted: 7.5,
   note: "This job only.",
-  terms: { skuId: "SQD-QO120", qty: 12.5, cost: 6.0123, floorPrice: 7.6, customerId: "C-1" },
+  terms: { skuId: "SQD-QO120", uom: "EA", qty: 12.5, cost: 6.0123, floorPrice: 7.6, customerId: "C-1" },
 };
 
 const FULL_QUOTE: Full<Quote> = {
@@ -352,10 +353,13 @@ describe("what goes into the database comes back as it was", () => {
       notices: [],
       events: [{ kind: "approved", at: FULL_QUOTE.createdAt, by: "Ana Ruiz" }],
     };
-    await inTransaction(server.db, async (tx) => {
-      await fileQuote(tx, org, FULL_QUOTE, { eventsOnFile: 0 });
-      await fileQuote(tx, org, bare, { eventsOnFile: 0 });
-    });
+    const file = (quote: Quote, eventsOnFile: number) =>
+      inTransaction(server.db, (tx) => {
+        const { audit } = auditor(tx, { organizationId: org, by: "Ana Ruiz" });
+        return fileQuote({ db: tx, now: new Date(), audit }, org, quote, { eventsOnFile });
+      });
+    await file(FULL_QUOTE, 0);
+    await file(bare, 0);
     const read = async (...ids: string[]) => (await readQuotes(server.db, org, ids)).map(({ quote }) => quote);
     expect(await read("Q-78", "Q-77")).toStrictEqual([bare, FULL_QUOTE]);
 
@@ -365,7 +369,7 @@ describe("what goes into the database comes back as it was", () => {
       lines: [FULL_QUOTE.lines[1]],
       events: [...FULL_QUOTE.events, { kind: "revised", at: "2026-03-09T08:00:00.000Z", by: "Ana Ruiz" }],
     };
-    await inTransaction(server.db, (tx) => fileQuote(tx, org, again, { eventsOnFile: 2 }));
+    await file(again, 2);
     expect(await read("Q-77")).toStrictEqual([again]);
   });
 

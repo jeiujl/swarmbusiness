@@ -1,11 +1,10 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote, QuoteEvent } from "@/lib/types";
 import type { Db } from "@/server/db/client";
 import { eventToRow, quoteFromRows, quoteToRows } from "@/server/db/map";
 import { TO_CHANGE } from "@/server/db/locks";
 import {
-  erpDeliveries,
   organizations,
   people,
   quoteEvents,
@@ -16,6 +15,7 @@ import {
 import { oneLine } from "@/server/api/schemas";
 import { ApiProblem, notFound } from "@/server/http/problem";
 import { same } from "@/server/same";
+import { stopDeliveries } from "@/server/services/deliveries";
 import type { Desk } from "@/server/services/desk";
 import { asTold, checkFigures, type CheckedQuote } from "@/server/services/filing";
 
@@ -24,39 +24,6 @@ import { asTold, checkFigures, type CheckedQuote } from "@/server/services/filin
 /** Before any quote expires, so only what happened to it counts. Expiry is a matter of the day. */
 const settledStatus = (quote: Quote) =>
   quoteStatus(quote, new Date(0)) as Exclude<ReturnType<typeof quoteStatus>, "expired">;
-
-/** Why a revision has no business in the ERP any more, as the end of a sentence. Null while it has. */
-export function whyNotToRelease(quote: Quote, revision: number): string | null {
-  if (quote.revision > revision) return `revision ${quote.revision} replaced it`;
-  return settledStatus(quote) === "lost" ? "the quote was marked as lost" : null;
-}
-
-/**
- * Whatever still waits for the ERP stays here. A try nobody has heard the end of
- * stays as it is: the ERP may have the order, and erp.ts finds out.
- */
-async function stopDeliveries(tx: Db, organizationId: string, quote: Quote): Promise<void> {
-  const waiting = await tx
-    .select({ id: erpDeliveries.id, revision: erpDeliveries.revision })
-    .from(erpDeliveries)
-    .where(
-      and(
-        eq(erpDeliveries.organizationId, organizationId),
-        eq(erpDeliveries.quoteId, quote.id),
-        eq(erpDeliveries.status, "pending"),
-        eq(erpDeliveries.unsettled, false),
-        isNotNull(erpDeliveries.lastError),
-      ),
-    );
-  for (const { id, revision } of waiting) {
-    const why = whyNotToRelease(quote, revision);
-    if (!why) continue;
-    await tx
-      .update(erpDeliveries)
-      .set({ status: "failed", nextAttemptAt: null, lastError: `Not sent, because ${why}.` })
-      .where(and(eq(erpDeliveries.organizationId, organizationId), eq(erpDeliveries.id, id)));
-  }
-}
 
 /**
  * The first number nobody has used. The row stays locked until the transaction
@@ -98,11 +65,12 @@ export async function nextQuoteId(tx: Db, organizationId: string): Promise<strin
 
 /** Writes one revision, and makes it the one that counts. */
 export async function fileQuote(
-  tx: Db,
+  shift: Pick<Desk, "db" | "now" | "audit">,
   organizationId: string,
   quote: Quote,
   { orderId = null, eventsOnFile }: { orderId?: string | null; eventsOnFile: number },
 ): Promise<void> {
+  const { db: tx } = shift;
   const { revision, lines, events } = quoteToRows(organizationId, quote);
   const current = {
     revision: quote.revision,
@@ -118,7 +86,7 @@ export async function fileQuote(
   if (lines.length > 0) await tx.insert(quoteLines).values(lines);
   const added = events.slice(eventsOnFile);
   if (added.length > 0) await tx.insert(quoteEvents).values(added);
-  await stopDeliveries(tx, organizationId, quote);
+  await stopDeliveries(shift, organizationId, quote);
 }
 
 /** The current revision of several quotes, in the order of the ids given. */
@@ -223,7 +191,18 @@ export async function addQuoteEvent(
     .update(quotes)
     .set({ status: settledStatus(after) })
     .where(and(eq(quotes.organizationId, organizationId), eq(quotes.id, quote.id)));
-  if (event.kind === "lost") await stopDeliveries(tx, organizationId, after);
+  return after;
+}
+
+/** Adds what somebody reports. A quote that is lost goes nowhere any more. */
+export async function addNews(
+  shift: Pick<Desk, "db" | "caller" | "now" | "audit">,
+  quote: Quote,
+  event: QuoteEvent,
+): Promise<Quote> {
+  const { id } = shift.caller.organization;
+  const after = await addQuoteEvent(shift.db, id, quote, event);
+  if (event.kind === "lost") await stopDeliveries(shift, id, after);
   return after;
 }
 
@@ -331,9 +310,10 @@ async function managersNamedBy({ organization, key }: Desk["caller"], tx: Db): P
  * are picked up. A later revision is filed on top of the earlier ones.
  */
 export async function storeQuote(
-  { db: tx, caller, desk }: Pick<Desk, "db" | "caller" | "desk">,
+  shift: Pick<Desk, "db" | "caller" | "desk" | "now" | "audit">,
   given: Quote,
 ): Promise<{ stored: "new" | "revised" | "updated" | "unchanged"; detail: CheckedQuote["detail"] & { formerly?: string[] } }> {
+  const { db: tx, caller, desk } = shift;
   checkSums(given);
   const organizationId = caller.organization.id;
   const quote = signedBy(caller, asStored(organizationId, { ...given, sourceTitle: oneLine(given.sourceTitle) }));
@@ -357,7 +337,7 @@ export async function storeQuote(
     const formerly = formerNumbers(...(earlier?.formerIds ?? []), ...(wanted.formerIds ?? []));
     const told = { ...wanted, formerIds: formerly };
     const checked = checkFigures(told, earlier, await desk(), caller, await managersNamedBy(caller, tx));
-    await fileQuote(tx, organizationId, asStored(organizationId, checked.quote), {
+    await fileQuote(shift, organizationId, asStored(organizationId, checked.quote), {
       eventsOnFile: earlier?.events.length ?? 0,
     });
     return { ...checked.detail, ...(formerly && { formerly }) };
@@ -400,6 +380,6 @@ export async function storeQuote(
     throw differs(`at revision ${earlier.revision} with other contents. Revise it instead.`);
   }
   let after = earlier;
-  for (const event of added) after = await addQuoteEvent(tx, organizationId, after, event);
+  for (const event of added) after = await addNews(shift, after, event);
   return { stored: added.length > 0 ? "updated" : "unchanged", detail: {} };
 }

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import { quoteFileName } from "@/lib/export/filenames";
 import { quoteEmail } from "@/lib/export/quote-email";
 import { quoteStatus } from "@/lib/quotes";
@@ -9,6 +9,7 @@ import { outboundMessages } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { ApiProblem } from "@/server/http/problem";
 import { newId } from "@/server/ids";
+import { NobodyKnows } from "@/server/outbound/http";
 import { sendEmail } from "@/server/outbound/resend";
 import type { Desk } from "@/server/services/desk";
 import { addQuoteEvent, holdQuote } from "@/server/services/quotes";
@@ -23,16 +24,6 @@ export interface QuoteMail {
   message?: string;
   /** Refuse to send when the quote has moved on from this revision. */
   revision?: number;
-}
-
-export interface SentMail {
-  id: string;
-  quoteId: string;
-  revision: number;
-  to: string[];
-  cc: string[];
-  subject: string;
-  sentAt: string;
 }
 
 /** QUOTE_FROM_EMAIL with the company's name in front, unless it already comes with one. */
@@ -55,99 +46,124 @@ export function checkCurrent(quote: Quote, now: Date, revision?: number): void {
   }
 }
 
+type MessageRow = typeof outboundMessages.$inferSelect;
+
+/** Well over the time a call can take. A message that is still being sent by then was cut short on our side. */
+const LONGEST = 2 * 60_000;
+
+export const statusOf = ({ status, createdAt }: MessageRow, now: Date): MessageRow["status"] =>
+  status === "sending" && now.getTime() - createdAt.getTime() > LONGEST ? "unknown" : status;
+
+/** Any of these may be on its way to the reader. */
+const MAY_BE_OUT: MessageRow["status"][] = ["sending", "unknown"];
+
+const UNKNOWN = "We do not know whether it went out. Send the same message again, and the service can tell that it is the same one.";
+
 export async function emailQuote(
   desk: Desk,
   quoteId: string,
   mail: QuoteMail,
   repeatKey: string | null,
-): Promise<{ message: SentMail; quote: Quote }> {
+): Promise<void> {
   const { organization, by } = desk.caller;
-  const organizationId = organization.id;
-  // The same call again has to be the same message, or a lost answer means two mails.
-  // The same key for another call, after a failure, is another message with a record of its own.
-  const id = repeatKey
-    ? `eml_${sha256(JSON.stringify([organizationId, repeatKey, quoteId, mail])).slice(0, 20)}`
-    : newId("eml");
-  const mine = and(eq(outboundMessages.organizationId, organizationId), eq(outboundMessages.id, id));
+  const { brand, id: organizationId } = organization;
+  const from = fromAddress(env().QUOTE_FROM_EMAIL!, brand);
 
-  const { quote, subject, content } = await desk.inOne(async ({ db: tx }) => {
+  const { quote, email, id, before } = await desk.inOne(async ({ db: tx }) => {
     const held = await holdQuote(tx, organizationId, quoteId);
     checkCurrent(held, desk.now, mail.revision);
-    const written = quoteEmail(held, organization.brand, mail.message);
-    const message = {
-      revision: held.revision,
-      toAddresses: [...mail.to, ...mail.cc],
+    const { subject, text, html } = quoteEmail(held, brand, mail.message);
+    const written = {
+      from,
+      to: mail.to,
+      cc: mail.cc,
+      replyTo: brand.email,
       // It becomes a header, and the title of a request can come from anywhere.
-      subject: oneLine(mail.subject ?? written.subject),
-      sentBy: by,
-      createdAt: desk.now,
+      subject: oneLine(mail.subject ?? subject),
+      text,
+      html,
     };
-    await tx
-      .insert(outboundMessages)
-      .values({ organizationId, id, quoteId, ...message })
-      .onConflictDoUpdate({
-        target: [outboundMessages.organizationId, outboundMessages.id],
-        set: { ...message, status: "sending", sentAt: null, error: null },
-      });
-    return { quote: held, subject: message.subject, content: written };
+    const fingerprint = sha256(JSON.stringify([held.revision, brand, written]));
+    // The same call again has to be the same message, or a lost answer means two mails.
+    // The same key for another message is another message with a record of its own.
+    const own = repeatKey
+      ? `eml_${sha256(JSON.stringify([organizationId, repeatKey, quoteId, fingerprint])).slice(0, 20)}`
+      : newId("eml");
+    const [known] = await tx
+      .select()
+      .from(outboundMessages)
+      .where(
+        and(
+          eq(outboundMessages.organizationId, organizationId),
+          eq(outboundMessages.quoteId, quoteId),
+          eq(outboundMessages.fingerprint, fingerprint),
+          or(eq(outboundMessages.id, own), inArray(outboundMessages.status, MAY_BE_OUT)),
+        ),
+      )
+      .orderBy(desc(outboundMessages.createdAt))
+      .limit(1);
+    const message = { toAddresses: [...mail.to, ...mail.cc], subject: written.subject, sentBy: by, createdAt: desk.now };
+    const row = { organizationId, id: known?.id ?? own, quoteId, revision: held.revision, fingerprint, ...message };
+    if (known?.status !== "sent") {
+      await tx
+        .insert(outboundMessages)
+        .values(row)
+        .onConflictDoUpdate({
+          target: [outboundMessages.organizationId, outboundMessages.id],
+          set: { ...message, status: "sending", error: null },
+        });
+    }
+    return { quote: held, email: written, id: row.id, before: known?.status };
   });
+  // The first answer got lost on its way to the caller. The message did not.
+  if (before === "sent") return;
 
+  // A slower try may have been told by now that it went out.
+  const notSentYet = and(
+    eq(outboundMessages.organizationId, organizationId),
+    eq(outboundMessages.id, id),
+    ne(outboundMessages.status, "sent"),
+  );
   let providerId: string;
   try {
     const { quotePdf } = await import("@/server/services/render");
-    const sent = await sendEmail(
-      {
-        from: fromAddress(env().QUOTE_FROM_EMAIL!, organization.brand),
-        to: mail.to,
-        cc: mail.cc,
-        replyTo: organization.brand.email,
-        subject,
-        text: content.text,
-        html: content.html,
-        attachments: [
-          {
-            filename: quoteFileName(quote, "pdf"),
-            bytes: await quotePdf(quote, organization.brand),
-          },
-        ],
-      },
-      `quote/${id}`,
-    );
-    providerId = sent.id;
+    const attachments = [{ filename: quoteFileName(quote, "pdf"), bytes: await quotePdf(quote, brand) }];
+    providerId = (await sendEmail({ ...email, attachments }, `quote/${id}`)).id;
   } catch (error) {
-    await desk.db
-      .update(outboundMessages)
-      .set({ status: "failed", error: error instanceof ApiProblem ? error.code : "internal-error" })
-      .where(mine);
-    throw error;
+    // No to this try says nothing about one before it.
+    const unknown = error instanceof NobodyKnows || (before !== undefined && MAY_BE_OUT.includes(before));
+    await desk.inOne(async ({ db: tx, audit }) => {
+      const [after] = await tx
+        .update(outboundMessages)
+        .set({
+          status: unknown ? "unknown" : "failed",
+          error: error instanceof ApiProblem ? error.code : "internal-error",
+        })
+        .where(notSentYet)
+        .returning();
+      if (after && unknown) await audit("quote.send-unknown", quoteId, { messageId: id, revision: quote.revision });
+    });
+    if (!unknown || !(error instanceof ApiProblem)) throw error;
+    throw new ApiProblem(error.code, `${error.detail} ${UNKNOWN}`, error.more);
   }
 
   const sentAt = new Date();
-  const after = await desk.inOne(async ({ db: tx, audit }) => {
+  await desk.inOne(async ({ db: tx, audit }) => {
     const held = await holdQuote(tx, organizationId, quoteId);
-    await tx
+    const [after] = await tx
       .update(outboundMessages)
       .set({ status: "sent", providerId, sentAt, error: null })
-      .where(mine);
+      .where(notSentYet)
+      .returning();
+    // Two calls for the same message at once. The other one has noted it.
+    if (!after) return;
     await audit("quote.sent", quoteId, {
       messageId: id,
       revision: quote.revision,
       recipients: mail.to.length + mail.cc.length,
     });
     // Someone may have revised it while the mail was on its way. Then the new revision is still unsent.
-    if (held.revision !== quote.revision) return held;
-    return addQuoteEvent(tx, organizationId, held, { kind: "sent", at: sentAt.toISOString(), by });
+    if (held.revision !== quote.revision) return;
+    await addQuoteEvent(tx, organizationId, held, { kind: "sent", at: sentAt.toISOString(), by });
   });
-  return {
-    message: {
-      id,
-      quoteId,
-      revision: quote.revision,
-      to: mail.to,
-      cc: mail.cc,
-      subject,
-      sentAt: sentAt.toISOString(),
-    },
-    quote: after,
-  };
 }

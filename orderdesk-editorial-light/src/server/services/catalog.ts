@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { CATEGORY_BY_ID } from "@/data/categories";
 import type { BookIndex } from "@/lib/book";
 import { daysBetween } from "@/lib/format";
+import { partOf } from "@/lib/on-file";
 import {
   checkPriceFile,
   guessColumns,
@@ -12,7 +13,7 @@ import {
   type PriceField,
   type PriceRow,
 } from "@/lib/price-file";
-import type { Customer, MarginRule, MarginRules, Person, Sku, Tier } from "@/lib/types";
+import type { Customer, MarginRule, Person, Sku } from "@/lib/types";
 import {
   Account,
   Item,
@@ -31,14 +32,13 @@ import {
 } from "@/server/db/map";
 import { apiKeys, customers, items, people } from "@/server/db/schema";
 import { BRANCH_IDS, CATEGORY_IDS } from "@/server/domain";
-import { requireManager } from "@/server/http/auth";
 import { invalid, problemsWith } from "@/server/http/body";
 import { ApiProblem, notFound, type FieldError } from "@/server/http/problem";
 import { same } from "@/server/same";
 import type { Change } from "@/server/services/audit";
 import { readCustomers, readItems, writeCustomers, writeItems, writeRules } from "@/server/services/book";
 import { changeDesk, type Desk } from "@/server/services/desk";
-import { partOf } from "@/server/services/on-file";
+import { byManager, forManagers, movesOfAccount, movesOfItem, movesOfPerson } from "@/server/services/floors";
 
 /**
  * Keeping the catalog, the accounts, the margin rules and the people up to date.
@@ -72,16 +72,6 @@ function refuseRepeats(name: string, ids: string[]): void {
 const refuse = (errors: FieldError[]): void => {
   if (errors.length > 0) throw invalid("body", errors.slice(0, 50), errors.length);
 };
-
-/**
- * A floor is what an item costs, its category and a tier. A rep who could change
- * one of them, or turn the item into another one, would need no manager. A key that names nobody is a program, such as the sync
- * with the ERP, and goes by its scopes alone.
- */
-function refuseRep({ caller }: Desk, errors: FieldError[]): void {
-  if (!caller.person || errors.length === 0) return;
-  requireManager(caller, { why: "Floors rest on this.", errors: errors.slice(0, 50) });
-}
 
 /* ------------------------------------------------------------------ */
 /* Items                                                               */
@@ -180,16 +170,6 @@ function strangeSubstitutes(wanted: Sku[], known: (id: string) => boolean): Fiel
   );
 }
 
-/** A cost is for one part in one unit, and it has the floor of one category. All of that together is what a floor rests on. */
-const UNDER_THE_FLOOR = ["cost", "category", "uom", "pack", "mpn", "brand", "description"] as const;
-
-/** What a new or changed item does to the floors. */
-function movesOfFloor(before: Sku | null, after: Sku, path: string): FieldError[] {
-  if (!before) return [{ path, message: "Can only be added by a manager" }];
-  const fields = UNDER_THE_FLOOR.filter((field) => !same(before[field], after[field]));
-  return fields.map((field) => ({ path: `${path}.${field}`, message: "Can only be changed by a manager" }));
-}
-
 /** One part is one item. With two there would be two costs for it, and two floors to choose from. */
 function twins(wanted: { sku: Sku; path: string }[], book: BookIndex): FieldError[] {
   const coming = new Map(wanted.map(({ sku }) => [sku.id, sku]));
@@ -215,7 +195,7 @@ export async function changeItems(desk: Desk, changes: ItemChange[], dryRun: boo
     );
     refuse(strangeSubstitutes(wanted, (id) => book.sku(id) !== null));
     refuse(twins(wanted.map((sku, i) => ({ sku, path: `items[${i}].mpn` })), book));
-    refuseRep(desk, wanted.flatMap((sku, i) => movesOfFloor(book.sku(sku.id), sku, `items[${i}]`)));
+    forManagers(desk, wanted.flatMap((sku, i) => movesOfItem(book.sku(sku.id), sku, `items[${i}]`)));
     const { save, ...counts } = compareItems(desk, book.sku, wanted);
     if (!dryRun) await save();
     return {
@@ -271,7 +251,7 @@ export async function importPriceFile(
     }
 
     const good = rows.filter((row) => row.problem === null);
-    refuseRep(desk, good.flatMap(({ row, after }) => movesOfFloor(book.sku(after!.id), after!, `row ${row}`)));
+    forManagers(desk, good.flatMap(({ row, after }) => movesOfItem(book.sku(after!.id), after!, `row ${row}`)));
     refuse(twins(good.map(({ row, after }) => ({ sku: after!, path: `row ${row}` })), book));
     const { save, ...counts } = compareItems(desk, book.sku, good.map((row) => row.after!));
     if (!dryRun) await save();
@@ -304,11 +284,14 @@ export async function importPriceFile(
 
 export async function removeItem(desk: Desk, id: string): Promise<void> {
   await changeDesk(desk, async ({ book }) => {
-    if (!book.sku(id)) throw notFound("item");
+    const item = book.sku(id);
+    if (!item) throw notFound("item");
+    // Bought in under the same number, it would cost whatever somebody types.
+    forManagers(desk, [byManager("itemId", "taken out")]);
     await desk.db
       .delete(items)
       .where(and(eq(items.organizationId, desk.caller.organization.id), eq(items.id, id)));
-    await desk.audit("item.removed", id);
+    await desk.audit("item.removed", id, { cost: item.cost, uom: item.uom });
     return { changed: true, answer: undefined };
   });
 }
@@ -376,17 +359,13 @@ function customerAsStored(organizationId: string, customer: Customer, today: Dat
   );
 }
 
-/** Whether some category has a lower floor for one tier than for the other. */
-const isLowerTier = (rules: MarginRules, tier: Tier, than: Tier): boolean =>
-  CATEGORY_IDS.some((id) => rules[id].floor[tier] < rules[id].floor[than]);
-
 export async function changeCustomers(
   desk: Desk,
   changes: AccountChange[],
 ): Promise<{ added: number; changed: number; unchanged: number }> {
   const organizationId = desk.caller.organization.id;
   refuseRepeats("customers", changes.map((change) => change.id));
-  return changeDesk(desk, async ({ book, rules }) => {
+  return changeDesk(desk, async ({ book }) => {
     const wanted = checkAll(
       Account,
       "customers",
@@ -401,28 +380,24 @@ export async function changeCustomers(
         ),
       ),
     );
-    refuseRep(
-      desk,
-      wanted.flatMap(({ id, tier }, i) =>
-        isLowerTier(rules, tier, book.customer(id)?.tier ?? "standard")
-          ? [{ path: `customers[${i}].tier`, message: `Can only be set to ${tier} by a manager` }]
-          : [],
-      ),
-    );
+    forManagers(desk, wanted.flatMap((account, i) => movesOfAccount(book.customer(account.id), account, `customers[${i}]`)));
     const rounded = wanted.map((account) => customerAsStored(organizationId, account, desk.now));
     const before = book.customer;
     const added = rounded.filter((account) => !before(account.id));
     const changed = rounded.filter((account) => before(account.id) && !same(before(account.id), account));
     await writeCustomers(desk.db, organizationId, [...added, ...changed], desk.now);
     await desk.auditEach([
-      ...added.map(({ id }): Change => ({ action: "account.added", targetId: id })),
+      ...added.map(({ id, tier }): Change => ({ action: "account.added", targetId: id, detail: { tier } })),
       ...changed.map((account): Change => {
         const old = before(account.id)!;
         const keys = [...new Set([...Object.keys(old), ...Object.keys(account)])] as (keyof Customer)[];
         return {
           action: "account.changed",
           targetId: account.id,
-          detail: { fields: keys.filter((key) => !same(old[key], account[key])) },
+          detail: {
+            fields: keys.filter((key) => !same(old[key], account[key])),
+            ...(old.tier !== account.tier && { tier: { from: old.tier, to: account.tier } }),
+          },
         };
       }),
     ]);
@@ -455,7 +430,9 @@ export async function changeRules(desk: Desk, wanted: MarginRule[]): Promise<Mar
   );
   return changeDesk(desk, async ({ rules }) => {
     const stored = (rule: MarginRule) => rulesToRows(organizationId, [rule]);
-    const changed = wanted.filter((rule) => !same(stored(rule), stored(rules[rule.category])));
+    const isNew = (rule: MarginRule) => !same(stored(rule), stored(rules[rule.category]));
+    forManagers(desk, wanted.flatMap((rule, i) => (isNew(rule) ? [byManager(`rules[${i}]`, "changed")] : [])));
+    const changed = wanted.filter(isNew);
     await writeRules(desk.db, organizationId, changed);
     await desk.auditEach(
       changed.map((rule) => {
@@ -489,6 +466,7 @@ export async function changePeople(desk: Desk, wanted: Person[]): Promise<Person
   const organizationId = desk.caller.organization.id;
   refuseRepeats("people", wanted.map((person) => person.id));
   const before = new Map((await listPeople(desk)).map((person) => [person.id, person]));
+  forManagers(desk, wanted.flatMap((person, i) => movesOfPerson(before.get(person.id), person, `people[${i}]`)));
   const changed = wanted
     .filter((person) => !same(before.get(person.id), person))
     .sort((a, b) => (a.id < b.id ? -1 : 1));

@@ -25,6 +25,7 @@ import {
   picksOn,
   putBack,
   resetLine,
+  reviseOrder,
   takeSubstitute,
 } from "@/components/order/actions";
 import { cannotAccept, linesOf, type LineView } from "@/components/order/line-view";
@@ -221,7 +222,7 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
                 group: ORDER,
                 icon: PencilLine,
                 keywords: ["change", "edit"],
-                run: () => useDesk.getState().revise(doc.id),
+                run: () => reviseOrder(doc.id),
               },
             ]
           : [

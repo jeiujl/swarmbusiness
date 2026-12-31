@@ -2,7 +2,7 @@ import { z } from "zod";
 import { env } from "@/server/env";
 import { MB } from "@/server/http/body";
 import { ApiProblem } from "@/server/http/problem";
-import { call, isPassing, itSaid, jsonOf, type Answer } from "@/server/outbound/http";
+import { call, isPassing, itSaid, jsonOf, NobodyKnows, type Answer } from "@/server/outbound/http";
 
 /** Resend's HTTP API: sending mail, and reading mail that came in. */
 
@@ -12,18 +12,20 @@ const Refusal = z.object({ name: z.string().nullish(), message: z.string() });
 
 /** The first message under the same key is still on its way. */
 const STILL_SENDING = "concurrent_idempotent_requests";
+/** There was a message under this key, and it was not quite this one. */
+const SENT_OTHERWISE = "invalid_idempotent_request";
 
 function refused(answer: Answer): ApiProblem {
-  const { status } = answer;
+  const { status, unsure } = answer;
   if (isPassing(status)) {
-    return new ApiProblem("service-unreachable", `${SERVICE} is not taking calls right now (status ${status}).`);
+    return new (unsure ? NobodyKnows : ApiProblem)("service-unreachable", `${SERVICE} is not taking calls right now (status ${status}).`);
   }
   const said = Refusal.safeParse(jsonOf(answer));
   if (said.data?.name === STILL_SENDING) {
-    return new ApiProblem("service-unreachable", `${SERVICE} is still busy with the first try. Try again in a minute.`);
+    return new NobodyKnows("service-unreachable", `${SERVICE} is still busy with the first try. Try again in a minute.`);
   }
   const words = said.success ? itSaid(said.data.message) : "";
-  return new ApiProblem(
+  return new (unsure || said.data?.name === SENT_OTHERWISE ? NobodyKnows : ApiProblem)(
     "service-refused",
     status === 401 || status === 403
       ? `${SERVICE} did not accept RESEND_API_KEY for this.${words}`
@@ -57,7 +59,7 @@ async function resend<S extends z.ZodType>(
   if (answer.status < 200 || answer.status > 299) throw refused(answer);
   const read = schema.safeParse(jsonOf(answer));
   if (!read.success) {
-    throw new ApiProblem("service-refused", `${SERVICE} sent an answer we cannot read.`);
+    throw new NobodyKnows("service-refused", `${SERVICE} sent an answer we cannot read.`);
   }
   return read.data;
 }
