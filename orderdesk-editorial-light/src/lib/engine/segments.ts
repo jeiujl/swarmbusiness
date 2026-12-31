@@ -2,6 +2,7 @@ import { GROUPS, isLeader, isSupply, readingsOf } from "@/lib/engine/amounts";
 import { moodOf } from "@/lib/engine/asking";
 import type { CatalogIndex } from "@/lib/engine/book-index";
 import { CUE_START, cueIn, SAYS_SHOULD, type Cue } from "@/lib/engine/changes";
+import { isSize } from "@/lib/engine/numbers";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { Stretch } from "@/lib/engine/stretches";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
@@ -35,14 +36,16 @@ export interface Group {
   guessed: boolean;
   /** "With" stands in front of it: "boxes with blank covers". */
   along: boolean;
+  /** "Same count in the 50 amp" is 1, "half that in the 60" is a half: how much of the count before it. */
+  echo: number | null;
 }
 
 /** From here on a number is a count, and not a stray figure. */
 export const FIRM = 75;
 
-const BREAKS = new Set([",", ";", "|", "\u2022", "&", "+", "and", "plus", "also", "then", "y", "ademas", "tambien"]);
+const BREAKS = new Set([",", ";", "|", "\u2022", "&", "+", "and", "n", "plus", "also", "then", "y", "ademas", "tambien"]);
 /** A sentence that opens with one of these goes on asking. */
-const GOES_ON = new Set(["and", "also", "plus", "then", "oh", "y", "tambien", "ademas", "+", "&"]);
+export const GOES_ON = new Set(["and", "n", "also", "plus", "then", "oh", "y", "tambien", "ademas", "+", "&"]);
 const ABBREVIATED = new Set(
   `ea pc pcs pce qty no nos num ft in approx dia sq gal lb lbs oz amp amps v co inc st mr mrs ms dr jr sr ex etc vs w min max misc elec mech
   bldg sch ga hp ph temp conn cplg brkr blk wht grn str sol ins a p m x bx bxs rl rls cs pk pkg ctn cyl std reg req dept attn ave rd blvd tel
@@ -89,6 +92,14 @@ const saysWhich = ([first, ...rest]: Token[]) => first?.value === "the" && rest.
 /** The three of "4 for each of the three panels". */
 const isOfEach = (tokens: Token[], k: number) => /\b(?:each|every|per|cada|por)(?: (?:of|the|these|those|our|my|all))*$/.test(tokens.slice(Math.max(0, k - 4), k).map(({ value }) => value).join(" "));
 
+/** "3/4 90s": a size with a bend behind it is an elbow. */
+const isBend = (tokens: Token[]) =>
+  tokens.some((token, k) => k > 0 && token.kind === "number" && token.means.includes("elbow") && tokens[k - 1].kind === "number" && isSize(tokens[k - 1].value));
+
+/** "Same in B60", "same count in the 40 amp", "twice that in black". */
+const SAME = /^(?:the )?(?:same|ditto|(half|twice|double))(?: (?:count|qty|quantity|amount|number|thing|again|that|that many|as many|the count))?(?: also| too)? (?:in|of|for|on|with) (?:the )?/;
+const SHARE: Record<string, number> = { half: 0.5, twice: 2, double: 2 };
+
 interface Segment {
   tokens: Token[];
   /** "Also", "and" or "plus" stood in front of it. */
@@ -99,9 +110,10 @@ interface Segment {
   opens: boolean;
   guessed: boolean;
   along: boolean;
+  echo: number | null;
 }
 
-const newSegment = (opens: boolean, guessed: boolean): Segment => ({ tokens: [], more: false, price: null, opens, guessed, along: false });
+const newSegment = (opens: boolean, guessed: boolean): Segment => ({ tokens: [], more: false, price: null, opens, guessed, along: false, echo: null });
 
 export class Grouper {
   constructor(
@@ -174,7 +186,7 @@ export class Grouper {
     return moodOf(this.written(tokens), goods ? this.startOf(goods.at) - this.startOf(tokens[0].at) : Infinity);
   }
 
-  private group(tokens: Token[], { price, guessed, along }: Segment, asked: boolean | null, heading: Token[], sentence: number): Group {
+  private group(tokens: Token[], { price, guessed, along, echo }: Segment, asked: boolean | null, heading: Token[], sentence: number): Group {
     const ranges: Range[] = [];
     for (const { at, next } of tokens) {
       const last = ranges.at(-1);
@@ -182,9 +194,9 @@ export class Grouper {
       else ranges.push([at, next]);
     }
     return {
-      tokens, ranges, price, asked, heading, sentence, guessed, along,
+      tokens, ranges, price, asked, heading, sentence, guessed, along, echo,
       cue: cueIn(this.written(tokens)),
-      names: tokens.some((token) => namesGoods(token, this.index)),
+      names: isBend(tokens) || tokens.some((token) => namesGoods(token, this.index)),
       counts: this.countIn(tokens),
     };
   }
@@ -206,7 +218,7 @@ export class Grouper {
   /** Whether some more words still speak of the same thing. */
   private belongs(group: Group, more: Group): boolean {
     // Whether these are two things is settled once both have been matched.
-    if (more.along) return false;
+    if (more.along || more.echo !== null) return false;
     // "45/5 round caps, 8 of them": a count and nothing else goes with what stands before it.
     // "I need 40 breakers and 12 rolls" counts two things.
     const twice = group.counts >= FIRM && more.counts >= FIRM && more.tokens.some((token) => token.unit !== null && token.unit !== "EA");
@@ -239,7 +251,8 @@ export class Grouper {
   }
 
   private nounsIn(tokens: Token[]): string[] {
-    return tokens.filter((token) => token.kind === "word" && isNoun(token, this.index)).flatMap((token) => token.means);
+    const nouns = tokens.filter((token) => token.kind === "word" && isNoun(token, this.index)).flatMap((token) => token.means);
+    return nouns.length === 0 && isBend(tokens) ? ["elbow"] : nouns;
   }
 
   /** "20 x 25 x 2, MERV 8" and "S55, mogul base" go on about one thing. "QO120, wire nuts" do not. */
@@ -285,10 +298,28 @@ export class Grouper {
     if (!/^(?:with|w|con)$/.test(tokens[k].value) || tokens[k].kind !== "chat") return false;
     const before = this.nounsIn(tokens.slice(0, k));
     for (const token of tokens.slice(k + 1, k + 8)) {
-      if (token.kind === "part" || BREAKS.has(token.value)) return false;
+      // "RH2B-UAC120V with SH2B-05 sockets"
+      if (token.kind === "part") return tokens.slice(0, k).some((other) => other.kind === "part" && !this.isAlike(other, token));
+      if (BREAKS.has(token.value)) return false;
       if (token.kind === "word" && isNoun(token, this.index)) return before.length > 0 && !token.means.some((m) => before.includes(m));
     }
     return false;
+  }
+
+  /** Whether two part numbers are the same kind of thing. */
+  private isAlike(a: Token, b: Token): boolean {
+    const kinds = ({ hits }: Token) => hits.flatMap(({ item }) => [...this.index.items[item].nouns]);
+    return kinds(a).some((noun) => kinds(b).includes(noun));
+  }
+
+  /** How much of the count before it the words at a token give what follows, and where they end. */
+  private echoAt(tokens: Token[], k: number): { share: number; end: number } | null {
+    const start = this.startOf(tokens[k].at);
+    const said = SAME.exec(this.text.slice(start, start + 48));
+    if (!said) return null;
+    const end = start + said[0].length;
+    const next = tokens.find((token) => this.startOf(token.at) >= end);
+    return next && (tells(next) || next.kind === "number") ? { share: SHARE[said[1]] ?? 1, end } : null;
   }
 
   /** "2 black 1 white 1 red": one thing in several colors, each with its count. */
@@ -305,6 +336,7 @@ export class Grouper {
     let depth = 0;
     let sentence = 0;
     let [name, count, part, told] = [-1, -1, -1, -1];
+    let echoed = -1;
     const cut = (opens: boolean, guessed = false) => {
       const last = segments[segments.length - 1];
       if (last.tokens.length > 0 || last.price) segments.push(newSegment(opens, guessed));
@@ -318,7 +350,7 @@ export class Grouper {
         segments[segments.length - 1].price ??= price;
         return;
       }
-      if (this.claimed(token.at) || token.kind === "skip") return;
+      if (this.claimed(token.at) || token.kind === "skip" || this.startOf(token.at) < echoed) return;
       if (token.value === "(") depth++;
       if (token.value === ")") depth = Math.max(0, depth - 1);
       const stop = depth === 0 && !whole ? this.breaksAt(all, k) : null;
@@ -330,6 +362,13 @@ export class Grouper {
       }
       // What stands before a colon is what the rest is about, and no item of its own.
       if (token.value === ":") name = count = part = told = -1;
+      const echo = this.echoAt(all, k);
+      if (echo) {
+        cut(false);
+        segments[segments.length - 1].echo = echo.share;
+        echoed = echo.end;
+        return;
+      }
       const names = namesGoods(token, this.index);
       if (depth === 0 && !whole && this.goesAlong(all, k)) {
         cut(false, true);

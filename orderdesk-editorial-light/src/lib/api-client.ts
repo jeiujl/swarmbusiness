@@ -41,6 +41,8 @@ export class ApiError extends Error {
     message: string,
     readonly code: string | null = null,
     readonly status: number | null = null,
+    /** The next free quote number, when somebody else has the one that was sent. */
+    readonly nextId: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -196,8 +198,9 @@ async function call<T>(
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.ok) return body as T;
-  const { detail, code } = (body ?? {}) as { detail?: string; code?: string };
-  throw new ApiError(detail ?? `The server answered ${response.status}.`, code ?? null, response.status);
+  const { detail, code, nextId } = (body ?? {}) as { detail?: string; code?: string; nextId?: string };
+  const message = detail ?? `The server answered ${response.status}.`;
+  throw new ApiError(message, code ?? null, response.status, nextId ?? null);
 }
 
 /** A call that counts as the work of whoever is signed in on the desk, when the server knows them. */

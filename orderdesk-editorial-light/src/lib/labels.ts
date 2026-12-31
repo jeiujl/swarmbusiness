@@ -9,11 +9,16 @@ import { count, plural } from "@/lib/format";
 
 /** One name per thing, so every screen, report and message uses the same words. */
 
-/** Where an order stands, for lists: "Ready", "3 fixes", "2 lines to check". */
+/** Where an order stands, for lists: "Ready", "3 fixes", "2 lines to check", "1 to source". */
 export function readinessLabel(readiness: Readiness): string {
   switch (readiness.kind) {
     case "ready":
       return "Ready";
+    case "partial": {
+      const { toAsk, lineIds } = readiness;
+      if (toAsk === 0) return `${lineIds.length} to source`;
+      return toAsk === lineIds.length ? `${toAsk} to ask about` : `${lineIds.length} lines open`;
+    }
     case "fixes":
       return plural(readiness.count, "fix", "fixes");
     case "look":
@@ -30,6 +35,11 @@ export function nextStepLabel(readiness: Readiness, order: WorkingOrder): string
   switch (readiness.kind) {
     case "ready":
       return "Approve order";
+    case "partial": {
+      const [first, ...more] = readiness.lineIds;
+      const at = order.lines.findIndex((l) => l.id === first);
+      return `Approve without ${more.length > 0 ? `${more.length + 1} lines` : `line ${at + 1}`}`;
+    }
     case "fixes":
       return `Accept ${plural(readiness.count, "fix", "fixes")} and approve`;
     case "look": {

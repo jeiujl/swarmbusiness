@@ -10,6 +10,7 @@ import { count, money, percent, plural } from "@/lib/format";
 import { useGoTo } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import { isUnclear } from "@/lib/no-match";
+import { withoutItem } from "@/lib/order";
 import { useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
 import type { Sorted } from "./questions";
@@ -28,11 +29,9 @@ function noteOn(line: WorkingLine): string | null {
   return null;
 }
 
-const withoutItem = ({ order }: OpenOrder) => order.lines.filter((line) => !line.sku && !line.removed);
-
 /** Lines the quote goes out without a price for: "2 to source, 1 to ask about". */
 function unpriced(open: OpenOrder): string | null {
-  const lines = withoutItem(open);
+  const lines = withoutItem(open.order);
   const unclear = lines.filter(isUnclear).length;
   const words = [
     lines.length > unclear && `${lines.length - unclear} to source`,
@@ -301,7 +300,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
         <Rest
           title="Nothing to quote"
           orders={nothing}
-          detail={(order) =>
+          detail={({ order }) =>
             withoutItem(order).some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry"
           }
           action={openIt}

@@ -42,6 +42,9 @@ export const storable = (text: string): string =>
     .replaceAll("\u0000", "")
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
 
+/** Text from elsewhere on one line, for a subject or a title. */
+export const oneLine = (text: string): string => text.replace(/[\p{Cc}\s]+/gu, " ").trim();
+
 /** One line that a person typed. */
 export const line = (max: number, min = 1) =>
   z
@@ -536,6 +539,7 @@ const Totals = z
 export const Readiness = z
   .discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("ready") }),
+    z.strictObject({ kind: z.literal("partial"), lineIds: z.array(z.string()), toAsk: Count }),
     z.strictObject({ kind: z.literal("fixes"), count: Count }),
     z.strictObject({ kind: z.literal("look"), lineIds: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("waiting"), lineIds: z.array(z.string()) }),
@@ -544,7 +548,7 @@ export const Readiness = z
   .meta({
     id: "Readiness",
     description:
-      "ready and fixes can be approved: approving accepts the open fixes. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell. A line without an item holds nothing up: the quote lists it under notQuoted.",
+      "ready, partial and fixes can be approved: approving accepts the open fixes. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell.",
   });
 
 /** What was read and what people decided, at today's stock and prices. */
@@ -701,6 +705,10 @@ export const Order = z
     status: z.enum(ORDER_STATUSES),
     document: Document,
     ...standing,
+    warnings: z.array(z.string()).meta({
+      description:
+        "For mail: what to know before answering it, in whole sentences. Nobody vouches for the sender, or an attachment could not be read.",
+    }),
     decisions: z.record(z.string(), LineDecision).meta({ description: "By line id" }),
     exceptions: z
       .array(z.strictObject({ id, lineId: z.string(), ...PriceException.shape }))
@@ -753,7 +761,7 @@ export const DocumentOnFile = z
         }),
         unread: z
           .array(z.strictObject({ filename: z.string(), reason: z.string() }))
-          .meta({ description: "Attachments that could not be read" }),
+          .meta({ description: "What could not be read, and why" }),
       })
       .nullable()
       .meta({ description: "Only for requests that came in by email" }),

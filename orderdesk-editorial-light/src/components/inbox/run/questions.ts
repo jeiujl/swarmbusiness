@@ -7,7 +7,7 @@ import type { Answer } from "@/lib/decisions";
 import { count, money, percent, plural, shortDate, weekdayDate } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
 import { fitsSeveral, noMatchOf } from "@/lib/no-match";
-import { workingLine } from "@/lib/order";
+import { quotable, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { needsStandIn } from "@/lib/stock";
 import type { OpenOrder } from "@/lib/store";
@@ -690,7 +690,7 @@ export function acceptableGroups(list: RunQuestion[], me: Pick<Person, "role">, 
 /* ------------------------------------------------------------------ */
 
 export interface Sorted {
-  /** Nothing left to settle. */
+  /** Nothing left to settle. A line without an item goes on the quote as that. */
   ready: OpenOrder[];
   /** A manager has the next move. */
   waiting: OpenOrder[];
@@ -705,12 +705,12 @@ export interface Sorted {
 export function sortOut(orders: OpenOrder[]): Sorted {
   const sorted: Sorted = { ready: [], waiting: [], open: [], nothing: [], aside: [], filed: [] };
   for (const open of orders) {
-    const { work, readiness } = open;
+    const { work, order, readiness } = open;
     if (work.approved) sorted.filed.push(open);
     else if (work.setAside) sorted.aside.push(open);
-    else if (readiness.kind === "ready") sorted.ready.push(open);
+    else if (readiness.kind === "ready" || readiness.kind === "partial") sorted.ready.push(open);
     else if (readiness.kind === "waiting") sorted.waiting.push(open);
-    else if (readiness.kind === "empty") sorted.nothing.push(open);
+    else if (quotable(order.lines).length === 0) sorted.nothing.push(open);
     else sorted.open.push(open);
   }
   return sorted;

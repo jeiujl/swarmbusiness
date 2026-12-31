@@ -655,6 +655,8 @@ export interface WorkingOrder {
 export type Readiness =
   /** Nothing open: approve. */
   | { kind: "ready" }
+  /** The rest is settled, and these lines have no item: to source, or to ask about. The quote can go out and says so. */
+  | { kind: "partial"; lineIds: string[]; toAsk: number }
   /** Every open item has a recommended fix: accept them all and approve. */
   | { kind: "fixes"; count: number }
   /** A person has to look at these lines first. */

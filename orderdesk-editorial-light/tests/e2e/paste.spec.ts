@@ -42,9 +42,20 @@ test("a message that is not a request gets no invented lines", async ({ desk, pa
   await expect(page.getByRole("button", { name: "Not a request" })).toBeVisible();
 });
 
-test("markup in a message is shown as text and never run", async ({ desk, page }) => {
+test("the HTML a copy brings along is taken out of a message, and never run", async ({ desk, page }) => {
   await desk.paste(`2 QO120 <img src=x onerror="window.pwned=1"><script>window.pwned=1</script>\n3 QO230`);
-  await expect(desk.main).toContainText(`<script>window.pwned=1</script>`);
+  await expect(desk.row(1)).toContainText("QO120");
+  await expect(desk.row(2)).toContainText("QO230");
+  await expect(desk.main).not.toContainText("pwned");
+  expect(await page.evaluate(() => "pwned" in window)).toBe(false);
+});
+
+test("what still looks like markup after that is shown as text and never run", async ({ desk, page }) => {
+  // Written out, the way a form sends it, and as a tag nobody knows.
+  await desk.paste(`2 QO120 &lt;img src=x onerror=window.pwned=1&gt; <x-a onclick="window.pwned=1">hot</x-a>\n3 QO230`);
+  await expect(desk.main).toContainText("<img src=x onerror=window.pwned=1>");
+  await expect(desk.main).toContainText(`<x-a onclick="window.pwned=1">`);
+  await page.getByText("hot").first().click();
   expect(await page.evaluate(() => "pwned" in window)).toBe(false);
   await expect(desk.row(2)).toContainText("QO230");
 });

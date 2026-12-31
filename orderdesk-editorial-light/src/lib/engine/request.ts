@@ -1,4 +1,5 @@
 import { isOurs } from "@/lib/engine/account";
+import { HINTED } from "@/lib/engine/asking";
 import type { Item } from "@/lib/engine/book-index";
 import { applyChange, targetOf } from "@/lib/engine/changes";
 import type { Ignored, Section } from "@/lib/engine/layout";
@@ -46,6 +47,7 @@ function counted(mention: Draft, { reading }: Piece): Draft {
   const { qty, unit } = reading;
   return {
     ...mention,
+    shared: null,
     piece: { ...mention.piece, reading: { ...mention.piece.reading, qty, unit, used: [], vague: reading.vague } },
     changed: `They ask for ${qty ?? "some"} in another sentence.`,
   };
@@ -80,7 +82,10 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
     if ("count" in one) {
       const { unit } = one.count.piece.reading;
       const meant = mentions.findLastIndex(({ mention }) => !unit || unit === "EA" || itemOf(mention)?.sku.uom === unit);
+      const last = lines.at(-1);
       if (meant >= 0) lines.push(counted(take(meant), one.count.piece));
+      // "We need a disconnect, outdoor" and further down "Qty 2".
+      else if (last && !last.shared && last.piece.reading.prior <= HINTED) Object.assign(last, counted(last, one.count.piece));
       else pointers.push(one.count);
       continue;
     }
@@ -94,8 +99,8 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
         continue;
       }
       const same = itemOf(draft) ? lines.find((line) => itemOf(line) === itemOf(draft)) : undefined;
-      // "HOM2100 at 38.50" further up, and here "5 of the 100a 2 pole".
-      if (same && same.piece.reading.qty === null && qty !== null && !same.shared) {
+      // "HOM2100 at 38.50" further up, and here "5 of the 100a 2 pole". A count that came with another line gives way.
+      if (same && same.piece.reading.qty === null && qty !== null && (!same.shared || same.changed)) {
         Object.assign(same, counted(same, piece));
         continue;
       }

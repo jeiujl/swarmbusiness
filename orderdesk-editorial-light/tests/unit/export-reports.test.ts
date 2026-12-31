@@ -316,12 +316,12 @@ describe("account review", () => {
   it("says what to bring up, in the order it matters", () => {
     const { points, lead } = review();
     expect(lead).toBe(
-      "Dorsey Mechanical got 4 quotes in these days. 2 quotes are open today, worth $337.99. The first runs out on February 3, 2027.",
+      "Dorsey Mechanical got 4 quotes in these days. 2 quotes are open today, worth $339.22. The first runs out on February 3, 2027.",
     );
     expect(points?.items).toEqual([
-      "Q-10502, $142.56 for Tower B, went out 10 days ago. It is good through February 3.",
+      "Q-10502, $143.05 for Tower B, went out 10 days ago. It is good through February 3.",
       "Q-10505 is approved but has not been sent.",
-      'We lost Q-10503, $142.56 for "parts for tmrw". 4% over, they said.',
+      'We lost Q-10503, $143.05 for "parts for tmrw". 4% over, they said.',
       'They asked for "unicorn clamps", which we do not carry.',
       "We were short of Square D C25BNB230. Check stock before you go.",
       "1 price of theirs was under the floor. Holding it kept $16.20.",
@@ -348,12 +348,12 @@ describe("account review", () => {
     expect(all).not.toContain("Q-10505");
     expect(all).not.toMatch(/floor|margin|credit|unicorn|they said|C-1088|Contract/i);
     expect(copy.lead).toBe(
-      "Dorsey Mechanical got 3 quotes in these days. One quote is open today, worth $142.56. It runs out on February 3, 2027.",
+      "Dorsey Mechanical got 3 quotes in these days. One quote is open today, worth $143.05. It runs out on February 3, 2027.",
     );
     // The figure and the list beside it are two sides of the same count.
     expect(copy.figures.at(-1)).toEqual({ label: "Supplied as asked", value: "75.0%", note: "3 of 4 lines" });
     expect(texts(tableIn(copy, "Not supplied as asked"))).toEqual([["Square D C25BNB230", "Short, 6 days", "Jan 11"]]);
-    expect(texts(tableIn(copy, "Ordered"))).toEqual([["Q-10504", "Harlem Road school", "DM-7781", "Jan 11", "$196.68"]]);
+    expect(texts(tableIn(copy, "Ordered"))).toEqual([["Q-10504", "Harlem Road school", "DM-7781", "Jan 11", "$197.43"]]);
   });
 
   it("shows as many rows as a page has room for, and the CSV has them all", () => {

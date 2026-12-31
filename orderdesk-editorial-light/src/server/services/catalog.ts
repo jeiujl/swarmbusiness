@@ -11,7 +11,7 @@ import {
   type PriceField,
   type PriceRow,
 } from "@/lib/price-file";
-import type { Customer, MarginRule, Person, Sku } from "@/lib/types";
+import type { Customer, MarginRule, MarginRules, Person, Sku, Tier } from "@/lib/types";
 import {
   Account,
   Item,
@@ -30,6 +30,7 @@ import {
 } from "@/server/db/map";
 import { apiKeys, customers, items, people } from "@/server/db/schema";
 import { BRANCH_IDS, CATEGORY_IDS } from "@/server/domain";
+import { requireManager } from "@/server/http/auth";
 import { invalid, problemsWith } from "@/server/http/body";
 import { ApiProblem, notFound, type FieldError } from "@/server/http/problem";
 import { same } from "@/server/same";
@@ -69,6 +70,16 @@ function refuseRepeats(name: string, ids: string[]): void {
 const refuse = (errors: FieldError[]): void => {
   if (errors.length > 0) throw invalid("body", errors.slice(0, 50), errors.length);
 };
+
+/**
+ * A floor is a cost, a category and a tier. A rep who could change one of them
+ * would need no manager. A key that names nobody is a program, such as the sync
+ * with the ERP, and goes by its scopes alone.
+ */
+function refuseRep({ caller }: Desk, errors: FieldError[]): void {
+  if (!caller.person || errors.length === 0) return;
+  requireManager(caller, { why: "Floors rest on this.", errors: errors.slice(0, 50) });
+}
 
 /* ------------------------------------------------------------------ */
 /* Items                                                               */
@@ -167,6 +178,13 @@ function strangeSubstitutes(wanted: Sku[], known: (id: string) => boolean): Fiel
   );
 }
 
+/** What a new or changed item does to the floors. */
+function movesOfFloor(before: Sku | null, after: Sku, path: string): FieldError[] {
+  if (!before) return [{ path, message: "Can only be added by a manager" }];
+  const fields = (["cost", "category"] as const).filter((field) => before[field] !== after[field]);
+  return fields.map((field) => ({ path: `${path}.${field}`, message: "Can only be changed by a manager" }));
+}
+
 export async function changeItems(desk: Desk, changes: ItemChange[], dryRun: boolean): Promise<ItemsReceipt> {
   refuseRepeats("items", changes.map((change) => change.id));
   return changeDesk(desk, async ({ book }) => {
@@ -176,6 +194,7 @@ export async function changeItems(desk: Desk, changes: ItemChange[], dryRun: boo
       changes.map((change) => withItemChange(book.sku(change.id), change)),
     );
     refuse(strangeSubstitutes(wanted, (id) => book.sku(id) !== null));
+    refuseRep(desk, wanted.flatMap((sku, i) => movesOfFloor(book.sku(sku.id), sku, `items[${i}]`)));
     const { save, ...counts } = compareItems(desk, book.sku, wanted);
     if (!dryRun) await save();
     return {
@@ -231,6 +250,7 @@ export async function importPriceFile(
     }
 
     const good = rows.filter((row) => row.problem === null);
+    refuseRep(desk, good.flatMap(({ row, after }) => movesOfFloor(book.sku(after!.id), after!, `row ${row}`)));
     const { save, ...counts } = compareItems(desk, book.sku, good.map((row) => row.after!));
     if (!dryRun) await save();
     return {
@@ -334,13 +354,17 @@ function customerAsStored(organizationId: string, customer: Customer, today: Dat
   );
 }
 
+/** Whether some category has a lower floor for one tier than for the other. */
+const isLowerTier = (rules: MarginRules, tier: Tier, than: Tier): boolean =>
+  CATEGORY_IDS.some((id) => rules[id].floor[tier] < rules[id].floor[than]);
+
 export async function changeCustomers(
   desk: Desk,
   changes: AccountChange[],
 ): Promise<{ added: number; changed: number; unchanged: number }> {
   const organizationId = desk.caller.organization.id;
   refuseRepeats("customers", changes.map((change) => change.id));
-  return changeDesk(desk, async ({ book }) => {
+  return changeDesk(desk, async ({ book, rules }) => {
     const wanted = checkAll(
       Account,
       "customers",
@@ -353,6 +377,14 @@ export async function changeCustomers(
             ? []
             : [{ path: `customers[${i}].lastPaid.${itemId}`, message: `There is no item ${itemId}` }],
         ),
+      ),
+    );
+    refuseRep(
+      desk,
+      wanted.flatMap(({ id, tier }, i) =>
+        isLowerTier(rules, tier, book.customer(id)?.tier ?? "standard")
+          ? [{ path: `customers[${i}].tier`, message: `Can only be set to ${tier} by a manager` }]
+          : [],
       ),
     );
     const rounded = wanted.map((account) => customerAsStored(organizationId, account, desk.now));

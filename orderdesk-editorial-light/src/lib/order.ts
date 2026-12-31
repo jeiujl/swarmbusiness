@@ -348,16 +348,31 @@ export function recommendedDecision(
 const stops = (line: WorkingLine, ...codes: Issue["code"][]) =>
   line.issues.some((i) => i.severity === "stop" && codes.includes(i.code));
 
+/** Lines that have no item and still want an answer: to source, or to ask about. */
+export function withoutItem({ lines }: Pick<WorkingOrder, "lines">): WorkingLine[] {
+  const sold = quotable(lines);
+  return lines.filter((l) => !l.sku && !l.removed && !isAnswered(l, sold));
+}
+
 export function readiness(order: WorkingOrder): Readiness {
   const lines = quotable(order.lines);
+  const bare = withoutItem(order);
+  const unclear = bare.filter(isUnclear);
+  // "2 of these, see pic" is an order as soon as somebody finds out what it is.
+  if (lines.length === 0 && unclear.length > 0) return { kind: "look", lineIds: unclear.map((l) => l.id) };
   if (lines.length === 0) return { kind: "empty" };
   const look = lines.filter((l) => stops(l, "low-confidence", "qty-unclear"));
   if (look.length > 0) return { kind: "look", lineIds: look.map((l) => l.id) };
   const waiting = lines.filter((l) => stops(l, "awaiting-approval"));
   if (waiting.length > 0) return { kind: "waiting", lineIds: waiting.map((l) => l.id) };
   const open = lines.filter((l) => !l.ready);
-  return open.length > 0 ? { kind: "fixes", count: open.length } : { kind: "ready" };
+  if (open.length > 0) return { kind: "fixes", count: open.length };
+  if (bare.length === 0) return { kind: "ready" };
+  return { kind: "partial", lineIds: bare.map((l) => l.id), toAsk: unclear.length };
 }
+
+/** Nobody has to look at anything first. */
+export const canApprove = ({ kind }: Readiness): boolean => kind === "ready" || kind === "partial" || kind === "fixes";
 
 /** Accepts every open recommendation and signs off every line that can be sold. */
 export function approveAll(

@@ -3,6 +3,7 @@ import { quoteFileName } from "@/lib/export/filenames";
 import { quoteEmail } from "@/lib/export/quote-email";
 import { quoteStatus } from "@/lib/quotes";
 import type { Brand, Quote } from "@/lib/types";
+import { oneLine } from "@/server/api/schemas";
 import { sha256 } from "@/server/crypto";
 import { outboundMessages } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -63,8 +64,9 @@ export async function emailQuote(
   const { organization, by } = desk.caller;
   const organizationId = organization.id;
   // The same call again has to be the same message, or a lost answer means two mails.
+  // The same key for another call, after a failure, is another message with a record of its own.
   const id = repeatKey
-    ? `eml_${sha256(`${organizationId} ${repeatKey}`).slice(0, 20)}`
+    ? `eml_${sha256(JSON.stringify([organizationId, repeatKey, quoteId, mail])).slice(0, 20)}`
     : newId("eml");
   const mine = and(eq(outboundMessages.organizationId, organizationId), eq(outboundMessages.id, id));
 
@@ -72,24 +74,22 @@ export async function emailQuote(
     const held = await holdQuote(tx, organizationId, quoteId);
     checkCurrent(held, desk.now, mail.revision);
     const written = quoteEmail(held, organization.brand, mail.message);
-    const line = mail.subject ?? written.subject;
+    const message = {
+      revision: held.revision,
+      toAddresses: [...mail.to, ...mail.cc],
+      // It becomes a header, and the title of a request can come from anywhere.
+      subject: oneLine(mail.subject ?? written.subject),
+      sentBy: by,
+      createdAt: desk.now,
+    };
     await tx
       .insert(outboundMessages)
-      .values({
-        organizationId,
-        id,
-        quoteId,
-        revision: held.revision,
-        toAddresses: [...mail.to, ...mail.cc],
-        subject: line,
-        sentBy: by,
-        createdAt: desk.now,
-      })
+      .values({ organizationId, id, quoteId, ...message })
       .onConflictDoUpdate({
         target: [outboundMessages.organizationId, outboundMessages.id],
-        set: { status: "sending", sentAt: null, error: null },
+        set: { ...message, status: "sending", sentAt: null, error: null },
       });
-    return { quote: held, subject: line, content: written };
+    return { quote: held, subject: message.subject, content: written };
   });
 
   let providerId: string;

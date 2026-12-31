@@ -66,7 +66,7 @@ const KEYS: Record<string, string> = {
 export const startsWith = (words: string) => new RegExp(`^\\s*${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 
 /** The approve button when one click is all it takes. */
-export const ONE_CLICK = /^(Approve order|Accept \d+ fix(es)? and approve)/;
+export const ONE_CLICK = /^(Approve order|Approve without (line \d+|\d+ lines)|Accept \d+ fix(es)? and approve)/;
 
 /** One key for all tests of a worker: the server gives an address six a minute. */
 let sandboxKey: Promise<string> | undefined;

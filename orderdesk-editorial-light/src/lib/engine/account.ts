@@ -50,13 +50,19 @@ function byName(customers: Customer[], text: string): Customer | null {
   return longest && distinct.length === 0 ? longest : null;
 }
 
-function bySignature(customers: Customer[], text: string): Customer | null {
+const wordsIn = (name: string): string[] => plain(name).match(/[a-z]{2,40}/g) ?? [];
+/** "Gary", "G. Lindqvist" and "Lindqvist, Gary" may all be Gary Lindqvist. */
+const mayBe = (name: string, contact: string) => wordsIn(contact).some((word) => wordsIn(name).includes(word));
+
+/** `people` are the names it is signed with. A phone number passes from hand to hand, so somebody else's says nothing. */
+function bySignature(customers: Customer[], text: string, people: string[]): Customer | null {
   const numbers = (text.match(/\(?\d{3}\)?[ .-]{0,2}\d{3}[ .-]?\d{4}/g) ?? []).map(digits);
   const named = plain(text);
+  const isTheirs = (contact: Customer["contacts"][number]) => people.length === 0 || people.some((name) => mayBe(name, contact.name));
   return (
     only(customers, (c) => c.contacts.some((contact) => named.includes(contact.email.toLowerCase()))) ??
     byName(customers, text) ??
-    only(customers, (c) => c.contacts.some((contact) => numbers.includes(digits(contact.phone).slice(-10)))) ??
+    only(customers, (c) => c.contacts.some((contact) => numbers.includes(digits(contact.phone).slice(-10)) && isTheirs(contact))) ??
     only(customers, (c) => c.contacts.some((contact) => contact.name.includes(" ") && ` ${named.replace(/[^a-z\d]{1,40}/g, " ")} `.includes(` ${plain(contact.name)} `)))
   );
 }
@@ -84,6 +90,9 @@ export function readAccount(input: EngineInput, sections: Section[], customers: 
   ].filter((sender) => !isOurs(sender));
   const slice = (rows: { start: number; end: number }[]) => rows.map((row) => raw.slice(row.start, row.end)).join("\n");
 
+  const signed = signedName(raw, sections);
+  const people = [...senders.map(({ name }) => name), signed].filter((name) => name !== null);
+
   let customer: Customer | null = null;
   let by: MatchedBy | null = null;
   const found = (who: Customer | null, how: MatchedBy) => {
@@ -91,8 +100,8 @@ export function readAccount(input: EngineInput, sections: Section[], customers: 
   };
   for (const { email } of senders) if (email) found(byMail(customers, email), "Email domain");
   // The sender's words come before those of anyone quoted below.
-  for (const section of sections) if (!isOurs(section.from) && section.signature.length > 0) found(bySignature(customers, slice(section.signature)), "Signature");
-  for (const { name } of senders) if (name) found(byName(customers, name) ?? bySignature(customers, name), "Signature");
+  for (const section of sections) if (!isOurs(section.from) && section.signature.length > 0) found(bySignature(customers, slice(section.signature), people), "Signature");
+  for (const { name } of senders) if (name) found(byName(customers, name) ?? bySignature(customers, name, people), "Signature");
   for (const section of sections) if (!isOurs(section.from)) found(byName(customers, slice(section.request)), "Company name in the text");
 
   if (input.customerId !== undefined) {
@@ -102,5 +111,5 @@ export function readAccount(input: EngineInput, sections: Section[], customers: 
   }
   const mail = senders.find((sender) => sender.email)?.email?.toLowerCase();
   const known = customer?.contacts.find((contact) => contact.email.toLowerCase() === mail);
-  return { customer, by, contact: known?.name ?? senders.find((sender) => sender.name)?.name ?? signedName(raw, sections) };
+  return { customer, by, contact: known?.name ?? senders.find((sender) => sender.name)?.name ?? signed };
 }

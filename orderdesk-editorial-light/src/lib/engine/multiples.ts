@@ -44,9 +44,9 @@ export function severalIn(tokens: Token[]): Several | null {
   return { n: tokens[k].n, word: singular(tokens[groupAt(tokens, k)].value), at: tokens[k].at, spare: false };
 }
 
-/** "Plus one spare set", "and a spare". */
+/** "Plus one spare set", "and a spare": all that some words say. The "plus" may have parted them from the rest. */
 export const sparesIn = (tokens: Token[]): boolean =>
-  /\b(?:plus|and|\+) (?:an?|one|1) (?:full |complete |extra )?(?:spare|extra)\b/.test(tokens.map(({ value }) => value).join(" "));
+  /(?:^|\b(?:plus|and|\+) )(?:an?|one|1) (?:full |complete |extra )?(?:spare|extra)(?: (?:set|kit|round))?(?: of (?:each|everything|all))?\W*$/.test(tokens.map(({ value }) => value).join(" "));
 
 interface Per {
   /** "panel" for "per panel". */

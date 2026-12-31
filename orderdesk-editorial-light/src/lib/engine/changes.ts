@@ -48,6 +48,12 @@ export function cueIn(text: string): Cue | null {
   return MORE.test(text) ? "more" : null;
 }
 
+/** "2/0 ... no scratch that": what they take back is what they were about to ask for, at `goods` in the same words. */
+export function takesBackItself(text: string, goods: number): boolean {
+  const said = REMOVE.exec(text);
+  return said !== null && goods >= 0 && goods < said.index;
+}
+
 export interface Change {
   cue: Cue;
   /** The words of it, read like any other line: the count, and what it is about. */

@@ -9,7 +9,6 @@ import { closeOverlay, useOverlay } from "@/components/shell/overlay";
 import { EVERYWHERE, GO_TO, SIGN_IN } from "@/components/shell/use-global-commands";
 import { IconButton, Kbd, Quoted, useBackdrop, useModal } from "@/components/ui";
 import { matchCommands, useCommandList, type Command } from "@/lib/commands";
-import { pastedDoc } from "@/lib/documents";
 import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
 import type { Entry, EntryGroup, Subject } from "./entry";
@@ -108,9 +107,11 @@ function Palette() {
     setQuery("");
     setPasted(null);
   };
-  const readPasted = () => {
+  const readPasted = async () => {
     closeOverlay();
-    useDesk.getState().open(pastedDoc(long!, new Date()));
+    // Every page has the palette, and few visits paste into it.
+    const { readText } = await import("@/lib/intake/pasted");
+    useDesk.getState().open(readText(long!, new Date()));
     router.push("/");
   };
 

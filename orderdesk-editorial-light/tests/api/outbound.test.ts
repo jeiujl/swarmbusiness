@@ -145,6 +145,41 @@ describe("sending a quote", () => {
     expect(mail.heard).toHaveLength(calls);
   });
 
+  it("keeps a true record of both when a key is used again for another message", async () => {
+    const [first, second] = [(await quoteFor(api)).quote, (await quoteFor(api)).quote];
+    const key = { "Idempotency-Key": "send-2" };
+    mail.say(() => ({ status: 403, body: { message: "Not now." } }));
+    expectProblem(await api.post(`/quotes/${first.id}/send`, { to: ["first@harlanmech.example"] }, key), 502, "service-refused");
+    mail.say(() => ({ body: { id: "second" } }));
+    const other = { to: ["second@harlanmech.example"], subject: "The second one" };
+    expect((await api.post(`/quotes/${second.id}/send`, other, key)).status).toBe(200);
+
+    const { emails } = (await api.get<QuoteBody>(`/quotes/${second.id}`)).body;
+    expect(emails).toMatchObject([{ status: "sent", to: other.to, subject: other.subject, revision: 1 }]);
+    const before = (await api.get<QuoteBody>(`/quotes/${first.id}`)).body;
+    expect(before).toMatchObject({ status: "open", emails: [{ status: "failed", to: ["first@harlanmech.example"] }] });
+  });
+
+  it("asks for patience while the service is still busy with the first try", async () => {
+    const message = "Same idempotency key used while original request is still in progress.";
+    mail.say(() => ({ status: 409, body: { name: "concurrent_idempotent_requests", message } }));
+    const { quote } = await quoteFor(api);
+    const busy = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to }), 504, "service-unreachable");
+    expect(busy.detail).toContain("Try again in a minute");
+  });
+
+  it("writes a subject on one line, whatever the request was called", async () => {
+    const { quote } = await quoteFor(api);
+    // As older versions filed it.
+    await server.db.execute(
+      sql`update quote_revisions set source_title = ${"Parts\r\nBcc: spy@evil.example"}, channel = 'email' where quote_id = ${quote.id}`,
+    );
+    expect((await api.post(`/quotes/${quote.id}/send`, { to })).status).toBe(200);
+    const { subject } = JSON.parse(mail.heard[0].body);
+    expect(subject).toMatch(/^Re: Parts Bcc: spy@evil\.example/);
+    expect((await api.get<QuoteBody>(`/quotes/${quote.id}`)).body.emails[0].subject).toBe(subject);
+  });
+
   it("refuses the wrong revision, a lost quote and addresses that are none", async () => {
     const { quote } = await quoteFor(api);
     const old = expectProblem(await api.post(`/quotes/${quote.id}/send`, { to, revision: 2 }), 409, "quote-revised");

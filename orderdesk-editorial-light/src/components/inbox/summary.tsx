@@ -78,7 +78,7 @@ function Sentences({
   onShow: (filters: Partial<InboxFilters>) => void;
 }) {
   const { me, now } = ctx;
-  const { todo, now: urgent, ready, fixes, look, empty, waiting } = workload(rows, ctx);
+  const { todo, now: urgent, ready, partial, fixes, look, empty, waiting } = workload(rows, ctx);
   const manager = me.role === "manager";
 
   const show = (words: string, filters: Partial<InboxFilters>) => (
@@ -100,6 +100,9 @@ function Sentences({
       </>
     ),
     fixes > 0 && <>{show(requests(fixes, "has fixes", "have fixes"), { needs: "fixes" })} to accept</>,
+    partial > 0 && (
+      <>{show(requests(partial, "has something", "have something"), { needs: "partial" })} to source or ask about</>
+    ),
     look > 0 && <>{show(requests(look, "has lines", "have lines"), { needs: "look" })} only you can settle</>,
     empty > 0 && show(requests(empty, "has nothing to quote", "have nothing to quote"), { needs: "empty" }),
   ].filter(Boolean);

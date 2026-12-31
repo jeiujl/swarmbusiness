@@ -233,7 +233,7 @@ describe("the console, on a server without any settings", () => {
     changeDraft("parse", { texts: { [type]: '{"text": "12 QO120\\n5 ZZT-99913-Q"}' } });
     await send(callOf("parse"));
     expect(answerOf("parse").words).toContain(
-      "1 line matches nothing in the catalog and will be listed as not quoted. The rest is ready.",
+      "1 line has no item and will be listed as not quoted. The rest is ready.",
     );
     // With nothing to accept, the six go well all the same.
     await walk(calls);

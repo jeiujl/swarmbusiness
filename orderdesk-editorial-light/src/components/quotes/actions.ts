@@ -41,6 +41,16 @@ export function markSent(quotes: Quote[]) {
   toast({ title: `${named(quotes)} marked as sent`, action: { label: "Undo", run: undo } });
 }
 
+/** Gives a quote a number nobody has yet, and puts it in the address when its page is open. */
+export function giveNumber(quote: Quote, wanted: string): Quote {
+  const moved = useDesk.getState().renumber(quote.id, wanted) ?? quote;
+  if (window.location.pathname === `/quotes/${quote.id}`) {
+    window.history.replaceState(null, "", `/quotes/${moved.id}`);
+    document.title = document.title.replace(quote.id, moved.id);
+  }
+  return moved;
+}
+
 /** For an email the server has sent. Nobody can take that back, so there is no undo. */
 export function recordEmail(quote: Quote, to: string[]) {
   const note = `To ${to.join(", ")}`;

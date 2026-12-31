@@ -1,6 +1,6 @@
 import { readDocument } from "@/lib/intake";
 import type { SourceDoc } from "@/lib/types";
-import { storable } from "@/server/api/schemas";
+import { oneLine, storable } from "@/server/api/schemas";
 import { missingFor } from "@/server/env";
 import { ApiProblem } from "@/server/http/problem";
 import { newId } from "@/server/ids";
@@ -23,7 +23,7 @@ export function filed(doc: SourceDoc, change: Partial<SourceDoc> = {}): SourceDo
   return {
     ...rest,
     id: newId("doc"),
-    title: storable(title).slice(0, 400) || "Untitled",
+    title: oneLine(storable(title)).slice(0, 400) || "Untitled",
     text: clean,
     from: from && {
       name: storable(from.name),
@@ -46,7 +46,7 @@ export type ReadFile =
   | { ok: false; reason: string; scan: boolean };
 
 /** Reads a file. A picture of text goes to the transcription service, when one is connected. */
-export async function readFile(file: File, receivedAt: Date): Promise<ReadFile> {
+export async function readFile(file: File, receivedAt: Date, signal?: AbortSignal): Promise<ReadFile> {
   const intake = await readDocument(file, receivedAt);
   if (intake.ok) return { ok: true, doc: intake.doc, scan: false };
   const { title, help, scan } = intake;
@@ -56,7 +56,7 @@ export async function readFile(file: File, receivedAt: Date): Promise<ReadFile> 
   const type = pictureType(bytes);
   if (!type) return { ok: false, reason: `${title} ${help}`, scan };
   try {
-    const text = await transcribe(bytes, type);
+    const text = await transcribe(bytes, type, signal);
     return {
       ok: true,
       scan: true,

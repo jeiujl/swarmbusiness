@@ -14,7 +14,7 @@ import { skippedAtoms } from "@/lib/engine/skips";
 import { substituteFor } from "@/lib/engine/substitutes";
 import { atomize, plain } from "@/lib/engine/text";
 import { Reader } from "@/lib/engine/tokens";
-import { isCount, namesGoods, tells } from "@/lib/engine/traits";
+import { isCount, namesGoods, spokenWords, tells } from "@/lib/engine/traits";
 import { daysBetween, plural } from "@/lib/format";
 import { checkPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
@@ -26,11 +26,16 @@ const HEADER_FIELDS = ["po", "job", "needBy", "rush", "shipTo"] as const;
 
 /** A row that asks for goods by itself, whatever stands around it. Used to tell a list from a signature. */
 function itemRow(row: TextRow, reader: Reader, index: CatalogIndex, counted: boolean): boolean {
-  if (/[a-z0-9]@[a-z][a-z0-9-]{0,40}\.[a-z]|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}/.test(row.text)) return false;
   const tokens = reader.tokens(row.from, row.to);
+  const goods = tokens.some((token) => namesGoods(token, index));
+  if (/[a-z0-9]@[a-z][a-z0-9-]{0,40}\.[a-z]|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}/.test(row.text)) {
+    // A whole request on one row may give a phone number on the way. A card does not talk, and counts no goods.
+    const asks = tokens.some((token, k) => isCount(token) && tokens[k + 1]?.kind === "part" && tokens[k + 1].hits[0].sure > 90);
+    return asks || (goods && tokens.some(isCount) && spokenWords(row.text) > 4);
+  }
   if (!counted && tokens.some((token) => token.kind === "part" && token.hits[0].sure > 90)) return true;
   const first = tokens.find((token) => tells(token) || isCount(token));
-  return first !== undefined && isCount(first) && tokens.some((token) => namesGoods(token, index));
+  return first !== undefined && isCount(first) && goods;
 }
 
 /** What the subject line says about the order. It is not part of the text, so there is nothing to point at. */

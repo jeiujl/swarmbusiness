@@ -5,12 +5,19 @@ import type { Db } from "@/server/db/client";
 import { personFromRow } from "@/server/db/map";
 import { apiKeys, organizations, people } from "@/server/db/schema";
 import type { Scope } from "@/server/domain";
-import { ApiProblem } from "@/server/http/problem";
+import { ApiProblem, type FieldError } from "@/server/http/problem";
 
 /** Who is calling, for whom, and what they may do. */
 export interface Caller {
   organization: { id: string; name: string; brand: Brand; deskVersion: number };
-  key: { id: string; name: string; scopes: Scope[]; expiresAt: Date | null };
+  key: {
+    id: string;
+    name: string;
+    scopes: Scope[];
+    expiresAt: Date | null;
+    /** Whose own key it is. Null for a shared one, which can name anybody. */
+    personId: string | null;
+  };
   /** The person behind the call, when the key or the OrderDesk-Person header names one. */
   person: Person | null;
   /** The name changes are recorded under: the person's, or else the key's. */
@@ -73,7 +80,13 @@ export async function authenticate(db: Db, request: Request): Promise<Caller | n
   const person = await personFor(db, organization.id, key, request.headers.get(PERSON_HEADER));
   return {
     organization,
-    key: { id: key.id, name: key.name, scopes: key.scopes, expiresAt: key.expiresAt },
+    key: {
+      id: key.id,
+      name: key.name,
+      scopes: key.scopes,
+      expiresAt: key.expiresAt,
+      personId: key.personId,
+    },
     person,
     by: person?.name ?? key.name,
   };
@@ -117,13 +130,16 @@ export function requireScope(caller: Caller | null, scope: Scope): Caller {
   return caller;
 }
 
-/** Price exceptions are answered by a manager, never by an unnamed key. */
-export function requireManager(caller: Pick<Caller, "person">): Person {
+/** A price under the floor is up to a manager, never to an unnamed key. about says what it is needed for. */
+export function requireManager(
+  caller: Pick<Caller, "person">,
+  about?: { why: string; errors: FieldError[] },
+): Person {
   if (caller.person?.role === "manager") return caller.person;
-  throw new ApiProblem(
-    "manager-required",
-    caller.person
-      ? `${caller.person.name} is not a manager.`
-      : `Name the manager in the ${PERSON_HEADER} header. GET /people lists who can.`,
-  );
+  const missing = caller.person
+    ? `${caller.person.name} is not a manager.`
+    : `Name the manager in the ${PERSON_HEADER} header. GET /people lists who can.`;
+  throw new ApiProblem("manager-required", about ? `${about.why} ${missing}` : missing, {
+    errors: about?.errors,
+  });
 }

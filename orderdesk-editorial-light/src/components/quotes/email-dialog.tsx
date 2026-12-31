@@ -9,7 +9,7 @@ import { quoteFileName } from "@/lib/export/filenames";
 import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { useBook, useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { markSent, recordEmail, useRequest } from "./actions";
+import { giveNumber, markSent, recordEmail, useRequest } from "./actions";
 
 const ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
@@ -44,22 +44,39 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
   const [subject, setSubject] = useState(() => emailSubject(quote));
   const [text, setText] = useState(() => quoteMessage(quote, brand));
   const [busy, setBusy] = useState<"send" | "draft" | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ApiError | null>(null);
 
   const list = addresses(to);
   const wrong = list.find((address) => !ADDRESS.test(address));
 
-  async function send() {
+  async function send(sent = quote, mail = { to: list, subject, text }) {
     setBusy("send");
     setFailure(null);
     try {
-      await sendQuote(quote, { to: list, subject, text });
-      recordEmail(quote, list);
+      await sendQuote(sent, mail);
+      recordEmail(sent, list);
       onClose();
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : "The server did not answer. Check the connection and try again.");
+      setFailure(
+        error instanceof ApiError
+          ? error
+          : new ApiError("The server did not answer. Check the connection and try again."),
+      );
       setBusy(null);
     }
+  }
+
+  /** The number in the subject and in the message goes along. */
+  function sendAs(nextId: string) {
+    const moved = giveNumber(quote, nextId);
+    const mail = {
+      to: list,
+      subject: subject.replaceAll(quote.id, moved.id),
+      text: text.replaceAll(quote.id, moved.id),
+    };
+    setSubject(mail.subject);
+    setText(mail.text);
+    void send(moved, mail);
   }
 
   async function draft() {
@@ -99,8 +116,19 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
         {(id) => <Textarea id={id} rows={12} value={text} onChange={(e) => setText(e.target.value)} />}
       </Field>
       {failure ? (
-        <Notice tone="stop" live title="The email was not sent">
-          {failure}
+        <Notice
+          tone="stop"
+          live
+          title={failure.nextId ? "Somebody else has this number" : "The email was not sent"}
+          action={
+            failure.nextId ? (
+              <Button size="sm" onClick={() => sendAs(failure.nextId!)}>
+                Renumber and send
+              </Button>
+            ) : undefined
+          }
+        >
+          {failure.message}
         </Notice>
       ) : null}
       {canSend ? null : (

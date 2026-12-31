@@ -103,11 +103,10 @@ export function learnFrom(callId: string, json: unknown): Known {
 function standing({ readiness, lines }: Pick<Reading, "readiness" | "lines">): string {
   const verb = (n: number, one: string, many: string) => `${plural(n, "line")} ${n === 1 ? one : many}`;
   switch (readiness.kind) {
-    case "ready": {
-      const unknown = lines.filter(({ sku, removed }) => !sku && !removed).length;
-      if (unknown === 0) return "Every line is ready.";
-      return `${verb(unknown, "matches", "match")} nothing in the catalog and will be listed as not quoted. The rest is ready.`;
-    }
+    case "ready":
+      return "Every line is ready.";
+    case "partial":
+      return `${verb(readiness.lineIds.length, "has", "have")} no item and will be listed as not quoted. The rest is ready.`;
     case "fixes":
       return `${verb(readiness.count, "has a fix", "have fixes")} ready to accept.`;
     case "look":

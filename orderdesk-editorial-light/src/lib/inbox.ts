@@ -91,6 +91,7 @@ export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "
         .filter(Boolean)
         .join(", ");
     }
+    case "partial":
     case "look":
       return lineList(lines, readiness.lineIds);
     case "waiting": {
@@ -188,7 +189,7 @@ function rowFor(
 }
 
 /** Every document id on the desk. The ones still to be done come first, so they are read first. */
-const everyId = (docs: SourceDoc[]): string[] => [
+export const everyId = (docs: SourceDoc[]): string[] => [
   ...docs.map((doc) => doc.id),
   ...RFQS.filter((rfq) => !rfq.quoted).map((rfq) => rfq.id),
   ...RFQS.filter((rfq) => rfq.quoted).map((rfq) => rfq.id),

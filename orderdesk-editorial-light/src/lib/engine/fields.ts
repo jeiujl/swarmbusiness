@@ -64,7 +64,9 @@ export function recordsAt(rows: TextRow[], i: number, roleNamed: Naming): { reco
     let record = records[records.length - 1];
     const starts = opensRecord(j);
     const fields = starts ? [] : fieldsIn(row, roleNamed);
-    if (starts || fields.some(({ role }) => (role === "part" || role === "qty") && record.fields.some((field) => field.role === role))) {
+    const again = fields.some(({ role }) => (role === "part" || role === "qty") && record.fields.some((field) => field.role === role));
+    // After a blank row the label that opened the last record opens the next one.
+    if (starts || again || (row.opens && fields.length > 0 && fields[0].role === record.fields[0]?.role)) {
       if (record.fields.length > 0) records.push((record = { rows: [], fields: [] }));
     }
     const last = record.fields.at(-1);

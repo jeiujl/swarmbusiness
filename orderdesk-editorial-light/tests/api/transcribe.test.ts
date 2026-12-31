@@ -97,6 +97,20 @@ describe("copying the text out of a photo", () => {
     expectProblem(await api.post("/transcribe", photo()), 422, "document-unreadable");
   });
 
+  it("takes only what the service will take, and says how much that is", async () => {
+    service.say(() => saying("1 QO120"));
+    const sized = (start: string, bytes: number) => {
+      const file = new Uint8Array(bytes);
+      file.set(Buffer.from(start, "latin1"));
+      return file;
+    };
+    const big = expectProblem(await api.post("/transcribe", photo(sized("\xff\xd8\xff", 7_600_000))), 413, "too-large");
+    expect(big.detail).toContain("7.5 MB");
+    expect(service.heard).toHaveLength(0);
+    expect((await api.post("/transcribe", photo(sized("\xff\xd8\xff", 7_400_000)))).status).toBe(200);
+    expect((await api.post("/transcribe", photo(sized("%PDF-1.7", 9_000_000), "scan.pdf"))).status).toBe(200);
+  });
+
   it("names the setting that is wrong, and never passes its value on", async () => {
     const error = (status: number, type: string, message: string): Said => ({
       status,

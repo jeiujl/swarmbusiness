@@ -160,20 +160,37 @@ export function brokenDozen(atoms: Atom[], at: number): NumberRead | null {
 const DIGIT_WORDS: Record<string, string> = {
   oh: "0", o: "0", zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9",
 };
+/** "Two double oh sevens": the last figure takes the plural. */
+const LAST_DIGITS: Record<string, string> = { ones: "1", twos: "2", threes: "3", fours: "4", fives: "5", sixes: "6", sevens: "7", eights: "8", nines: "9" };
 
 /** A number spelled out figure by figure, as over the phone: "double oh seven", "one oh five". */
 export function spelledOut(atoms: Atom[], at: number): { value: string; next: number } | null {
   let value = "";
   let next = at;
-  while (next < atoms.length && atoms[next].kind === "word" && (next === at || atoms[next].gap <= SPACED)) {
-    const times = { double: 2, triple: 3 }[atoms[next].text] ?? 1;
-    const digit = DIGIT_WORDS[atoms[times > 1 ? next + 1 : next]?.text ?? ""];
+  // "Double-oh-seven"
+  const past = (i: number) => (atoms[i]?.text === "-" && atoms[i].gap === TOUCHING ? i + 1 : i);
+  while (next < atoms.length) {
+    const from = next === at ? at : past(next);
+    if (atoms[from]?.kind !== "word" || (from > at && atoms[from].gap > SPACED)) break;
+    const times = { double: 2, triple: 3 }[atoms[from].text] ?? 1;
+    const figure = times > 1 ? past(from + 1) : from;
+    const said = atoms[figure]?.text ?? "";
+    const digit = DIGIT_WORDS[said] ?? LAST_DIGITS[said];
     if (digit === undefined) break;
     value += digit.repeat(times);
-    next += times > 1 ? 2 : 1;
+    next = figure + 1;
+    if (LAST_DIGITS[said]) break;
   }
   // Without a nought or a "double" in it, "two three" is more likely two of something.
   return value.length >= 3 && value.includes("0") ? { value, next } : null;
+}
+
+/** The number behind the letters of a part, where "one twenties" is 120 and never one of the twenties. */
+export function saidNumber(atoms: Atom[], at: number): { value: string; next: number } | null {
+  const said = spelledOut(atoms, at) ?? readNumber(atoms, at);
+  const after = said && atoms[said.next];
+  const tens = after && after.gap === SPACED ? PLURALS[after.text] : undefined;
+  return said && tens !== undefined && tens >= 20 && said.value.length === 1 ? { value: said.value + tens, next: said.next + 1 } : said;
 }
 
 const SPOKEN_PARTS: Record<string, string> = {

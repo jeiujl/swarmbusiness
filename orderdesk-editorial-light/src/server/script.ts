@@ -88,6 +88,8 @@ const DATABASE_PROBLEMS: Record<string, string> = {
   "3D000": "There is no database with the name in DATABASE_URL. Create it first.",
   "42P01": "The tables are not there yet. Run npm run db:migrate first.",
   "42703": "The tables are from an earlier version. Run npm run db:migrate first.",
+  "55P03":
+    "A table was in use for too long. Nothing was changed. Try again when it is quieter, or end the long query that holds it.",
   "42501": "The user in DATABASE_URL is not allowed to do this. Migrating needs one that may create schemas and tables.",
 };
 

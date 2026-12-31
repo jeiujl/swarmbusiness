@@ -45,6 +45,10 @@ const PLAIN: Record<string, string> = Object.fromEntries(
 /** Matches everything PLAIN might change. */
 const UNUSUAL = /[^\t\n\v\f\r -_a-~]/g;
 
+/** Stands for the quote that ends a spreadsheet's cell in `plain()`, because it is no inch mark: "25","T5320-W". */
+export const CELL_END = "\u201d";
+const QUOTED_CELL = /(^|[,;\t]) ?"(?:[^"\n\r]|"")*"(?= *(?:[,;\t\r\n]|$))/gm;
+
 const lowerOne = (ch: string) => {
   const lower = ch.toLowerCase();
   return lower.length === 1 ? lower : ch;
@@ -59,7 +63,8 @@ export function plain(text: string): string {
   const lower = seen.toLowerCase();
   // A few capitals grow when lowered (the Turkish dotted I). Then go one by one.
   const same = lower.length === seen.length ? lower : seen.replace(/[\s\S]/g, lowerOne);
-  return same.replace(UNUSUAL, (ch) => PLAIN[ch] ?? ch);
+  const simple = same.replace(UNUSUAL, (ch) => PLAIN[ch] ?? ch);
+  return simple.includes('"') ? simple.replace(QUOTED_CELL, (cell) => cell.slice(0, -1) + CELL_END) : simple;
 }
 
 export interface Row extends Span {

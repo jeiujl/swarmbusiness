@@ -211,9 +211,18 @@ export function hasBeenRead(
 /** Quotes approved in this browser are numbered from here. */
 export const FIRST_LIVE_QUOTE_NUMBER = 10432;
 
-/** The number after the highest one filed in this browser. */
-export const nextQuoteId = (filed: Quote[]): string =>
-  `Q-${Math.max(FIRST_LIVE_QUOTE_NUMBER - 1, ...filed.map((q) => Number(q.id.slice(2)))) + 1}`;
+const numberOf = (quoteId: string): number => Number(quoteId.slice(2));
+
+/** The number after the highest one used in this browser. */
+export const nextQuoteId = (used: string[]): string =>
+  `Q-${Math.max(FIRST_LIVE_QUOTE_NUMBER - 1, ...used.map(numberOf)) + 1}`;
+
+/** The first number from here on that this browser has not used. */
+export function freeQuoteId(from: string, used: string[]): string {
+  let number = numberOf(from);
+  while (used.includes(`Q-${number}`)) number += 1;
+  return `Q-${number}`;
+}
 
 export interface Seed {
   work: Work;

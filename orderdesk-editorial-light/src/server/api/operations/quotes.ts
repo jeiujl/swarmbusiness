@@ -65,7 +65,7 @@ export const postQuote = operation({
   tag: "Quotes",
   summary: "Store a quote approved in the browser",
   description:
-    "Keeps the number it was given there. Storing the same quote again changes nothing, and picks up what has happened to it since. A later revision is filed on top of the earlier ones. The sums are checked, and a quote that does not add up is refused.",
+    "Keeps the number it was given there. Storing the same quote again changes nothing, and picks up what has happened to it since. A later revision is filed on top of the earlier ones. The sums are checked, and a quote that does not add up is refused. Cost, margin, floor and tier are worked out here again from what is on file, whatever the quote says, and a price under the floor needs a manager. Where someone else has the number, the answer has the next free one under nextId.",
   access: "write",
   body: json(Quote, { maxBytes: 2 * MB, example: QUOTE }),
   work: "whole",
@@ -76,12 +76,12 @@ export const postQuote = operation({
     description: "A new quote or a new revision is on file",
     also: { status: 200, description: "It was on file already" },
   },
-  problems: ["quote-number-taken"],
+  problems: ["quote-number-taken", "manager-required"],
   run: async (context) => {
-    const { db, caller, body } = context;
-    const { quote, stored } = await storeQuote(db, caller.organization.id, body);
+    const { body: quote } = context;
+    const { stored, detail } = await storeQuote(context, quote);
     if (stored !== "unchanged") {
-      await context.audit("quote.stored", quote.id, { revision: quote.revision, change: stored });
+      await context.audit("quote.stored", quote.id, { revision: quote.revision, change: stored, ...detail });
     }
     return {
       status: stored === "new" || stored === "revised" ? 201 : 200,
@@ -196,6 +196,7 @@ export const getErpFile = operation({
     description: "The file",
     mediaTypes: [...new Set(ERP_LAYOUTS.map((layout) => mediaTypeOf(erpFile([], layout).type)))],
   },
+  problems: ["not-found"],
   run: async ({ db, caller, query: { ids, layout: layoutId } }) => {
     const found = await readQuotes(db, caller.organization.id, ids);
     const missing = ids.filter((wanted) => !found.some(({ quote }) => quote.id === wanted));

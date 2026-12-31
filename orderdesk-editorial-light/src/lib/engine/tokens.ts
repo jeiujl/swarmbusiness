@@ -1,13 +1,14 @@
 import { figureAt, gasOf, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engine/figures";
-import { isNumberWord } from "@/lib/engine/numbers";
+import { isNumberWord, saidNumber } from "@/lib/engine/numbers";
 import { isWeakKey, type PartHit, type PartNumbers } from "@/lib/engine/part-numbers";
-import { atomize, bare, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import { APART, atomize, bare, NEW_ROW, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { unitOf, type Unit } from "@/lib/engine/units";
 import {
   attribute,
   isEveryday,
   isFiller,
   meaningsOf,
+  numberKey,
   phraseAt,
   singular,
   type Meaning,
@@ -85,6 +86,12 @@ const COUNT_MARKS = new Set(["x", "qty", "cant", "ea", "pcs", "of", "need"]);
 /** Families people spell out in front of the number: "homeline 220". */
 const SPELLED_OUT: Record<string, string> = { homeline: "HOM", homelite: "HOM" };
 
+/** Letters the way a voicemail writes them down: "queue oh one twenty". */
+const LETTER_NAMES: Record<string, string> = {
+  bee: "B", cee: "C", see: "C", dee: "D", eff: "F", gee: "G", aitch: "H", jay: "J", kay: "K", el: "L", ell: "L", em: "M", en: "N",
+  oh: "O", pee: "P", queue: "Q", cue: "Q", are: "R", ess: "S", tee: "T", tea: "T", you: "U", vee: "V", ex: "X", why: "Y", zee: "Z",
+};
+
 /** What follows the type of a copper pipe: "3/4 L copper", "10 sticks 1/2 M". */
 const COPPER_BEHIND = /^(?:copper|cu|pipe|pipes|tube|tubes|tubing|hard|soft|sticks?|[,;.)])$/;
 
@@ -113,6 +120,8 @@ const startsCluster = (atoms: Atom[], at: number) =>
 
 /** Letters a scanner or a tired hand puts where a figure belongs. */
 const FIGURE_FOR: Record<string, string> = { o: "0", i: "1", l: "1", s: "5", b: "8", z: "2" };
+
+const figuresFor = (text: string) => text.replace(/[oilsbz]/g, (ch) => FIGURE_FOR[ch]);
 
 /** "2oa" as "20a", "l5" as "15". Only letters next to a figure, or to one just put right. */
 export function figuresRestored(text: string): string {
@@ -173,12 +182,14 @@ export class Reader {
     if (skip) return this.make("skip", at, skip);
     const { kind, text } = this.atoms[at];
     if (kind === "sign" && text !== "#") return this.make("sign", at, at + 1);
-    return this.exactPart(at) ?? (startsCluster(this.atoms, at) ? this.cluster(at) : null) ?? this.simple(at);
+    return this.exactPart(at) ?? this.saidPart(at) ?? (startsCluster(this.atoms, at) ? this.cluster(at) : null) ?? this.simple(at);
   }
 
   /** Facts, phrases, figures and words, without looking at part numbers. */
   private simple(at: number): Token {
     const { atoms, raw } = this;
+    const scanned = this.scannedCount(at);
+    if (scanned) return scanned;
     const named = namedFactAt(atoms, at) ?? stagesAt(atoms, at) ?? plugShapeAt(atoms, at);
     if (named) return this.make("fact", at, named.next, { means: named.means });
     const phrase = phraseAt(atoms, at, atoms.length);
@@ -186,6 +197,20 @@ export class Reader {
     const figure = figureAt(atoms, at, raw);
     if (figure) return this.number(at, figure);
     return atoms[at].kind === "word" ? this.word(at) : this.make("sign", at, at + 1);
+  }
+
+  /** "lO" is 10, and an "l" alone in its column is 1. Anywhere else "I" is a person and "L" a size. */
+  private scannedCount(at: number): Token | null {
+    const { atoms } = this;
+    const [atom, after] = [atoms[at], atoms[at + 1]];
+    if (atom.kind !== "word" || !this.book || !/^[il]o{0,3}$/.test(atom.text)) return null;
+    const written = this.raw.slice(atom.start, atom.end);
+    const starts = at === 0 || atom.gap >= NEW_ROW;
+    const ends = after === undefined || after.gap >= NEW_ROW;
+    const inColumn = (starts || atom.gap >= APART) && (ends || after.gap >= APART) && !(starts && ends);
+    if (!(/^[lI]O+$/.test(written) || /^[lI]$/.test(written)) || !(inColumn || /^lO+$/.test(written))) return null;
+    const value = figuresFor(atom.text);
+    return { ...this.number(at, { next: at + 1, value, n: Number(value), means: [numberKey(value)], labelled: false, spoken: false, loose: false }), read: value };
   }
 
   private meaningful(at: number, next: number, means: Meaning[], more: Partial<Token> = {}): Token {
@@ -322,6 +347,23 @@ export class Reader {
     if (next === at + 1 && atoms[at].kind === "word" && (meaningsOf(atoms[at].text) || isEveryday(atoms[at].text))) return null;
     const plural = near(atoms[next], TOUCHING) && atoms[next].text === "s" ? next + 1 : next;
     return this.make("part", at, plural, { value: this.written(at, next), hits: book.parts.find(best.key)! });
+  }
+
+  /** "Queue oh one twenties", "H O M two thirty": letters by name and a number in words. */
+  private saidPart(at: number): Token | null {
+    const { atoms, book } = this;
+    let letters = "";
+    let next = at;
+    for (; atoms[next]?.kind === "word" && (next === at || atoms[next].gap === SPACED); next++) {
+      const { text } = atoms[next];
+      const letter = text.length === 1 ? text.toUpperCase() : LETTER_NAMES[text];
+      if (!letter) break;
+      letters += letter;
+    }
+    if (!book || letters.length < 2 || !isNumberWord(atoms[next]?.text ?? "") || atoms[next].gap > SPACED) return null;
+    const number = saidNumber(atoms, next);
+    const hits = number && book.parts.find(letters + number.value);
+    return hits ? this.make("part", at, number.next, { value: this.written(at, number.next), hits }) : null;
   }
 
   /** Whether a part number may stop before an atom. */

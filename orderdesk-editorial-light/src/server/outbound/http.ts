@@ -11,6 +11,8 @@ export interface Outgoing {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs: number;
+  /** Gives up at once when this does, and does not try again. */
+  signal?: AbortSignal;
   /** Tries after the first, when there was no answer, a 429 or a 5xx. Only for calls that are safe to repeat. */
   retries?: number;
   maxBytes: number;
@@ -45,6 +47,7 @@ async function once({
   headers,
   body,
   timeoutMs,
+  signal,
   maxBytes,
   statusIsEnough = false,
   followRedirects = false,
@@ -59,7 +62,7 @@ async function once({
       redirect: followRedirects ? "follow" : "manual",
       cache: "no-store",
       // Covers reading the answer as well as waiting for it.
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
     });
     const reading = collect(response.body, maxBytes);
     bytes = statusIsEnough ? ((await reading.catch(() => null)) ?? new Uint8Array(0)) : await reading;
@@ -80,15 +83,15 @@ async function once({
 
 /** One call, tried again where that is allowed. Whatever status comes back is the caller's to judge. */
 export async function call(outgoing: Outgoing): Promise<Answer> {
-  const { retries = 0 } = outgoing;
+  const { retries = 0, signal } = outgoing;
   for (let attempt = 0; ; attempt++) {
     let answer: Answer | null = null;
     try {
       answer = await once(outgoing);
-      if (!isPassing(answer.status) || attempt >= retries) return answer;
+      if (!isPassing(answer.status) || attempt >= retries || signal?.aborted) return answer;
     } catch (error) {
       const unanswered = error instanceof ApiProblem && error.code === "service-unreachable";
-      if (!unanswered || attempt >= retries) throw error;
+      if (!unanswered || attempt >= retries || signal?.aborted) throw error;
     }
     await pause(waitFor(answer, attempt));
   }

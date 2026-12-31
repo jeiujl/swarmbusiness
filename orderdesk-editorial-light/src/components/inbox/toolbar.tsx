@@ -39,6 +39,7 @@ const NEED: Omit<FilterOption, "count">[] = [
 const NEXT_STEP: Omit<FilterOption, "count">[] = [
   { value: "", label: "Any" },
   { value: "ready", label: "Approve it" },
+  { value: "partial", label: "Source or ask" },
   { value: "fixes", label: "Accept fixes" },
   { value: "look", label: "Check lines" },
   { value: "empty", label: "Nothing to quote" },

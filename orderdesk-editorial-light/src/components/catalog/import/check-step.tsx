@@ -108,7 +108,7 @@ function CheckRow({
         ) : null}
       </td>
       <td role="cell" className={clsx(LONG_CELL, "@max-[60rem]:contents")}>
-        <span className="block truncate">
+        <span title={item ? `${item.mpn} ${item.brand}` : undefined} className="block truncate">
           <span className="font-semibold">{item?.mpn ?? (part || "No part number")}</span>{" "}
           <span className="text-ink-2">{item?.brand}</span>
         </span>

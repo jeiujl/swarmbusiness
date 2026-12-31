@@ -4,7 +4,6 @@ import type { Quote, QuoteEvent } from "@/lib/types";
 import type { Db } from "@/server/db/client";
 import { eventToRow, quoteFromRows, quoteToRows } from "@/server/db/map";
 import {
-  customers,
   erpDeliveries,
   organizations,
   quoteEvents,
@@ -12,8 +11,11 @@ import {
   quoteRevisions,
   quotes,
 } from "@/server/db/schema";
+import { oneLine } from "@/server/api/schemas";
 import { ApiProblem, notFound } from "@/server/http/problem";
 import { same } from "@/server/same";
+import type { Desk } from "@/server/services/desk";
+import { asTold, checkFigures, type CheckedQuote } from "@/server/services/filing";
 
 /** Filing quotes and reading them back. A revision never changes once it is filed. */
 
@@ -50,17 +52,41 @@ async function stopDeliveries(tx: Db, organizationId: string, quote: Quote): Pro
 }
 
 /**
- * The next number, taken in the transaction that files the quote. The row stays
- * locked until then, so two approvals at once get two numbers, and one that
- * fails gives its number back.
+ * The first number nobody has used. The row stays locked until the transaction
+ * ends, so everyone who files a quote takes turns.
+ */
+async function holdNextNumber(tx: Db, organizationId: string): Promise<number> {
+  const [row] = await tx
+    .select({ next: organizations.nextQuoteNumber })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId))
+    .for("update");
+  const isTaken = async (number: number) => {
+    const [found] = await tx
+      .select({ id: quotes.id })
+      .from(quotes)
+      .where(and(eq(quotes.organizationId, organizationId), eq(quotes.id, `Q-${number}`)));
+    return found !== undefined;
+  };
+  let { next } = row;
+  while (await isTaken(next)) next += 1;
+  return next;
+}
+
+const countOnFrom = (tx: Db, organizationId: string, number: number) =>
+  tx
+    .update(organizations)
+    .set({ nextQuoteNumber: sql`greatest(${organizations.nextQuoteNumber}, ${number + 1})` })
+    .where(eq(organizations.id, organizationId));
+
+/**
+ * The next number, taken in the transaction that files the quote: two approvals
+ * at once get two numbers, and one that fails gives its number back.
  */
 export async function nextQuoteId(tx: Db, organizationId: string): Promise<string> {
-  const [row] = await tx
-    .update(organizations)
-    .set({ nextQuoteNumber: sql`${organizations.nextQuoteNumber} + 1` })
-    .where(eq(organizations.id, organizationId))
-    .returning({ next: organizations.nextQuoteNumber });
-  return `Q-${row.next - 1}`;
+  const number = await holdNextNumber(tx, organizationId);
+  await countOnFrom(tx, organizationId, number);
+  return `Q-${number}`;
 }
 
 /** Writes one revision, and makes it the one that counts. */
@@ -212,20 +238,18 @@ function chapters(events: QuoteEvent[]): QuoteEvent[][] {
   return out;
 }
 
+/** Whether two histories tell of the same approvals, as far as both of them go. */
+function agree(known: QuoteEvent[][], told: QuoteEvent[][]): boolean {
+  return known.every(([first], i) => !told[i] || (told[i][0].kind === first.kind && told[i][0].at === first.at));
+}
+
 /**
- * What a browser knows that is not on file yet, or null when the two do not
- * tell of the same approvals.
+ * What a browser knows that is not on file yet.
  *
  * Both sides note down that a quote was sent or released, a second apart, so a
  * step that is on file for a revision is not added again for it.
  */
-function newSteps(onFile: QuoteEvent[], incoming: QuoteEvent[]): QuoteEvent[] | null {
-  const known = chapters(onFile);
-  const told = chapters(incoming);
-  const agree = known.every(
-    ([first], i) => told[i] && told[i][0].kind === first.kind && told[i][0].at === first.at,
-  );
-  if (!agree) return null;
+function newSteps(known: QuoteEvent[][], told: QuoteEvent[][]): QuoteEvent[] {
   const last = known.length - 1;
   const seen = new Set(known[last].map((event) => event.kind));
   return [...told[last].filter((event) => !seen.has(event.kind)), ...told.slice(known.length).flat()];
@@ -261,6 +285,19 @@ export function checkSums(quote: Quote): void {
   });
 }
 
+/** How far past the next free number a browser may be. Further is a slip, and would use up all the others. */
+const MOST_AHEAD = 100_000;
+
+/** Whoever owns the key stands behind what is new. A shared key takes the names it is given. */
+function signedBy({ key, person }: Desk["caller"], quote: Quote): Quote {
+  if (!key?.personId || !person) return quote;
+  return {
+    ...quote,
+    approval: { ...quote.approval, by: person.name },
+    events: quote.events.map((event) => ({ ...event, by: person.name })),
+  };
+}
+
 /**
  * Stores a quote under the number it was given in the browser.
  *
@@ -268,62 +305,69 @@ export function checkSums(quote: Quote): void {
  * are picked up. A later revision is filed on top of the earlier ones.
  */
 export async function storeQuote(
-  tx: Db,
-  organizationId: string,
+  { db: tx, caller, desk }: Pick<Desk, "db" | "caller" | "desk">,
   given: Quote,
-): Promise<{ quote: Quote; stored: "new" | "revised" | "updated" | "unchanged" }> {
+): Promise<{ stored: "new" | "revised" | "updated" | "unchanged"; detail: CheckedQuote["detail"] }> {
   checkSums(given);
-  const quote = asStored(organizationId, given);
-
-  if (quote.customer.id) {
-    const [known] = await tx
-      .select({ id: customers.id })
-      .from(customers)
-      .where(and(eq(customers.organizationId, organizationId), eq(customers.id, quote.customer.id)));
-    if (!known) {
-      throw new ApiProblem("validation-failed", `There is no account ${quote.customer.id}.`, {
-        errors: [{ path: "customer.id", message: "Is not one of your accounts" }],
-      });
-    }
-  }
+  const organizationId = caller.organization.id;
+  const quote = signedBy(caller, asStored(organizationId, { ...given, sourceTitle: oneLine(given.sourceTitle) }));
+  const { id } = quote;
 
   // Everyone who files under a number goes through this row, so they take turns.
-  const number = Number(quote.id.slice(2));
-  await tx
-    .update(organizations)
-    .set({ nextQuoteNumber: sql`greatest(${organizations.nextQuoteNumber}, ${number + 1})` })
-    .where(eq(organizations.id, organizationId));
-
-  const taken = (why: string) =>
-    new ApiProblem("quote-number-taken", `${quote.id} is already on file ${why}.`);
-  const [onFile] = await readQuotes(tx, organizationId, [quote.id]);
-  if (!onFile) {
-    await fileQuote(tx, organizationId, quote, { eventsOnFile: 0 });
-    return { quote, stored: "new" };
+  const next = await holdNextNumber(tx, organizationId);
+  const number = Number(id.slice(2));
+  if (number > next + MOST_AHEAD) {
+    throw new ApiProblem("validation-failed", `${id} is too far past the next free number, Q-${next}.`, {
+      errors: [{ path: "id", message: `Is too far past the next free number, Q-${next}` }],
+    });
   }
+  await countOnFrom(tx, organizationId, number);
+
+  const file = async (wanted: Quote, earlier: Quote | null) => {
+    const checked = checkFigures(wanted, earlier, await desk(), caller);
+    await fileQuote(tx, organizationId, asStored(organizationId, checked.quote), {
+      eventsOnFile: earlier?.events.length ?? 0,
+    });
+    return checked.detail;
+  };
+
+  const [onFile] = await readQuotes(tx, organizationId, [id]);
+  if (!onFile) return { stored: "new", detail: await file(quote, null) };
+
+  /** For somebody else's quote under this number. Ours goes on under the next one. */
+  const taken = (why: string) =>
+    new ApiProblem(
+      "quote-number-taken",
+      `${id} is already on file ${why}. The next free number is Q-${next}.`,
+      { extra: { nextId: `Q-${next}` } },
+    );
+  /** For another state of this same quote, which a new number would only file twice. */
+  const differs = (why: string) => new ApiProblem("quote-number-taken", `${id} is already on file ${why}`);
 
   const earlier = onFile.quote;
   if (onFile.orderId) throw taken("for an order that was approved through the API");
-  if (earlier.receivedAt !== quote.receivedAt || earlier.sourceTitle !== quote.sourceTitle) {
+  if (earlier.receivedAt !== quote.receivedAt || oneLine(earlier.sourceTitle) !== quote.sourceTitle) {
     throw taken("for another request");
   }
-  if (quote.revision < earlier.revision) {
-    throw taken(`at revision ${earlier.revision}, which is newer than this one`);
+  const known = chapters(earlier.events);
+  const told = chapters(quote.events);
+  if (!agree(known, told)) throw taken("with a different approval");
+  if (quote.revision < earlier.revision || told.length < known.length) {
+    throw differs(
+      `at revision ${earlier.revision}, which is newer than this one. Revise the order here to give it a number of its own.`,
+    );
   }
 
-  const added = newSteps(earlier.events, quote.events);
-  if (!added) throw taken("with a different approval");
-
+  const added = newSteps(known, told);
   if (quote.revision > earlier.revision) {
     const revised = { ...quote, events: [...earlier.events, ...added] };
-    await fileQuote(tx, organizationId, revised, { eventsOnFile: earlier.events.length });
-    return { quote: revised, stored: "revised" };
+    return { stored: "revised", detail: await file(revised, earlier) };
   }
-
-  if (!same({ ...quote, events: [] }, { ...earlier, events: [] })) {
-    throw taken(`at revision ${earlier.revision} with other contents. Revise it instead`);
+  const title = earlier.sourceTitle;
+  if (!same(asTold({ ...quote, sourceTitle: title }), asTold(earlier))) {
+    throw differs(`at revision ${earlier.revision} with other contents. Revise it instead.`);
   }
   let after = earlier;
   for (const event of added) after = await addQuoteEvent(tx, organizationId, after, event);
-  return { quote: after, stored: added.length > 0 ? "updated" : "unchanged" };
+  return { stored: added.length > 0 ? "updated" : "unchanged", detail: {} };
 }

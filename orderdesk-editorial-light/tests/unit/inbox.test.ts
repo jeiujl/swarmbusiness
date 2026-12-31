@@ -212,7 +212,7 @@ describe("saved views", () => {
 
 describe("the summary", () => {
   it("counts what waits for the person signed in", () => {
-    expect(workload(rows, renee)).toEqual({ todo: 4, now: 1, ready: 2, fixes: 1, look: 0, empty: 1, waiting: 1 });
+    expect(workload(rows, renee)).toEqual({ todo: 4, now: 1, ready: 2, partial: 0, fixes: 1, look: 0, empty: 1, waiting: 1 });
     expect(workload(rows, dale)).toMatchObject({ todo: 5, now: 2, look: 1 });
   });
 });

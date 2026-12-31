@@ -8,7 +8,10 @@ import { call, isPassing, itSaid, jsonOf, type Answer } from "@/server/outbound/
 
 const SERVICE = "The email service";
 
-const Refusal = z.object({ message: z.string() });
+const Refusal = z.object({ name: z.string().nullish(), message: z.string() });
+
+/** The first message under the same key is still on its way. */
+const STILL_SENDING = "concurrent_idempotent_requests";
 
 function refused(answer: Answer): ApiProblem {
   const { status } = answer;
@@ -16,6 +19,9 @@ function refused(answer: Answer): ApiProblem {
     return new ApiProblem("service-unreachable", `${SERVICE} is not taking calls right now (status ${status}).`);
   }
   const said = Refusal.safeParse(jsonOf(answer));
+  if (said.data?.name === STILL_SENDING) {
+    return new ApiProblem("service-unreachable", `${SERVICE} is still busy with the first try. Try again in a minute.`);
+  }
   const words = said.success ? itSaid(said.data.message) : "";
   return new ApiProblem(
     "service-refused",
@@ -29,7 +35,7 @@ function refused(answer: Answer): ApiProblem {
 async function resend<S extends z.ZodType>(
   path: string,
   schema: S,
-  { body, idempotencyKey }: { body?: string; idempotencyKey?: string } = {},
+  { body, idempotencyKey, signal }: { body?: string; idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<z.output<S>> {
   const { RESEND_API_URL, RESEND_API_KEY } = env();
   const answer = await call({
@@ -43,6 +49,7 @@ async function resend<S extends z.ZodType>(
     },
     body,
     timeoutMs: 15_000,
+    signal,
     // Reading is always safe to repeat. Sending is, because of its key.
     retries: body === undefined || idempotencyKey ? 2 : 0,
     maxBytes: 20 * MB,
@@ -124,8 +131,8 @@ const ReceivedEmail = z.object({
 });
 export type ReceivedEmail = z.output<typeof ReceivedEmail>;
 
-export const receivedEmail = (id: string): Promise<ReceivedEmail> =>
-  resend(`/emails/receiving/${encodeURIComponent(id)}`, ReceivedEmail);
+export const receivedEmail = (id: string, signal?: AbortSignal): Promise<ReceivedEmail> =>
+  resend(`/emails/receiving/${encodeURIComponent(id)}`, ReceivedEmail, { signal });
 
 const ReceivedAttachment = z.object({
   id: z.string(),
@@ -137,13 +144,17 @@ const ReceivedAttachment = z.object({
 });
 export type ReceivedAttachment = z.output<typeof ReceivedAttachment>;
 
-export const receivedAttachments = async (id: string): Promise<ReceivedAttachment[]> => {
+export const receivedAttachments = async (id: string, signal?: AbortSignal): Promise<ReceivedAttachment[]> => {
   const path = `/emails/receiving/${encodeURIComponent(id)}/attachments?limit=100`;
-  return (await resend(path, z.object({ data: z.array(ReceivedAttachment) }))).data;
+  return (await resend(path, z.object({ data: z.array(ReceivedAttachment) }), { signal })).data;
 };
 
 /** The bytes of an attachment, from the signed address that came with it. */
-export async function download({ download_url }: ReceivedAttachment, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function download(
+  { download_url }: ReceivedAttachment,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
   const address = new URL(download_url);
   const own = new URL(env().RESEND_API_URL);
   if (address.protocol !== "https:" && address.origin !== own.origin) {
@@ -153,6 +164,7 @@ export async function download({ download_url }: ReceivedAttachment, maxBytes: n
     service: SERVICE,
     url: address.href,
     timeoutMs: 15_000,
+    signal,
     retries: 1,
     maxBytes,
     followRedirects: true,

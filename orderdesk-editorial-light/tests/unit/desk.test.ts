@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { indexBook } from "@/lib/book";
 import type { OpenOrder } from "@/lib/desk";
 import { pastedDoc } from "@/lib/documents";
+import { nextStepLabel, readinessLabel } from "@/lib/labels";
 import { isReleased, quoteStatus } from "@/lib/quotes";
 import { openOrder, useDesk } from "@/lib/store";
 import type { Customer, LineDecision, Sku } from "@/lib/types";
@@ -242,7 +243,36 @@ describe("lines added by hand", () => {
     desk().setBook(indexBook({ version: "smaller", customers: [account], skus: [item("PLAIN1", 10)] }));
     const { order: o, readiness } = order(id);
     expect(o.lines.find((l) => l.id === line)?.issues).toMatchObject([{ code: "no-match", severity: "stop" }]);
-    expect(readiness.kind).toBe("ready"); // the rest can go out; this line stays off the quote
+    expect(readiness).toEqual({ kind: "partial", lineIds: [line], toAsk: 0 }); // the rest can go out and says so
+    expect(desk().approveOrder(id)?.notQuoted).toHaveLength(0); // it was never in their words
+  });
+});
+
+describe("lines without an item", () => {
+  it("are never called ready: the list and the button both name them", () => {
+    const id = put("2 PLAIN1\nsame as last time");
+    const open = order(id);
+    expect(open.readiness).toEqual({ kind: "partial", lineIds: ["L2"], toAsk: 1 });
+    expect(readinessLabel(open.readiness)).toBe("1 to ask about");
+    expect(nextStepLabel(open.readiness, open.order)).toBe("Approve without line 2");
+  });
+
+  it("do not hold up the rest, and the quote says where they stand", () => {
+    const quote = desk().approveOrder(put("2 PLAIN1\nsame as last time"))!;
+    expect(quote.lines.map(({ mpn }) => mpn)).toEqual(["PLAIN1"]);
+    expect(quote.notQuoted).toEqual([{ text: "same as last time", reason: "Not clear which item" }]);
+  });
+
+  it("are done with once somebody leaves them off", () => {
+    const id = put("2 PLAIN1\nsame as last time");
+    desk().decide(id, "L2", { removed: true });
+    expect(order(id).readiness).toEqual({ kind: "ready" });
+  });
+
+  it("are something to look at when there is nothing else, unless we do not carry it", () => {
+    expect(order(put("need 2 of these")).readiness).toEqual({ kind: "look", lineIds: ["L1"] });
+    expect(order(put("2 PLAIN1 and nothing else")).readiness.kind).toBe("ready");
+    expect(order(put("5 unicorn saddles, size 14")).readiness).toEqual({ kind: "empty" });
   });
 });
 

@@ -13,6 +13,7 @@ import { nextStepLabel } from "@/lib/labels";
 import {
   approveAll,
   buildQuote,
+  canApprove,
   orderContext,
   readiness,
   recommendedDecision,
@@ -33,6 +34,7 @@ import type {
 import { documentFromRow, documentToRow, exceptionFromRow, exceptionToRow } from "@/server/db/map";
 import {
   documents,
+  inboundMessages,
   orders,
   priceExceptions,
   quotes,
@@ -51,6 +53,10 @@ import { fileQuote, nextQuoteId, readQuote } from "@/server/services/quotes";
  */
 
 type OrderRow = typeof orders.$inferSelect;
+type MessageRow = typeof inboundMessages.$inferSelect;
+
+/** Stands in for a file name where it was the text of a message that could not all be read. */
+export const WHOLE_MESSAGE = "The message itself";
 
 export interface StoredException {
   id: string;
@@ -61,6 +67,8 @@ export interface StoredException {
 export interface StoredOrder {
   row: OrderRow;
   doc: SourceDoc;
+  /** The mail it came in with. */
+  message: MessageRow | null;
   quoteId: string | null;
   result: EngineResult;
   decisions: Decisions;
@@ -91,10 +99,8 @@ const read = (
 /** Puts the parts of an order together: from the catalog while open, from its snapshot once approved. */
 async function assemble(
   { caller, desk }: Pick<Desk, "caller" | "desk">,
-  row: OrderRow,
-  doc: SourceDoc,
+  { row, doc, message, quoteId }: Pick<StoredOrder, "row" | "doc" | "message" | "quoteId">,
   exceptions: StoredException[],
-  quoteId: string | null,
 ): Promise<StoredOrder> {
   const using: DeskBook = row.snapshot
     ? { book: indexBook(row.snapshot.book), rules: row.snapshot.rules }
@@ -118,6 +124,7 @@ async function assemble(
   return {
     row,
     doc,
+    message,
     quoteId,
     result,
     decisions,
@@ -139,11 +146,18 @@ export async function readOrders(
   const organizationId = caller.organization.id;
   const [rows, exceptions] = await Promise.all([
     db
-      .select({ order: orders, document: documents, quoteId: quotes.id })
+      .select({ order: orders, document: documents, message: inboundMessages, quoteId: quotes.id })
       .from(orders)
       .innerJoin(
         documents,
         and(eq(documents.organizationId, orders.organizationId), eq(documents.id, orders.documentId)),
+      )
+      .leftJoin(
+        inboundMessages,
+        and(
+          eq(inboundMessages.organizationId, documents.organizationId),
+          eq(inboundMessages.id, documents.messageId),
+        ),
       )
       .leftJoin(
         quotes,
@@ -169,7 +183,8 @@ export async function readOrders(
       const own = exceptions
         .filter((e) => e.orderId === id)
         .map((e) => ({ id: e.id, lineId: e.lineId, exception: exceptionFromRow(e) }));
-      return [assemble(desk, found.order, documentFromRow(found.document), own, found.quoteId)];
+      const { order: row, document, message, quoteId } = found;
+      return [assemble(desk, { row, doc: documentFromRow(document), message, quoteId }, own)];
     }),
   );
 }
@@ -181,6 +196,24 @@ export async function readOrder(
   const [order] = await readOrders(desk, [orderId]);
   if (!order) throw notFound("order");
   return order;
+}
+
+/** What a person should know before answering a request that came by mail, in whole sentences. */
+export function warningsOn({ row, message }: Pick<StoredOrder, "row" | "message">): string[] {
+  if (!message) return [];
+  const { senderVerified, unread } = message;
+  const recognized = row.customerId !== null && !row.customerChosen;
+  return [
+    ...(senderVerified === false
+      ? ["The sender's domain says it did not send this. Check with them before you answer."]
+      : []),
+    ...(senderVerified === null && recognized
+      ? ["Nobody vouches for the sender's address. Make sure it is them before you quote this account's prices."]
+      : []),
+    ...unread.map(({ filename, reason }) =>
+      filename === WHOLE_MESSAGE ? `Part of the message is missing. ${reason}` : `${filename} was not read. ${reason}`,
+    ),
+  ];
 }
 
 /**
@@ -370,7 +403,12 @@ export async function decideLine(
       [lineId]: applyChange(before.decisions[lineId], change),
     },
   });
-  await desk.audit("order.line-changed", orderId, { lineId, fields: Object.keys(given) });
+  await desk.audit("order.line-changed", orderId, {
+    lineId,
+    fields: Object.keys(given),
+    // There is no other source for this figure than whoever made the change.
+    ...(given.sourced && { costEntered: given.sourced.cost }),
+  });
   return after;
 }
 
@@ -515,7 +553,7 @@ export async function approveOrder(
 ): Promise<{ quote: Quote; order: StoredOrder }> {
   const before = await holdOpenOrder(desk, orderId);
   const { row, doc, result, ctx } = before;
-  if (before.readiness.kind !== "ready" && before.readiness.kind !== "fixes") {
+  if (!canApprove(before.readiness)) {
     throw new ApiProblem("order-not-ready", `${before.nextStep}.`, {
       extra: { readiness: before.readiness, nextStep: before.nextStep },
     });

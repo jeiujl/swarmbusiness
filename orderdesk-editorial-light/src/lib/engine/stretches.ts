@@ -1,5 +1,7 @@
 import type { CatalogIndex } from "@/lib/engine/book-index";
 import { readingsOf } from "@/lib/engine/amounts";
+import { cueIn } from "@/lib/engine/changes";
+import { GOES_ON } from "@/lib/engine/segments";
 import type { TextRow } from "@/lib/engine/rows";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import type { Reader, Token } from "@/lib/engine/tokens";
@@ -37,6 +39,9 @@ interface Shape extends Stretch {
 const BULLETS = new Set(["\u2022", "-", "*", "+", "~", "=", ">", "o"]);
 /** A row that ends in one of these goes on below. */
 const OPEN_END = new Set([",", "and", "or", "of", "with", "for", "the", "a", "an", "to", "&", "-", "+", "/", "x", "by", "@", "y", "de", "con", "plus"]);
+
+/** "All copper sweat" says something about every row above it, and not about the last. */
+export const SPEAKS_OF_ALL = /^(?:all|everything|both|these|those|they)\b/;
 
 type Form = "firm" | "loose";
 
@@ -166,8 +171,8 @@ export class StretchFinder {
   }
 
   private continues(current: Shape, last: Shape, next: Shape): boolean {
-    if (next.marked) return false;
-    if (current.lone && next.names && !next.counted) return true;
+    if (next.marked || SPEAKS_OF_ALL.test(next.row.text) || (cueIn(next.row.text) !== null && !OPEN_END.has(this.reader.atoms[last.to - 1].text))) return false;
+    if (current.lone && next.names && !next.counted) return !GOES_ON.has(this.reader.atoms[next.row.from].text);
     if (next.lone) return current.names && !current.counted;
     const end = this.reader.atoms[last.to - 1].text;
     if (OPEN_END.has(end) && (current.prose || !next.counts)) return true;

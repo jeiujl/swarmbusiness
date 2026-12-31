@@ -2,6 +2,7 @@ import clsx from "clsx";
 import {
   CircleCheck,
   CircleDashed,
+  CircleQuestionMark,
   Eye,
   FileText,
   Hourglass,
@@ -28,6 +29,7 @@ export const CHANNEL_ICON: Record<Channel, LucideIcon> = {
 
 const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
   ready: { icon: CircleCheck, tone: "text-good" },
+  partial: { icon: CircleQuestionMark, tone: "text-check" },
   fixes: { icon: Wrench, tone: "text-check" },
   look: { icon: Eye, tone: "text-check" },
   waiting: { icon: Hourglass, tone: "text-ink-3" },

@@ -242,7 +242,7 @@ describe("working on an order", () => {
   it("does not pretend to accept a line that matches nothing, and lists it on the quote as not quoted", async () => {
     const order = await handIn(api, "12 QO120\n5 ZZT-99913-Q");
     expect(order.lines[1]).toMatchObject({ sku: null, ready: false });
-    expect(order.readiness).toEqual({ kind: "ready" });
+    expect(order.readiness).toEqual({ kind: "partial", lineIds: ["L2"], toAsk: 0 });
     const refused = expectProblem(await api.post(`/orders/${order.id}/lines/L2/accept`), 422, "validation-failed");
     expect(refused.errors).toEqual([{ path: "lineId", message: "Pick an item for the line first" }]);
 

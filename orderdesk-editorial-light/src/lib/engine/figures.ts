@@ -186,6 +186,8 @@ function sideAt(atoms: Atom[], at: number, raw: string): NumberRead | null {
   return read;
 }
 
+const BENDS = new Set(["45", "90"]);
+
 /** "20x25x1", "1/4 x 3", "4 by 4 by 2". */
 function dimensionsAt(atoms: Atom[], first: string, after: number, raw: string, loose: boolean): Figure | null {
   const sides = [first];
@@ -198,7 +200,8 @@ function dimensionsAt(atoms: Atom[], first: string, after: number, raw: string, 
   }
   if (sides.length < 2) return null;
   // "7.5 mfd oval 440 x 4" is four of them. Nothing measures 440 by 4.
-  if (sides.length === 2 && SUPPLIES.has(Number(first)) && Number.isInteger(Number(sides[1]))) return null;
+  // The same goes for the bend of "3/4 pvc 90 x 12".
+  if (sides.length === 2 && (SUPPLIES.has(Number(first)) || BENDS.has(first)) && Number.isInteger(Number(sides[1]))) return null;
   const value = sides.join("x");
   const turned = [sides[1], sides[0], ...sides.slice(2)].join("x");
   const means = [attribute("dims", value), attribute("dims", turned)];

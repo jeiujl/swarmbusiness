@@ -207,6 +207,7 @@ export interface Workload {
   now: number;
   /** Requests by what they need from a person. */
   ready: number;
+  partial: number;
   fixes: number;
   look: number;
   empty: number;
@@ -223,6 +224,7 @@ export function workload(rows: InboxRow[], { me, now }: FilterContext): Workload
     todo: todo.length,
     now: todo.filter((row) => row.open && urgency(row.open, now) === 0).length,
     ready: kind("ready"),
+    partial: kind("partial"),
     fixes: kind("fixes"),
     look: kind("look"),
     empty: kind("empty"),

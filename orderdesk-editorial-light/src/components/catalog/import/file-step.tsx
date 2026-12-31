@@ -8,31 +8,24 @@ import { Button, KeyHint, Notice } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { UTF8_BOM } from "@/lib/csv";
 import { download } from "@/lib/download";
-import { useInbox } from "@/lib/inbox";
+import { everyId } from "@/lib/inbox";
 import { priceFileTemplate, samplePriceFile } from "@/lib/price-file";
-import { useBook } from "@/lib/store";
+import { openOrder, useBook, useDesk } from "@/lib/store";
 import { keepTyped, takeFile, takeText, useImport } from "./session";
 
 const SAMPLE_NAME = "vendor-cost-update.csv";
 
 /** What contractors are asking for right now, so the sample touches work that is open. */
-function useInDemand(): () => string[] {
-  const rows = useInbox(true);
-  return () => [
-    ...new Set(
-      rows.flatMap(({ open }) =>
-        open && !open.work.approved && !open.work.setAside
-          ? open.order.lines.flatMap((line) => (line.sku && !line.sourced && !line.removed ? [line.sku.id] : []))
-          : [],
-      ),
-    ),
-  ];
+function inDemand(): string[] {
+  const desk = useDesk.getState();
+  const open = everyId(desk.docs).flatMap((id) => openOrder(desk, id) ?? []);
+  const lines = open.filter(({ work }) => !work.approved && !work.setAside).flatMap(({ order }) => order.lines);
+  return [...new Set(lines.flatMap(({ sku, sourced, removed }) => (sku && !sourced && !removed ? [sku.id] : [])))];
 }
 
 /** Something to try it with, for whoever has no vendor file at hand. */
 function ForTrying() {
   const book = useBook();
-  const inDemand = useInDemand();
   const sample = () => samplePriceFile(book, inDemand());
   return (
     <section>

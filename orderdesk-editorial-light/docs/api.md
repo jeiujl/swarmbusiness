@@ -72,7 +72,9 @@ What a key reads includes cost and margin. It belongs on your own machines, neve
 
 Changes are recorded under the name of the key, unless the call says who is at work: `OrderDesk-Person: renee`. `GET /people` lists the ids. A key can also belong to one person, and then it speaks for nobody else.
 
-Only a manager can answer a price under the floor. Whoever holds a shared key can name any manager, so where floors have to hold, give each rep a key of their own.
+Only a manager can answer a price under the floor, or file a quote that has one. Whoever holds a shared key can name any manager, so where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever name is in the call.
+
+A floor rests on the cost and the category of an item and on the tier of an account. A call made for a rep can therefore not change a cost or a category, add an item, or give an account a tier with lower floors. A key that names nobody can, because that is how a program keeps them in step with your ERP. Do not hand such a key to a rep.
 
 ## From an email to the ERP
 
@@ -94,7 +96,7 @@ jq '{account: .customer.name, lines: .totals.lines, total: .totals.total, label,
 {
   "account": "Dorsey Mechanical",
   "lines": 4,
-  "total": 538.98,
+  "total": 541.47,
   "label": "1 fix",
   "nextStep": "Accept 1 fix and approve"
 }
@@ -140,7 +142,7 @@ desk /orders/$ORDER/lines/L4 -X PATCH -H "$JSON" -d '{"qty": 3}' | jq '{nextStep
 ```json
 {
   "nextStep": "Accept 1 fix and approve",
-  "total": 645.17
+  "total": 648.15
 }
 ```
 
@@ -192,7 +194,7 @@ jq -c '.quote | {id, revision, total: .totals.total}' quote.json
 {"qty":6,"mpn":"TRCFD455","unitPrice":13.93,"availability":"In stock, Rockford"}
 {"qty":4,"mpn":"C-163-S","unitPrice":33.81,"availability":"In stock, Rockford"}
 {"qty":3,"mpn":"THHN-12-STR-BLK-500","unitPrice":98.1,"availability":"In stock, Rockford"}
-{"id":"Q-20001","revision":1,"total":651.58}
+{"id":"Q-20001","revision":1,"total":654.59}
 ```
 
 The quote is frozen now, and a new cost tomorrow does not change it. To change it yourself, reopen the order with `POST /orders/{orderId}/revise`. Approving it again files revision 2 under the same number.
@@ -222,6 +224,8 @@ desk /quotes/$QUOTE/release -X POST | jq -c '{code, missing}'
 ```
 
 [Quotes to your ERP](#quotes-to-your-erp) shows how to connect the second one on your own machine.
+
+A quote that was approved somewhere else, such as on the screens, is filed with `POST /quotes`. The server takes over what was sold, to whom and at which price. Cost, margin, floor and tier it works out by itself, from what is on file. For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it.
 
 When Mike answers, note it down:
 
@@ -317,7 +321,7 @@ Worth repeating after a pause are 429, 503 and 504, and 409 with `changed-meanwh
 | 409 | `order-open` | The order is still open | Only an approved or closed order can be reopened. This one can be changed as it is. |
 | 409 | `exception-not-needed` | The price does not need a manager | It clears the floor. Set it with PATCH /orders/{orderId}/lines/{lineId}. |
 | 409 | `exception-answered` | A manager has already answered | Ask again with POST /orders/{orderId}/exceptions if something has changed. |
-| 409 | `quote-number-taken` | Another quote has this number | Read the quote on file with GET /quotes/{quoteId} and compare. |
+| 409 | `quote-number-taken` | Another quote has this number | Send it again under the number in nextId. Without one it is another state of the same quote: read that with GET /quotes/{quoteId}. |
 | 409 | `quote-lost` | The quote was lost | Revise the order to put it back in play, then try again. |
 | 409 | `quote-expired` | The quote has expired | Revise the order. Approving it again gives it today's prices and a new date. |
 | 409 | `quote-revised` | The quote has a newer revision | Read it with GET /quotes/{quoteId}, and use the revision you find there. |
@@ -410,7 +414,8 @@ Each key may spend 300 units a minute (`API_RATE_LIMIT_PER_MINUTE`). Every answe
 | A body in JSON | 1 MB, and 2 MB for `POST /quotes` |
 | Changes to items and accounts, and price files | 10 MB |
 | A document for `POST /documents` | 20 MB |
-| A photo or scan for `POST /transcribe` | 10 MB |
+| A photo for `POST /transcribe` | 7.5 MB |
+| A scanned PDF for `POST /transcribe` | 10 MB |
 | A page of a list | 100 rows, and 200 for items, accounts and the audit log |
 
 Amounts are in dollars for one selling unit. Margins are fractions of the price, so 0.27 is 27%. Times are ISO 8601 with a time zone.
@@ -440,11 +445,13 @@ On your side:
 
 | Your answer | What happens |
 |---|---|
-| 2xx | The quote counts as released. |
+| 2xx | The quote counts as released, whatever else is in the answer. |
 | 408, 425, 429 or 5xx, or none within 10 seconds | It is tried again after 1, 5 and 30 minutes, then after 2, 6, 12 and 24 hours. |
 | Anything else, redirects included | It is not tried again. Whoever released the quote gets your status in the answer. |
 
 A scheduler of yours sets off the second and later tries, see [Going live](#going-live). Releasing the quote once more tries at once. A new revision of a quote is a delivery of its own, with the same `quote.id` and a higher `quote.revision`.
+
+What waits is checked again right before each try. When a newer revision has replaced it, or the quote was marked as lost, it is not sent any more, and `erp.lastError` says why. A quote that your ERP has already stays there: take it back over there when it is lost afterwards.
 
 ### Check the signature
 
@@ -585,7 +592,9 @@ Email goes through [Resend](https://resend.com). Both directions need `RESEND_AP
 3. Say which address is yours: `npm run db:seed -- --organization org_... --inbound quotes@rfq.yoursupply.example`
 4. Have your mail server redirect your quotes mailbox to that address. A redirect keeps the contractor as the sender, and the sender decides the account. Forwarding by hand puts you there instead.
 
-One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each. `GET /documents/{documentId}` says which ones could not be read and why, and whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices.
+One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest: `GET /documents/{documentId}` lists it with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
+
+When Resend does not hand out an attachment, the message is refused at first, so that Resend delivers it again. Once it is ten minutes old, it is filed without that attachment.
 
 Not every message asks for parts. [Close](#close-what-needs-no-quote) the ones that do not. A message is filed once, however often it is delivered. When your server is down, Resend goes on trying for more than a day.
 
@@ -734,7 +743,7 @@ WantedBy=timers.target
 
 ### New versions
 
-Make a backup, run `npm run db:migrate`, then deploy. It applies the migrations that are missing. Running it again does no harm, and two at once take turns.
+Make a backup, run `npm run db:migrate`, then deploy. It applies the migrations that are missing. Running it again does no harm, and two at once take turns. When a table is in use for more than 10 seconds, it stops without changing anything, because everyone else would have to wait behind it. Try again when it is quieter.
 
 ## Items, accounts and floors
 
@@ -889,7 +898,7 @@ Nothing goes to another service unless you connect one. Email goes to Resend, qu
 
 ## What it does not do yet
 
-- The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
+- The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Every browser numbers its quotes by itself, so two of them can come to the same number. The second one is then offered the next free number when it is emailed or released. A quote approved there for an item that is not in the catalog on the server is refused, so load the same price file on both sides. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
 - A photo attached to an email is not copied out by itself. It is listed as unread, because somebody should check what was read from a picture.
 - The facts in `src/data/company.ts` are the same for every company on a server. The branch codes RFD, MSN and DBQ are also in the types and in the database, so other codes or a fourth branch take a developer and a migration (`npm run db:generate`).
 - There is no call that deletes a request, an order or a quote. A closed order leaves the open list, and stays on file.

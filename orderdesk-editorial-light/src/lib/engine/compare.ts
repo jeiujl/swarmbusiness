@@ -109,13 +109,22 @@ function answersWithLength(item: Item, asked: string, accepted: Set<string>): bo
   return sides.length === 2 && length !== undefined && accepted.has(sides.join("x")) && item.facts.get("lengthFt")?.has(length) === true;
 }
 
+/** What is measured in a unit of its own, so that 60 of one is not 60 of another. */
+const MEASURED = new Set(["amps", "mfd", "hp", "volts", "watts"]);
+
+/** The 60 of a 60 MFD capacitor says nothing to somebody who asks for 60 amps. */
+function measuresOther(item: Item, token: Token, key: Meaning): boolean {
+  const asked = token.means.filter((m) => m.startsWith("@")).map(nameOf);
+  return asked.length > 0 && asked.every((name) => MEASURED.has(name)) && [...MEASURED].some((name) => !asked.includes(name) && item.facts.get(name)?.has(key.slice(2)) === true);
+}
+
 /** How an item answers one fact, going by every attribute the words could state. */
 function factVerdict(item: Item, token: Token): Verdict {
   let verdict: Verdict = "silent";
   let plainWord = false;
   for (const key of token.means) {
     if (!key.startsWith("@")) {
-      plainWord ||= item.keys.has(key);
+      plainWord ||= item.keys.has(key) && !measuresOther(item, token, key);
       continue;
     }
     if (item.keys.has(key)) return "matches";

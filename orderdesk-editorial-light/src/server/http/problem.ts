@@ -87,7 +87,7 @@ export const PROBLEMS = {
   "quote-number-taken": {
     status: 409,
     title: "Another quote has this number",
-    fix: "Read the quote on file with GET /quotes/{quoteId} and compare.",
+    fix: "Send it again under the number in nextId. Without one it is another state of the same quote: read that with GET /quotes/{quoteId}.",
   },
   "quote-lost": {
     status: 409,

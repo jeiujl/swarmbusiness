@@ -1,6 +1,6 @@
 import { recordsAt } from "@/lib/engine/fields";
 import type { TextRow } from "@/lib/engine/rows";
-import { APART, type Atom } from "@/lib/engine/text";
+import { APART, type Atom, CELL_END } from "@/lib/engine/text";
 import { unitOf, type Unit } from "@/lib/engine/units";
 import type { Span } from "@/lib/types";
 
@@ -65,7 +65,10 @@ function between(text: string, { start, end }: Span, mark: Mark): Span[] {
   let quoted = false;
   for (let i = start; i < end; i++) {
     const ch = text[i];
-    if (ch === '"' && mark !== "|" && (quoted || i === from)) quoted = !quoted || text[i + 1] === '"';
+    // A quote inside a cell is written twice.
+    if (ch === '"' && quoted && text[i + 1] === '"') i++;
+    else if (ch === '"' && mark !== "|" && (quoted || i === from)) quoted = !quoted;
+    else if (ch === CELL_END) quoted = false;
     else if (ch === mark && !quoted) {
       cells.push({ start: from, end: i });
       from = i + 1;
@@ -121,7 +124,8 @@ export class TableFinder {
     return mark ? between(this.text, row, mark) : lined(this.atoms, row);
   }
 
-  private words = (cell: Span) => this.text.slice(cell.start, cell.end).trim();
+  /** What a cell says, without the quotes a spreadsheet puts around it. */
+  private words = (cell: Span) => this.text.slice(cell.start, cell.end).trim().replace(/^"(.*)\u201d$/, "$1").trim();
 
   private tableAt(rows: TextRow[], i: number): { table: Table; rows: number } | null {
     const found = this.labelled(rows, i) ?? this.stacked(rows, i);
@@ -227,9 +231,12 @@ export class TableFinder {
 
   private cell(span: Span, role: Role): Cell {
     let from = this.atomAt(span.start);
-    const to = this.atomAt(span.end);
+    let to = this.atomAt(span.end);
     // The quotes a spreadsheet puts around a cell are not inch marks.
-    if (from < to && this.atoms[from].text === '"' && this.atoms[from].start === span.start + (this.text.slice(span.start, span.end).search(/\S/) || 0)) from++;
+    if (from < to && this.atoms[from].text === '"' && this.atoms[from].start === span.start + (this.text.slice(span.start, span.end).search(/\S/) || 0)) {
+      from++;
+      if (from < to && this.atoms[to - 1].text === CELL_END) to--;
+    }
     return { ...span, from, to, role };
   }
 

@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkSvixSignature } from "@/server/http/svix";
-import { parseAddress } from "@/server/services/inbound";
+import { parseAddress, PATIENCE } from "@/server/services/inbound";
 import { HARLAN } from "./support/book";
 import {
   expectProblem,
@@ -27,6 +27,10 @@ interface Attached {
   disposition?: string;
   content: string | Uint8Array;
   size?: number;
+  /** What the service answers in place of the file. */
+  status?: number;
+  /** How long it takes, in ms. */
+  slow?: number;
 }
 
 interface Mail {
@@ -37,6 +41,8 @@ interface Mail {
   dmarc?: string;
   created_at?: string;
   attachments?: Attached[];
+  /** What the service answers in place of the list of attachments. */
+  listStatus?: number;
 }
 
 let server: TestServer;
@@ -54,7 +60,7 @@ beforeAll(async () => {
     RESEND_WEBHOOK_SECRET: SECRET,
   });
   shop = await openShop(server.db, { addresses: [DESK] });
-  mail.say(({ path }) => {
+  mail.say(async ({ path }) => {
     if (path === "/v1/messages") return saying("12 QO120\n3 QO230");
     if (trouble) return { status: trouble.status, body: { message: "Not now" } };
     const [, id, rest] = /^\/emails\/receiving\/([^/?]+)(.*)$/.exec(path) ?? [];
@@ -65,6 +71,7 @@ beforeAll(async () => {
       return { body: { id, from, subject, text, html, created_at: message.created_at, authentication: { dmarc } } };
     }
     if (id && message && rest.startsWith("/attachments")) {
+      if (message.listStatus) return { status: message.listStatus, body: { message: "Not found" } };
       const data = (message.attachments ?? []).map(({ filename, type, disposition, content, size }, i) => ({
         id: `att-${i}`,
         filename,
@@ -77,7 +84,8 @@ beforeAll(async () => {
     }
     const [, from, at] = /^\/files\/([^/]+)\/(\d+)\?/.exec(path) ?? [];
     const file = box.get(from)?.attachments?.[Number(at)];
-    return file ? { body: file.content } : { status: 404, body: { message: "Not found" } };
+    if (file?.slow) await new Promise((resolve) => setTimeout(resolve, file.slow));
+    return file && !file.status ? { body: file.content } : { status: file?.status ?? 404, body: { message: "Not found" } };
   });
 });
 afterAll(async () => {
@@ -132,6 +140,7 @@ const read = async ({ body }: Answer<Receipt>) =>
   (await shop.api.get<OnFile>(`/documents/${body.documents[0].id}`)).body;
 interface Order {
   customer: object;
+  warnings: string[];
   lines: { qty: number; sku: { mpn: string } | null }[];
 }
 const orderOf = async ({ body }: Answer<Receipt>) =>
@@ -306,6 +315,114 @@ describe("a message", () => {
     trouble = null;
     expect((await deliver(received(id))).body.outcome).toBe("filed");
   }, 20_000);
+});
+
+describe("a message that is hard to take in", () => {
+  const FINE = { filename: "list.txt", content: "8 QO230" };
+  const JUST_NOW = () => new Date().toISOString();
+
+  it("is filed without the attachment that is gone, and says so", async () => {
+    const answer = await deliver(
+      received(putIn({ text: "Two lists.", created_at: JUST_NOW(), attachments: [{ filename: "gone.pdf", content: "x", status: 404 }, FINE] })),
+    );
+    expect(answer.status).toBe(200);
+    const { document, message } = await read(answer);
+    expect(document.text).toBe("Two lists.\n\ngone.pdf (not read: we could not fetch it)\n\nlist.txt\n8 QO230");
+    expect(message!.unread).toEqual([
+      { filename: "gone.pdf", reason: "The email service refused the call (status 404). It said: Not found." },
+    ]);
+    expect((await orderOf(answer)).warnings).toEqual([
+      "gone.pdf was not read. The email service refused the call (status 404). It said: Not found.",
+    ]);
+  });
+
+  it("is filed when not even the list of attachments can be had", async () => {
+    const answer = await deliver(received(putIn({ text: "4 QO120", listStatus: 422 })));
+    expect((await read(answer)).message!.unread).toEqual([
+      { filename: "All attachments", reason: "The email service refused the call (status 422). It said: Not found." },
+    ]);
+    expect(await linesOf(answer)).toEqual(["4 QO120"]);
+  });
+
+  it("is worth another try while the service may only be busy, and filed without the file after that", async () => {
+    const busy = { filename: "list.txt", content: "8 QO230", status: 503 };
+    const young = putIn({ text: "4 QO120", created_at: JUST_NOW(), attachments: [busy] });
+    expectProblem(await deliver(received(young)), 504, "service-unreachable");
+    box.get(young)!.attachments = [FINE];
+    expect(await linesOf(await deliver(received(young)))).toEqual(["4 QO120", "8 QO230"]);
+
+    const old = new Date(Date.now() - 60 * 60_000).toISOString();
+    const answer = await deliver(received(putIn({ text: "4 QO120", created_at: old, attachments: [busy] })));
+    expect((await read(answer)).message!.unread).toEqual([
+      { filename: "list.txt", reason: "The email service is not taking calls right now (status 503)." },
+    ]);
+  }, 20_000);
+
+  it("is filed with as much as there is room for", async () => {
+    const long = "Please quote the usual parts for this job and call me back.\n".repeat(5_000);
+    const answer = await deliver(
+      received(putIn({ text: "4 QO120", attachments: [{ filename: "a.txt", content: long }, { filename: "b.txt", content: long }, FINE] })),
+    );
+    expect(answer.status).toBe(200);
+    const { document, message } = await read(answer);
+    expect(document.text).toContain("a.txt\nPlease quote");
+    expect(document.text).toContain("b.txt (not read: too long)");
+    expect(document.text).toContain("list.txt\n8 QO230");
+    expect(message!.unread).toEqual([
+      { filename: "b.txt", reason: "With it, the request would be longer than 500,000 characters." },
+    ]);
+  });
+
+  it.each(["text", "html"] as const)("is cut where its own %s goes on for ever", async (kind) => {
+    const long = `4 QO120\n${"This line says nothing about any part at all.\n".repeat(13_000)}`;
+    const answer = await deliver(received(putIn({ [kind]: kind === "html" ? `<pre>${long}</pre>` : long, attachments: [FINE] })));
+    expect(answer.status).toBe(200);
+    const { document, message } = await read(answer);
+    expect(document.text.startsWith("4 QO120\n")).toBe(true);
+    expect(document.text.length).toBeLessThanOrEqual(500_000);
+    expect(message!.unread[0]).toEqual({
+      filename: "The message itself", reason: "It is longer than 400,000 characters. Only the beginning was read.",
+    });
+    expect(document.text).toContain("8 QO230");
+  });
+
+  it("is filed in time, however slow its attachments are", async () => {
+    const usual = { ...PATIENCE };
+    Object.assign(PATIENCE, { whole: 1_500, file: 400 });
+    try {
+      const slow = (i: string) => ({ filename: `slow ${i}.txt`, content: "1 QO120", slow: 5_000 });
+      const started = Date.now();
+      const answer = await deliver(
+        received(putIn({ text: "4 QO120", created_at: JUST_NOW(), attachments: [slow("a"), FINE, ...["b", "c", "d", "e"].map(slow)] })),
+      );
+      expect(answer.status).toBe(200);
+      expect(Date.now() - started).toBeLessThan(4_000);
+      expect(await linesOf(answer)).toEqual(["4 QO120", "8 QO230"]);
+      const { message } = await read(answer);
+      expect(message!.unread.map(({ filename }) => filename)).toEqual(["a", "b", "c", "d", "e"].map((i) => `slow ${i}.txt`));
+      expect(new Set(message!.unread.map(({ reason }) => reason))).toEqual(new Set(["It took too long to fetch and read."]));
+    } finally {
+      Object.assign(PATIENCE, usual);
+    }
+  });
+
+  it("has a subject on one line", async () => {
+    const answer = await deliver(received(putIn({ subject: "Parts for\r\n  the Loomis\tjob", text: "1 QO120" })));
+    expect((await read(answer)).document.title).toBe("Parts for the Loomis job");
+  });
+
+  it("from a sender nobody can vouch for keeps its account, and says so on the order", async () => {
+    const unsure = await orderOf(await deliver(received(putIn({ text: "1 QO120", dmarc: "none" }))));
+    expect(unsure.customer).toMatchObject({ id: HARLAN.id });
+    expect(unsure.warnings).toEqual([
+      "Nobody vouches for the sender's address. Make sure it is them before you quote this account's prices.",
+    ]);
+    const posing = await orderOf(await deliver(received(putIn({ text: "1 QO120", dmarc: "fail" }))));
+    expect(posing.warnings).toEqual([
+      "The sender's domain says it did not send this. Check with them before you answer.",
+    ]);
+    expect((await orderOf(await deliver(received(putIn({ text: "1 QO120" }))))).warnings).toEqual([]);
+  });
 });
 
 describe("addresses", () => {

@@ -1,4 +1,5 @@
 import { env } from "@/server/env";
+import { MB } from "@/server/http/body";
 import { ApiProblem } from "@/server/http/problem";
 import { itSaid } from "@/server/outbound/http";
 import { log } from "@/server/log";
@@ -37,7 +38,22 @@ export function pictureType(bytes: Uint8Array): Picture | null {
   return null;
 }
 
-export async function transcribe(bytes: Uint8Array, type: Picture): Promise<string> {
+/** The service takes a picture of 10 MB as text, and as text it is a third longer. */
+const MOST_PICTURE_BYTES = 7_500_000;
+const MOST_PDF_BYTES = 10 * MB;
+
+function checkSize(bytes: Uint8Array, type: Picture): void {
+  if (type === "application/pdf") {
+    if (bytes.length > MOST_PDF_BYTES) {
+      throw new ApiProblem("too-large", "A scanned PDF can have up to 10 MB. Send only the pages with the list on them.");
+    }
+  } else if (bytes.length > MOST_PICTURE_BYTES) {
+    throw new ApiProblem("too-large", "A photo can have up to 7.5 MB. Crop it to the list, or save it smaller.");
+  }
+}
+
+export async function transcribe(bytes: Uint8Array, type: Picture, signal?: AbortSignal): Promise<string> {
+  checkSize(bytes, type);
   const { ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ORDERDESK_TRANSCRIBE_MODEL } = env();
   const sdk = await import("@anthropic-ai/sdk");
   const client = new sdk.default({
@@ -70,7 +86,7 @@ export async function transcribe(bytes: Uint8Array, type: Picture): Promise<stri
             ],
           },
         ],
-      })
+      }, { signal })
       .finalMessage();
   } catch (error) {
     throw explained(error, sdk);

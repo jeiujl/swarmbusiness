@@ -1,12 +1,13 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { mailText } from "@/lib/intake";
-import { hasDataTable } from "@/lib/intake/html";
-import { storable } from "@/server/api/schemas";
+import { hasDataTable, htmlText } from "@/lib/intake/html";
+import { oneLine, storable } from "@/server/api/schemas";
 import { inTransaction, type Db } from "@/server/db/client";
 import { documents, inboundAddresses, inboundMessages, orders, organizations } from "@/server/db/schema";
 import { MB } from "@/server/http/body";
+import { ApiProblem } from "@/server/http/problem";
 import { newId } from "@/server/ids";
-import { log } from "@/server/log";
+import { errorFields, log } from "@/server/log";
 import {
   download,
   receivedAttachments,
@@ -15,8 +16,8 @@ import {
   type ReceivedEmail,
 } from "@/server/outbound/resend";
 import { deskOn } from "@/server/services/desk";
-import { filed, readFile } from "@/server/services/intake";
-import { fileDocument } from "@/server/services/orders";
+import { filed, MOST_CHARACTERS, readFile } from "@/server/services/intake";
+import { fileDocument, WHOLE_MESSAGE } from "@/server/services/orders";
 
 /**
  * Mail from contractors. One message becomes one request: what they wrote,
@@ -26,10 +27,27 @@ import { fileDocument } from "@/server/services/orders";
  * The mail service may deliver the same message more than once, and gives up
  * waiting for an answer long before a slow scan is read. So the message is
  * stored under the service's own id, and whoever comes second changes nothing.
+ *
+ * A message is worth more than its attachments. Whatever is wrong with those is
+ * written down next to it, and the message is filed all the same.
  */
+
+/** In ms. The route may take 120 seconds, and filing needs some of them. */
+export const PATIENCE = {
+  /** For everything that is fetched and read. */
+  whole: 90_000,
+  /** For one attachment, so that a slow one leaves time for the others. */
+  file: 45_000,
+  /** How old a message may be for us to have it delivered again, in the hope that an attachment can be had by then. */
+  young: 10 * 60_000,
+};
 
 const MOST_ATTACHMENTS = 10;
 const MOST_BYTES = 15 * MB;
+/** The names of the attachments and what is wrong with them take room too. */
+const MOST_IN_ALL = MOST_CHARACTERS - 30_000;
+/** Of the message itself, so that something is left for a list that came with it. */
+const MOST_IN_BODY = 400_000;
 /** Logos and social media icons in a signature are pictures too. A photo of a list is larger. */
 const LARGEST_ORNAMENT = 40 * 1024;
 
@@ -57,34 +75,77 @@ const isOrnament = ({ content_type, content_disposition, size }: ReceivedAttachm
   /^inline/i.test(content_disposition ?? "") &&
   (size ?? 0) < LARGEST_ORNAMENT;
 
-async function readAttachments(emailId: string, receivedAt: Date): Promise<Attached[]> {
-  const all = (await receivedAttachments(emailId)).filter((a) => !isOrnament(a));
+interface Reading {
+  emailId: string;
+  receivedAt: Date;
+  /** Ends when the time for the whole message is up. */
+  signal: AbortSignal;
+  /** Whether it is worth having the message delivered again when an attachment cannot be had right now. */
+  mayWait: boolean;
+  /** Characters that attachments may add. */
+  room: number;
+}
+
+/** Why something could not be fetched, unless the whole message had better come again later. */
+function reasonFor(error: unknown, { mayWait }: Reading, late: boolean): string {
+  if (late) return "It took too long to fetch and read.";
+  if (error instanceof ApiProblem) {
+    if (error.code === "service-unreachable" && mayWait) throw error;
+    return error.detail;
+  }
+  log("error", "inbound-attachment", errorFields(error));
+  return "Something went wrong on our side while we read it.";
+}
+
+async function readAttachments(reading: Reading): Promise<Attached[]> {
+  const { emailId, receivedAt, signal } = reading;
   const files: Attached[] = [];
+  const passOver = (filename: string, brief: string, reason: string) =>
+    void files.push({ filename, text: "", scan: false, unread: { brief, reason } });
+
+  let all: ReceivedAttachment[];
+  try {
+    all = (await receivedAttachments(emailId, signal)).filter((a) => !isOrnament(a));
+  } catch (error) {
+    passOver("All attachments", "we could not fetch them", reasonFor(error, reading, signal.aborted));
+    return files;
+  }
+  let { room } = reading;
   for (const [i, attachment] of all.entries()) {
-    const filename = storable(attachment.filename?.trim() || `Attachment ${i + 1}`).slice(0, 200);
-    const passOver = (brief: string, reason: string) =>
-      files.push({ filename, text: "", scan: false, unread: { brief, reason } });
+    const filename = oneLine(storable(attachment.filename ?? "")).slice(0, 200) || `Attachment ${i + 1}`;
     if (i >= MOST_ATTACHMENTS) {
-      passOver("too many files", `Only the first ${MOST_ATTACHMENTS} attachments are read.`);
+      passOver(filename, "too many files", `Only the first ${MOST_ATTACHMENTS} attachments are read.`);
       continue;
     }
     if ((attachment.size ?? 0) > MOST_BYTES) {
-      passOver("too large", `It is larger than ${MOST_BYTES / MB} MB.`);
+      passOver(filename, "too large", `It is larger than ${MOST_BYTES / MB} MB.`);
       continue;
     }
-    const bytes = await download(attachment, MOST_BYTES);
-    const type = attachment.content_type ?? "";
-    const result = await readFile(new File([bytes], filename, { type }), receivedAt);
-    if (result.ok) files.push({ filename, text: result.doc.text, scan: result.scan, unread: null });
-    else passOver(result.scan ? "a picture" : "we cannot open it", result.reason);
+    const time = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE.file)]);
+    try {
+      const bytes = await download(attachment, MOST_BYTES, time);
+      const type = attachment.content_type ?? "";
+      const result = await readFile(new File([bytes], filename, { type }), receivedAt, time);
+      if (!result.ok) {
+        if (time.aborted) passOver(filename, "no time", reasonFor(null, reading, true));
+        else passOver(filename, result.scan ? "a picture" : "we cannot open it", result.reason);
+      } else if (result.doc.text.length > room) {
+        const most = MOST_CHARACTERS.toLocaleString("en-US");
+        passOver(filename, "too long", `With it, the request would be longer than ${most} characters.`);
+      } else {
+        room -= result.doc.text.length;
+        files.push({ filename, text: result.doc.text, scan: result.scan, unread: null });
+      }
+    } catch (error) {
+      passOver(filename, time.aborted ? "no time" : "we could not fetch it", reasonFor(error, reading, time.aborted));
+    }
   }
   return files;
 }
 
 /** What they wrote: the plain version, unless a table in the HTML version got lost in it. */
-async function bodyText({ text, html }: ReceivedEmail, at: Date): Promise<string> {
-  const page = html?.trim() ? await readFile(new File([html], "message.html", { type: "text/html" }), at) : null;
-  const rich = page?.ok ? page.doc.text : "";
+function bodyText({ text, html }: ReceivedEmail): string {
+  const rich = html?.trim() ? htmlText(html) : "";
   if (!text?.trim()) return rich;
   return hasDataTable(rich) && !hasDataTable(text) ? rich : text;
 }
@@ -144,21 +205,37 @@ export async function receiveEmail(
   if (missing.length === 0) return { outcome: "repeated", documents: known };
 
   // Everything that can be slow or fail happens before the transaction.
-  const email = await receivedEmail(emailId);
+  const signal = AbortSignal.timeout(PATIENCE.whole);
+  const email = await receivedEmail(emailId, signal);
   const sentAt = new Date(email.created_at ?? NaN);
   const receivedAt = Number.isNaN(sentAt.getTime()) || sentAt > now ? now : sentAt;
-  const files = await readAttachments(emailId, receivedAt);
+  const written = bodyText(email);
+  const body = written.slice(0, MOST_IN_BODY);
+  const files = await readAttachments({
+    emailId,
+    receivedAt,
+    signal,
+    mayWait: now.getTime() - sentAt.getTime() < PATIENCE.young,
+    room: MOST_IN_ALL - body.length,
+  });
   const read = files.filter((file) => !file.unread);
   const unread = files.flatMap((file) =>
     file.unread ? [{ filename: file.filename, reason: file.unread.reason }] : [],
   );
+  if (body.length < written.length) {
+    const most = MOST_IN_BODY.toLocaleString("en-US");
+    unread.unshift({
+      filename: WHOLE_MESSAGE,
+      reason: `It is longer than ${most} characters. Only the beginning was read.`,
+    });
+  }
   const from = parseAddress(storable(email.from));
-  const subject = storable(email.subject?.trim() || "No subject").slice(0, 400);
+  const subject = oneLine(storable(email.subject ?? "")).slice(0, 400) || "No subject";
   const dmarc = email.authentication?.dmarc;
   const senderVerified = dmarc === "pass" ? true : dmarc === "fail" ? false : null;
 
   const text = mailText(
-    await bodyText(email, receivedAt),
+    body,
     files.map(({ filename, text, unread }) => ({
       filename: unread ? `${filename} (not read: ${unread.brief})` : filename,
       text,
@@ -223,20 +300,4 @@ export async function receiveEmail(
     senderVerified,
   });
   return { outcome: made.length > 0 ? "filed" : "repeated", documents: [...known, ...made] };
-}
-
-/** What is known about the message a document came with. */
-export async function messageOf(db: Db, organizationId: string, documentId: string) {
-  const [row] = await db
-    .select({ message: inboundMessages })
-    .from(documents)
-    .innerJoin(
-      inboundMessages,
-      and(
-        eq(inboundMessages.organizationId, documents.organizationId),
-        eq(inboundMessages.id, documents.messageId),
-      ),
-    )
-    .where(and(eq(documents.organizationId, organizationId), eq(documents.id, documentId)));
-  return row?.message ?? null;
 }

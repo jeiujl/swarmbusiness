@@ -8,6 +8,7 @@ import { duration, money, percent, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { isUnclear } from "@/lib/no-match";
+import { withoutItem } from "@/lib/order";
 import { quoteStatus } from "@/lib/quotes";
 import { useDesk, useMe, useQuote, type OpenOrder } from "@/lib/store";
 import type { Person, Quote, QuoteStatus } from "@/lib/types";
@@ -33,7 +34,7 @@ function keptOn({ lines, totals }: Quote): string | null {
 
 /** "8 lines, 1 to source, 1 question": what is priced, and what the quote leaves open. */
 function countsOf({ lines }: Quote, { order }: OpenOrder): string[] {
-  const without = order.lines.filter((line) => !line.sku && !line.removed);
+  const without = withoutItem(order);
   const unclear = without.filter(isUnclear).length;
   const toSource = without.length - unclear;
   return [

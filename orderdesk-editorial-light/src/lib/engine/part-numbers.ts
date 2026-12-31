@@ -157,7 +157,7 @@ export class PartNumbers {
    */
   repair(written: string): PartHit[] {
     const key = bare(written);
-    if (key.length < 4 || key.length > 40 || !hasDigit(key)) return [];
+    if (key.length < 3 || key.length > 40 || !hasDigit(key)) return [];
     const hits = new Map<number, PartHit>();
     const add = (keys: Iterable<string>, how: PartReading, sure: number) => {
       for (const known of keys) {
@@ -167,6 +167,11 @@ export class PartNumbers {
         }
       }
     };
+    if (key.length === 3) {
+      // "A4B" is an A48 belt with a bad scan. So short a number has nothing else to go by.
+      add((this.byLook.get(skeleton(key)) ?? []).filter((known) => known[0] === key[0] && hasLetter(key[0])), "repaired", 85);
+      return [...hits.values()];
+    }
     if (hasLetter(key) || key.length > 4) add(this.byLook.get(skeleton(key)) ?? [], "repaired", 94);
     add(this.byPadding.get(unpadded(key)) ?? [], "repaired", hits.size > 0 ? 60 : 95);
     if (hits.size === 0) {

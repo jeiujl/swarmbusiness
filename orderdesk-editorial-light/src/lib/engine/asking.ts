@@ -14,7 +14,9 @@ const oneOf = (...phrases: string[]) => phrases.join("|");
 const TALKING = oneOf(
   "(?:don't|dont|do not|doesn't|does not|didn't|did not|won't|will not|not|no longer|never) (?:need|want|order|add)(?:ed)?(?: to (?:order|buy|send|get))?",
   "received", "got (?:the|your|my|our|his|here)", "arrived", "showed up", "never (?:came|showed|arrived|got)",
-  "(?:you|they|he|she|you guys|driver) (?:sent|shipped|gave|delivered|brought|left|dropped|charged|shorted|billed)", "(?:sent|shipped|charged|billed) (?:me|us)",
+  "(?:you|they|he|she|you guys|driver) (?:sent|shipped|delivered|brought|left|dropped|charged|shorted|billed)",
+  // "The number he gave me is TH6220U2000" only says where they have it from.
+  "(?<!(?:number|model|part|#) )(?:you|they|you guys|driver) gave", "(?:sent|shipped|charged|billed) (?:me|us)",
   "wrong", "return(?:s|ing|ed)?(?! air| grill| duct| bend| vent)", "(?:send|sending|take|taking|bring|bringing) (?:[a-z0-9]{1,12} ){0,3}back", "rma",
   "credit(?:s|ed|ing)?(?! card)", "refund(?:ed)?", "invoiced?", "statement", "already (?:have|has|got|ordered|installed|bought)",
   "ha(?:ve|s) plenty", "still (?:ha(?:ve|s)|waiting)", "(?:we|i) (?:have|had|got) \\d{1,4}", "on hand", "on the truck", "on file", "not needed",

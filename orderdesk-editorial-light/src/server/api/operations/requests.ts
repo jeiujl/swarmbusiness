@@ -12,7 +12,6 @@ import { pageFrom, pageOf, pageQuery, readCursor } from "@/server/http/cursor";
 import { operation } from "@/server/http/operation";
 import { ApiProblem, notFound } from "@/server/http/problem";
 import { pictureType, transcribe as copyOut } from "@/server/outbound/transcribe";
-import { messageOf } from "@/server/services/inbound";
 import { filed, MOST_CHARACTERS, readFile } from "@/server/services/intake";
 import { listDocuments, orderIdOf } from "@/server/services/lists";
 import { fileDocument, readOrder } from "@/server/services/orders";
@@ -173,11 +172,10 @@ export const getDocument = operation({
   params: z.strictObject({ documentId: id }),
   reply: { status: 200, description: "The request", schema: DocumentOnFile },
   run: async (context) => {
-    const { db, caller, params } = context;
+    const { params } = context;
     const orderId = await orderIdOf(context, params.documentId);
     if (!orderId) throw notFound("document");
-    const { doc, row } = await readOrder(context, orderId);
-    const message = await messageOf(db, caller.organization.id, doc.id);
+    const { doc, row, message } = await readOrder(context, orderId);
     return {
       body: {
         document: doc,
@@ -203,7 +201,7 @@ export const postTranscribe = operation({
   tag: "Requests",
   summary: "Copy the text out of a photo or scan",
   description:
-    "Sends the picture to the transcription service and gives back the words on it, unread marks as [?]. It decides nothing: check the text, then send it to POST /documents or POST /parse like any other. JPEG, PNG, WebP, GIF or PDF. Nothing is kept here.",
+    "Sends the picture to the transcription service and gives back the words on it, unread marks as [?]. It decides nothing: check the text, then send it to POST /documents or POST /parse like any other. JPEG, PNG, WebP or GIF up to 7.5 MB, or a PDF up to 10 MB. Nothing is kept here.",
   access: "write",
   cost: 10,
   needs: "transcription",

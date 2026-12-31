@@ -92,14 +92,15 @@ function isOpen(piece: Piece): boolean {
 /** Whether it needs them, too. */
 const mayBorrow = (piece: Piece): boolean => isOpen(piece) && piece.answer.quality < (evidenceOf(piece).figure ? CLEAR : CLEAR_WITHOUT_FIGURE);
 
-/** What a heading makes of a line that has an answer without it: another item, and plainly that one. */
+/** What a heading makes of a line that has an answer without it: another item, or the same one for sure. */
 function meantBy(piece: Piece, loans: Loan[], weigh: (loan: Loan) => Piece): Piece | null {
   const own = piece.answer.match;
   if (!own || !isOpen(piece)) return null;
   for (const loan of loans) {
     const helped = weigh(loan);
     const { match } = helped.answer;
-    if (match && match.item !== own.item && match.confidence * loan.trust >= PLAINLY && match.confidence >= own.confidence) return helped;
+    if (!match || match.confidence * loan.trust < PLAINLY || match.confidence < own.confidence) continue;
+    if (match.item !== own.item || own.confidence < PLAINLY) return helped;
   }
   return null;
 }

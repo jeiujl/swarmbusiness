@@ -180,6 +180,8 @@ class Counter {
     if (leads) return (this.value(next) === "-" ? 88 : 82) + spoken - doubt;
     if (!trails) {
       const [behind, after] = [tokens[k - 1], tokens[next]];
+      // "Phase two, it's thirty six of the 2x2 panels."
+      if (this.value(next) === "of" && after && !after.unit) return COUNTED + 2;
       // "The big fan takes two B68s."
       if (after?.kind === "part" && tokens[k].n < 100 && behind?.kind !== "word") return COUNTED + 2;
       // "BAL-EM3558T    2", and the description on the row below.

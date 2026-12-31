@@ -9,6 +9,7 @@ import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { answeredDecision, applyChange, askedException, type Answer, type Ask } from "@/lib/decisions";
 import {
   assemble,
+  freeQuoteId,
   newWork,
   nextQuoteId,
   rememberBook,
@@ -24,7 +25,7 @@ import {
   type Work,
 } from "@/lib/desk";
 import { useNow } from "@/lib/hooks";
-import { approveAll, buildQuote, recommendedDecision } from "@/lib/order";
+import { approveAll, buildQuote, canApprove, recommendedDecision } from "@/lib/order";
 import type { Repeated } from "@/lib/repeat";
 import type {
   Brand,
@@ -100,6 +101,8 @@ interface Saved {
   quotes: Quote[];
   /** What happened to each quote after it was filed, keyed by quote id. */
   events: Record<string, QuoteEvent[]>;
+  /** Numbers that turned out to be somebody else's, and what those quotes are called now. */
+  renumbered: Record<string, string>;
   floors: FloorOverrides;
   brand: Brand;
   /** Who is signed in. */
@@ -185,6 +188,11 @@ interface Actions {
    * the order is approved again, which replaces it under the same number.
    */
   revise: (docId: string) => void;
+  /**
+   * Gives a quote another number, wherever it shows: wanted, or the first one
+   * after it that this browser has not used. Returns the quote as it is now.
+   */
+  renumber: (quoteId: string, wanted: string) => Quote | null;
   /** Records what happened to a quote after it was filed. */
   logQuote: (quoteId: string, kind: QuoteEventKind, note?: string) => void;
 
@@ -227,6 +235,7 @@ const EMPTY_SAVED: Saved = {
   work: {},
   quotes: [],
   events: {},
+  renumbered: {},
   floors: {},
   brand: DEFAULT_BRAND,
   personId: PEOPLE[0].id,
@@ -328,7 +337,7 @@ export const useDesk = create<DeskState>()(
         const state = get();
         const open = openOrder(state, docId);
         if (!open || open.work.approved) return null;
-        if (open.readiness.kind !== "ready" && open.readiness.kind !== "fixes") return null;
+        if (!canApprove(open.readiness)) return null;
 
         const { doc, result, work, ctx } = open;
         const signed = approveAll(result, work.decisions, ctx);
@@ -337,7 +346,7 @@ export const useDesk = create<DeskState>()(
         const clock = spend(work, approvedAt.getTime());
         const seconds = share === undefined ? clock.seconds : work.seconds + share;
         const quote = buildQuote(result, signed, ctx, {
-          id: earlier?.id ?? nextQuoteId(state.quotes),
+          id: earlier?.id ?? nextQuoteId([...state.quotes.map((q) => q.id), ...Object.keys(state.renumbered)]),
           revision: (earlier?.revision ?? 0) + 1,
           doc,
           approvedAt,
@@ -537,6 +546,40 @@ export const useDesk = create<DeskState>()(
           set({ run: null, work: next });
         },
 
+        renumber: (quoteId, wanted) => {
+          const state = get();
+          const quote = [...state.quotes, ...seedQuotes()].find((q) => q.id === quoteId);
+          if (!quote) return null;
+          const used = [...allQuotes(state).map((q) => q.id), ...Object.keys(state.renumbered)];
+          const id = freeQuoteId(wanted, used);
+          const now = (known: string) => (known === quoteId ? id : known);
+          // A quote that was here when the demo opened gets an entry of its own from now on.
+          const seeded = quote.rfqId ? seedFor(quote.rfqId)?.work : null;
+          const work = seeded ? { [quote.rfqId!]: seeded, ...state.work } : state.work;
+          const { [quoteId]: happened, ...events } = state.events;
+          set({
+            quotes: [{ ...quote, id }, ...state.quotes.filter((q) => q !== quote)],
+            events: happened ? { ...events, [id]: happened } : events,
+            renumbered: {
+              ...Object.fromEntries(Object.entries(state.renumbered).map(([old, known]) => [old, now(known)])),
+              [quoteId]: id,
+            },
+            work: Object.fromEntries(
+              Object.entries(work).map(([docId, one]) => [
+                docId,
+                {
+                  ...one,
+                  quoteId: one.quoteId && now(one.quoteId),
+                  ...(one.added && {
+                    added: one.added.map((line) => (line.from ? { ...line, from: now(line.from) } : line)),
+                  }),
+                },
+              ]),
+            ),
+          });
+          return quoteOnFile(get(), id);
+        },
+
         logQuote: (quoteId, kind, note) => {
           const { events } = get();
           const event: QuoteEvent = {
@@ -573,11 +616,12 @@ export const useDesk = create<DeskState>()(
       name: "orderdesk-pro",
       version: 1,
       storage: createJSONStorage(thisBrowser),
-      partialize: ({ docs, work, quotes, events, floors, brand, personId, views }): Saved => ({
+      partialize: ({ docs, work, quotes, events, renumbered, floors, brand, personId, views }): Saved => ({
         docs,
         work,
         quotes,
         events,
+        renumbered,
         floors,
         brand,
         personId,
@@ -613,15 +657,17 @@ export function undoable(docIds: string[], change: () => void): () => void {
 const withEvents = (quote: Quote, events: Saved["events"]): Quote =>
   events[quote.id] ? { ...quote, events: [...quote.events, ...events[quote.id]] } : quote;
 
+type OnFile = Pick<Saved, "quotes" | "events" | "renumbered">;
+
 /** Filed quotes win over seeds with the same number, because they are revisions of them. */
-function allQuotes(state: Pick<Saved, "quotes" | "events">): Quote[] {
-  const filed = new Set(state.quotes.map((q) => q.id));
+function allQuotes(state: OnFile): Quote[] {
+  const filed = new Set([...state.quotes.map((q) => q.id), ...Object.keys(state.renumbered)]);
   return [...state.quotes, ...seedQuotes().filter((q) => !filed.has(q.id))]
     .map((q) => withEvents(q, state.events))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function quoteOnFile(state: Pick<Saved, "quotes" | "events">, id: string | null): Quote | null {
+function quoteOnFile(state: OnFile, id: string | null): Quote | null {
   return (id ? allQuotes(state).find((q) => q.id === id) : null) ?? null;
 }
 
@@ -660,10 +706,16 @@ export function usePhase(): Phase {
 export function useQuotes(): Quote[] {
   const quotes = useDesk((s) => s.quotes);
   const events = useDesk((s) => s.events);
+  const renumbered = useDesk((s) => s.renumbered);
   const now = useNow();
-  return useMemo(() => (now ? allQuotes({ quotes, events }) : []), [quotes, events, now]);
+  return useMemo(
+    () => (now ? allQuotes({ quotes, events, renumbered }) : []),
+    [quotes, events, renumbered, now],
+  );
 }
 
+/** One quote, by its number or by one it had before. */
 export function useQuote(id: string | null | undefined): Quote | null {
-  return useQuotes().find((q) => q.id === id) ?? null;
+  const current = useDesk((s) => (id ? (s.renumbered[id] ?? id) : null));
+  return useQuotes().find((q) => q.id === current) ?? null;
 }

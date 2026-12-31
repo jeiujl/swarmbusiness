@@ -17,7 +17,7 @@ import { erpDeliveries, outboundMessages } from "@/server/db/schema";
 import type { Desk } from "@/server/services/desk";
 import type { KeyRow } from "@/server/services/keys";
 import type { ListedException, QuoteListRow } from "@/server/services/lists";
-import { ENDED, type StoredOrder } from "@/server/services/orders";
+import { ENDED, warningsOn, type StoredOrder } from "@/server/services/orders";
 import { readQuote } from "@/server/services/quotes";
 
 /** What the services work with, in the shapes the API answers with. */
@@ -40,6 +40,7 @@ export const orderAnswer = (stored: StoredOrder): z.input<typeof Order> => {
     status: row.status,
     document: doc,
     ...standing(order, row.customerChosen),
+    warnings: warningsOn(stored),
     readiness,
     label: labelOf(stored),
     nextStep,

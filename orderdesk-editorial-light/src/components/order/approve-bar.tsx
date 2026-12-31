@@ -6,10 +6,10 @@ import { Button, KeyHint, LinkButton, Skeleton } from "@/components/ui";
 import { PEOPLE } from "@/data/company";
 import { money, percent } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
-import { approveAll, workingOrder } from "@/lib/order";
+import { approveAll, quotable, workingOrder } from "@/lib/order";
 import { useMe, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
-import type { OrderTotals } from "@/lib/types";
+import type { OrderTotals, Readiness } from "@/lib/types";
 import { nextStep } from "./actions";
 import { GUTTER } from "./issue-frame";
 
@@ -62,6 +62,13 @@ function Consequence({ children }: { children: ReactNode }) {
   );
 }
 
+/** What the quote says about the lines that have no item. */
+function saidOf({ lineIds: { length }, toAsk }: Extract<Readiness, { kind: "partial" }>): string {
+  const them = length === 1 ? "it" : "them";
+  if (toAsk === 0) return `The quote says we are sourcing ${them}`;
+  return toAsk === length ? `The quote asks about ${them}` : "The quote says where they stand";
+}
+
 function NextStep({ open }: { open: OpenOrder }) {
   const me = useMe();
   const { order, readiness } = open;
@@ -98,6 +105,8 @@ function NextStep({ open }: { open: OpenOrder }) {
         <Consequence>
           {MANAGER.name} has the price on line {position}
         </Consequence>
+      ) : readiness.kind === "partial" ? (
+        <Consequence>{saidOf(readiness)}</Consequence>
       ) : null}
     </div>
   );
@@ -113,7 +122,7 @@ export function ApproveBar({ open }: { open: OpenOrder | null }) {
       <div className={clsx("flex min-h-21 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3", GUTTER)}>
         {open ? (
           <>
-            {open.readiness.kind === "empty" ? <span /> : <Totals totals={open.order.totals} />}
+            {quotable(open.order.lines).length > 0 ? <Totals totals={open.order.totals} /> : <span />}
             <NextStep open={open} />
           </>
         ) : (

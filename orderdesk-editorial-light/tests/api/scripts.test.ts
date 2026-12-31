@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { disconnect } from "@/server/db/client";
+import { migrateDatabase } from "@/server/db/migrate";
 import { clientWith, setEnv, type OrderBody, type PageBody } from "./support/server";
 
 /**
@@ -123,6 +124,24 @@ describe.skipIf(!TEST_DATABASE_URL)("on a new Postgres database", () => {
       "Command line: key.created",
       "Command line: organization.created",
     ]);
+  });
+
+  it("do not queue up behind a long query, which would hold up everyone after them", async () => {
+    const busy = postgres(url, { max: 1, onnotice: () => {} });
+    try {
+      await busy.begin(async (sql) => {
+        await sql`lock table drizzle.__drizzle_migrations in access exclusive mode`;
+        const code = (error: Error) => (error as { code?: string; cause?: { code?: string } }).code ?? (error.cause as { code?: string })?.code;
+        const refused = await migrateDatabase(url, { lockTimeout: "200ms" }).catch((error: Error) => error);
+        expect(code(refused as Error)).toBe("55P03");
+        const told = await run("db-migrate", [], url);
+        expect(told).toMatchObject({ code: 1, said: expect.stringMatching(/in use[^]*Nothing was changed/) });
+        expect(told.said).not.toMatch(/\n\s+at /);
+      });
+    } finally {
+      await busy.end();
+    }
+    expect((await run("db-migrate", [], url)).code).toBe(0);
   });
 
   it("start an organization of your own, with its addresses and a manager", async () => {

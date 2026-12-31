@@ -85,6 +85,12 @@ describe("the OpenAPI document", () => {
     }
   });
 
+  it("tells what the calls that can answer it do about a quote that is not there or a price that needs a manager", () => {
+    const codesOf = (id: string) => OPERATIONS.find((operation) => operation.id === id)!.problems;
+    expect(codesOf("getErpFile")).toContain("not-found");
+    for (const id of ["storeQuote", "saveItems", "saveCustomers"]) expect(codesOf(id), id).toContain("manager-required");
+  });
+
   it("has a route for every call, and a call for every route", () => {
     const routes = readdirSync(path.resolve("src/app/api/v1"), { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith("route.ts"))

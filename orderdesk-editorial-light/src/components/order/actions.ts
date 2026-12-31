@@ -142,6 +142,7 @@ export const canSubstitute = (view: LineView): boolean =>
 export function nextStep({ doc, readiness }: OpenOrder) {
   switch (readiness.kind) {
     case "ready":
+    case "partial":
     case "fixes": {
       const quote = useDesk.getState().approveOrder(doc.id);
       if (!quote) return;
