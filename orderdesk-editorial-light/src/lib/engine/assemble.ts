@@ -206,13 +206,18 @@ function placeOf(text: string, { start, end }: LineSource): string | null {
 }
 
 /**
- * Points out lines that ask for the same item twice. "QO120 - 100" and "QO120 - 50
- * (second building)" are two on purpose, and without such a word one may be a slip.
+ * Points out lines that ask for the same item twice, and those of which one may be
+ * enough: "4 QO120 or 4 BR120". "QO120 - 100" and "QO120 - 50 (second building)"
+ * are two on purpose, and without such a word one may be a slip.
  */
 export function flagDuplicates(lines: OrderLine[], text = "") {
   const first = new Map<string, OrderLine>();
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
     if (!line.match || line.leftOff) continue;
+    const last = lines[i - 1];
+    if (last?.match && !last.leftOff && /^[\s,()]{0,3}(?:or|o)[\s,(]{1,3}$/i.test(text.slice(last.source.end, line.source.start))) {
+      line.issues.push({ code: "duplicate", severity: "check", message: `They wrote “or”: line ${last.id.slice(1)}, or this one. Do they want both?` });
+    }
     const before = first.get(line.match.skuId);
     const place = before && placeOf(text, line.source);
     if (before && place && place !== placeOf(text, before.source)) line.issues.push({ code: "duplicate", severity: "info", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. They keep the two apart: ${place}.` });

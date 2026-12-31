@@ -37,6 +37,13 @@ export function isNameRow(row: string): boolean {
   return FIRST_NAMES.has(first) && rest.every((word) => word.length === 1 || !isKnown(word));
 }
 
+/** The same for a name that few have, as long as it has a first and a last part: "Kyrylo Bondar". Phones write them small. */
+export function isPerson(row: string): boolean {
+  const words = row.replace(/[.,!]$/, "").split(" ");
+  if (isNameRow(words.map((word) => word.slice(0, 1).toUpperCase() + word.slice(1)).join(" "))) return true;
+  return words.length > 1 && words.length < 4 && words.every((word) => /^\p{Lu}[\p{L}.'-]{0,20}$/u.test(word) && !isKnown(word.toLowerCase()));
+}
+
 const THANKS = String.raw`(?:(?:many|much) )?(?:thanks|thank you|thx|tks|ty|gracias)(?: (?:again|much|a lot|a bunch|so much|very much|in advance))?|(?:(?:kind|warm|best) )?regards|best|sincerely|cheers|respectfully|saludos`;
 /** "Thanks, Mike" signs. "Thanks Mike" may as well speak to him. */
 const SIGNED = new RegExp(String.raw`^(?:(?:${THANKS}) ?[,.!-][,.! -]{0,3}|[-~\s]{1,4})`, "i");

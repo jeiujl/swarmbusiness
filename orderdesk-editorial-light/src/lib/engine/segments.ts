@@ -85,6 +85,42 @@ const LOOK_BACK = 12;
 const REFUSED = /\b(?:not|never|no longer|no|don'?t|doesn'?t|didn'?t|won'?t) (?:really |even )?$/;
 const QUANTITY_LABEL = /^(?:qty|quantity|cant|cantidad|count|price|size|color|part|item)$/;
 
+/**
+ * "QO120, qty 4 2 QO230", "QO120: 4 QO230: 2", "QO120 4 ea (2) QO230": where every
+ * part number of a sentence has one count, the next item starts where the next pair
+ * does, whatever stands between the two. Positions where that is, given only the
+ * part numbers and counts that say something of what they want.
+ */
+function pairStarts(tokens: Token[], isSaid: (token: Token, k: number) => boolean, breakAt: (k: number) => "piece" | "sentence" | null): Set<number> {
+  const starts = new Set<number>();
+  let found: number[] = [];
+  const settle = () => {
+    const pairs = found.filter((_, i) => i % 2 === 0).map((k, i) => [k, found[2 * i + 1]] as const);
+    const isPair = ([a, b]: readonly [number, number | undefined]) => b !== undefined && (tokens[a].kind === "part") !== (tokens[b].kind === "part");
+    if (pairs.length > 1 && pairs.every(isPair)) {
+      for (const [i, [k]] of pairs.entries()) {
+        const lead = tokens[k - 1]?.value;
+        // "4 QO120 or 4 BR120", "QO120 (or 2 QO230)": what follows is no next item, or only a remark.
+        if (/^(?:or|o)$/.test(lead)) return;
+        // A comma says best where the next one starts: "CH230 x 2, GE THQL2150 x 1".
+        if (i === 0 || tokens.slice(pairs[i - 1][1]! + 1, k).some((_, j) => breakAt(pairs[i - 1][1]! + 1 + j))) continue;
+        const isBare = lead === "(" && tokens.slice(k + 1, k + 3).some(({ value }) => value === ")");
+        let start = isBare || /^(?:qty|quantity|cant)$/.test(lead) ? k - 1 : k;
+        while (tokens[start - 1]?.kind === "brand") start--;
+        starts.add(start);
+      }
+    }
+  };
+  for (const [k, token] of tokens.entries()) {
+    if (breakAt(k) === "sentence") {
+      settle();
+      found = [];
+    } else if (isSaid(token, k)) found.push(k);
+  }
+  settle();
+  return starts;
+}
+
 /** Two part numbers that no single item answers to. */
 const areDifferent = (a: Token, b: Token) => !a.hits.some((hit) => b.hits.some((other) => other.item === hit.item));
 
@@ -477,12 +513,17 @@ export class Grouper {
     const whole = this.isLed(all, prose);
     const barred = ruledOutIn(all, this.index);
     const packed = new Map(packSizes(all));
+    const isKnown = (token: Token) => token.kind === "part" && token.hits.some(({ sure }) => sure > 90);
+    const isAside = (token: Token, k: number) =>
+      this.claimed(token.at) || prices.some(({ used }) => token.at < used[1] && token.next > used[0]) || barred.some((one) => k >= one.from && k < one.to) || isOfEach(all, k);
+    const isInPack = (token: Token) => [...packed].some(([from, to]) => token.at >= from && token.at < to);
+    const starts = whole ? new Set<number>() : pairStarts(all, (token, k) => (isKnown(token) || isCount(token)) && !isAside(token, k) && !isInPack(token), (k) => this.breaksAt(all, k));
     let sized = 0;
     let priced = 0;
     const segments: Segment[] = [newSegment(false, false)];
     let depth = 0;
     let sentence = 0;
-    let [name, count, part, told] = [-1, -1, -1, -1];
+    let [name, count, part, told, pack] = [-1, -1, -1, -1, -1];
     let echoed = -1;
     let remark = -1;
     /** Inside "don't need the wire nuts or the romex", where an "or" is as good as an "and". */
@@ -492,7 +533,7 @@ export class Grouper {
       if (last.tokens.length > 0 || last.price) segments.push(newSegment(opens, guessed));
       else last.opens ||= opens;
       depth = 0;
-      name = count = part = told = -1;
+      name = count = part = told = pack = -1;
     };
     all.forEach((token, k) => {
       const price = prices.find(({ used }) => token.at < used[1] && token.next > used[0]);
@@ -540,6 +581,9 @@ export class Grouper {
         count = k;
         return;
       }
+      // "4 QO120 (or 2 QO230)": the other choice is a line of its own.
+      const isOther = token.value === "(" && depth === 0 && name >= 0 && /^(?:or|o)$/.test(all[k + 1]?.value ?? "") && this.countsAhead(all, k + 2);
+      if (isOther || (starts.has(k) && (depth === 0 || token.value !== "("))) cut(false, true);
       if (token.value === "(") depth++;
       if (token.value === ")") depth = Math.max(0, depth - 1);
       const said = segments[segments.length - 1].tokens;
@@ -560,7 +604,7 @@ export class Grouper {
         return;
       }
       // What stands before a colon is what the rest is about, and no item of its own.
-      if (token.value === ":") name = count = part = told = -1;
+      if (token.value === ":") name = count = part = told = pack = -1;
       const echo = this.echoAt(all, k);
       if (echo) {
         cut(false);
@@ -595,18 +639,24 @@ export class Grouper {
       }
       if (depth === 0 && !whole) {
         // "10 breakers de 20 homeline": a figure behind "of" is a size.
-        const next = isCount(token) && count >= 0 && !/^(?:de|of)$/.test(all[k - 1].value) && !isOfEach(all, k) && (name >= 0 || isRunOf(all.slice(count, told + 1))) && this.namesAhead(all, k);
+        const named = name >= 0 || isRunOf(all.slice(count, told + 1)) || (pack >= 0 && told > pack);
+        const next = isCount(token) && count >= 0 && !/^(?:de|of)$/.test(all[k - 1].value) && !isOfEach(all, k) && named && this.namesAhead(all, k);
+        // "A QO230 4 QO120": one of the first, and four of the second.
+        const counted = isCount(token) && count < 0 && part > 0 && isArticle(all[part - 1]) && all[k + 1]?.kind === "part" && areDifferent(all[part], all[k + 1]);
         const trailing = names && name >= 0 && count > name;
         // "Siemens Q220 or homeline 220": either will do.
         const another = token.kind === "part" && part >= 0 && areDifferent(all[part], token) && !/^(?:or|o)$/.test(all[k - 1].value);
-        if (next || trailing || another || this.isNextOfKind(all, count, k)) cut(false, true);
+        if (next || counted || trailing || another || this.isNextOfKind(all, count, k)) cut(false, true);
       }
       segments[segments.length - 1].tokens.push(token);
       if (names) name = k;
       if (token.kind === "part") part = k;
       // The 440 of "45/5 round 440 cap x 6" counts nothing, and what follows it is no new item.
-      if ((isCount(token) && !(isSupply(token) && !token.unit && name >= 0)) || token.unit === "FT") count = k;
-      else if (tells(token)) told = k;
+      if ((isCount(token) && !(isSupply(token) && !token.unit && name >= 0)) || token.unit === "FT") {
+        count = k;
+        // "2 rolls 12 thhn": the count may have a size behind it.
+        if (all[k + 1]?.kind === "unit") pack = k;
+      } else if (tells(token)) told = k;
     });
     return segments.filter((segment) => segment.tokens.length > 0 || segment.price);
   }

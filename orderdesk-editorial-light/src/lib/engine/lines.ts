@@ -116,6 +116,8 @@ export class LineFinder {
   private place = 0;
   /** What the rows below stand under. */
   private heading: Piece | null = null;
+  /** Rows that stand above others like a heading, and the lines below them. */
+  private headed: { groups: Group[]; drafts: Draft[]; open: boolean }[] = [];
   /** "2 each of the following:" */
   private each: Reading | null = null;
   /** "Please take off the following:" */
@@ -153,6 +155,7 @@ export class LineFinder {
     this.eager = eager;
     this.found = [];
     this.heading = this.each = this.several = this.per = this.off = this.taken = null;
+    this.headed = [];
     const blocks = this.tables.blocks(rows);
     blocks.forEach((block, i) => {
       if ("table" in block) return this.table(block.table);
@@ -160,7 +163,17 @@ export class LineFinder {
       this.loose(block.rows, next !== undefined && "table" in next && next.table.header !== null);
     });
     this.multiply();
+    this.unheaded();
     return this.found;
+  }
+
+  /** "Wire nuts" above "4 QO120" heads nothing. It is one more thing they want. */
+  private unheaded() {
+    for (const { groups, drafts } of this.headed) {
+      const items = drafts.flatMap(({ piece }) => piece.answer.match?.item ?? []);
+      const tokens = groups.flatMap((group) => group.tokens);
+      if (items.length > 0 && !items.some((item) => describes(tokens, item, this.index, this.reader.atoms))) for (const group of groups) this.unused.push({ group, prose: false });
+    }
   }
 
   /** Works out the lines that hold for one of several, now that everything has been read. */
@@ -241,7 +254,10 @@ export class LineFinder {
       mood = (groups.findLast((group) => !group.cue) ?? groups.at(-1))?.asked ?? null;
       // "The contactor burnt up" is why they ask. Only "you shorted us:" speaks of what stands below it.
       if (mood === false && ((above !== false && !points && !this.pointsDown(stretch)) || THE_LIST.test(written))) mood = null;
-      if (stretch.opens && (under > 0 || this.off)) this.heading = this.each = this.per = this.off = null;
+      if (stretch.opens && (under > 0 || this.off)) {
+        this.heading = this.each = this.per = this.off = null;
+        for (const heading of this.headed) heading.open = false;
+      }
       if (groups.length > 0 && groups.every((group) => !group.denies && onlyRulesOut(group.tokens, this.index))) return this.ruleOut(groups, Math.max(1, under));
       const next = stretches[i + 1];
       const [start, end] = [this.reader.atoms[stretch.from].start, this.reader.atoms[stretch.to - 1].end];
@@ -258,7 +274,11 @@ export class LineFinder {
         const heading = this.about(groups.flatMap((group) => group.tokens));
         // "All copper sweat" on the last row is about the rows above it.
         if (isClosing) for (const draft of this.drafts().slice(-under)) draft.piece = underHeading(draft.piece, heading, this.weigher);
-        else this.heading = heading;
+        else {
+          this.heading = heading;
+          for (const one of this.headed) one.open = false;
+          if (!written.endsWith(":")) this.headed.push({ groups, drafts: [], open: true });
+        }
         under = 0;
         return;
       }
@@ -272,7 +292,10 @@ export class LineFinder {
         return;
       }
       const listed = (!stretch.opens && under > 0) || (next !== undefined && !next.opens && this.reader.atoms[next.from].kind === "number");
+      const known = this.found.length;
       under += this.sentences(groups, stretch.prose, titled, listed);
+      const heading = this.headed.at(-1);
+      if (heading?.open) heading.drafts.push(...this.found.slice(known).flatMap((one) => ("draft" in one ? [one.draft] : [])));
     });
   }
 

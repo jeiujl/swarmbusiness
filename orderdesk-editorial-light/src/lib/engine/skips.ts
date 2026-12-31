@@ -26,6 +26,9 @@ const PATTERNS = [
   /(?<![a-z])(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)(?:uary|ruary|ch|il|ust|ember|tember|ober)?\.? \d{1,2}(?:st|nd|rd|th)?(?!\d)(?:,? 20\d{2}(?!\d))?/g,
   /(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]\.?m\b\.?)?/g,
   /(?<![\d/.])\d{1,2} ?(?:am|pm|a\.m\.|p\.m\.)(?![a-z])/g,
+  // "Call me at 5", "be there around 2 today", "before 3": a clock without its am or pm. "At 5 each" is money.
+  /(?<![a-z\d-])(?:(?:i'll |we'll )?be )?(?:call|text|phone|ring|there|here|by|over|up|open|close[sd]?|see (?:you|ya)|meet|leav(?:e|ing)|arriv(?:e|ing)|come|coming|stop|swing|home|back|in|out|office|shop)(?: (?:me|us|you|him|her|them|it|there|here|back|over|today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day)){0,2} (?:at|before|after|around|until|till?) \d{1,2}(?:ish)?(?= ?(?:$|[.,;!?)\n]| (?:today|tomorrow|tonight|on|if|and|or|so|because|please|thanks|thx|o'?clock|sharp|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b))/g,
+  /(?<![a-z\d-])(?:before|until|till) \d{1,2}(?:ish)?(?= ?(?:$|[.,;!?)\n]| (?:today|tomorrow|tonight|on|if|please|thanks|thx|o'?clock|sharp|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b))/g,
   /(?<![\d/.])\d{1,3}(?:st|nd|rd|th)(?![a-z])/g,
   // "The GC went another way", "one way or another", "another guy will pick it up": nothing to count.
   /(?<![a-z\d-])one way or (?:another|the other)(?![a-z\d-])/g,

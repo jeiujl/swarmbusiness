@@ -39,12 +39,15 @@ function leadAt(tokens: Token[], k: number): number {
 }
 
 const REPLACES = /^(?:replac(?:es?|ing)|subs?|substitutes?)$/;
+const EQUALS = /^(?:same as|(?:equal|equals|equiv|equivalent|crosses|cross) to)$/;
 
-/** "QO120 to replace BR120", "QO120 (sub for BR120)": where the words that say so end, or -1. "A motor to replace 5KCP39" wants one like it. */
+/** "QO120 to replace BR120", "QO120 (sub for 2 BR120)", "QO120, same as BR120": where the words that say so end, or -1. "A motor to replace 5KCP39" wants one like it. */
 function replacesAt(tokens: Token[], k: number): number {
   const at = tokens[k].value === "to" ? k + 1 : k;
-  if (!REPLACES.test(tokens[at]?.value ?? "")) return -1;
-  const end = tokens[at + 1]?.value === "for" ? at + 2 : at + 1;
+  const equals = EQUALS.test(`${tokens[k].value} ${tokens[k + 1]?.value ?? ""}`);
+  if (!equals && !REPLACES.test(tokens[at]?.value ?? "")) return -1;
+  let end = equals || tokens[at + 1]?.value === "for" ? at + 2 : at + 1;
+  while (tokens[end]?.kind === "number" && tokens[end + 1]?.kind === "part") end++;
   for (let i = k - 1; i >= 0; i--) {
     if (tokens[i].kind === "part") return end;
     if (tokens[i].kind === "number" || /^(?:and|\+|&|;|\.)$/.test(tokens[i].value) || (tokens[i].value === "," && i < k - 1)) return -1;

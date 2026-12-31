@@ -487,7 +487,7 @@ Rayovac: rayovac
 export const FILLER_WORDS = `
 a an the of for with w and or in on at to by from as is are be it its it's that that's this these those them they em
 replace replacing swap my our your his their some any all each every per one ones same such so just also plus then not
-please pls plz need needs needed want wants get got give send ship quote price order looking look like add
+please pls plz need needs needed want wants get got give send ship quote quotes quoting price prices pricing order ordering looking look like add
 whichever whoever either type style kind brand make model new regular standard std normal plain basic good cheap decent usual typical whatever
 part parts item items number no num material product mfr mfg cat catalog class grade series
 x thx thanks ok okay yes yeah hey hi hello um uh oh well maybe probably think know

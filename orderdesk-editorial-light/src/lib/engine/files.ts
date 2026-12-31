@@ -1,8 +1,9 @@
 import { A_PICTURE, A_SCAN, fileNoteIn, type FileNote } from "@/lib/attached";
-import { layOut, type Ignored, type ItemTest, type Section } from "@/lib/engine/layout";
+import { layOut, type Ignored, type Section } from "@/lib/engine/layout";
 import type { LineFinder } from "@/lib/engine/lines";
 import { IN_FILE, IN_PICTURE } from "@/lib/engine/pointers";
 import type { Request } from "@/lib/engine/request";
+import type { RowTests } from "@/lib/engine/row-tests";
 import type { TextRow } from "@/lib/engine/rows";
 import type { Reader } from "@/lib/engine/tokens";
 import { plural } from "@/lib/format";
@@ -19,7 +20,7 @@ export interface Unread {
  * Lays out a message with its files. They stand below everything else, and what is in
  * them belongs to the newest message all the same, however many older ones it quotes.
  */
-export function layOutWithFiles(raw: string, rows: TextRow[], isItem: ItemTest, sender: string | null): { sections: Section[]; unread: Unread[] } {
+export function layOutWithFiles(raw: string, rows: TextRow[], tests: RowTests, sender: string | null): { sections: Section[]; unread: Unread[] } {
   const unread: Unread[] = [];
   const message: TextRow[] = [];
   const files: { title: TextRow; note: FileNote; rows: TextRow[] }[] = [];
@@ -30,19 +31,19 @@ export function layOutWithFiles(raw: string, rows: TextRow[], isItem: ItemTest, 
     else (files.at(-1)?.rows ?? message).push(row);
   }
 
-  const sections = layOut(raw, message, isItem, sender);
+  const sections = layOut(raw, message, tests, sender);
   for (const file of files) {
     // Its name, and nothing in it.
     if (file.rows.length === 0) {
       unread.push({ row: file.title, note: file.note });
       continue;
     }
-    const [first, ...older] = layOut(raw, file.rows, isItem, null);
+    const [first, ...older] = layOut(raw, file.rows, tests, null);
     // Its name may give the PO number. It is no goods: see skips.ts.
     const request = [file.title, ...(first?.request ?? [])];
     const [top] = sections;
     if (top) sections[0] = { ...top, request: [...top.request, ...request], aside: [...top.aside, ...(first?.aside ?? [])] };
-    else sections.push(first ? { ...first, request } : layOut(raw, [file.title], isItem, sender)[0]);
+    else sections.push(first ? { ...first, request } : layOut(raw, [file.title], tests, sender)[0]);
     sections.push(...older);
   }
   return { sections, unread };

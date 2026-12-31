@@ -29,7 +29,7 @@ const PICTURE = "(?:(?:attached|enclosed) )?(?:pics?|pictures?|photos?|images?|s
 const KIND = "(?:ones?|things?|guys?|parts?|items?|pieces?|kind|type)";
 /** Words that lead on to where it goes or what comes next, and say nothing about the thing. */
 const ONWARD =
-  "(?:(?:in|on)(?= (?:the|my|our|a|stock|hand)\\b|$|[.,;:!?])|for|to|at|from|by|with|and|or|if|when|so|because|cause|since|before|until|but|while|instead|again|now|right|then|too|also|as|please|pls|asap|today|tomorrow|this|next|is|are|was|were|go|goes|going|will|would|that|which|we|i|you|they|it|week|month|year|job|order)";
+  "(?:(?:in|on)(?= (?:the|my|our|a|stock|hand)\\b|$|[.,;:!?])|for|to|at|from|by|with|and|or|plus|if|when|so|because|cause|since|before|until|but|while|instead|again|now|right|then|too|also|as|please|pls|asap|today|tomorrow|this|next|is|are|was|were|go|goes|going|will|would|that|which|we|i|you|they|it|week|month|year|job|order)";
 const END = "(?= ?(?:$|[.,;:!?)\\n]|for |to |at |please|pls|thx|thanks|too\\b|as well|also\\b|today|tomorrow|asap|by |if ))";
 
 /** After a count: what stands for the thing, and what is said about it. */

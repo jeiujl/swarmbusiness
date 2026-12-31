@@ -225,9 +225,16 @@ export function namesProduct(tokens: Token[], index: CatalogIndex): boolean {
 /**
  * Whether words that no line took may be goods somebody waits for: "ladders and
  * mortar" after "we need", "2 rooftop units" in a list. `beside` is a list row
- * right below a line, where a thing may stand without a count.
+ * right below a line, where a thing may stand without a count. `thing` tells
+ * whether some words are nothing but a name: see row-tests.ts.
  */
-export function mayBeGoods(tokens: Token[], { asked = false, listed = false, beside = false }: Setting & { beside?: boolean }): boolean {
+export function mayBeGoods(tokens: Token[], { asked = false, listed = false, beside = false, thing }: Setting & { beside?: boolean; thing: (tokens: Token[]) => "plain" | "titled" | null }): boolean {
+  const opening = tokens.findIndex(({ value, kind }) => kind !== "sign" && !OPENERS.has(value) && !ARTICLES.has(value));
+  const name = opening < 0 ? [] : tokens.slice(opening);
+  const stops = name.findIndex(({ kind, value, at }, k) => k > 0 && (kind === "sign" || kind === "skip" || name[k - 1].next < at || LEAVES_OFF.has(value)));
+  const named = name.length > 0 ? thing(stops < 0 ? name : name.slice(0, stops)) : null;
+  // "Phone cable" on a row of its own, "need a service disconnect". "Pumps & Motors" may be a letterhead.
+  if (named !== null && (asked || (listed && (named === "plain" || beside)))) return true;
   const said = tokens.filter(({ kind }) => kind !== "sign" && kind !== "skip");
   const from = said.findIndex(({ value }) => !OPENERS.has(value));
   const [first, ...rest] = from < 0 ? [] : said.slice(from);
@@ -235,10 +242,10 @@ export function mayBeGoods(tokens: Token[], { asked = false, listed = false, bes
   // "And a door closer", "need a step ladder": nothing in it is a word of the trade.
   if ((asked || listed) && (countsPlainly(tokens, listed) || (listed && countsContainer(tokens)))) return true;
   if (said.some(isNoGoods)) return false;
-  const [thing, after] = ARTICLES.has(first.value) ? rest : [first, rest[0]];
+  const [what, after] = ARTICLES.has(first.value) ? rest : [first, rest[0]];
   // "Rick, I need": they speak to him.
-  const names = thing !== undefined && isGoods(thing) && !(after && OPENERS.has(after.value) && after.value !== "and");
+  const names = what !== undefined && isGoods(what) && !(after && OPENERS.has(after.value) && after.value !== "and");
   // "PURCHASE REQUEST" at the head of a form asks as well, but not for what stands next to it.
   const isAsked = asked && (!listed || said.slice(0, from).some(({ value }) => SAYS_NEED.test(value)));
-  return (isAsked && names) || (listed && ((isCount(first) && first.n < TOO_MANY && rest.length > 0) || (names && (beside || thing !== first))));
+  return (isAsked && names) || (listed && ((isCount(first) && first.n < TOO_MANY && rest.length > 0) || (names && (beside || what !== first))));
 }

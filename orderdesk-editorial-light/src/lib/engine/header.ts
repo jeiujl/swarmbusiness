@@ -85,7 +85,8 @@ function readPo({ raw, text }: Page, rows: TextRow[]): { value: Extracted<string
 
 const JOB_LABEL = /^(?:job|project|jobsite|job site|site|proj)(?: (?:name|#|no\.?|number|ref))?\s?(?:[:=\t]|#|-(?= )| is\b)\s{0,4}(.{2,80})$/g;
 const JOB_INLINE = /\b(?:job|project)(?: name)?(?: is|:) (?:called )?(?:the )?([a-z\d][a-z\d .'&-]{2,48}?)(?=[,.;!?(]|$| - | and | need| po\b)/g;
-const FOR_THE_JOB = /\b(?:for|on|at) (?:the |our |my )?((?:[a-z\d][a-z\d'.&-]{0,20} ){1,5})(?:job|project|jobsite|site|remodel|build)\b/g;
+/** Never past another "for": in "looking for 2 QO230 for the Miller job" the job is Miller. */
+const FOR_THE_JOB = /\b(?:for|on|at) (?:the |our |my )?((?:(?!(?:for|on|at|from|to|need|with)\b)[a-z\d][a-z\d'.&-]{0,20} ){1,5})(?:job|project|jobsite|site|remodel|build)\b/g;
 const NOT_A_JOB = /^(?:plan room|web|ftp|bid|this|that|a|an|same|next|new|big|small|current|other|another|one|each|every|whole|rest|the|small|quick|any|different|upcoming|job|my|our|your)(?: (?:this|that|big|small|new|same|next|other|little|upcoming))?\s?$/;
 
 const tidy = (value: string) => value.replace(/\s{1,40}/g, " ").replace(/[\s,.;:-]{1,10}$/, "").trim();
@@ -99,6 +100,7 @@ function readJob({ raw, orderIn }: Page, rows: TextRow[]): { value: Extracted<st
         const at = found.start + found[0].indexOf(found[1]);
         // "Job #2231 needs 4 of these": the name ends where the order starts.
         const order = whole ? (orderIn?.({ start: at, end: row.end }, false) ?? null) : null;
+        if (!whole && orderIn?.({ start: at, end: at + found[1].length }, false) != null) continue;
         const end = order === null ? at + found[1].length : at + raw.slice(at, order).replace(NEEDS_IT, "").length;
         const span = trimSpan(raw, { start: at, end });
         const value = tidy(raw.slice(span.start, span.end));

@@ -120,6 +120,8 @@ const TOPICS: [RemarkTopic, RegExp][] = [
     ask for [a-z]{3,12}
   `)})(?![a-z])`)],
   ["reply", new RegExp(String.raw`\b(?:${words(String.raw`
+    (?:call|text|phone|ring)(?: me| us| him| her| them| [a-z]{3,10})?(?: back)?(?:,? (?:(?:at|on) )?(?:my cell,? )?\(?\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4})?,? (?:if|before|when|once|as soon as|after|first)\b
+    if [^.;!?]{3,50} (?:call|text|phone|ring) (?:me|us|him|her)
     (?:quotes?|quotations?|bids?|proposals?|pricing|prices|replies|responses?|(?:order )?confirmations?|acknowledge?ments?|answers?) (?:is |are |will be |must be )?(?:due|needed|required|received)
     (?:confirm|acknowledge|verify)\b[^.;!?]{0,40}\b(?:by|before|no later than|asap|today|tomorrow|right away)(?= |$)(?! (?:hand|phone|email|text|the (?:truck|way)))
     (?:let (?:me|us) know|get back to (?:me|us)|need to know|want to know|need an answer|need a (?:yes|answer|response|reply))\b[^.;!?]{0,40}\b(?:by|before|no later than|asap|today|tomorrow|right away|this (?:morning|afternoon))(?= |$)

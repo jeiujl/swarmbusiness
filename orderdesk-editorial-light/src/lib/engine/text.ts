@@ -182,3 +182,15 @@ export function atomize(text: string, from = 0, to = text.length): Atom[] {
 
 /** Letters and digits only, in capitals: how part numbers are compared. */
 export const bare = (text: string): string => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** The first of some spans in order that ends behind a position. */
+export function firstAfter(spans: { end: number }[], position: number): number {
+  let low = 0;
+  let high = spans.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (spans[middle].end <= position) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}

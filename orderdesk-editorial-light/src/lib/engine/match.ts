@@ -55,6 +55,8 @@ const SISTER = { behind: 1.5, fit: 0.6 };
 
 /** What it is worth when two words in a row stand in the description just so. */
 const IN_A_ROW = 5;
+/** What the first of two part numbers in one line is ahead by. */
+const WRITTEN_FIRST = 0.5;
 
 /** "multi mount": pairs of describing words that were written side by side. */
 function pairsOf({ words }: Ask): string[] {
@@ -252,10 +254,13 @@ export class Matcher {
   private fresh(ask: Ask): Answer {
     const { items } = this.index;
     const pairs = pairsOf(ask);
+    // "4 QO120 (or BR120)": of two numbers that say as much, they want the one they wrote first.
+    const [first, second] = ask.words.filter(({ token }) => token.kind === "part");
     let compared = this.candidates(ask).map((position) => {
       const comparison = compare(items[position], position, ask);
       if (this.bought.has(items[position].sku.id)) comparison.score += 1.5;
       comparison.score += IN_A_ROW * saysSo(items[position], pairs);
+      if (second && first.token.hits.some(({ item }) => item === position)) comparison.score += WRITTEN_FIRST;
       return comparison;
     });
     if (compared.length === 0) return NOTHING;

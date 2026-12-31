@@ -17,15 +17,16 @@ import { isMentioned, pricesIn } from "@/lib/engine/prices";
 import { overlaps, remarksIn, sentencesOf } from "@/lib/engine/remarks";
 import { readRequest, type Request } from "@/lib/engine/request";
 import { onlyRulesOut, refusedIn } from "@/lib/engine/ruled-out";
+import { rowTests, thingIn } from "@/lib/engine/row-tests";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { NO_GOODS } from "@/lib/engine/taking-back";
 import { ownMessages } from "@/lib/engine/thread";
 import { skippedAtoms } from "@/lib/engine/skips";
 import { idleTail, mayBeGoods, namesProduct } from "@/lib/engine/strangers";
 import { substituteFor } from "@/lib/engine/substitutes";
-import { atomize, plain, type Atom } from "@/lib/engine/text";
+import { atomize, firstAfter, plain, type Atom } from "@/lib/engine/text";
 import { Reader, type Token } from "@/lib/engine/tokens";
-import { isCount, namesGoods, spokenWords, tells } from "@/lib/engine/traits";
+import { isCount, namesGoods, tells } from "@/lib/engine/traits";
 import { daysBetween, plural } from "@/lib/format";
 import { isUnclear } from "@/lib/no-match";
 import { checkPrice } from "@/lib/pricing";
@@ -36,20 +37,6 @@ import type { Book, Customer, EngineInput, EngineResult, Extracted, OrderHeader,
 
 const HEADER_FIELDS = ["po", "job", "needBy", "rush", "shipTo"] as const;
 
-/** A row that asks for goods by itself, whatever stands around it. Used to tell a list from a signature. */
-function itemRow(row: TextRow, reader: Reader, index: CatalogIndex, counted: boolean): boolean {
-  const tokens = reader.tokens(row.from, row.to);
-  const goods = tokens.some((token) => namesGoods(token, index));
-  if (/[a-z0-9]@[a-z][a-z0-9-]{0,40}\.[a-z]|\d{3}[ .)-]{1,2}\d{3}[ .-]\d{4}/.test(row.text)) {
-    // A whole request on one row may give a phone number on the way. A card does not talk, and counts no goods.
-    const asks = tokens.some((token, k) => isCount(token) && tokens[k + 1]?.kind === "part" && tokens[k + 1].hits[0].sure > 90);
-    return asks || (goods && tokens.some(isCount) && spokenWords(row.text) > 4);
-  }
-  if (!counted && tokens.some((token) => token.kind === "part" && token.hits[0].sure > 90)) return true;
-  const first = tokens.find((token) => tells(token) || isCount(token));
-  return first !== undefined && isCount(first) && goods;
-}
-
 const NEEDS = /^(?:needs?|wants?|gets?|takes?|requires?|send)$/;
 /** A job or a quote goes by a number at least this long, and "Job 2231 QO120" does not ask for so many. */
 const LONG_NUMBER = 100;
@@ -57,11 +44,17 @@ const LONG_NUMBER = 100;
 /** The pints of "2 pints pipe dope". */
 const isPoured = ({ kind, means }: Token): boolean => kind === "fact" && means.some((one) => one.startsWith("@holds="));
 
+const isSure = (token: Token | undefined) => token?.kind === "part" && token.hits[0].sure > 90;
+/** What may stand between a label and a part number: "need a couple of the". Some of these words want the part, or count it. */
+const LEADS_TO = /^(?:an?|another|couple|pair|few|need|needs|want|get|send|order|add|of|the|also|plus|quote|please|pls|we|i)$/;
+const WANTS_IT = /^(?:an?|another|couple|pair|few|need|needs|want|get|send|order|add)$/;
+
 /** Where "4 QO120" or "QO120 x 4" starts in a row that opens with a label, or null when nothing is ordered there. */
 function orderStart(reader: Reader, from: number, to: number, index: CatalogIndex, loose: boolean): number | null {
-  const tokens = reader.tokens(from, to).filter(({ kind }) => kind !== "skip");
+  const tokens = reader.tokens(from, to).filter(({ kind }) => kind !== "skip" && kind !== "sign");
+  const startOf = (k: number) => reader.atoms[tokens[k].at].start;
   const start = tokens.findIndex((token, k) => {
-    const [next, ...rest] = tokens.slice(k + 1, k + 6);
+    const next = tokens.slice(k + 1, k + 6).filter(({ kind }) => kind !== "unit");
     if (!isCount(token) || loose) {
       if (!tells(token) && !isCount(token)) return false;
       const behind = tokens.slice(k, k + 12);
@@ -72,10 +65,17 @@ function orderStart(reader: Reader, from: number, to: number, index: CatalogInde
       return false;
     }
     const asked = NEEDS.test(tokens[k - 1]?.value ?? "");
-    if (next?.kind === "part" && next.hits[0].sure > 90) return loose || asked || token.n < LONG_NUMBER;
-    return (loose || asked) && [next, ...rest].some((other) => other && namesGoods(other, index));
+    if (isSure(next[0])) return loose || asked || token.n < LONG_NUMBER;
+    // "2 rolls 12 thhn": nobody calls a job that.
+    const isPacked = k > 1 && tokens[k + 1]?.kind === "unit" && token.n < LONG_NUMBER;
+    return (loose || asked || isPacked) && next.some((other) => namesGoods(other, index));
   });
-  return start < 0 ? null : reader.atoms[tokens[start].at].start;
+  if (start >= 0) return startOf(start);
+  // "Job: Harlem Rd. Need a QO230"
+  const part = tokens.findIndex((token, k) => k > 0 && isSure(token) && LEADS_TO.test(tokens[k - 1].value));
+  let first = part;
+  while (first > 1 && LEADS_TO.test(tokens[first - 1].value)) first--;
+  return part > 0 && tokens.slice(first, part).some(({ value }) => WANTS_IT.test(value)) ? startOf(first) : null;
 }
 
 /** What the subject line says about the order. It is not part of the text, so there is nothing to point at. */
@@ -99,8 +99,7 @@ export function openPage({ text: raw, from }: Pick<EngineInput, "text" | "from">
   const { text, atoms, named } = withOwnWords(plain(raw), index);
   const reader = new Reader(raw, index, skippedAtoms(text, atoms), text, atoms, named);
   const rows = textRows(text, atoms);
-  const isItem = (row: TextRow, counted = false) => itemRow(row, reader, index, counted);
-  return { raw, text, atoms, reader, rows, ...layOutWithFiles(raw, rows, isItem, from?.name ?? null) };
+  return { raw, text, atoms, reader, rows, ...layOutWithFiles(raw, rows, rowTests(raw, reader, index), from?.name ?? null) };
 }
 
 export function run(input: EngineInput, book: Book): EngineResult {
@@ -151,6 +150,12 @@ export function run(input: EngineInput, book: Book): EngineResult {
   exact.forEach((draft) => strict.lines.add(draft));
   const drafts = found.filter((draft) => !strict.talk.has(draft));
   markOff(drafts, turnedDown, atoms, raw);
+  // "4 QO120 and wire nuts": the nuts are something else, and put nothing about the breakers in doubt.
+  const tails = drafts.flatMap((draft) => {
+    const tail = idleTail(draft.piece, atoms);
+    if (tail) draft.piece = finder.less(draft, tail).piece;
+    return tail ? [{ start: atoms[tail[0]].start, end: atoms[tail[1] - 1].end }] : [];
+  });
 
   const subject = drafts.length > 0 || read.length > 0 ? readSubject(input.subject ?? sections[0]?.subject, today) : null;
   const told = [...read.map((section) => headers.get(section)!), subject].filter((h) => h !== null);
@@ -180,7 +185,7 @@ export function run(input: EngineInput, book: Book): EngineResult {
   // "Kyle" on the last row is who writes, and nothing to buy.
   const writer = new Set(plain(`${input.from?.name ?? ""} ${account.contact ?? ""}`).split(/[^a-z0-9]+/));
   // Nor is "price and availability".
-  const goods = [...leftOver(finder, drafts, rowsRead, lines, atoms, index), ...read.flatMap((section) => headers.get(section)!.passed.filter((span) => !isOnList(span, drafts, reader, index)))]
+  const goods = [...tails, ...leftOver(raw, finder, drafts, rowsRead, lines, atoms, index), ...read.flatMap((section) => headers.get(section)!.passed.filter((span) => !isOnList(span, drafts, reader, index)))]
     .filter((span) => !strict.said.some((other) => overlaps(other, span)) && !lines.some(({ leftOff }) => leftOff && overlaps(leftOff, span)))
     .filter(({ start, end }) => text.slice(start, end).split(/[^a-z0-9]+/).some((word) => word && !writer.has(word) && !NOT_GOODS.test(word)));
   const money = rowsRead.flatMap(({ from, to, text: said }) => pricesIn(atoms, reader.tokens(from, to), from, to).filter((price) => isMentioned(price, said)).map(({ used }) => ({ start: atoms[used[0]].start, end: atoms[used[1] - 1].end })));
@@ -215,16 +220,12 @@ function refused({ unused }: LineFinder, drafts: Draft[], atoms: Atom[]): Span[]
 }
 
 /** Where goods may stand that no line speaks of. */
-function leftOver({ unused }: LineFinder, drafts: Draft[], rows: TextRow[], lines: OrderLine[], atoms: Atom[], index: CatalogIndex): Span[] {
+function leftOver(raw: string, { unused }: LineFinder, drafts: Draft[], rows: TextRow[], lines: OrderLine[], atoms: Atom[], index: CatalogIndex): Span[] {
   const spanOf = (from: number, to: number): Span => ({ start: atoms[from].start, end: atoms[to - 1].end });
-  const tails = drafts.flatMap(({ piece }) => {
-    const tail = idleTail(piece, atoms);
-    return tail ? [spanOf(...tail)] : [];
-  });
   // The rows of a line, so that a thing right below one can be told from a letterhead.
   const withLine = new Set(lines.flatMap(({ source }) => rowsAt(rows, source)));
   const ordered = new Set(drafts.map(({ piece }) => piece.answer.match?.item));
-  const groups = unused.flatMap(({ group: { tokens, ranges, asked }, prose, item }) => {
+  return unused.flatMap(({ group: { tokens, ranges, asked }, prose, item }) => {
     // Goods they spoke of and then ordered are on their line.
     if (item && ordered.has(item)) return [];
     const [from, to] = [ranges[0]?.[0] ?? -1, ranges.at(-1)?.[1] ?? 0];
@@ -234,10 +235,10 @@ function leftOver({ unused }: LineFinder, drafts: Draft[], rows: TextRow[], line
     if (onlyRulesOut(tokens, index)) return [];
     const span = spanOf(from, to);
     const [at] = rowsAt(rows, span);
-    if (at === undefined || !(namesProduct(tokens, index) || mayBeGoods(tokens, { asked: asked === true, listed: !prose, beside: !rows[at].opens && withLine.has(at - 1) }))) return [];
+    const thing = (some: Token[]) => thingIn(some, raw.slice(atoms[some[0].at].start, atoms[some[some.length - 1].next - 1].end), index);
+    if (at === undefined || !(namesProduct(tokens, index) || mayBeGoods(tokens, { asked: asked === true, listed: !prose, beside: !rows[at].opens && withLine.has(at - 1), thing }))) return [];
     return [span];
   });
-  return [...tails, ...groups];
 }
 
 /** "Re: QO120 x 6" over a list with the QO120 on it says nothing new. */
@@ -253,18 +254,6 @@ function rowsAt(rows: TextRow[], { start, end }: Span): number[] {
   const found: number[] = [];
   while (at < rows.length && rows[at].start < end) found.push(at++);
   return found;
-}
-
-/** The first of some spans in order that ends behind a position. */
-function firstAfter(spans: { end: number }[], position: number): number {
-  let low = 0;
-  let high = spans.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (spans[middle].end <= position) low = middle + 1;
-    else high = middle;
-  }
-  return low;
 }
 
 /** The newest message that says it. What stands outside the text loses its position. */
