@@ -301,8 +301,8 @@ function checkTerms(quote: Quote, account: Customer | null, caller: Caller, now:
   isOff("freight", "Freight");
   if (terms.freight === undefined && totals.freightLabel !== own.freightLabel) {
     terms.freightLabel = own.freightLabel;
-    whys.push(`The words for freight on this quote are "${own.freightLabel}".`);
-    errors.push({ path: "totals.freightLabel", message: `Has to be "${own.freightLabel}"` });
+    whys.push(`The words for freight on this quote are “${own.freightLabel}”.`);
+    errors.push({ path: "totals.freightLabel", message: `Has to be “${own.freightLabel}”` });
   }
   isOff("tax", "Sales tax");
   if (new Date(validUntil) > latest) {

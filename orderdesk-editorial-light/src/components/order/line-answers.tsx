@@ -103,9 +103,9 @@ export function LineAnswers({ view, stage, locked }: { view: LineView; stage: nu
         </QuietLine>
       ))}
       {stage >= 1
-        ? notesOn(view).map((issue) => (
-            <QuietLine key={issue.message} kind="note">
-              {issue.message}
+        ? notesOn(view).map((note) => (
+            <QuietLine key={note} kind="note">
+              {note}
             </QuietLine>
           ))
         : null}

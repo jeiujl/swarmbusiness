@@ -181,12 +181,12 @@ function takeBack<Line extends Changeable>(lines: Line[], { piece, taken }: Chan
   const [line] = named;
   const was = line.piece.reading.qty;
   if (some && named.length === 1 && (qty === null || (was !== null && qty < was))) {
-    line.changed = qty === null || was === null ? `They wrote "${said.text}". How many do they want?` : `They took ${qty} of the ${was} back in another sentence.`;
+    line.changed = qty === null || was === null ? `They wrote “${said.text}”. How many do they want?` : `They took ${qty} of the ${was} back in another sentence.`;
     if (qty !== null && was !== null) line.piece = { ...line.piece, reading: { ...line.piece.reading, qty: was - qty, how: null } };
     return true;
   }
   if (single && named.length > 1) {
-    named[named.length - 1].changed = `They wrote "${said.text}". Do they mean this one?`;
+    named[named.length - 1].changed = `They wrote “${said.text}”. Do they mean this one?`;
     return true;
   }
   return strike(named);

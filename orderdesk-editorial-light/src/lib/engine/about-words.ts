@@ -25,6 +25,10 @@ const PLACE = String.raw`#? ?(\d{1,3})(?![a-z\d"'%])(?!-[a-z])(?![./]\d)`;
 const EACH_OF = String.raw`(?! (?:ea|each|pcs?|pieces|total|more|extra)\b)`;
 export const FIRST_PLACE = here(String.raw`(?:(?:the|that|your|our|my|those|these|la|el|las|los) )?(?:(${LABEL})(?: (?:items?|numbers?|nos?\.))? ?(?=#? ?\d)|(?=# ?\d))${PLACE}`);
 export const NEXT_PLACE = here(String.raw`(?: ?, ?(?:and |& |or |also )| ?[&+] ?| (?:and|or|plus|as well as|y|o) )(?:also )?(?:(?:the )?${LABEL} ?)?${PLACE}| ?, ?(?:(?:the )?${LABEL} ?)?${PLACE}${EACH_OF}`);
+/** In front of the next one with a "line" of its own, which may as well open something new. Behind a comma it does so sooner. */
+export const SEAM = new RegExp(String.raw`(?:( ?, ?(?:and |& |or |also |but )?)| (?:and|or|plus|but) | ?[&+] ?)(?=(?:the )?${LABEL} ?#? ?\d)`, "g");
+/** "Line 3 are not needed" speaks of more lines than that one. */
+export const LACKS_ONE = here(String.raw`(?:the )?${LABEL} ?#? ?\d{1,3} (?:are|aren'?t|were|weren'?t)\b`);
 export const UP_TO = here(String.raw`(?:[-–]| (?:thru|through) )${PLACE}`);
 /** "Line 2 - 10" is a count behind a dash. */
 export const UP_TO_APART = here(String.raw` ?[-–] ?${PLACE}`);

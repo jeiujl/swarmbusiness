@@ -247,7 +247,7 @@ function priceWording({ line, decision, ctx }: LineView): Wording {
   if (exception?.status === "declined") {
     return {
       title: `${exception.decidedBy} declined ${unitMoney(exception.price)}`,
-      detail: exception.note ? `"${exception.note}" ${limit}` : limit,
+      detail: exception.note ? `“${exception.note}” ${limit}` : limit,
     };
   }
   const lapsed = outgrown(line, exception, ctx);
@@ -314,7 +314,7 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
       const { askedBy, reason } = view!.decision.exception!;
       return {
         title: `${askedBy} asks to sell ${line!.sku!.mpn} at ${unitMoney(line!.unitPrice)}`,
-        detail: `"${reason}" Our floor is ${unitMoney(line!.price!.floorPrice)}, ${percent(line!.price!.floorPct)} margin.`,
+        detail: `“${reason}” Our floor is ${unitMoney(line!.price!.floorPrice)}, ${percent(line!.price!.floorPct)} margin.`,
       };
     }
     case "no-match":

@@ -2,8 +2,9 @@
 
 import clsx from "clsx";
 import { EyeOff, Plus, Reply } from "lucide-react";
-import { Button } from "@/components/ui";
+import { Button, Quoted } from "@/components/ui";
 import { startLine, writeBack } from "@/components/workbench/bench";
+import { calledOffIn } from "@/lib/called-off";
 import { plural } from "@/lib/format";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { useDesk, type OpenOrder } from "@/lib/store";
@@ -14,23 +15,32 @@ import { setAsideWithUndo } from "./order-header";
 const WANTS_SOMETHING = /\b(need|quote|price|pics?|photos?|pictures?)\b/i;
 
 /** Nothing in the message can be quoted. Says so, and offers what can be done about it. */
-export function NoLines({ open: { doc, work } }: { open: OpenOrder }) {
+export function NoLines({ open }: { open: OpenOrder }) {
+  const { doc, work } = open;
   const goTo = useGoTo();
   const { nextToDo } = useNeighbours(doc.id);
   const lines = doc.text.split("\n").filter((line) => line.trim() !== "").length;
-  const ask = { label: "Ask what they need", Icon: Reply, run: writeBack };
+  const off = calledOffIn(open);
+  const ask = { label: off ? "Write back" : "Ask what they need", Icon: Reply, run: writeBack };
   const drop = { label: "Not a request", Icon: EyeOff, run: () => setAsideWithUndo(doc.id) };
-  const likelyFirst = WANTS_SOMETHING.test(doc.text) ? [ask, drop] : [drop, ask];
+  const likelyFirst = off || WANTS_SOMETHING.test(doc.text) ? [ask, drop] : [drop, ask];
 
   return (
     <section className={clsx("py-10", GUTTER)}>
       <h3 className="text-heading font-semibold">
-        {work.setAside ? "Set aside as not a request" : "No parts in this message"}
+        {work.setAside ? "Set aside as not a request" : off ? "They call an order off" : "No parts in this message"}
       </h3>
       <p className="mt-1 max-w-[56ch] text-pretty text-ink-2">
-        {work.setAside
-          ? "It is out of the queue. Put it back if there is something to quote after all."
-          : `We read ${lines === 1 ? "the one line" : `all ${plural(lines, "line")}`} of it and could not find a part they want to buy. If one is there, select its words in the message.`}
+        {work.setAside ? (
+          "It is out of the queue. Put it back if there is something to quote after all."
+        ) : off ? (
+          <>
+            <Quoted className="text-ink">{off.words}</Quoted> There is nothing to quote in here. The order they mean is an earlier one, and
+            it goes on until somebody stops it.
+          </>
+        ) : (
+          `We read ${lines === 1 ? "the one line" : `all ${plural(lines, "line")}`} of it and could not find a part they want to buy. If one is there, select its words in the message.`
+        )}
       </p>
       <div className="mt-5 flex flex-wrap gap-2">
         {work.setAside ? (

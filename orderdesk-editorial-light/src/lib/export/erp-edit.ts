@@ -46,6 +46,6 @@ export function layoutProblems({ columns, header }: Pick<ErpLayout, "columns" | 
     ...(header && nameless.length > 0
       ? [`${nameless.length === 1 ? "Column" : "Columns"} ${nameless.join(", ")} ${nameless.length === 1 ? "has" : "have"} no name.`]
       : []),
-    ...(header ? repeated(names).map((name) => `More than one column is called "${name.trim()}".`) : []),
+    ...(header ? repeated(names).map((name) => `More than one column is called “${name.trim()}”.`) : []),
   ];
 }

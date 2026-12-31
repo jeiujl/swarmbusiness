@@ -81,7 +81,7 @@ function Panel({
             const { removeView, saveView } = useDesk.getState();
             removeView(view.id);
             toast({
-              title: `View "${view.name}" deleted`,
+              title: `View “${view.name}” deleted`,
               tone: "neutral",
               action: { label: "Undo", run: () => saveView(view) },
             });
@@ -119,7 +119,7 @@ function SaveForm({ query, onDone }: { query: string; onDone: () => void }) {
         const trimmed = name.trim();
         if (!trimmed) return;
         useDesk.getState().saveView({ id: `view-${Date.now()}`, name: trimmed, query });
-        toast({ title: `View "${trimmed}" saved`, body: "It stays in this browser." });
+        toast({ title: `View “${trimmed}” saved`, body: "It stays in this browser." });
         onDone();
       }}
     >

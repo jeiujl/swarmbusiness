@@ -29,7 +29,7 @@ export function readFloor(text: string, target: number): FloorReading {
   const said = text.replace(/[\s%]/g, "").replace(",", ".");
   if (said === "") return { problem: "Type a number." };
   const number = Number(said);
-  if (Number.isNaN(number)) return { problem: `"${text.trim()}" is not a number.` };
+  if (Number.isNaN(number)) return { problem: `“${text.trim()}” is not a number.` };
   // Nobody keeps a margin of a fifth of a percent: 0.19 is somebody's 19%.
   const points = number > 0 && number < 1 ? number * 100 : number;
   const value = Math.round(points * 10) / 1000;

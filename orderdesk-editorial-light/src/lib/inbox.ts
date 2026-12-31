@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import { RFQS } from "@/data/rfqs";
+import { calledOffIn } from "@/lib/called-off";
 import { findRfq } from "@/lib/documents";
 import { daysBetween, percent, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -71,8 +72,11 @@ export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "rea
 export const attentionIn = ({ standing, open }: Pick<InboxRow, "standing" | "open">) =>
   standing === "todo" && open?.readiness.kind === "ready" ? attentionOn(open) : null;
 
-/** They took all of it back, which is nothing to check line by line. Null once somebody said yes or no to that. */
-function takenBackIn({ order: { lines }, readiness }: OpenOrder): Attention | null {
+/** They took all of it back, or call an earlier order off, which is nothing to check line by line. Null once somebody said yes or no to that. */
+function takenBackIn(open: OpenOrder): Attention | null {
+  const { order: { lines }, readiness } = open;
+  const off = readiness.kind === "empty" && calledOffIn(open);
+  if (off) return { label: "Called off", detail: `\u201c${off.words}\u201d` };
   const words = readiness.kind === "look" && lines.every(({ removed }) => removed) && lines.find(({ leftOff }) => leftOff)?.leftOff;
   return words ? { label: "Taken back", detail: `\u201c${words.text}\u201d` } : null;
 }
@@ -127,7 +131,7 @@ export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "
       return `${unitMoney(line.unitPrice)} for ${line.sku!.mpn}`;
     }
     case "empty":
-      return null;
+      return takenBackIn(open)?.detail ?? null;
   }
 }
 

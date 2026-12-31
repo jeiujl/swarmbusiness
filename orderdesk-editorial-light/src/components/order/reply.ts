@@ -1,4 +1,5 @@
 import { isAdded } from "@/lib/added-lines";
+import type { CalledOff } from "@/lib/called-off";
 import { listed } from "@/lib/export/quote-sheet";
 import { fitsSeveral, noMatchOf, type NoMatch } from "@/lib/no-match";
 import type { OpenOrder } from "@/lib/store";
@@ -27,6 +28,8 @@ export interface ReplyFacts {
   /** Something they asked us, and the answer as far as we have it. */
   asked?: string;
   answer?: string | null;
+  /** They call an earlier order off, and that is all they write. */
+  off?: CalledOff | null;
 }
 
 const either = (choices: string[]) => `${choices.slice(0, -1).join(", ")} or ${choices.at(-1)}`;
@@ -50,9 +53,9 @@ const WHICH_ITEM: Record<NoMatch, string> = {
 
 /** '"6 QO120" and "2 QO230": you also wrote "leave off the breakers". Do you still want them?' */
 function stillWanted({ at, words }: TakenBack, lines: LineView[]): string {
-  if (at.length === lines.length) return `You wrote "${words}". Do you still want any of it?`;
-  const which = at.length > 3 ? `${at.length} of the lines` : listed(at.map((n) => `"${asWritten(lines[n - 1].read)}"`));
-  return `${which}: you also wrote "${words}". Do you still want ${at.length > 1 ? "them" : "it"}?`;
+  if (at.length === lines.length) return `You wrote “${words}”. Do you still want any of it?`;
+  const which = at.length > 3 ? `${at.length} of the lines` : listed(at.map((n) => `“${asWritten(lines[n - 1].read)}”`));
+  return `${which}: you also wrote “${words}”. Do you still want ${at.length > 1 ? "them" : "it"}?`;
 }
 
 /**
@@ -70,7 +73,7 @@ export function whatToAsk(view: LineView, lines: LineView[] = [view]): string | 
     (open.has("match") || (open.has("no-match") && fitsSeveral(view.line))) && whichOne(view),
     open.has("quantity") && "how many do you need?",
   ].filter((question) => question !== false);
-  return questions.length > 0 ? `"${asWritten(view.read)}": ${questions.join(" And ")}` : null;
+  return questions.length > 0 ? `“${asWritten(view.read)}”: ${questions.join(" And ")}` : null;
 }
 
 /** They point at something that is not there. Only a request we hold in full can tell. */
@@ -107,15 +110,23 @@ export const somethingToAsk = (lines: LineView[]): boolean =>
  * none was named. When it answers a question of theirs, that comes first, and at
  * is where the answer goes.
  */
-export function writeReply({ doc, writer, lines, me, brand, asked, answer }: ReplyFacts): { subject: string; body: string; at: number | null } {
+export function writeReply({ doc, writer, lines, me, brand, asked, answer, off }: ReplyFacts): { subject: string; body: string; at: number | null } {
   const asks = lines.flatMap((view) => whatToAsk(view, lines) ?? []);
   const pointing = lines.some(({ line }) => noMatchOf(line) === "unsaid");
-  const theirs = asked ? [`You asked: "${asked}"`, answer ?? ""] : [];
+  const theirs = asked ? [`You asked: “${asked}”`, answer ?? ""] : [];
   const ours =
     asks.length > 0
       ? questionsIn(asks, lines, pointing ? missing(doc) : null)
       : asked
         ? []
+        : off
+          ? [
+            `You wrote “${off.words}”.`,
+            "",
+            off.isNamed
+              ? "I will see how far that order is and tell you what can still be stopped."
+              : "Which order do you mean? A quote number, your PO number or the date is enough. I will tell you what can still be stopped.",
+          ]
         : [
           together("I could not find a part number or a description in your message.", missing(doc)),
           "",

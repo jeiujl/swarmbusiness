@@ -138,7 +138,7 @@ function useReportCommands(report: Report | null, filters: ReportFilters, curren
         },
         ...tablesOf(report).map((table) => ({
           id: `report.csv.${table.name}`,
-          label: `Save "${table.name}" as CSV`,
+          label: `Save “${table.name}” as CSV`,
           group,
           icon: FileSpreadsheet,
           keywords: ["excel", "spreadsheet", "export"],

@@ -314,7 +314,7 @@ function lead(scope: Scope, all: Tally, reps: Part[], open: RequestRecord[], rea
   if (reps.length > 1) sentences.push(`${reps[0].label} quoted the most, ${money(reps[0].sales)}.`);
   const [top, next] = reasons;
   if (top && top.quotes.length > 1 && top.quotes.length > (next?.quotes.length ?? 0)) {
-    sentences.push(`"${top.reason}" was the most common reason for losing a quote.`);
+    sentences.push(`“${top.reason}” was the most common reason for losing a quote.`);
   }
   if (open.length > 0) {
     const oldest = open.reduce((a, b) => (a.receivedAt < b.receivedAt ? a : b));

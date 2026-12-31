@@ -211,7 +211,7 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
       onLeave={leaving.onLeave}
       width="md"
       title={`Find a source for line ${n}`}
-      description={`"${asWritten(view.read)}" is not in our catalog.`}
+      description={`“${asWritten(view.read)}” is not in our catalog.`}
       footer={leaving.footer(
         step === 0 ? (
           <>

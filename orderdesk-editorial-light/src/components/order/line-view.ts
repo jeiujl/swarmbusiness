@@ -20,6 +20,8 @@ export interface LineView {
   added?: AddedLine;
   /** "Same as last time" was answered: with which quote, and the lines that came of it. */
   repeats?: { quoteId: string; lineIds: string[] };
+  /** They want nothing in its place, and say so of this line and not of all. */
+  exact?: boolean;
 }
 
 const UNDECIDED: LineDecision = {};
@@ -42,6 +44,7 @@ export function linesOf({ doc, result, work, order, ctx }: OpenOrder): LineView[
     ctx,
     added: added.find(({ id }) => id === line.id),
     repeats: repeatsOf(result.lines[i], added),
+    exact: result.lines[i].noSubs && !result.header.noSubs,
   }));
 }
 
@@ -115,11 +118,18 @@ const ORDER: Question[] = ["taken-back", "no-match", "match", "quantity", "check
 /** Until these are answered, stock and price may be for the wrong item or count. */
 const FIRST: Question[] = ["no-match", "match", "check"];
 
+/** A box nobody ticked, among others that are. */
+const EMPTY_BOX = /^\s*(?:\[\s*\]|\(\s*\)|[\u2610\u25a1\u25a2\u274f\u2751\u2b1c\u25fb\u25fd\u25cb\u25ef\u26aa]\ufe0f?)\s*$/;
+/** A cross in front of it, or a stroke through it. */
+const CROSSED_OUT = /^\s*(?:~|[\u2717\u2718\u274c])/;
+
 /** What came of their words, up to the words themselves: "They took lines 2 and 4 back". */
-function tookBack({ how }: LeftOff, at: number[]): string {
+function tookBack({ how, text }: LeftOff, at: number[]): string {
   if (how === "cancelled") return `They cancel ${atLines(at)}`;
   const which = at.length === 1 ? "it" : at.length <= 4 ? atLines(at) : `${at.length} lines`;
-  return how === "marked" ? `They marked ${which}` : `They took ${which} back`;
+  if (how === "taken-back") return `They took ${which} back`;
+  if (EMPTY_BOX.test(text)) return at.length === 1 ? "They left its box empty" : `They left the boxes of ${which} empty`;
+  return CROSSED_OUT.test(text) ? `They crossed ${which} out` : `They marked ${which}`;
 }
 
 /** Words of theirs that took something off again, while nobody has decided about it. */
@@ -173,10 +183,12 @@ export function questionsOn({ n, line }: LineView): OpenQuestion[] {
 const SHOWN_ELSEWHERE: IssueCode[] = ["near-floor", "short-stock", "late", "below-floor", "below-cost"];
 
 /** Worth knowing, nothing to answer: "200 ft is 20 sticks of 10 ft". */
-export const notesOn = ({ line }: LineView): Issue[] =>
-  line.removed
-    ? []
-    : line.issues.filter((i) => i.severity === "info" && !SHOWN_ELSEWHERE.includes(i.code));
+export function notesOn({ line, read, exact }: LineView): string[] {
+  if (line.removed) return [];
+  const notes = line.issues.filter((i) => i.severity === "info" && !SHOWN_ELSEWHERE.includes(i.code)).map(({ message }) => message);
+  // Where it is short, the question about it says so.
+  return exact && !read.substitute?.blocked ? [...notes, "They want exactly this one, and nothing in its place."] : notes;
+}
 
 /* ------------------------------------------------------------------ */
 /* What was answered                                                   */

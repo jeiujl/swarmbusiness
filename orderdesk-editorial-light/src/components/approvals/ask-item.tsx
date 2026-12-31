@@ -101,7 +101,7 @@ function OtherPrice({
     isDone.current = true;
     if (price !== null) return onDraft(price);
     const wrong = letters.current.trim();
-    if (wrong) toast({ title: `"${wrong}" is not a price`, body: `${line.sku!.mpn} still waits for an answer.`, tone: "check" });
+    if (wrong) toast({ title: `“${wrong}” is not a price`, body: `${line.sku!.mpn} still waits for an answer.`, tone: "check" });
   };
   useTyped({ save: () => true, keep });
   const at = price === null ? null : askAt(ask, price);

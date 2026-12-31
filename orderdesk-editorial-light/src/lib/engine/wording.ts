@@ -80,7 +80,7 @@ function numberEvidence({ item, comparison }: Found, piece: Piece): string | nul
     default:
       if (hit.kind === "words") return "Our own description, word for word";
       if (hit.kind === "house") return `Our item number ${sku.id}`;
-      return hit.kind === "alias" ? `"${written}" is ${sku.mpn}` : `Part number ${sku.mpn} matches exactly`;
+      return hit.kind === "alias" ? `“${written}” is ${sku.mpn}` : `Part number ${sku.mpn} matches exactly`;
   }
 }
 
@@ -106,7 +106,7 @@ export function evidenceOf(found: Found, piece: Piece): string[] {
   const reasons: string[] = [];
   const number = numberEvidence(found, piece);
   if (number) reasons.push(number);
-  if (comparison.alias) reasons.push(`"${comparison.alias}" is what people call it`);
+  if (comparison.alias) reasons.push(`“${comparison.alias}” is what people call it`);
 
   const facts: string[] = [];
   const against: string[] = [];
@@ -114,7 +114,7 @@ export function evidenceOf(found: Found, piece: Piece): string[] {
     const verdict = comparison.verdicts[i];
     const from = lent ? (piece.loan?.from ?? null) : null;
     const { read, wrote } = token;
-    if (read && wrote && verdict === "matches" && role !== "part" && bare(read) !== bare(wrote)) facts.unshift(`Read "${wrote}" as ${read}`);
+    if (read && wrote && verdict === "matches" && role !== "part" && bare(read) !== bare(wrote)) facts.unshift(`Read “${wrote}” as ${read}`);
     if (role === "fact" || (role === "number" && token.means.some((m) => m.startsWith("@")))) {
       const words = factEvidence(sku, token.means, verdict, from);
       if (words) (verdict === "matches" ? facts : against).push(words);

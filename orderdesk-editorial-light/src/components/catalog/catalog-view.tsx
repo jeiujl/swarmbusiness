@@ -72,13 +72,13 @@ function NothingFound({ filters, hidden, change }: { filters: CatalogFilters; hi
         className="px-0!"
         action={<Button onClick={() => change(NOT_NARROWED)}>Clear the filters</Button>}
       >
-        {query ? `Without them, ${plural(hidden, "item")} ${hidden === 1 ? "matches" : "match"} "${query}".` : null}
+        {query ? `Without them, ${plural(hidden, "item")} ${hidden === 1 ? "matches" : "match"} “${query}”.` : null}
       </EmptyState>
     );
   }
   return (
     <EmptyState
-      title={`We do not carry "${query}"`}
+      title={`We do not carry “${query}”`}
       className="px-0!"
       action={<Button onClick={() => change({ q: "" })}>Show the whole catalog</Button>}
     >

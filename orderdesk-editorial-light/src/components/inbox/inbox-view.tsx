@@ -139,7 +139,7 @@ function NothingShown({ filters, change }: { filters: InboxFilters; change: Chan
         title="No requests match"
         action={<Button onClick={() => change(cleared(filters))}>Clear filters</Button>}
       >
-        {filters.q ? `Nothing here has "${filters.q}" in it with these filters.` : "Try fewer filters, or another tab."}
+        {filters.q ? `Nothing here has “${filters.q}” in it with these filters.` : "Try fewer filters, or another tab."}
       </EmptyState>
     );
   }

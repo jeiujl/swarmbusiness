@@ -169,14 +169,14 @@ function NothingShown({ filters, change }: { filters: LedgerFilters; change: Cha
   if (!isNarrowed(filters)) {
     return (
       <EmptyState
-        title={`Nothing is marked "${QUOTE_STATUS_LABEL[filters.status as QuoteStatus] ?? filters.status}"`}
+        title={`Nothing is marked “${QUOTE_STATUS_LABEL[filters.status as QuoteStatus] ?? filters.status}”`}
         action={<Button onClick={() => change(LEDGER_DEFAULTS)}>Show all quotes</Button>}
       />
     );
   }
   return (
     <EmptyState title="No quotes match" action={<Button onClick={() => change(LEDGER_DEFAULTS)}>Clear filters</Button>}>
-      {filters.q ? `Nothing here has "${filters.q}" in it with these filters.` : "Try fewer filters, or a longer period."}
+      {filters.q ? `Nothing here has “${filters.q}” in it with these filters.` : "Try fewer filters, or a longer period."}
     </EmptyState>
   );
 }

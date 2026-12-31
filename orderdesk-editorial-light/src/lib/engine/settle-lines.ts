@@ -186,7 +186,7 @@ function turned(line: Draft, { ask, answer, tokens }: Piece, matcher: Matcher): 
 const LONGEST = 160;
 function quoted(raw: string, { start, end }: Span): string {
   const words = raw.slice(start, end).replace(/\s+/g, " ").trim();
-  return `They wrote "${words.length > LONGEST ? `${words.slice(0, LONGEST).replace(/\s\S*$/, "")} …` : words}".`;
+  return `They wrote “${words.length > LONGEST ? `${words.slice(0, LONGEST).replace(/\s\S*$/, "")} …` : words}”.`;
 }
 
 const HALF = /^(?:half|some|a few|a couple)$/;

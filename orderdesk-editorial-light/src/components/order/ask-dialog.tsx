@@ -137,7 +137,7 @@ export function AskDialog({
       onClose={closeDialog}
       width="md"
       title={manager ? `Approve a price on line ${n}` : `Ask for a price on line ${n}`}
-      description={`${line.sku!.brand} ${line.sku!.mpn}, from "${asWritten(view.read)}"`}
+      description={`${line.sku!.brand} ${line.sku!.mpn}, from “${asWritten(view.read)}”`}
       footer={
         <>
           <Button onClick={closeDialog}>Cancel</Button>

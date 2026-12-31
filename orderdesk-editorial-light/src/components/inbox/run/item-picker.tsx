@@ -22,7 +22,7 @@ export function ItemPicker({
   onPick: (choice: Choice) => void;
 }) {
   return (
-    <Dialog open={open} onClose={onClose} width="md" title="Find the item" description={`For "${itemWords(view.read)}"`}>
+    <Dialog open={open} onClose={onClose} width="md" title="Find the item" description={`For “${itemWords(view.read)}”`}>
       <Search view={view} onPick={onPick} />
     </Dialog>
   );

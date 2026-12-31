@@ -500,7 +500,7 @@ class Counter {
     const used: [number, number][] = [[count.at, letter.next]];
     if (count.n >= PRICED_BY) return reading(94, count.n, null, used, { ask: `They wrote ${count.value} ${letter.value.toUpperCase()}. Is that ${count.value} in all?` });
     const said = `${count.value} ${letter.value === "c" ? "hundred" : "thousand"}`;
-    return reading(94, count.n, printedUnit(letter.value), used, { ...(!this.isCapital(letter) && { ask: `They wrote "${count.value} ${letter.value}". Is that ${said}?` }) });
+    return reading(94, count.n, printedUnit(letter.value), used, { ...(!this.isCapital(letter) && { ask: `They wrote “${count.value} ${letter.value}”. Is that ${said}?` }) });
   }
 
   /** "Not 10" in "6 BR115 not 4". */
@@ -561,10 +561,10 @@ class Counter {
         each: each !== null,
         coded: token.n >= 100 && token.n % ROUND !== 0 && token.means.some((m) => m.startsWith("p:")),
         vague: range ? `${token.value} to ${range.n}` : null,
-        ...(this.isStuck(k) && { ask: `They wrote "${this.raw.slice(this.atoms[token.at].start, this.atoms[this.tokens[k + 1].next - 1].end)}". Is that ${token.value} of them?` }),
+        ...(this.isStuck(k) && { ask: `They wrote “${this.raw.slice(this.atoms[token.at].start, this.atoms[this.tokens[k + 1].next - 1].end)}”. Is that ${token.value} of them?` }),
         ...(bulk && { ask: `They asked for ${token.value} ${this.value(k + 1)}. How many is that?` }),
-        ...(this.isMinus(k) && { ask: `They wrote "-${token.value}". Is that ${token.value} to order, or a return?` }),
-        ...(isPack && { ask: `They wrote "${this.value(k - 1)} ${token.value}". Is that ${token.value} ${unitWord(before, token.n)}, or one ${unitWord(before, 1)} of ${token.value}?` }),
+        ...(this.isMinus(k) && { ask: `They wrote “-${token.value}”. Is that ${token.value} to order, or a return?` }),
+        ...(isPack && { ask: `They wrote “${this.value(k - 1)} ${token.value}”. Is that ${token.value} ${unitWord(before, token.n)}, or one ${unitWord(before, 1)} of ${token.value}?` }),
         ...(isTotal && { whole: this.shareBeside(k), aside: others }),
         ...(deny && { aside: [deny.range], denied: deny.words }),
       });

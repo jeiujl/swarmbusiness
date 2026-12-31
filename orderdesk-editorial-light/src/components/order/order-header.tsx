@@ -50,7 +50,7 @@ function whenLabel(date: string, now: Date): string {
 
 function HeaderFacts({ open: { doc, result } }: { open: OpenOrder }) {
   const now = useNow();
-  const { contact, po, job, needBy, rush, shipTo, delivery } = result.header;
+  const { contact, po, job, needBy, rush, shipTo, delivery, noSubs } = result.header;
   const show = (factId: FactId, found: { value: string; span: unknown } | null, text = found?.value) =>
     found ? found.span ? <Found factId={factId}>{text}</Found> : text : null;
   return (
@@ -64,6 +64,7 @@ function HeaderFacts({ open: { doc, result } }: { open: OpenOrder }) {
       {rush ? <Fact label="Rush">{show("rush", rush)}</Fact> : null}
       <Fact label="Delivery">{delivery === "will-call" ? "Will call" : "Our truck"}</Fact>
       {shipTo ? <Fact label="Ship to">{show("shipTo", shipTo)}</Fact> : null}
+      {noSubs ? <Fact label="Substitutes">Not wanted</Fact> : null}
     </Facts>
   );
 }

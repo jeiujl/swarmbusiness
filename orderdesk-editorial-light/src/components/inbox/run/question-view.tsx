@@ -146,7 +146,7 @@ function TypedChoice({
       if ((value === null && !letters.current.trim()) || isDone.current || !isUntouched(open)) return;
       if (take()) return;
       isDone.current = true;
-      const figure = value === null ? `"${letters.current.trim()}"` : isPrice ? unitMoney(value) : quantity(value);
+      const figure = value === null ? `“${letters.current.trim()}”` : isPrice ? unitMoney(value) : quantity(value);
       toast({ title: `${figure} is not saved`, body: `Line ${view!.n} of ${docId} is still open.`, tone: "check" });
     },
   });

@@ -86,7 +86,7 @@ function doubted(line: Draft | undefined, qty: number | null) {
 
 /** "2 QO120 and 6 more", which may be more breakers or more of something else. */
 function extended(line: Draft | undefined, qty: number | null) {
-  if (line && qty !== null) line.changed ??= `They also wrote "${qty} more". Is ${line.piece.reading.qty ?? "that"} the count?`;
+  if (line && qty !== null) line.changed ??= `They also wrote “${qty} more”. Is ${line.piece.reading.qty ?? "that"} the count?`;
 }
 
 /** Puts a price on the line it was named for. */

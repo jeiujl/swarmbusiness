@@ -195,6 +195,10 @@ function whichIn(said: string): Which | null {
 }
 
 const LONGEST = 240;
+/** "Never mind", which needs no more words to be about what stands in front of it. */
+const ALONE = /^(?:never ?mind|nvm)$/;
+/** "Found one", "we already have it": why, and not which. */
+const WHY = /^ ?(?:(?:we|i|he|she|they)(?:'ve| have| has)? )?(?:already )?(?:found|got|have|had|bought|borrowed)\b/;
 /** What the words from one position to another take back, or null when they take back nothing. */
 export function takenBack(text: string, start: number, end: number): TakenBack | null {
   // "Wait, no QO230": what goes before may stand in front of a comma.
@@ -217,16 +221,16 @@ export function takenBack(text: string, start: number, end: number): TakenBack |
     if (UNTIL.test(due) || (refuses && isPutOff(due)) || (/^(?:all|everything)\b/.test(verb[0]) && OF_THE_REST.test(due))) continue;
     const front = text.slice(Math.max(start, at - LONGEST), at);
     const lead = LEAD.exec(front)?.[0].length ?? 0;
-    const own = bared(rest);
+    const own = ALONE.test(verb[0]) && WHY.test(rest) ? "" : bared(rest);
     const own1st = front.slice(0, front.length - lead);
     // "Cancel PO 88121": the number was read already, and is what this is about.
-    if (own === "" && bared(reach) !== "") continue;
+    if (own === "" && bared(rest) === "" && bared(reach) !== "") continue;
     // "The QO230 we no longer need", "the last one we don't need".
     const turned = own === "" && !LEADS_IN.test(own1st);
     const said = turned ? bared(own1st) : own;
     const but = ALL_BUT.test(own);
     const which = but ? { all: true as const, but: true } : whichIn(said);
-    const tail = /[\s,.!?;:(-]*$/.exec(rest)![0].length;
+    const tail = (rest.includes("(") ? /[\s,.!?;:(-]*$/ : /[\s,.!?;:()-]*$/).exec(rest)![0].length;
     const sentence = sentenceAround(text, at, end);
     return {
       start: turned ? start : at - lead,

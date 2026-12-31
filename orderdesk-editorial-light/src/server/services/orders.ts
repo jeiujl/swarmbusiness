@@ -462,7 +462,7 @@ export async function acceptLine(desk: Desk, orderId: string, lineId: string): P
   const line = lineOf(before, lineId);
   const { sku, leftOff } = before.order.lines.find((l) => l.id === lineId)!;
   if (leftOff) {
-    throw new ApiProblem("validation-failed", `They took this line back: "${leftOff.text}".`, {
+    throw new ApiProblem("validation-failed", `They took this line back: “${leftOff.text}”.`, {
       errors: [{ path: "lineId", message: "Leave it off with removed: true, or put it back with removed: false" }],
     });
   }

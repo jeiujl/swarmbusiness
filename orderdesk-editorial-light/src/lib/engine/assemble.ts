@@ -80,10 +80,10 @@ function countIssue(reader: Reader, { piece, shared, changed, told }: Draft, con
   const [figure] = piece.tokens.filter(({ kind, n }) => (kind === "fact" || kind === "number") && !Number.isNaN(n));
   if (reading.qty === null) {
     if (reading.ask) return { code: "qty-unclear", severity: "stop", message: reading.ask };
-    if (reading.vague) return { code: "qty-unclear", severity: "stop", message: `They wrote "${reading.vague}". How many is that?` };
+    if (reading.vague) return { code: "qty-unclear", severity: "stop", message: `They wrote “${reading.vague}”. How many is that?` };
     if (match && saysOne(reader, piece, match)) return null;
     const size = match === null && figure ? reader.raw.slice(reader.atoms[figure.at].start, reader.atoms[figure.next - 1].end) : null;
-    if (size) return { code: "qty-unclear", severity: "stop", message: `They wrote "${size}". Is that how many, or what size?` };
+    if (size) return { code: "qty-unclear", severity: "stop", message: `They wrote “${size}”. Is that how many, or what size?` };
     const noun = piece.ask.words.findLast(({ role }) => role === "noun")?.token;
     const one = noun !== undefined && !isPlural(noun.value) && match !== null && piece.ask.parts.length === 0;
     return one

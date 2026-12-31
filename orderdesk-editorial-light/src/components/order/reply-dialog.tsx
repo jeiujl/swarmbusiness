@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { Button, buttonClass, Dialog, Field, Textarea } from "@/components/ui";
 import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
+import { calledOffIn } from "@/lib/called-off";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { LineView } from "./line-view";
 import { writeReply, writerOf } from "./reply";
@@ -25,8 +26,9 @@ export function ReplyDialog({
   const { doc } = open;
   const me = useMe();
   const brand = useDesk((s) => s.brand);
+  const off = calledOffIn(open);
   const [{ subject, body, at }] = useState(() =>
-    writeReply({ doc, writer: writerOf(open), lines, me: me.name, brand, asked, answer }),
+    writeReply({ doc, writer: writerOf(open), lines, me: me.name, brand, asked, answer, off }),
   );
   const [message, setMessage] = useState(body);
   // The keyboard starts where the answer goes.
@@ -56,7 +58,9 @@ export function ReplyDialog({
             : "Write your answer under their question."
           : lines.length > 0
             ? "Every open question on this order, in one message."
-            : "We could not tell which part they want, so this asks."
+            : off
+              ? "They call an order off. Look it up before you promise anything."
+              : "We could not tell which part they want, so this asks."
       }
       footer={
         <>

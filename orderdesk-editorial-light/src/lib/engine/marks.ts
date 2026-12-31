@@ -44,6 +44,10 @@ const REFUSED = words(String.raw`
 `);
 /** Says it in brackets or behind a dash. In a sentence it may be anything. */
 const TURNED_DOWN = words(String.raw`
+  never ?mind
+  nvm
+  forget (?:it|that|this)(?: one)?
+  scratch (?:it|that|this)(?: one)?
   hold(?: off)?
   strike
   struck
@@ -56,14 +60,16 @@ const TURNED_DOWN = words(String.raw`
 `);
 /** They have it, and say no more than that: "have it ready by noon" is another thing. */
 const HAVE = String.raw`(?:we |i )?(?:already )?(?:have|got)(?: (?:it|them|these|those|this|plenty|enough))?(?: (?:already|here|left|on (?:hand|the truck|the van)|from (?:last time|before)))?|already (?:ordered|bought)|existing`;
+/** "We have one, never mind": what they have is only the reason. */
+const HAVE_SO = String.raw`(?:we |i )?(?:already )?(?:have|got|found)(?: [a-z\d]{1,10}){0,4},? ?(?:so )?(?:never ?mind|nvm|skip(?: (?:it|this))?|don'?t need(?: (?:it|them|this))?|not needed|no need)`;
 /** "Skip for now", "cancelled by GC", "no need, got plenty". */
-const REASON = String.raw`(?:,? ?(?:for now|yet|by|per|till?|until|we|i|got|have|already|not|thanks?|please|pls|too)\b[^()[\]\n]{0,40})?`;
+const REASON = String.raw`(?:,? ?(?:for now|yet|by|per|till?|until|we|i|got|have|found|already|not|thanks?|please|pls|too)\b[^()[\]\n]{0,40})?`;
 const [OPEN, SHUT] = [String.raw`[([*]{1,2} ?`, String.raw`[ .!]{0,3}[)\]*]{1,2}`];
 /** What sets a mark apart from the words of the item. */
 const DASH = String.raw`(?: ?[-:=|>]{1,3} ?|\t ?| {2,}|, ?| ?\.{2,} ?)`;
 const END = String.raw`[ .!|]{0,4}$`;
 
-const IN_BRACKETS = new RegExp(`${OPEN}(?:(?:${REFUSED}|${TURNED_DOWN})${REASON}|${HAVE})${SHUT}`, "g");
+const IN_BRACKETS = new RegExp(`${OPEN}(?:(?:${REFUSED}|${TURNED_DOWN})${REASON}|${HAVE_SO}|${HAVE})${SHUT}`, "g");
 const AT_THE_END = new RegExp(`${DASH}((?:${REFUSED}|${TURNED_DOWN})${REASON}|${HAVE})${END}|[ ]((?:${REFUSED})${REASON})${END}`);
 /** A cell of its own in the middle of a table. */
 const IN_A_CELL = new RegExp(String.raw`(?<=[|\t] ?)(?:${REFUSED}|${TURNED_DOWN})(?= ?[|\t])`);

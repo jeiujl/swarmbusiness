@@ -192,7 +192,7 @@ function Palette() {
           <p className="px-2.5 py-6 text-ink-2">
             {page
               ? "Nothing here by that name."
-              : `Nothing found for "${query.trim()}". Try part of a number, an account or what you want to do.`}
+              : `Nothing found for “${query.trim()}”. Try part of a number, an account or what you want to do.`}
           </p>
         ) : null}
       </Cmdk.List>

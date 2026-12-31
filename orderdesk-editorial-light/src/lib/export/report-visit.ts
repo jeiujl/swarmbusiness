@@ -18,7 +18,7 @@ const CLOSING_DAYS = 7;
 const shortDay = (moment: string, now: Date) =>
   longDate(moment).replace(new RegExp(`, ${now.getFullYear()}$`), "");
 
-const named = (quote: Quote) => `${quote.id}, ${money(quote.totals.total)} for ${quote.job ?? `"${quote.sourceTitle}"`}`;
+const named = (quote: Quote) => `${quote.id}, ${money(quote.totals.total)} for ${quote.job ?? `“${quote.sourceTitle}”`}`;
 
 function waiting(open: Quote[], now: Date): string[] {
   const sentAt = ({ events, createdAt }: Quote) => events.findLast(({ kind }) => kind === "sent")?.at ?? createdAt;
@@ -58,8 +58,8 @@ function missing(quotes: Quote[]): string[] {
   if (!most) return [];
   const [, asked] = most;
   return asked.length === 1
-    ? [`They asked for "${asked[0].text}", which we do not carry.`]
-    : [`They asked ${count(asked.length)} times for "${asked[0].text}", which we do not carry. Ask how much of it they use.`];
+    ? [`They asked for “${asked[0].text}”, which we do not carry.`]
+    : [`They asked ${count(asked.length)} times for “${asked[0].text}”, which we do not carry. Ask how much of it they use.`];
 }
 
 function ranShort(quotes: Quote[]): string[] {

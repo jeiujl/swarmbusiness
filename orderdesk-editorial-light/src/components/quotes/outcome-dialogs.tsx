@@ -104,7 +104,7 @@ function LostForm({ quote, onClose }: Omit<OutcomeProps, "open">) {
         options={REASONS}
         value={reason}
         onChange={setReason}
-        error={tried && reason === null ? `Choose what comes closest. "${OTHER_REASON}" will do.` : undefined}
+        error={tried && reason === null ? `Choose what comes closest. “${OTHER_REASON}” will do.` : undefined}
       />
       <Field label="In their words" hint="Optional. A price or a name helps next time." className="mt-5">
         {(id, aria) => (

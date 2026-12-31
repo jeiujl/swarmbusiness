@@ -70,8 +70,16 @@ class Place {
   }
 }
 
-/** "Line 3", "items 2, 4 and 6-8". `to` tells whether "lines 2 to 4" may be a run of them. */
-function placesAt(place: Place, to: boolean): Which | null {
+/** How far a list of lines goes. */
+interface Reach {
+  /** Whether "lines 2 to 4" may be a run of them, and not "line 2, to 4". */
+  to: boolean;
+  /** Where something new begins: the comma of "go ahead with lines 1 and 3, and line 3 should be 10". */
+  until: number;
+}
+
+/** "Line 3", "items 2, 4 and 6-8". */
+function placesAt(place: Place, { to, until }: Reach): Which | null {
   return place.attempt(() => {
     const first = place.eat(say.FIRST_PLACE);
     if (!first) return null;
@@ -87,7 +95,8 @@ function placesAt(place: Place, to: boolean): Which | null {
         return true;
       });
     upTo();
-    for (let next = place.eat(say.NEXT_PLACE); next && nth.length < MOST; next = place.eat(say.NEXT_PLACE)) {
+    const another = () => (place.at < until ? place.eat(say.NEXT_PLACE) : null);
+    for (let next = another(); next && nth.length < MOST; next = another()) {
       nth.push(Number(next[1] ?? next[2]));
       upTo();
     }
@@ -141,13 +150,13 @@ interface Named {
 }
 
 /** Everything they name one after the other. `called` lets a name stand behind a place. */
-function namedAt(place: Place, isGoods: IsGoods, { to = true, called = false } = {}): Named | null {
+function namedAt(place: Place, isGoods: IsGoods, { called, ...reach }: Reach & { called: boolean }): Named | null {
   const named: Named = { things: [], byPlace: true, bare: false };
   while (named.things.length < MOST) {
     const found = place.attempt((): Thing | null => {
-      if (named.things.length > 0 && !place.eat(say.NEXT_GOODS)) return null;
+      if (named.things.length > 0 && (place.at >= reach.until || !place.eat(say.NEXT_GOODS))) return null;
       const from = place.at;
-      const which = placesAt(place, to) ?? orderAt(place);
+      const which = placesAt(place, reach) ?? orderAt(place);
       if (which) {
         // "The #2 thhn" is a wire, and no line.
         const behind = place.at;
@@ -183,6 +192,14 @@ function namedAt(place: Place, isGoods: IsGoods, { to = true, called = false } =
 
 type Read = Omit<About, "start" | "end" | "around"> & { from: number; to: number };
 
+/** Nobody names more lines than this with a "line" for each. */
+const MOST_SEAMS = 6;
+/** Where something new may begin with a "line 3", the likeliest place first. */
+function seamsIn(text: string, from: number): { at: number; next: number }[] {
+  const all = [...text.slice(from).matchAll(say.SEAM)].slice(0, MOST_SEAMS).map((found) => ({ at: from + found.index, next: from + found.index + found[0].length, comma: found[1] !== undefined })).reverse();
+  return [...all.filter(({ comma }) => comma), ...all.filter(({ comma }) => !comma)];
+}
+
 /**
  * What a clause says from a position on, or null when it is about something else
  * or holds a word we cannot place. `before` is what the clause in front of it said.
@@ -211,7 +228,8 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
 
   /** Whether the name of a line may stand beside its place. */
   let called = true;
-  const named = (to = true) => namedAt(place, isGoods, { to, called });
+  let until = Infinity;
+  const named = (to = true) => namedAt(place, isGoods, { to, until, called });
   const places = (to = true) => {
     const found = named(to);
     return found?.byPlace ? found : null;
@@ -370,11 +388,23 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     );
   };
   const theRest = () => place.eat(say.THE_REST) && (place.eat(say.GONE) ?? place.eat(say.MARKED)) && close("rest", others);
-  for (called of [true, false]) {
+  const whole = () => {
     for (const read of [...verbFirst, theRest, thingFirst, figureBehind]) {
       const found = place.attempt(read);
       if (found) return found;
     }
+    return null;
+  };
+  for (called of [true, false]) {
+    const found = whole();
+    if (found) return found;
+  }
+  // With what comes behind the last "line" it makes no sense. It may do so in two parts, when both do.
+  called = true;
+  for (const { at, next } of seamsIn(text, first)) {
+    until = at;
+    const found = whole();
+    if (found && found.to <= next) return new Place(text, next).sees(say.LACKS_ONE) || !clauseAt(text, next, isGoods, found) ? null : found;
   }
   return null;
 }
@@ -429,7 +459,7 @@ export function aboutLines(text: string, sentences: Span[], goodsIn: GoodsIn): A
     for (const { index, 0: said } of [...flat.matchAll(say.BY_PLACE), ...(say.OF_AN_ORDER.test(flat) ? flat.matchAll(say.BY_TURN) : [])]) {
       if ((index === 0 && isRow) || own.some(({ from, to }) => index < to && index + said.length > from)) continue;
       const place = new Place(flat, index);
-      const which = placesAt(place, true) ?? orderAt(place);
+      const which = placesAt(place, { to: true, until: Infinity }) ?? orderAt(place);
       if (!which) continue;
       // "Split line 2 in two boxes": with no goods of its own, nothing of the clause may be taken for any.
       const from = breaks.findLast(({ next }) => next <= index)?.next ?? 0;
