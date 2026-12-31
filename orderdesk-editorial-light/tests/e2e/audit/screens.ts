@@ -253,7 +253,7 @@ const show = (track: "cold" | "investor", step: number, then?: (desk: Desk) => P
       await notes.getByRole("button", { name: /^Step 1 of/ }).click();
       await desk.dialog("All steps").getByRole("listitem").nth(step - 1).getByRole("button").click();
       await notes.getByRole("button", { name: startsWith(`Step ${step} of`) }).waitFor();
-      await expect(notes.getByText("Opening the page")).toHaveCount(0);
+      await expect(notes.getByText("Opening", { exact: true })).toHaveCount(0);
     }
     await then?.(desk);
   },

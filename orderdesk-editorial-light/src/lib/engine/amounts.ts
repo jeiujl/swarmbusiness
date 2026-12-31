@@ -28,6 +28,10 @@ export interface Reading {
   vague: string | null;
   /** How many they say are in one pack: "2 boxes of 10". */
   inEach: number | null;
+  /** Words that took another count back: "12 not 10". */
+  denied: string | null;
+  /** The figure is a part number of ours as well, such as 2023. */
+  coded: boolean;
 }
 
 const QUANTITY_WORDS = new Set(["qty", "quantity", "cant", "cantidad", "count", "total"]);
@@ -48,6 +52,8 @@ const WHOSE = new Set(["my", "your", "our", "their", "his", "her", "mi", "su", "
 const WHEN = new Set(["at", "by", "before", "after", "until", "till", "since"]);
 /** In front of these, a "one" at the end counts: "from a 90 percent furnace, need one". */
 const WANTING = new Set(["need", "needs", "want", "wants", "get", "send", "take", "give", "me", "us", "order", "grab", "just", "only", "qty", "quantity", "x"]);
+/** Between two counts, these take the first one back: "10, no wait, 12". */
+const SORRY = new Set(["sorry", "wait", "oops", "whoops", "actually", "rather", "correction", "scratch", "mean", "meant", "er", "perdon"]);
 /** A run of dots or dashes that leads the eye across to the count. */
 export const isLeader = (sign: string) => /^([._=~-])\1+$/.test(sign);
 
@@ -63,7 +69,7 @@ const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
 export const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
 
 const reading = (prior: number, qty: number | null, unit: Unit | null, used: [number, number][], more: Partial<Reading> = {}): Reading => ({
-  qty, unit, prior, used, aside: [], each: false, how: null, vague: null, inEach: null, ...more,
+  qty, unit, prior, used, aside: [], each: false, how: null, vague: null, inEach: null, denied: null, coded: false, ...more,
 });
 
 export const NO_QUANTITY: Reading = reading(30, null, null, []);
@@ -71,6 +77,8 @@ export const NO_QUANTITY: Reading = reading(30, null, null, []);
 const NEVER = 8;
 /** A bare number in the middle of the words. */
 const INSIDE = 22;
+/** People ask for 125 or 250 of things, whatever part goes by that number. */
+const ROUND = 25;
 /** From here on a count is plain enough to leave no other. */
 const COUNTED = 78;
 
@@ -147,6 +155,8 @@ class Counter {
     const { tokens } = this;
     const before = this.value(k - 1);
     const label = before === ":" || before === "=" || before === "." || before === "#" ? this.value(k - 2) : before;
+    if (before === "not") return NEVER;
+    if (this.value(next) === "not" && tokens[next + 1] !== undefined && isCount(tokens[next + 1])) return 100;
     if (QUANTITY_WORDS.has(label) || QUANTITY_WORDS.has(this.value(next))) return 100;
     if (this.countsNothing(k, next, unit) || this.isEitherSupply(k, next)) return NEVER;
     const leads = this.leads(k);
@@ -159,7 +169,9 @@ class Counter {
       return packed ? 35 : unit === "LB" ? 45 : leads ? 82 : trails ? 70 : 50;
     }
     if (leads && /^[x*]$/.test(this.value(next))) return 95;
-    if (/^[x*]$/.test(before) && (trails || unit)) return 94;
+    // "QO120 x 10 breakers"
+    const behindPart = tokens[k - 2]?.kind === "part" && !/^[x*]$/.test(this.value(next));
+    if (/^[x*]$/.test(before) && (trails || unit || behindPart)) return 94;
     if (/^[x*]$/.test(this.value(next)) && trails) return 90;
     if (unit) return leads ? 93 : trails ? 90 : 78;
     const spoken = tokens[k].spoken ? 4 : 0;
@@ -174,6 +186,7 @@ class Counter {
       return behind?.kind === "part" && after && this.atoms[after.at].gap >= NEW_ROW ? COUNTED : INSIDE;
     }
     if (tokens[k].spoken && tokens[k].n === 1) return WANTING.has(before) ? 90 : NEVER;
+    if (WANTING.has(before) && !isSupply(tokens[k])) return 85 - doubt;
     // The grouper took out the comma in "portable generator, 1".
     const parted = k > 0 && tokens[k - 1].next !== tokens[k].at;
     const plain = parted || before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1]?.kind === "part" ? 78 : 60;
@@ -214,8 +227,30 @@ class Counter {
     return this.value(k + 1) === "-" && this.leads(k) && unit?.kind !== "number" && unit?.unit && !isMeasure(unit.unit) ? k + 2 : null;
   }
 
+  /** "Not 10" in "6 BR115 not 4". */
+  private denial(): { range: [number, number]; words: string } | null {
+    const k = this.tokens.findIndex((token, i) => i > 1 && isCount(token) && this.value(i - 1) === "not");
+    return k < 0 ? null : { range: [this.tokens[k - 1].at, this.tokens[k].next], words: `not ${this.value(k)}` };
+  }
+
+  /** The 10 of "x 10, sorry 12": a count taken back at once, with nothing but small words up to the new one. */
+  private takenBack(k: number): { range: [number, number]; words: string } | null {
+    let sorry = false;
+    for (let j = k - 1; j >= 0 && j >= k - 5; j--) {
+      const token = this.tokens[j];
+      if (isCount(token)) {
+        const from = j > 0 && /^[x*-]$/.test(this.value(j - 1)) ? j - 1 : j;
+        return sorry ? { range: [this.tokens[from].at, this.tokens[k].at], words: `not ${token.value}` } : null;
+      }
+      if (!isMark(token)) return null;
+      sorry ||= SORRY.has(token.value);
+    }
+    return null;
+  }
+
   numbers(): Reading[] {
     const found: Reading[] = [];
+    const denial = this.denial();
     this.tokens.forEach((token, k) => {
       const part = token.kind === "number" && token.unit !== null && !isMeasure(token.unit) && token.n > 0 && token.n < 1000;
       if (!isCount(token) && !part) return;
@@ -226,10 +261,14 @@ class Counter {
       const end = range ? range.next : next;
       const each = this.eachAfter(end);
       const to = each ?? end;
-      const prior = this.prior(k, to, unit);
+      const back = this.takenBack(k);
+      const prior = back ? 100 : this.prior(k, to, unit);
+      const deny = back ?? denial;
       const read = reading(prior, range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? null, [this.around(ahead ? k - 1 : k, to)], {
         each: each !== null,
+        coded: token.n >= 100 && token.n % ROUND !== 0 && token.means.some((m) => m.startsWith("p:")),
         vague: range ? `${token.value} to ${range.n}` : null,
+        ...(deny && { aside: [deny.range], denied: deny.words }),
       });
       found.push(read);
       const size = this.tokens[to + 1];

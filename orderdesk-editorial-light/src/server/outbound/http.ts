@@ -14,6 +14,8 @@ export interface Outgoing {
   /** Tries after the first, when there was no answer, a 429 or a 5xx. Only for calls that are safe to repeat. */
   retries?: number;
   maxBytes: number;
+  /** For a service whose status says it all. An answer too long or too slow to read comes back empty. */
+  statusIsEnough?: boolean;
   /** Off by default, so that a signed body or a key is never passed on to another address. */
   followRedirects?: boolean;
 }
@@ -44,6 +46,7 @@ async function once({
   body,
   timeoutMs,
   maxBytes,
+  statusIsEnough = false,
   followRedirects = false,
 }: Outgoing): Promise<Answer> {
   let bytes: Uint8Array<ArrayBuffer> | null;
@@ -58,7 +61,8 @@ async function once({
       // Covers reading the answer as well as waiting for it.
       signal: AbortSignal.timeout(timeoutMs),
     });
-    bytes = await collect(response.body, maxBytes);
+    const reading = collect(response.body, maxBytes);
+    bytes = statusIsEnough ? ((await reading.catch(() => null)) ?? new Uint8Array(0)) : await reading;
   } catch (error) {
     const late = error instanceof Error && error.name === "TimeoutError";
     throw new ApiProblem(

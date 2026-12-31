@@ -275,6 +275,119 @@ describe("releasing a quote to the ERP", () => {
   });
 });
 
+describe("what the ERP never gets", () => {
+  const release = (id: string, more?: object) => api.post<QuoteBody>(`/quotes/${id}/release`, more);
+  const run = () => nobody.post<Record<string, number>>("/cron/deliver", undefined, { Authorization: `Bearer ${CRON_SECRET}` });
+  const due = () => server.db.update(erpDeliveries).set({ nextAttemptAt: new Date(Date.now() - 1000) }).where(sql`status = 'pending'`);
+  const deliveriesOf = (quoteId: string) =>
+    server.db.select().from(erpDeliveries).where(sql`quote_id = ${quoteId}`).orderBy(erpDeliveries.revision);
+  const revise = async (orderId: string) => {
+    await api.post(`/orders/${orderId}/revise`);
+    await api.patch(`/orders/${orderId}/lines/L1`, { qty: 5 });
+    expect((await api.post(`/orders/${orderId}/approve`)).status).toBe(201);
+  };
+  const revisionsHeard = () => erp.heard.map((one) => JSON.parse(one.body).quote.revision);
+
+  it("is a revision that was replaced while the ERP was being asked", async () => {
+    const { quote, orderId } = await quoteFor(api);
+    erp.say(async () => {
+      await revise(orderId!);
+      return { status: 503 };
+    });
+    expectProblem(await release(quote.id), 409, "quote-revised");
+    erp.say(() => ({ body: { reference: "SO-1" } }));
+    expect((await release(quote.id)).body.erp).toMatchObject({ revision: 2, status: "delivered" });
+    await due();
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 0 });
+    expect(revisionsHeard()).toEqual([1, 2]);
+    const [first] = await deliveriesOf(quote.id);
+    expect(first).toMatchObject({ status: "failed", nextAttemptAt: null, lastStatus: 503 });
+    expect(first.lastError).toBe("The ERP answered 503. Not tried again, because revision 2 replaced it.");
+  });
+
+  it("is a revision that was replaced before a try began", async () => {
+    erp.say(() => ({ status: 503 }));
+    const { quote, orderId } = await quoteFor(api);
+    await release(quote.id);
+    await revise(orderId!);
+    // As if a try had picked it up a moment before the revision was filed.
+    await server.db.update(erpDeliveries).set({ status: "pending", nextAttemptAt: new Date(0) }).where(sql`quote_id = ${quote.id}`);
+    erp.heard.length = 0;
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 1 });
+    expect(erp.heard).toHaveLength(0);
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "failed", lastError: "Not sent, because revision 2 replaced it." });
+  });
+
+  it("is an order that was lost while it waited", async () => {
+    erp.say(() => ({ status: 503 }));
+    const { quote } = await quoteFor(api);
+    await release(quote.id);
+    await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({
+      status: "failed", nextAttemptAt: null, lastError: "Not sent, because the quote was marked as lost.",
+    });
+    erp.say(() => ({ body: {} }));
+    await due();
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 0 });
+    expect(erp.heard).toHaveLength(1);
+  });
+
+  it("is an order that was lost while the ERP was being asked", async () => {
+    const { quote } = await quoteFor(api);
+    erp.say(async () => {
+      await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+      return { status: 503 };
+    });
+    expectProblem(await release(quote.id), 409, "quote-lost");
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({
+      status: "failed", lastError: "The ERP answered 503. Not tried again, because the quote was marked as lost.",
+    });
+  });
+
+  it("is the same order again because its answer was too long to read", async () => {
+    erp.say(() => ({ body: "x".repeat(70 * 1024) }));
+    const { quote } = await quoteFor(api);
+    const taken = await release(quote.id);
+    expect(taken.status).toBe(200);
+    expect(taken.body.erp).toMatchObject({ status: "delivered", reference: null, lastStatus: 200 });
+
+    erp.say(() => ({ status: 400, body: "x".repeat(70 * 1024) }));
+    const other = await quoteFor(api);
+    expect(expectProblem(await release(other.quote.id), 502, "service-refused").detail).toContain("The ERP answered 400.");
+  });
+
+  it("goes on with the others when one delivery fails in a way nobody expected", async () => {
+    erp.say(() => ({ status: 503 }));
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const { quote } = await quoteFor(api);
+      await release(quote.id);
+      ids.push(quote.id);
+    }
+    await server.db.execute(sql`
+      create function odd() returns trigger language plpgsql as $$
+      begin raise exception 'odd'; end $$`);
+    await server.db.execute(sql.raw(`
+      create trigger odd before update on erp_deliveries for each row
+      when (new.quote_id = '${ids[0]}' and new.status <> 'pending') execute function odd()`));
+    try {
+      erp.say(() => ({ body: {} }));
+      await due();
+      const { status, body } = await run();
+      expect(status).toBe(200);
+      expect(body).toEqual({ delivered: 6, waiting: 1, failed: 0 });
+    } finally {
+      await server.db.execute(sql`drop trigger odd on erp_deliveries`);
+      await server.db.execute(sql`drop function odd`);
+    }
+    // One whose tries were all cut short is given up as well, instead of being sent for ever.
+    await server.db.update(erpDeliveries).set({ attempts: WAITS.length + 1, nextAttemptAt: new Date(0) }).where(sql`quote_id = ${ids[0]}`);
+    erp.heard.length = 0;
+    expect((await run()).body).toEqual({ delivered: 0, waiting: 0, failed: 1 });
+    expect(erp.heard).toHaveLength(0);
+  });
+});
+
 describe("what is not connected", () => {
   it("says so, and names the variables", async () => {
     setEnv({ RESEND_API_KEY: "", ERP_WEBHOOK_URL: "", ERP_WEBHOOK_SECRET: "", CRON_SECRET: "" });

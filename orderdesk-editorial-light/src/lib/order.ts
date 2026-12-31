@@ -1,4 +1,4 @@
-import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS, SALES_TAX_RATE } from "@/data/company";
+import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS } from "@/data/company";
 import { isAnswered } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { count, daysBetween, money, percent, plural } from "@/lib/format";
@@ -269,7 +269,8 @@ export function orderTotals(
   const { freight, freightLabel } = sold.length
     ? freightFor(subtotal, result)
     : { freight: 0, freightLabel: "" };
-  const tax = customer?.taxExempt ? 0 : roundCents(subtotal * SALES_TAX_RATE);
+  const { salesTax } = BRANCH_BY_ID[customer?.branch ?? "RFD"];
+  const tax = customer?.taxExempt ? 0 : roundCents(subtotal * salesTax);
   return {
     lines: sold.length,
     subtotal,

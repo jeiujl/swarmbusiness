@@ -1,4 +1,4 @@
-import { DEFAULT_BRAND } from "@/data/company";
+import { BRANCH_BY_ID, DEFAULT_BRAND } from "@/data/company";
 import type { Brand, Quote, QuoteEvent, QuoteLine } from "@/lib/types";
 
 /**
@@ -49,7 +49,7 @@ export function line(position: number, more: Partial<QuoteLine> = {}): QuoteLine
 export function quoteOf(lines: QuoteLine[], more: Partial<Quote> = {}): Quote {
   const subtotal = cents(lines.reduce((sum, l) => sum + l.extended, 0));
   const freight = subtotal >= 750 ? 0 : 35;
-  const tax = cents(subtotal * 0.0825);
+  const tax = cents(subtotal * BRANCH_BY_ID[more.branch ?? "RFD"].salesTax);
   return {
     id: "Q-10432",
     revision: 1,

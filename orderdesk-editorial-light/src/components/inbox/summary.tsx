@@ -37,8 +37,8 @@ export const SummaryLoading = () => (
     </span>
     <span className="mt-1 block">
       <Unread>
-        6 are ready to approve as they stand, 5 have fixes to accept, 4 have lines only you can settle and 2 have no parts
-        in them. 2 more wait on a manager. About 14 minutes of work at the pace of the last 20 orders.
+        6 are ready to approve as they stand, 5 have fixes to accept, 4 have lines only you can settle and 2 have nothing
+        to quote. 2 more wait on a manager. About 14 minutes of work at the pace of the last 20 orders.
       </Unread>
     </span>
     <span className="sr-only">Reading the requests</span>
@@ -101,7 +101,7 @@ function Sentences({
     ),
     fixes > 0 && <>{show(requests(fixes, "has fixes", "have fixes"), { needs: "fixes" })} to accept</>,
     look > 0 && <>{show(requests(look, "has lines", "have lines"), { needs: "look" })} only you can settle</>,
-    empty > 0 && show(requests(empty, "has no parts in it", "have no parts in them"), { needs: "empty" }),
+    empty > 0 && show(requests(empty, "has nothing to quote", "have nothing to quote"), { needs: "empty" }),
   ].filter(Boolean);
 
   const pace = quotes.slice(0, PACE_OVER).map((quote) => quote.approval.seconds);

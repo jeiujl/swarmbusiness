@@ -24,7 +24,7 @@ export const LIGHTING: Sku[] = [
       ["exit combo", "exit light with heads", "exit emergency combo"]],
     ["ELM2L UVOLT LTP M12", "emergency light", "EMERGENCY LIGHT LED 2 HEAD WHITE 120-347V W/BATTERY", { color: "white" }, 38.9, [26, 19, 8],
       ["bug eye light", "2 head emergency light", "emergency light battery"]],
-    ["ERE W SGL RD M24", "remote head", "REMOTE HEAD LED SINGLE ROUND WHITE OUTDOOR", { color: "white" }, 14.2, [9, 6, 0],
+    ["ERE W SGL RD M24", "remote head", "REMOTE HEAD LED SINGLE ROUND WHITE INDOOR DAMP LOC", { color: "white" }, 14.2, [9, 6, 0],
       ["emergency remote head", "single remote head"]],
     ["TWX1 LED P2 40K MVOLT PE DDBTXD", "wall pack", "WALL PACK LED 2950LM 4000K 120-277V W/PHOTOCELL BRONZE",
       { ...MVOLT, color: "bronze" }, 91.5, [13, 9, 6], ["small led wall pack", "wall pack with photocell"]],

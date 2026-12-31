@@ -4,7 +4,7 @@ import type { CatalogIndex } from "@/lib/engine/book-index";
 import { completed, underHeading } from "@/lib/engine/borrow";
 import type { Change, Changeable } from "@/lib/engine/changes";
 import type { Matcher } from "@/lib/engine/match";
-import { forAll, oneOf, severalIn, type Several } from "@/lib/engine/multiples";
+import { forAll, oneOf, severalIn, sparesIn, type Several } from "@/lib/engine/multiples";
 import { names, Weigher, without, type Piece } from "@/lib/engine/pieces";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { TextRow } from "@/lib/engine/rows";
@@ -102,6 +102,11 @@ export class LineFinder {
   /** Works out the lines that hold for one of several, now that everything has been read. */
   private multiply() {
     const { several } = this;
+    // "Three panels" with so much for each of them is no order for panels.
+    const isTheGroup = ({ piece }: Draft) => several !== null && piece.ranges.some(([from, to]) => from <= several.at && several.at < to) && piece.ask.parts.length === 0;
+    if (this.found.some((one) => "draft" in one && one.draft.per === several?.word && !isTheGroup(one.draft))) {
+      this.found = this.found.filter((one) => !("draft" in one) || !isTheGroup(one.draft));
+    }
     for (const one of this.found) {
       if (!("draft" in one) || !one.draft.per) continue;
       const { draft } = one;
@@ -140,7 +145,8 @@ export class LineFinder {
     const stretches = this.stretches.find(rows);
     let under = 0;
     let mood: boolean | null = null;
-    stretches.forEach((stretch, i) => {
+    stretches.forEach((whole, i) => {
+      const stretch = this.pastGroup(whole);
       this.place++;
       const above = stretch.opens ? null : mood;
       const groups = this.grouper.groups(stretch, above);
@@ -172,14 +178,29 @@ export class LineFinder {
     const tokens = groups.flatMap((group) => group.tokens);
     const goods = tokens.some((token) => token.kind === "part") || groups.some((group) => group.names && this.weigher.weigh(group.ranges, null).answer.match);
     const several = severalIn(tokens);
-    const word = oneOf(tokens, several ?? this.several);
+    const word = oneOf(tokens, several ?? this.several)?.word;
     if (several && (word || this.per === several.word || !this.several)) this.several = several;
+    if (this.several && sparesIn(tokens)) this.several = { ...this.several, spare: true };
     if (!word || goods) return false;
     this.per = word;
     // "Counts are per unit, 6 units" below a list is about the list.
     const colon = tokens.at(-1)?.value === ":";
     if (!colon) for (const one of this.found) if ("draft" in one) one.draft.per ??= word;
     return true;
+  }
+
+  /** "For each of 6 units: 4 QO120, 2 QO230": hears what stands before the colon and goes on behind it. */
+  private pastGroup(stretch: Stretch): Stretch {
+    const tokens = this.reader.tokens(stretch.from, stretch.to);
+    const colon = tokens.findIndex(({ value }) => value === ":");
+    if (colon < 1 || colon === tokens.length - 1) return stretch;
+    const before = tokens.slice(0, colon);
+    const several = severalIn(before) ?? this.several;
+    const one = oneOf(before, several);
+    if (!one || before.some(({ kind }) => kind === "part")) return stretch;
+    this.several = several;
+    this.per = one.word;
+    return { ...stretch, from: tokens[colon].next };
   }
 
   private pointsDown({ from, to }: Stretch): boolean {
@@ -191,11 +212,13 @@ export class LineFinder {
   private isHeading({ to, prose }: Stretch, groups: Group[], next: Stretch | undefined): boolean {
     if (!next || groups.some((group) => group.counts > 0 || group.cue)) return false;
     if (this.reader.atoms[to - 1].text === ":") return true;
-    if (groups.some((group) => group.asked)) return false;
     const tokens = groups.flatMap((group) => group.tokens);
+    // "All Homeline please" asks for no thing, and says which kind the ones below are.
+    const isRemark = tokens.some(tells) && tokens.every((token) => !tells(token) || token.kind === "brand" || token.kind === "fact");
+    if (!isRemark && groups.some((group) => group.asked)) return false;
     if (prose || tokens.length > 5 || tokens.some((token) => token.kind === "part" || token.kind === "number") || !tokens.some(tells)) return false;
     const below = this.reader.tokens(next.from, next.to);
-    return below.some(isCount) && !tokens.some((token) => token.kind === "fact" && below.length < 3);
+    return below.some(isCount) && (isRemark ? below.some(tells) : !tokens.some((token) => token.kind === "fact" && below.length < 3));
   }
 
   /** "2 each of the following:" */
@@ -238,7 +261,7 @@ export class LineFinder {
         this.found.push({ mention: this.draft(piece), asks });
       } else if (asks) {
         const as = before && piece.reading.qty === null && before.qty !== null ? { changed: `No count of their own, so ${before.qty} of these as well.` } : {};
-        this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group), ...as }) });
+        this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group, groups), ...as }) });
         kept++;
       } else if (countedBy(piece) >= FIRM && !names(piece) && group.asked === true) {
         this.found.push({ count: this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." }) });
@@ -253,9 +276,14 @@ export class LineFinder {
   }
 
   /** What the count of a group is for one of: "each unit gets 4 of these, 12 of those". */
-  private perOne({ tokens }: Group): string | null {
-    this.per = oneOf(tokens, this.several) ?? this.per;
-    return this.per;
+  private perOne({ tokens, sentence }: Group, groups: Group[]): string | null {
+    const known = severalIn(tokens) ?? this.several;
+    const own = oneOf(tokens, known);
+    this.per = own?.word ?? this.per;
+    if (this.per || !known) return this.per;
+    // "4 QO120 and 2 QO230 for each of the three panels": the end of the sentence holds for its start.
+    const later = groups.filter((group) => group.sentence === sentence).map((group) => oneOf(group.tokens, known)).find((one) => one?.forAll);
+    return later?.word ?? null;
   }
 
   /** Known for what it is without a count. */

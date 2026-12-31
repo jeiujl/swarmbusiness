@@ -46,6 +46,7 @@ export async function handOff(delivery: { id: string; event: string; body: strin
       body: delivery.body,
       timeoutMs: 10_000,
       maxBytes: 64 * KB,
+      statusIsEnough: true,
     });
     const { status } = answer;
     if (status >= 200 && status < 300) {

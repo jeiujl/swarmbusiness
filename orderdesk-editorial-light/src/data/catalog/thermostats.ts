@@ -20,7 +20,7 @@ export const THERMOSTATS: Sku[] = [
       }],
     ["TH4110U2005", "thermostat", "THERMOSTAT T4 PRO PROGRAMMABLE 1H/1C 24V", LOW, 36.9, [58, 37, 41],
       ["t4 pro", "t4 thermostat", "programmable stat 1h1c"], {
-        subs: [["HON-TH6210U2001", "upgrade", "Same Pro wallplate and wiring with a larger screen and a second heat stage if it is ever needed."]],
+        subs: [["HON-TH6210U2001", "upgrade", "Same Pro wallplate and wiring with a larger screen. It also runs a heat pump with one stage of backup heat."]],
       }],
     ["TH4210U2002", "thermostat", "THERMOSTAT T4 PRO PROGRAMMABLE HEAT PUMP 2H/1C 24V", LOW, 43.5, [16, 11, 9],
       ["t4 pro heat pump", "t4 heat pump thermostat"], {
@@ -33,7 +33,7 @@ export const THERMOSTATS: Sku[] = [
           ["HON-TH3110D1008", "equivalent", "Same 1 heat, 1 cool, non-programmable. A plainer screen and a different wallplate."],
         ],
       }],
-    ["TH6210U2001", "thermostat", "THERMOSTAT T6 PRO PROGRAMMABLE 2H/1C 24V", LOW, 58.4, [34, 22, 18],
+    ["TH6210U2001", "thermostat", "THERMOSTAT T6 PRO PROGRAMMABLE 2H/1C HEAT PUMP 1H/1C CONVENTIONAL 24V", LOW, 58.4, [34, 22, 18],
       ["t6 pro 2h1c", "t6 pro 1 stage cool"], {
         subs: [["HON-TH6220U2000", "upgrade", "Same T6 Pro and wallplate with a second cooling stage."]],
       }],

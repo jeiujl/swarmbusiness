@@ -192,7 +192,7 @@ describe("defaults measured on the desk", () => {
     const desk = measureDesk(Array.from({ length: 5 }, () => quote({ lines: [named], then: ["won"] })))!;
     const { inputs, sources } = defaultsFor("regional", desk);
     expect(inputs.pointsLost).toBe(5.8);
-    expect(sources.pointsLost.note).toBe("Counted up to the floor only.");
+    expect(sources.pointsLost.note).toMatch(/^\$[\d,]+ of \$[\d,]+ on won quotes, counted up to the floor only\.$/);
   });
 
   it("counts held prices only where the customer took them", () => {

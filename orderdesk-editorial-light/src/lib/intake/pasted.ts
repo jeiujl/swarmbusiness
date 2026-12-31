@@ -1,4 +1,6 @@
 import { pastedDoc } from "@/lib/documents";
+import { FILLER, isMarked, withoutMarks } from "@/lib/engine/markup";
+import { htmlText } from "@/lib/intake/html";
 import { dateIn, looksLikeMail, personIn, readMail } from "@/lib/intake/mail";
 import type { SourceDoc } from "@/lib/types";
 
@@ -29,15 +31,24 @@ function headersOnTop(text: string): Map<string, string> {
   return fields;
 }
 
-export function readText(text: string, now: Date): SourceDoc {
-  const doc = pastedDoc(text, now);
-  if (looksLikeMail(text)) {
+/** A copy out of a web form or a ticket may bring its HTML along. Nobody wants to read that. */
+function withoutHtml(text: string): string {
+  if (/^\s{0,200}<(?:!doctype|html|head|body|table|div)\b/i.test(text)) return htmlText(text);
+  // Rows somebody typed, with a tag or a "&quot;" here and there, stay rows.
+  return isMarked(text) ? withoutMarks(text).replaceAll(FILLER, "") : text;
+}
+
+export function readText(pasted: string, now: Date): SourceDoc {
+  if (looksLikeMail(pasted)) {
     // The source of a message, as "Show original" gives it.
-    const mail = readMail(new TextEncoder().encode(text));
+    const mail = readMail(new TextEncoder().encode(pasted));
     if (mail.text) {
+      const doc = pastedDoc(pasted, now);
       return { ...doc, channel: "email", title: mail.subject ?? doc.title, from: mail.from, receivedAt: (mail.sent ?? now).toISOString(), text: mail.text };
     }
   }
+  const text = withoutHtml(pasted);
+  const doc = pastedDoc(text, now);
   const fields = headersOnTop(text);
   const from = fields.get("from");
   // "From: the warehouse" alone is not a header.

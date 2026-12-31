@@ -11,11 +11,11 @@ import { Objections, Sources } from "./objections";
 import { StepList } from "./run-sheet";
 import { Speech } from "./speech";
 
-/** Stands beside the step's number, so the script stays put when it comes and goes. Most pages are there before it shows. */
+/** Stands beside the step's number, in one word that fits on one line with it, so the script stays put when it comes and goes. Most pages are there before it shows. */
 const Opening = () => (
-  <span className="flex animate-settle items-center gap-1.5 text-small text-ink-2 [animation-delay:700ms]">
+  <span className="flex shrink-0 animate-settle items-center gap-1.5 text-small whitespace-nowrap text-ink-2 [animation-delay:700ms]">
     <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-    Opening the page
+    Opening
   </span>
 );
 

@@ -1,4 +1,4 @@
-import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT, SALES_TAX_RATE } from "@/data/company";
+import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT } from "@/data/company";
 import { count, longDate, money, weekdayDate } from "@/lib/format";
 import { formInks, type FormInks } from "@/lib/export/color";
 import { shipToLines } from "@/lib/export/ship-to";
@@ -82,12 +82,12 @@ function clipped(text: string, most: number): string {
 /** Only a picture we stored ourselves goes into a document, never an address to fetch. */
 const LOGO = /^data:image\/(?:png|jpeg);base64,[a-z0-9+/=]+$/i;
 
-const TAX_RATE = `${Number((SALES_TAX_RATE * 100).toFixed(3))}%`;
-
-function taxRow({ subtotal, tax }: Quote["totals"]) {
+/** Names the rate only while it still explains the amount. An old quote may predate a change. */
+function taxRow({ branch, totals: { subtotal, tax } }: Quote) {
   if (tax === 0) return { label: "Sales tax", value: "Exempt" };
-  const atThisRate = Math.abs(subtotal * SALES_TAX_RATE - tax) < 0.011;
-  return { label: atThisRate ? `Sales tax, ${TAX_RATE}` : "Sales tax", value: money(tax) };
+  const { salesTax } = BRANCH_BY_ID[branch];
+  const atThisRate = Math.abs(subtotal * salesTax - tax) < 0.011;
+  return { label: atThisRate ? `Sales tax, ${Number((salesTax * 100).toFixed(3))}%` : "Sales tax", value: money(tax) };
 }
 
 function freightRow({ freight, freightLabel }: Quote["totals"]) {
@@ -104,7 +104,8 @@ const linesThat = (lines: QuoteLine[], one: string, many: string) =>
 
 function shippingNotes(lines: QuoteLine[]): string[] {
   const refrigerant = lines.filter((l) => l.compliance === "epa-608");
-  const ground = lines.filter((l) => l.compliance === "hazmat-ground");
+  // Cylinders of refrigerant are hazardous goods too.
+  const ground = lines.filter((l) => l.compliance);
   const notes: string[] = [];
   if (refrigerant.length > 0) {
     notes.push(
@@ -215,7 +216,7 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
     totals: [
       { label: "Subtotal", value: money(totals.subtotal) },
       freightRow(totals),
-      taxRow(totals),
+      taxRow(quote),
     ],
     total: money(totals.total),
     toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${phone}${firstName ? ` and ask for ${firstName}` : ""}, or sign below and send this page back.`,

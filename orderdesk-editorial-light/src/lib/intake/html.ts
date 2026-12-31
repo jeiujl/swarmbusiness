@@ -1,27 +1,15 @@
+import { characterFor } from "@/lib/engine/markup";
+
 /**
  * HTML as the text a person would see. Table rows come out as cells with tabs
  * between them, so that a list pasted into a mail program keeps its columns.
  * One pass over the text, and nothing in it is ever run or loaded.
  */
 
-const ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", shy: "", zwnj: "", zwj: "",
-  ndash: "\u2013", mdash: "\u2014", lsquo: "\u2018", rsquo: "\u2019", sbquo: "\u201a", ldquo: "\u201c", rdquo: "\u201d",
-  prime: "\u2032", Prime: "\u2033", bull: "\u2022", middot: "\u00b7", hellip: "\u2026", deg: "\u00b0", times: "\u00d7",
-  frac12: "\u00bd", frac14: "\u00bc", frac34: "\u00be", plusmn: "\u00b1", reg: "\u00ae", copy: "\u00a9", trade: "\u2122",
-  euro: "\u20ac", pound: "\u00a3", cent: "\u00a2", laquo: "\u00ab", raquo: "\u00bb", iquest: "\u00bf", iexcl: "\u00a1",
-  aacute: "\u00e1", eacute: "\u00e9", iacute: "\u00ed", oacute: "\u00f3", uacute: "\u00fa", ntilde: "\u00f1", uuml: "\u00fc",
-  Aacute: "\u00c1", Eacute: "\u00c9", Iacute: "\u00cd", Oacute: "\u00d3", Uacute: "\u00da", Ntilde: "\u00d1", Uuml: "\u00dc",
-};
-
 /** "&frac34;", "&#8243;" and "&#x2033;" as the characters they stand for. Works for XML too. */
 export const unescaped = (text: string): string =>
   text.includes("&")
-    ? text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}\d{0,2}));/gi, (whole, decimal, hex, name) => {
-        if (name) return ENTITIES[name] ?? ENTITIES[name.toLowerCase()] ?? whole;
-        const code = decimal ? Number(decimal) : parseInt(hex, 16);
-        return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code < 0xe000) ? String.fromCodePoint(code) : "";
-      })
+    ? text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}\d{0,2}));/gi, (whole, decimal, hex, name) => characterFor(decimal, hex, name) ?? whole)
     : text;
 
 /** Tags whose text nobody sees. */

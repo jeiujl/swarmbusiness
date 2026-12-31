@@ -4,12 +4,12 @@ import { inTransaction, type Db } from "@/server/db/client";
 import { erpDeliveries } from "@/server/db/schema";
 import { ApiProblem } from "@/server/http/problem";
 import { newId } from "@/server/ids";
-import { log } from "@/server/log";
-import { handOff } from "@/server/outbound/erp";
+import { errorFields, log } from "@/server/log";
+import { handOff, type Handoff } from "@/server/outbound/erp";
 import { recordChanges } from "@/server/services/audit";
 import type { Desk } from "@/server/services/desk";
 import { checkCurrent } from "@/server/services/email";
-import { addQuoteEvent, holdQuote } from "@/server/services/quotes";
+import { addQuoteEvent, holdQuote, whyNotToRelease } from "@/server/services/quotes";
 
 /**
  * Releasing quotes to the ERP. What is sent is written down first, so an order
@@ -39,15 +39,37 @@ const lease = (now: Date) => ({
   lastError: null,
 });
 
+/** What came of a try, or why there was none. */
+type Outcome = Handoff | { kind: "stopped"; status: null; error: string };
+
+/** Asks the ERP, unless the quote has moved on or the tries are used up. */
+async function outcomeOf(db: Db, row: DeliveryRow, requestId: string): Promise<Outcome> {
+  const { organizationId, id, quoteId, revision, attempts, body } = row;
+  // Tries that were cut short, by a restart for one, count as well.
+  if (attempts > WAITS.length + 1) {
+    return { kind: "stopped", status: null, error: `None of ${attempts - 1} tries came to an end.` };
+  }
+  const why = whyNotToRelease(await inTransaction(db, (tx) => holdQuote(tx, organizationId, quoteId)), revision);
+  if (why) return { kind: "stopped", status: null, error: `Not sent, because ${why}.` };
+  try {
+    return await handOff({ id, event: "quote.released", body });
+  } catch (error) {
+    log("error", "erp-delivery", { requestId, organization: organizationId, delivery: id, ...errorFields(error) });
+    return { kind: "later", status: null, error: "The call to the ERP failed on our side." };
+  }
+}
+
 /** Makes one try, and writes down what came of it. The delivery has to be leased. */
 async function attempt(db: Db, row: DeliveryRow, requestId: string): Promise<{ row: DeliveryRow; quote: Quote }> {
-  const outcome = await handOff({ id: row.id, event: "quote.released", body: row.body });
+  const outcome = await outcomeOf(db, row, requestId);
   const at = new Date();
-  const wait = WAITS[row.attempts - 1];
 
   return inTransaction(db, async (tx) => {
     const { organizationId, quoteId, revision, releasedBy } = row;
     const held = await holdQuote(tx, organizationId, quoteId);
+    // It may have been revised or lost while the ERP was being asked.
+    const why = whyNotToRelease(held, revision);
+    const wait = outcome.kind === "later" && !why ? WAITS[row.attempts - 1] : undefined;
     const change: Partial<typeof erpDeliveries.$inferInsert> =
       outcome.kind === "delivered"
         ? {
@@ -59,10 +81,13 @@ async function attempt(db: Db, row: DeliveryRow, requestId: string): Promise<{ r
             reference: outcome.reference,
           }
         : {
-            status: outcome.kind === "later" && wait ? "pending" : "failed",
-            nextAttemptAt: outcome.kind === "later" && wait ? new Date(at.getTime() + wait) : null,
+            status: wait ? "pending" : "failed",
+            nextAttemptAt: wait ? new Date(at.getTime() + wait) : null,
             lastStatus: outcome.status,
-            lastError: outcome.error,
+            lastError:
+              outcome.kind === "later" && why
+                ? `${outcome.error} Not tried again, because ${why}.`
+                : outcome.error,
           };
     const [after] = await tx.update(erpDeliveries).set(change).where(keyOf(row)).returning();
     log(outcome.kind === "delivered" ? "info" : "warn", "erp-delivery", {
@@ -160,6 +185,7 @@ export async function releaseQuote(
 
   const done = await attempt(desk.db, taken.row, desk.requestId);
   if (done.row.status !== "failed") return done;
+  checkCurrent(done.quote, new Date(), done.row.revision);
   throw new ApiProblem("service-refused", `${done.row.lastError} The quote is on file but not in the ERP.`, {
     extra: { serviceStatus: done.row.lastStatus, deliveryId: done.row.id },
   });
@@ -193,8 +219,14 @@ export async function deliverDue(
     });
     if (due.length === 0) break;
     const done = await Promise.allSettled(due.map((row) => attempt(db, row, requestId)));
-    for (const result of done) {
-      if (result.status === "rejected") throw result.reason;
+    for (const [i, result] of done.entries()) {
+      if (result.status === "rejected") {
+        // The others go on. This one comes up again when its lease is over.
+        const { organizationId, id } = due[i];
+        log("error", "erp-delivery", { requestId, organization: organizationId, delivery: id, ...errorFields(result.reason) });
+        counts.waiting += 1;
+        continue;
+      }
       const { status } = result.value.row;
       counts[status === "pending" ? "waiting" : status] += 1;
     }

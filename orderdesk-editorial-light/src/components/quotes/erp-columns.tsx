@@ -130,7 +130,7 @@ export function ErpColumns({
         ))}
       </ol>
       {columns.length > 8 ? (
-        <div className="mt-3">
+        <div className="mt-3 [&_button]:scroll-mb-28 max-sm:[&_button]:scroll-mb-36">
           <AddColumn used={columns} onAdd={add} align="start" />
         </div>
       ) : null}

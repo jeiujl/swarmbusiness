@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote, QuoteEvent } from "@/lib/types";
 import type { Db } from "@/server/db/client";
@@ -20,6 +20,34 @@ import { same } from "@/server/same";
 /** Before any quote expires, so only what happened to it counts. Expiry is a matter of the day. */
 const settledStatus = (quote: Quote) =>
   quoteStatus(quote, new Date(0)) as Exclude<ReturnType<typeof quoteStatus>, "expired">;
+
+/** Why a revision has no business in the ERP any more, as the end of a sentence. Null while it has. */
+export function whyNotToRelease(quote: Quote, revision: number): string | null {
+  if (quote.revision > revision) return `revision ${quote.revision} replaced it`;
+  return settledStatus(quote) === "lost" ? "the quote was marked as lost" : null;
+}
+
+/** Whatever still waits for the ERP stays here. A try that is running finds out by itself. */
+async function stopDeliveries(tx: Db, organizationId: string, quote: Quote): Promise<void> {
+  const waiting = await tx
+    .select({ id: erpDeliveries.id, revision: erpDeliveries.revision })
+    .from(erpDeliveries)
+    .where(
+      and(
+        eq(erpDeliveries.organizationId, organizationId),
+        eq(erpDeliveries.quoteId, quote.id),
+        eq(erpDeliveries.status, "pending"),
+      ),
+    );
+  for (const { id, revision } of waiting) {
+    const why = whyNotToRelease(quote, revision);
+    if (!why) continue;
+    await tx
+      .update(erpDeliveries)
+      .set({ status: "failed", nextAttemptAt: null, lastError: `Not sent, because ${why}.` })
+      .where(and(eq(erpDeliveries.organizationId, organizationId), eq(erpDeliveries.id, id)));
+  }
+}
 
 /**
  * The next number, taken in the transaction that files the quote. The row stays
@@ -57,22 +85,7 @@ export async function fileQuote(
   if (lines.length > 0) await tx.insert(quoteLines).values(lines);
   const added = events.slice(eventsOnFile);
   if (added.length > 0) await tx.insert(quoteEvents).values(added);
-  // The ERP must not get the old version after the new one is on file.
-  await tx
-    .update(erpDeliveries)
-    .set({
-      status: "failed",
-      nextAttemptAt: null,
-      lastError: `Not sent. Revision ${quote.revision} replaced it.`,
-    })
-    .where(
-      and(
-        eq(erpDeliveries.organizationId, organizationId),
-        eq(erpDeliveries.quoteId, quote.id),
-        lt(erpDeliveries.revision, quote.revision),
-        eq(erpDeliveries.status, "pending"),
-      ),
-    );
+  await stopDeliveries(tx, organizationId, quote);
 }
 
 /** The current revision of several quotes, in the order of the ids given. */
@@ -171,6 +184,7 @@ export async function addQuoteEvent(
     .update(quotes)
     .set({ status: settledStatus(after) })
     .where(and(eq(quotes.organizationId, organizationId), eq(quotes.id, quote.id)));
+  if (event.kind === "lost") await stopDeliveries(tx, organizationId, after);
   return after;
 }
 

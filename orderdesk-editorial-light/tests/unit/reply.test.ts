@@ -55,6 +55,12 @@ describe("what to ask about a line", () => {
     expect(ask({ mpn: "PLAIN1", text: "2 plan1", band: "low" })).toBe('"2 plan1": do you mean Test PLAIN1?');
   });
 
+  it("names the choices when their words fit several items, and none is taken for them", () => {
+    const several: Issue = { code: "no-match", severity: "stop", message: "They do not say which one. Several items fit." };
+    const line = { mpn: null, alternatives: ["F-16x25x1", "F-20x20x1"], text: "2 filters", issues: [several] };
+    expect(ask(line, FILTERS)).toBe('"2 filters": is that 16x25x1 or 20x20x1?');
+  });
+
   it("asks for a number or a label when nothing on file fits", () => {
     expect(ask({ mpn: null, text: "need 2 of these" })).toBe(
       '"need 2 of these": can you send the part number, or a photo of the label?',

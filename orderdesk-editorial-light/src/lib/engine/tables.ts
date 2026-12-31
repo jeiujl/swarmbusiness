@@ -1,3 +1,4 @@
+import { recordsAt } from "@/lib/engine/fields";
 import type { TextRow } from "@/lib/engine/rows";
 import { APART, type Atom } from "@/lib/engine/text";
 import { unitOf, type Unit } from "@/lib/engine/units";
@@ -47,10 +48,11 @@ const TELLTALE: [RegExp, Role][] = [
 ];
 const ROLE_OF = new Map(Object.entries(HEADINGS).flatMap(([role, names]) => names.split(",").map((name) => [name, role as Role] as const)));
 
-const roleNamed = (text: string): Role | null => {
+/** What a heading stands over. `exact` leaves out the longer ones that only hold a telling word. */
+const roleNamed = (text: string, exact = false): Role | null => {
   const name = text.replace(/["*_:()]/g, " ").replace(/ {2,}/g, " ").trim();
   const known = ROLE_OF.get(name) ?? ROLE_OF.get(name.replace(/\.$/, ""));
-  if (known || name.length > 30 || name.split(" ").length > 4) return known ?? null;
+  if (known || exact || name.length > 30 || name.split(" ").length > 4) return known ?? null;
   return TELLTALE.find(([words]) => words.test(name))?.[1] ?? null;
 };
 
@@ -122,8 +124,8 @@ export class TableFinder {
   private words = (cell: Span) => this.text.slice(cell.start, cell.end).trim();
 
   private tableAt(rows: TextRow[], i: number): { table: Table; rows: number } | null {
-    const stacked = this.stacked(rows, i);
-    if (stacked) return stacked;
+    const found = this.labelled(rows, i) ?? this.stacked(rows, i);
+    if (found) return found;
     for (const mark of ["\t", "|", ",", ";", null] as const) {
       if (mark && !rows[i].text.includes(mark)) continue;
       const cells = this.split(rows[i], mark);
@@ -134,6 +136,18 @@ export class TableFinder {
       if (bare) return bare;
     }
     return null;
+  }
+
+  /** One item to a block, one field to a row: "Part no: LPJ-60SP", "Quantity: 12 EA". */
+  private labelled(rows: TextRow[], i: number): { table: Table; rows: number } | null {
+    const found = recordsAt(rows, i, roleNamed);
+    if (!found) return null;
+    const taken = found.records.map(({ rows: own, fields }): TableRow => {
+      const cells = fields.map(({ role, ...span }) => this.cell(span, role)).filter((cell) => cell.to > cell.from);
+      this.priced(cells);
+      return { row: { ...own[0], opens: true, end: own[own.length - 1].end, to: own[own.length - 1].to }, cells };
+    });
+    return { table: { header: rows[i], rows: taken }, rows: found.rows };
   }
 
   /** A table that lost its columns on the way: "Qty", "Part", "Description" and then every cell on a row of its own. */
@@ -183,7 +197,10 @@ export class TableFinder {
       at = next;
     }
     const roles = this.roles(cells);
-    return roles?.every((role) => role !== null) ? this.body(rows, i, null, cells, roles) : null;
+    const found = roles?.every((role) => role !== null) ? this.body(rows, i, null, cells, roles) : null;
+    // "Items needed" over a plain list heads no columns.
+    const inColumns = found?.table.rows.filter((row) => row.cells.length > 1) ?? [];
+    return found && inColumns.length * 2 >= found.table.rows.length ? found : null;
   }
 
   private body(rows: TextRow[], i: number, mark: Mark | null, header: Span[], named: (Role | null)[]): { table: Table; rows: number } | null {

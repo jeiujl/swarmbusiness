@@ -1,3 +1,4 @@
+import { FILLER, withoutMarks } from "@/lib/engine/markup";
 import type { Span } from "@/lib/types";
 
 /**
@@ -12,7 +13,7 @@ const PLAIN: Record<string, string> = Object.fromEntries(
     ["\u2018\u2019\u201a\u201b\u2032\u02bc\u00b4`", "'"],
     ["\u201c\u201d\u201e\u2033\u00ab\u00bb", '"'],
     ["\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\uff0d", "-"],
-    ["\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000", " "],
+    ["\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u202f\u205f\u3000", " "],
     ["\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c\u202d\u202e", " "],
     ["\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\u000e\u000f\u001b", " "],
     ["\u2022\u00b7\u2023\u25aa\u25ab\u25cf\u25cb\u25e6\u2043\u2219\u25a0\u25a1\u2610\u2611\u2713\u2714\u27a2\u25ba", "\u2022"],
@@ -54,9 +55,10 @@ const lowerOne = (ch: string) => {
  * length as the original, so a position in one is a position in the other.
  */
 export function plain(text: string): string {
-  const lower = text.toLowerCase();
+  const seen = withoutMarks(text.includes(FILLER) ? text.replaceAll(FILLER, " ") : text);
+  const lower = seen.toLowerCase();
   // A few capitals grow when lowered (the Turkish dotted I). Then go one by one.
-  const same = lower.length === text.length ? lower : text.replace(/[\s\S]/g, lowerOne);
+  const same = lower.length === seen.length ? lower : seen.replace(/[\s\S]/g, lowerOne);
   return same.replace(UNUSUAL, (ch) => PLAIN[ch] ?? ch);
 }
 
@@ -82,8 +84,9 @@ export function splitRows(text: string): Row[] {
 
 /** A span without the white space around it. */
 export function trimSpan(text: string, { start, end }: Span): Span {
-  while (start < end && text.charCodeAt(start) <= 32) start++;
-  while (end > start && text.charCodeAt(end - 1) <= 32) end--;
+  const isBlank = (at: number) => text.charCodeAt(at) <= 32 || text[at] === FILLER;
+  while (start < end && isBlank(start)) start++;
+  while (end > start && isBlank(end - 1)) end--;
   return { start, end };
 }
 
@@ -133,15 +136,18 @@ const isList = (text: string, start: number, end: number) =>
 function gapBetween(text: string, from: number, to: number): Atom["gap"] {
   if (from === to) return TOUCHING;
   let breaks = 0;
-  let wide = to - from > 1;
+  let wide = false;
+  let width = 0;
   for (let i = from; i < to; i++) {
     const ch = text.charCodeAt(i);
+    if (text[i] !== FILLER) width++;
     if (ch === 10 || ch === 11 || ch === 12 || (ch === 13 && text.charCodeAt(i + 1) !== 10)) breaks++;
     else if (ch === 9) wide = true;
   }
   if (breaks > 1) return NEW_BLOCK;
   if (breaks === 1) return NEW_ROW;
-  return wide ? APART : SPACED;
+  if (width === 0) return TOUCHING;
+  return wide || width > 1 ? APART : SPACED;
 }
 
 /** Splits plain text, or a piece of it, into atoms. */

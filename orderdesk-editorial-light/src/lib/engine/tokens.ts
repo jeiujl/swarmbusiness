@@ -316,7 +316,8 @@ export class Reader {
       if (!book.parts.begins(key)) break;
       if (book.parts.has(key) && this.endsPart(j + 1, spaced)) best = { key, next: j + 1 };
     }
-    if (!best || isWeakKey(best.key)) return null;
+    // "3 5462": four figures behind a count are no count themselves.
+    if (!best || (isWeakKey(best.key) && !(/^\d{4}$/.test(best.key) && this.isCounted(at)))) return null;
     const { next } = best;
     if (next === at + 1 && atoms[at].kind === "word" && (meaningsOf(atoms[at].text) || isEveryday(atoms[at].text))) return null;
     const plural = near(atoms[next], TOUCHING) && atoms[next].text === "s" ? next + 1 : next;

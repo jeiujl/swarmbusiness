@@ -73,7 +73,7 @@ Northcut Refrigeration`,
   },
   {
     id: "RFQ-2013", channel: "pdf", from: { name: "Simon Wexler", email: "simon@wexlercontrols.example" },
-    customerId: "C-1236", owner: "tomas", subject: "BOM 1162 rev C, lift station", daysAgo: 21, time: "14:20",
+    customerId: "C-1236", owner: "tomas", subject: "BOM 1162 rev C, booster pumps", daysAgo: 21, time: "14:20",
     attachment: {
       filename: "BOM_1162_revC.pdf",
       kind: "digital",
@@ -81,7 +81,7 @@ Northcut Refrigeration`,
     },
     body: `WEXLER CONTROLS
 BILL OF MATERIAL 1162, REVISION C
-Duplex lift station panel. Quantities are for 3 panels.
+Duplex booster pump panel. Quantities are for 3 panels. We have the enclosures.
 
 NO SUBSTITUTIONS. These parts are listed in our UL 508A file.
 
@@ -89,10 +89,10 @@ Ref    Manufacturer   Part number    Description                        Qty
 CR1    IDEC           RH2B-UAC24V    Relay, DPDT, 24VAC                 12
 CR1S   IDEC           SH2B-05        Socket, 8 blade, DIN rail          12
 M1     Schneider      LC1D25G7       Contactor, 25A, 120V coil          6
-OL1    Schneider      LRD21          Overload relay, 12-18A             3
+OL1    Schneider      LRD21          Overload relay, 12-18A             6
 FU1    Bussmann       LP-CC-30       Fuse, class CC, 30A                18
 FU2    Bussmann       FNQ-R-5        Fuse, class CC, 5A, time delay     6
-ENC    Hoffman        ASE12X12X4     Enclosure, type 1, 12 x 12 x 4     3
+JB1    Hoffman        ASE12X12X4     Junction box, type 1, 12 x 12 x 4  3
 W1     Southwire      THHN 14 BLK    Wire, 14 AWG stranded black, 500 ft reel   1
 
 Purchase order 4402-WC`,
@@ -105,10 +105,10 @@ Purchase order 4402-WC`,
         line("CR1    IDEC           RH2B-UAC24V    Relay, DPDT, 24VAC                 12", "IDC-RH2B-UAC24V", 12),
         line("CR1S   IDEC           SH2B-05        Socket, 8 blade, DIN rail          12", "IDC-SH2B-05", 12),
         line("M1     Schneider      LC1D25G7       Contactor, 25A, 120V coil          6", "SCH-LC1D25G7", 6),
-        line("OL1    Schneider      LRD21          Overload relay, 12-18A             3", "SCH-LRD21", 3),
+        line("OL1    Schneider      LRD21          Overload relay, 12-18A             6", "SCH-LRD21", 6, { traits: ["short-stock"] }),
         line("FU1    Bussmann       LP-CC-30       Fuse, class CC, 30A                18", "BUS-LP-CC-30", 18, { traits: ["short-stock"] }),
         line("FU2    Bussmann       FNQ-R-5        Fuse, class CC, 5A, time delay     6", "BUS-FNQ-R-5", 6),
-        line("ENC    Hoffman        ASE12X12X4     Enclosure, type 1, 12 x 12 x 4     3", "HOF-ASE12X12X4", 3),
+        line("JB1    Hoffman        ASE12X12X4     Junction box, type 1, 12 x 12 x 4  3", "HOF-ASE12X12X4", 3),
         line("W1     Southwire      THHN 14 BLK    Wire, 14 AWG stranded black, 500 ft reel   1", "SWR-THHN-14-STR-BLK-500", 1),
       ],
     },

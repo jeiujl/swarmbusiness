@@ -8,16 +8,19 @@ const CENTURY = { ...HVAC, code: "CEN", brand: "Century" } as const;
 
 const V230 = "208/230";
 
-/** Genteq Evergreen: 61 is 115 V, 62 is 208-230 V, and the last two digits are the horsepower. */
-const evergreen = (mpn: string, hp: string, volts: "115" | "208/230", cost: number, stock: OnHand, own?: Own): Sku =>
+/** Motors that take either supply. */
+const EITHER = "115/208/230";
+
+/** Genteq Evergreen. The X motors run on 115 V or 208-230 V and replace the E ones, which came one for each. */
+const evergreen = (mpn: string, hp: string, cost: number, stock: OnHand, was: string[], own?: Own): Sku =>
   item(
     { ...HVAC, code: "GTQ", brand: "Genteq", kind: "blower motor", leadDays: 5 },
     mpn,
-    `MOTOR BLOWER ECM EVERGREEN ${hp}HP ${volts.replace("/", "-")}V 48FR`,
-    { hp, volts, phase: 1 },
+    `MOTOR BLOWER ECM EVERGREEN ${hp}HP 1050RPM 115/208-230V 48FR`,
+    { hp, rpm: 1050, volts: EITHER, phase: 1 },
     cost,
     stock,
-    { aliases: [`evergreen ${hp} hp ${volts.split("/").at(-1)}v`, `ecm replacement motor ${hp} hp ${volts.split("/").at(-1)}v`], ...own },
+    { aliases: [`evergreen ${hp} hp`, `ecm replacement motor ${hp} hp`], replaces: was.map((mpn) => ["Genteq", mpn] as const), ...own },
   );
 
 /** Baldor Super-E, three phase, 230/460 V, foot mounted, totally enclosed. */
@@ -52,8 +55,12 @@ export const HVAC_MOTORS: Sku[] = [
     ["5460", "blower motor", "MOTOR BLOWER RESCUE 1/2-1/6HP 1075RPM 115V 1PH 4SPD 48FR OAO",
       { hp: "1/2", rpm: 1075, volts: "115", phase: 1 }, 112, [13, 8, 5],
       ["1/2 hp blower motor 115v", "115v rescue blower motor", "furnace blower motor 1/2 hp 115"]],
-    ["5461", "blower motor", "MOTOR BLOWER RESCUE 1/2HP 1075RPM 208-230V 1PH 48FR OAO",
+    ["5461", "blower motor", "MOTOR BLOWER RESCUE 1/2-1/6HP 1075RPM 208-230V 1PH 4SPD 48FR OAO",
       { hp: "1/2", rpm: 1075, volts: V230, phase: 1 }, 116, [7, 5, 2], ["1/2 hp blower motor 230v", "230v rescue blower motor"]],
+    ["5532ET", "blower motor", "MOTOR BLOWER ECM RESCUE ECOTECH 1/2-1/4HP 1075RPM 115/208-230V 1PH 48FR",
+      { hp: "1/2", rpm: 1075, volts: EITHER, phase: 1 }, 181, [5, 3, 2], ["ecotech 1/2 hp", "rescue ecotech motor", "rescue ecm blower motor"], {
+        subs: [["GTQ-6205X", "equivalent", "Also a 1/2 HP ECM motor that takes either voltage. The two are set up differently, so read the sheet first."]],
+      }],
     ["5462", "condenser fan motor", "MOTOR CONDENSER FAN RESCUE 1/3-1/6HP 1075RPM 208-230V 1PH 48FR TEAO",
       { hp: "1/3", rpm: 1075, volts: V230, phase: 1 }, 97.5, [21, 13, 11],
       ["rescue condenser fan motor", "universal condenser fan motor", "1/3 to 1/6 condenser motor"], {
@@ -92,15 +99,16 @@ export const HVAC_MOTORS: Sku[] = [
       { hp: "1/3", rpm: 825, volts: V230, phase: 1 }, 98.8, [7, 5, 3],
       ["825 rpm condenser fan motor", "1/3 hp 825 fan motor"]],
   ]),
-  evergreen("6103E", "1/3", "115", 164, [5, 4, 2]),
-  evergreen("6107E", "3/4", "115", 208, [6, 4, 2], {
-    subs: [["GTQ-6110E", "upgrade", "Same Evergreen line and voltage, 1 HP instead of 3/4. It holds the airflow you set."]],
+  evergreen("6203X", "1/3", 166, [5, 4, 2], ["6103E", "6203E"], {
+    subs: [["GTQ-6205X", "upgrade", "Same Evergreen line, takes either voltage, 1/2 HP instead of 1/3. It holds the airflow you set."]],
   }),
-  evergreen("6110E", "1", "115", 232, [4, 3, 1]),
-  evergreen("6203E", "1/3", "208/230", 166, [4, 2, 1], {
-    subs: [["GTQ-6205E", "upgrade", "Same Evergreen line and voltage, 1/2 HP instead of 1/3. It holds the airflow you set."]],
+  evergreen("6205X", "1/2", 187, [7, 5, 3], ["6105E", "6205E"], {
+    subs: [["USM-5532ET", "equivalent", "Also a 1/2 HP ECM motor that takes either voltage. The two are set up differently, so read the sheet first."]],
   }),
-  evergreen("6205E", "1/2", "208/230", 187, [7, 5, 3]),
+  evergreen("6207X", "3/4", 212, [6, 4, 2], ["6107E", "6207E"], {
+    subs: [["GTQ-6210X", "upgrade", "Same Evergreen line, takes either voltage, 1 HP instead of 3/4. It holds the airflow you set."]],
+  }),
+  evergreen("6210X", "1", 236, [4, 3, 1], ["6110E", "6210E"]),
   superE("EM3546T", "1", "143T", 318, [3, 2, 1], "00118ET3E143T-W22"),
   superE("EM3554T", "1-1/2", "145T", 344, [2, 2, 0], "00158ET3E145T-W22"),
   superE("EM3558T", "2", "145T", 372, [3, 1, 2], "00218ET3E145T-W22"),

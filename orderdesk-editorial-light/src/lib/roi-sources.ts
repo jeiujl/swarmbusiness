@@ -115,7 +115,7 @@ const ASSUMED: Record<FieldId, string> = {
 /** An out-of-date price goes up to today's, which is more than the floor and more than we count. */
 function pointsNote({ value, toFloor, sales }: DeskMeasure["held"]["onWon"]): string {
   const [counted, all] = [toFloor, value].map((part) => fitted("pointsLost", (part / sales) * 100));
-  return `Counted up to the floor only.${all > counted ? ` Out-of-date prices went up further, to today's: ${all} points in all.` : ""}`;
+  return `${moneyWhole(toFloor)} of ${moneyWhole(sales)} on won quotes, counted up to the floor only.${all > counted ? ` Out-of-date prices went up further, to today's: ${all} points in all.` : ""}`;
 }
 
 /** What the desk can answer by itself, and how it knows. Where there is a choice, the careful one. */

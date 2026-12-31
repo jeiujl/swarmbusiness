@@ -114,7 +114,7 @@ export const ERP_FIELDS = {
   specialCost: line("Special order cost", "money", (l) => (l.vendor ? roundCents(l.cost) : null)),
   priceApproval: line("Below-floor price approved by", "text", (l) => l.exception?.approvedBy ?? null),
   shippingRule: line("Shipping rule", "text", (l) =>
-    l.compliance === "epa-608" ? "EPA 608" : l.compliance === "hazmat-ground" ? "Ground only" : null,
+    l.compliance === "epa-608" ? "EPA 608, ground only" : l.compliance === "hazmat-ground" ? "Ground only" : null,
   ),
 } satisfies Record<string, ErpField>;
 

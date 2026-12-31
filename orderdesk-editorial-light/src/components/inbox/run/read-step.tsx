@@ -40,6 +40,14 @@ function resultOf(open: OpenOrder, questions: RunQuestion[]): { words: string; s
   return { words: found.join(", "), settled: false };
 }
 
+/** Prices the reps wait for are in a manager's run as well, which makes it longer than what the inbox has to do. */
+function askedOfMe(left: RunQuestion[]): string {
+  const asks = left.filter(({ kind }) => kind === "allow").length;
+  if (asks === 0) return "";
+  if (left.length === 1) return " It is a price a rep asked you to allow.";
+  return ` ${count(asks)} of the ${count(left.length)} ${asks === 1 ? "is a price" : "are prices"} the reps asked you to allow.`;
+}
+
 /** What the reading came to, one line a request. */
 export function ReadStep({
   docIds,
@@ -103,7 +111,7 @@ export function ReadStep({
           ) : left.length === 0 ? (
             `${plural(lines, "line")} found, and nothing in them needs you.`
           ) : (
-            `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person${waiting === 0 ? " and" : ","} ${rest}.`
+            `${plural(lines, "line")} found. ${left.length === 1 ? "One thing needs" : `${count(left.length)} things need`} a person${waiting === 0 ? " and" : ","} ${rest}.${askedOfMe(left)}`
           )}
         </p>
         {/* On the line above the list, where it takes no room and leaves none behind. */}

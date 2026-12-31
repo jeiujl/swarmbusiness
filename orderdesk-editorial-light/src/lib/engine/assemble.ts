@@ -1,4 +1,5 @@
 import { pricePerSellingUnit, toSellingUnits, type Converted } from "@/lib/engine/convert";
+import { countDoubt } from "@/lib/engine/doubts";
 import type { Draft } from "@/lib/engine/lines";
 import type { Answer, Found } from "@/lib/engine/match";
 import type { Piece } from "@/lib/engine/pieces";
@@ -72,12 +73,14 @@ function countIssue({ piece, shared, changed }: Draft, converted: Converted, mat
       : { code: "qty-unclear", severity: "stop", message: "No quantity given. How many do they need?" };
   }
   if (changed) return { code: "qty-unclear", severity: "check", message: changed };
+  if (reading.denied) return { code: "qty-unclear", severity: "check", message: `They wrote ${reading.qty}, ${reading.denied}.` };
   if (converted.doubt) return { code: "qty-unclear", severity: "stop", message: converted.doubt };
   if (reading.how) return { code: "qty-unclear", severity: "check", message: `${reading.how} makes ${converted.qty}.` };
   if (reading.vague && reading.vague !== "a couple") {
     return { code: "qty-unclear", severity: "check", message: `They wrote ${reading.vague}, so this is the larger number.` };
   }
-  return null;
+  const doubt = countDoubt(piece, reading, converted.qty, match);
+  return doubt === null ? null : { code: "qty-unclear", severity: "check", message: doubt };
 }
 
 function matchIssue({ match, others, rivals }: Answer, confidence: number, piece: Piece): Issue | null {
@@ -127,7 +130,7 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   const crossed = crossedFrom(found);
   if (crossed && sku) add({ code: "cross-referenced", severity: "info", message: `They asked for ${crossed.brand} ${crossed.mpn}. We stock ${sku.brand} ${sku.mpn} in its place.` });
   if (converted.conversion) add({ code: "unit-converted", severity: converted.rounded ? "check" : "info", message: `${converted.conversion}.` });
-  if (sku?.compliance === "epa-608") add({ code: "compliance", severity: "info", message: "Refrigerant. The buyer needs an EPA 608 certification on file." });
+  if (sku?.compliance === "epa-608") add({ code: "compliance", severity: "info", message: "Refrigerant. Check the buyer's EPA 608 certification before it ships. Ground only." });
   if (sku?.compliance === "hazmat-ground") add({ code: "compliance", severity: "info", message: "Ships by ground only." });
 
   const match: Candidate | null = found ? candidateOf(found, piece, confidence) : null;

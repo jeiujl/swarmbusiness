@@ -20,12 +20,14 @@ export interface Branch {
   city: string;
   state: string;
   phone: string;
+  /** State and local sales tax together, where the branch is. */
+  salesTax: number;
 }
 
 export const BRANCHES: Branch[] = [
-  { id: "RFD", city: "Rockford", state: "IL", phone: "815-555-0140" },
-  { id: "MSN", city: "Madison", state: "WI", phone: "608-555-0172" },
-  { id: "DBQ", city: "Dubuque", state: "IA", phone: "563-555-0118" },
+  { id: "RFD", city: "Rockford", state: "IL", phone: "815-555-0140", salesTax: 0.0875 },
+  { id: "MSN", city: "Madison", state: "WI", phone: "608-555-0172", salesTax: 0.055 },
+  { id: "DBQ", city: "Dubuque", state: "IA", phone: "563-555-0118", salesTax: 0.07 },
 ];
 
 export const BRANCH_BY_ID = Object.fromEntries(BRANCHES.map((b) => [b.id, b])) as Record<
@@ -53,8 +55,6 @@ export const FREIGHT = {
   truck: 35,
   rush: 65,
 };
-
-export const SALES_TAX_RATE = 0.0825;
 
 /** Days a quote stands before prices need another look. */
 export const QUOTE_VALID_DAYS = 30;

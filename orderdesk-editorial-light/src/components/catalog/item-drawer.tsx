@@ -22,7 +22,7 @@ import type { Sku } from "@/lib/types";
 import { forBrowser, itemHref } from "./item-table";
 
 const COMPLIANCE_NOTE = {
-  "epa-608": "Only goes to buyers with an EPA 608 card on file.",
+  "epa-608": "Refrigerant. Check the buyer's EPA 608 certification before it ships. Ground only.",
   "hazmat-ground": "Ships by ground only.",
 };
 

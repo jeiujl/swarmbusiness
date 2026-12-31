@@ -59,7 +59,7 @@ export const DISCONNECTS: Sku[] = [
       }],
     ["HU361RB", "non-fusible disconnect", "SAFETY SWITCH HD NON-FUSED 3P 30A 600V 3R", { ...V600, amps: 30 }, 254, [4, 4, 1],
       ["30a 600v 3 pole non fused disconnect outdoor"], { replaces: [["Eaton", "DH361URK"], ["Siemens", "HNF361R"]] }],
-    ["HU362", "non-fusible disconnect", "SAFETY SWITCH HD NON-FUSED 3P 60A 600V N1", { ...V600, amps: 60 }, 274, [3, 2, 1],
+    ["HU362", "non-fusible disconnect", "SAFETY SWITCH HD NON-FUSED 3P 60A 600V N1", { ...V600, amps: 60 }, 205, [3, 2, 1],
       ["60a 600v 3 pole non fused disconnect indoor", "60 amp heavy duty unfused switch"], {
         subs: [["SQD-HU363", "upgrade", "Same non-fused switch rated 100 A instead of 60. The box and the lugs are larger."]],
         replaces: [["Eaton", "DH362UGK"], ["Siemens", "HNF362"]],

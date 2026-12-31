@@ -58,7 +58,7 @@ const shielded = (size: string, cost: number, stock: OnHand): Sku =>
       subs: [[
         `SKF-${sealedNumber(size)}`,
         "upgrade",
-        "Same size with rubber seals instead of metal shields. Keeps dirt out better, runs at a slightly lower top speed.",
+        "Same size with rubber seals instead of metal shields. Keeps dirt out better. The speed limit is about 40% lower, so check the shaft speed.",
       ]],
       replaces: [
         ["NSK", `${size}ZZ`],

@@ -37,7 +37,7 @@ export function SaveBar({
       <div
         role="group"
         aria-label="Changed floors"
-        className="pointer-events-auto flex max-w-full animate-pop flex-wrap items-center gap-x-2 gap-y-1.5 rounded-panel bg-paper py-1.5 pr-1.5 pl-4 shadow-pop max-sm:w-full max-sm:pl-3.5"
+        className="pointer-events-auto flex max-w-full animate-pop flex-wrap items-center gap-x-2 gap-y-1.5 rounded-panel bg-paper py-1.5 pr-1.5 pl-4 shadow-pop max-sm:w-full max-sm:pl-3.5 sm:flex-nowrap sm:[&_button]:shrink-0"
       >
         <p role="status" className="mr-3 min-w-0 max-sm:mr-auto max-sm:py-1">
           {first ? (

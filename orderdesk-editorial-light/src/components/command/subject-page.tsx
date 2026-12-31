@@ -46,7 +46,7 @@ async function copy(text: string, what: string) {
 /** A named row of up to four figures, lined up with the rows above and below it. */
 const FactRow = ({ name, facts }: { name: string; facts: [label: string, value: string][] }) => (
   <div className="col-span-full grid grid-cols-subgrid">
-    <span className="text-small text-ink-3">{name}</span>
+    <span className="text-small text-ink-3 max-sm:col-span-full max-sm:mt-1.5 max-sm:font-medium">{name}</span>
     {facts.map(([label, value]) => (
       <div key={label} className="min-w-0">
         <dt className="truncate text-small text-ink-3">{label}</dt>
@@ -81,7 +81,7 @@ export function useSubjectPage(subject: Subject | null): SubjectPage | null {
         facts: (
           <>
             <p className="text-ink-2">{sku.description}</p>
-            <dl className="mt-3 grid grid-cols-[auto_repeat(4,minmax(0,1fr))] gap-x-6 gap-y-2.5 max-sm:gap-x-3">
+            <dl className="mt-3 grid grid-cols-[auto_repeat(4,minmax(0,1fr))] gap-x-6 gap-y-2.5 max-sm:grid-cols-[auto_repeat(3,minmax(0,1fr))] max-sm:gap-x-4 max-sm:gap-y-1">
               <FactRow
                 name="In stock"
                 facts={BRANCHES.map(({ id: branch, city }) => [

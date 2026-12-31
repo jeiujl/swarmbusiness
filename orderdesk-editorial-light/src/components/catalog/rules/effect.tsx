@@ -30,7 +30,7 @@ function Row({ shift, stops }: { shift: Shift; stops: boolean }) {
   const goTo = useGoTo();
   const { href, docId, customer, item, qty, price, marginPct, floorPct } = shift;
   const Icon = stops ? Ban : CircleCheck;
-  const look = "group/open min-w-0 flex-1 rounded-tag text-left";
+  const look = "group/open min-w-0 flex-1 rounded-tag text-left touch:-my-0.5 touch:py-0.5";
   const words = (
     <>
       <span className="block truncate font-medium group-hover/open:text-carbon group-hover/open:underline">{customer}</span>

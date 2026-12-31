@@ -22,12 +22,19 @@ const ELSEWHERE = "(?: [a-z0-9/-]{1,14}){0,3} (?:at|off|by|in|on|with|to|there|h
 const REMOVE = new RegExp(
   String.raw`\b(?:(?:scratch|cancel|never ?mind|nvm|forget(?: about)?|remove|delete) |(?:skip|drop|leave (?:off|out)|take (?:off|out)|lose|nix|strike|kill|hold off on|quita) ${ONE}\b(?!${ELSEWHERE})|hold ${ONE} (?:[a-z0-9/#.-]{1,14} ){1,4}(?:for now|off|until|till)\b|(?:take|leave|strike|pull|cross) ${ONE} (?:[a-z0-9/#.-]{1,14} ){0,4}(?:off|out)\b(?! (?:at|by|to|front|back|there|on the))|(?:don't|do not|won't|no longer) need |ya no (?:ocupo|necesito|quiero)|(?:scratch|nvm|never ?mind)[,.]?$)`,
 );
+/** "12 not 10", "6 of the BR115 not 4". */
+const NOT_THAT = String.raw`\b\d{1,5} (?:[a-z0-9/-]{1,14} ){0,4}not \d{1,5}\b`;
+/** "But only 2 of the 60s this time." */
+const ONLY_SOME = String.raw`\b(?:only|just) (?:(?:need|want|take|send|do|get) )?(?:\d{1,4}|half|one|two|three|four|five|six|ten) of (?:the|those|these|them)\b`;
 const SET = new RegExp(
-  String.raw`\b(?:(?:make|change|bump|(?<!\b(?!and |please |then |so |to |you |just |can |we |i )[a-z0-9/-]{1,16} )switch) (?:${ONE}|line|item)\b|actually|correction|(?:no|oh|oops|sorry|wait)[ ,]{0,2}(?:wait|sorry|make|i mean|i meant)|i meant?|should(?:'ve| have)? be(?:en)?|let's (?:do|go with|make|say)|better (?:make|do|get)|call it \d|instead|on second thought|mejor|que sean)\b`,
+  String.raw`\b(?:(?:make|change|bump|(?<!\b(?!and |please |then |so |to |you |just |can |we |i )[a-z0-9/-]{1,16} )switch) (?:${ONE}|line|item)\b|actually|correction|(?:no|oh|oops|sorry|wait)[ ,]{0,2}(?:wait|sorry|make|i mean|i meant)|i meant?|should(?:'ve| have)? be(?:en)?|let's (?:do|go with|make|say)|better (?:make|do|get)|call it \d|instead|on second thought|mejor|que sean)\b|^\W{0,3}(?:edit|update|updated|change|revised|revision|cambio|correccion) ?:|${NOT_THAT}|${ONLY_SOME}`,
 );
 const MORE = /\b(?:\d{1,5}|couple|few|one|two|three|four|five|six|dozen) (?:\w{1,12} )?(?:more|mas)\b/;
 const DOUBLE = new RegExp(String.raw`\b(?:double|twice)(?: up)?(?: on)? (?:${ONE}|everything)\b`);
 const HALVE = /\b(?:half (?:as many|of the|the (?!size))|halve)\b/;
+
+/** "The BR120 should be 12": the goods in front of it are what changes. */
+export const SAYS_SHOULD = /^should\b/;
 
 /** Where a second thought starts inside a row: "12 QO120 make that 15". */
 export const CUE_START = /^(?:make (?:that|it)|actually|scratch that|(?:no|oh|oops)[ ,]{1,2}(?:wait|make|sorry)|wait[ ,]|correction|i meant?|should(?:'ve| have)? be(?:en)?|better make|mejor que sean)\b/;

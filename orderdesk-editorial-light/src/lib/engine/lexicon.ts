@@ -322,8 +322,9 @@ conduit: pipe tube
 disconnect: switch
 plate: cover
 cover: plate
-enclosure: box cabinet
-box: enclosure
+enclosure: box cabinet jbox
+box: enclosure jbox
+jbox: enclosure
 lamp: light tube
 light: fixture lamp
 fixture: light

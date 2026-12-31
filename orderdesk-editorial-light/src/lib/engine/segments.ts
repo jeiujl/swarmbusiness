@@ -1,7 +1,7 @@
 import { GROUPS, isLeader, isSupply, readingsOf } from "@/lib/engine/amounts";
 import { moodOf } from "@/lib/engine/asking";
 import type { CatalogIndex } from "@/lib/engine/book-index";
-import { CUE_START, cueIn, type Cue } from "@/lib/engine/changes";
+import { CUE_START, cueIn, SAYS_SHOULD, type Cue } from "@/lib/engine/changes";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { Stretch } from "@/lib/engine/stretches";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
@@ -86,6 +86,9 @@ function isHowLong(tokens: Token[]): boolean {
 /** "Smoke detectors, the wired kind with battery backup": says which ones. */
 const saysWhich = ([first, ...rest]: Token[]) => first?.value === "the" && rest.some(({ value }) => /^(?:kind|type|style|version|sort|ones?)$/.test(value));
 
+/** The three of "4 for each of the three panels". */
+const isOfEach = (tokens: Token[], k: number) => /\b(?:each|every|per|cada|por)(?: (?:of|the|these|those|our|my|all))*$/.test(tokens.slice(Math.max(0, k - 4), k).map(({ value }) => value).join(" "));
+
 interface Segment {
   tokens: Token[];
   /** "Also", "and" or "plus" stood in front of it. */
@@ -145,6 +148,8 @@ export class Grouper {
       }
       asked = this.moodOf(tokens) ?? asked;
       const group = this.group(tokens, segment, asked, heading, sentence);
+      // "Correction: 14 BR120"
+      group.cue ??= tokens === segment.tokens ? null : cueIn(this.written(segment.tokens));
       if (current && !current.cue && !group.cue && this.belongs(current, group)) this.join(current, group);
       else groups.push((current = group));
     }
@@ -298,6 +303,7 @@ export class Grouper {
     const whole = this.isLed(all, prose);
     const segments: Segment[] = [newSegment(false, false)];
     let depth = 0;
+    let sentence = 0;
     let [name, count, part, told] = [-1, -1, -1, -1];
     const cut = (opens: boolean, guessed = false) => {
       const last = segments[segments.length - 1];
@@ -318,6 +324,7 @@ export class Grouper {
       const stop = depth === 0 && !whole ? this.breaksAt(all, k) : null;
       if (stop) {
         cut(stop === "sentence");
+        if (stop === "sentence") sentence = k + 1;
         segments[segments.length - 1].more ||= GOES_ON.has(token.value);
         return;
       }
@@ -329,11 +336,18 @@ export class Grouper {
         segments[segments.length - 1].along = true;
         return;
       }
-      if (this.startsAsking(all, k)) cut(true);
-      if ((token.kind === "chat" || token.value === "no") && CUE_START.test(this.text.slice(this.startOf(token.at), this.startOf(token.at) + 24))) cut(false);
+      // "Only need 2 of them" is one sentence from its first word on.
+      if (this.startsAsking(all, k) && all.slice(sentence, k).some((before) => speaks(before) || isCount(before))) {
+        cut(true);
+        sentence = k;
+      }
+      if (token.kind === "chat" || token.value === "no") {
+        const ahead = this.text.slice(this.startOf(token.at), this.startOf(token.at) + 24);
+        if (CUE_START.test(ahead) && !(SAYS_SHOULD.test(ahead) && count < 0)) cut(false);
+      }
       if (depth === 0 && !whole) {
         // "10 breakers de 20 homeline": a figure behind "of" is a size.
-        const next = isCount(token) && count >= 0 && !/^(?:de|of)$/.test(all[k - 1].value) && (name >= 0 || isRunOf(all.slice(count, told + 1))) && this.namesAhead(all, k);
+        const next = isCount(token) && count >= 0 && !/^(?:de|of)$/.test(all[k - 1].value) && !isOfEach(all, k) && (name >= 0 || isRunOf(all.slice(count, told + 1))) && this.namesAhead(all, k);
         const trailing = names && name >= 0 && count > name;
         // "Siemens Q220 or homeline 220": either will do.
         const another = token.kind === "part" && part >= 0 && areDifferent(all[part], token) && !/^(?:or|o)$/.test(all[k - 1].value);

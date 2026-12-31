@@ -18,7 +18,7 @@ export interface Section extends Message {
 }
 
 const GREETING =
-  /^(?:hi|hey|hello|yo|good (?:morning|afternoon|evening|day)|morning|afternoon|evening|dear|greetings|hola|buenos dias|buenas tardes|gentlemen|folks|team|all|to whom it may concern)\b[a-z .,&'/-]{0,40}[,:!.-]{0,3}$/;
+  /^(?:hi|hey|hello|yo|good (?:morning|afternoon|evening|day)|morning|afternoon|evening|dear|greetings|hola|buenos dias|buenas tardes|gentlemen|folks|team|all(?=[,:!.-]|$)|to whom it may concern)\b[a-z .,&'/-]{0,40}[,:!.-]{0,3}$/;
 const SIGN_OFF =
   /^(?:(?:many |much )?thank(?:s| you)(?: (?:again|much|a lot|a bunch|a million|so much|very much|in advance|for your help|you|all|guys|sir|buddy|man))?|thx|tks|tia|ty|regards|(?:kind|warm|best) regards|best|best wishes|sincerely|cheers|respectfully|v\/r|gracias|muchas gracias|saludos|atentamente|appreciate (?:it|you|the help)|talk soon|later)\b[,.!\s-]{0,4}(?:(?!need|send|please|for|on)[a-z][a-z.']{0,20}\s?){0,3}[,.!]{0,2}$/;
 const SENT_FROM = /^(?:sent from my |sent via |get outlook for |enviado desde mi )/;

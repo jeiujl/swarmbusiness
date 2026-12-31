@@ -41,7 +41,7 @@ const NEXT_STEP: Omit<FilterOption, "count">[] = [
   { value: "ready", label: "Approve it" },
   { value: "fixes", label: "Accept fixes" },
   { value: "look", label: "Check lines" },
-  { value: "empty", label: "No parts in it" },
+  { value: "empty", label: "Nothing to quote" },
 ];
 
 const CHANNELS: Omit<FilterOption, "count">[] = [

@@ -12,7 +12,7 @@ type ValveRow = readonly [mpn: string, size: string, cost: number, stock: OnHand
 
 const ballValves = (printed: string, names: string[], nibco: string, watts: string, rows: ValveRow[]): Sku[] =>
   rows.map(([mpn, size, cost, stock, own]) =>
-    item(APOLLO, mpn, `VALVE BALL BRONZE ${size}" ${printed} 600 WOG`, { size, material: "bronze" }, cost, stock, {
+    item(APOLLO, mpn, `VALVE BALL BRONZE ${size}" ${printed} 600 WOG NOT FOR POTABLE`, { size, material: "bronze" }, cost, stock, {
       aliases: names.map((name) => `${size} ${name} ball valve`),
       replaces: [["NIBCO", `${nibco} ${size}`], ["Watts", `${watts} ${size}`]],
       ...own,
@@ -43,14 +43,14 @@ export const VALVES: Sku[] = [
     ["70-204-01", "3/4", 17.8, [36, 19, 28]],
   ]),
   ...shelf(NIBCO, [
-    ["T-113 3/4", "gate valve", `VALVE GATE BRONZE 3/4" NPT CLASS 125`, { size: "3/4", material: "bronze" }, 34.7, [0, 0, 0],
+    ["T-113 3/4", "gate valve", `VALVE GATE BRONZE 3/4" NPT CLASS 125 NOT FOR POTABLE`, { size: "3/4", material: "bronze" }, 34.7, [0, 0, 0],
       ["3/4 gate valve", "bronze gate valve 3/4"], {
         subs: [["APO-77C-104-01", "equivalent",
           "Full port ball valve in the same 3/4 in threads, rated higher. A quarter turn for shutoff, not for throttling."]],
       }],
-    ["T-413-B 3/4", "check valve", `VALVE CHECK SWING BRONZE 3/4" NPT CLASS 125`, { size: "3/4", material: "bronze" }, 29.8, [9, 4, 11],
+    ["T-413-B 3/4", "check valve", `VALVE CHECK SWING BRONZE 3/4" NPT CLASS 125 NOT FOR POTABLE`, { size: "3/4", material: "bronze" }, 29.8, [9, 4, 11],
       ["3/4 check valve", "swing check 3/4"]],
-    ["T-413-B 1", "check valve", `VALVE CHECK SWING BRONZE 1" NPT CLASS 125`, { size: "1", material: "bronze" }, 42.5, [5, 2, 6],
+    ["T-413-B 1", "check valve", `VALVE CHECK SWING BRONZE 1" NPT CLASS 125 NOT FOR POTABLE`, { size: "1", material: "bronze" }, 42.5, [5, 2, 6],
       ["1 inch check valve", "swing check 1"]],
   ]),
   ...shelf(ASCO, [

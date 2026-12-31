@@ -121,7 +121,7 @@ describe("the message with a quote", () => {
     expect(emailSubject({ ...TYPICAL, sourceTitle: "RE: Fwd: parts" })).toBe("Re: parts (quote Q-10432)");
     expect(emailSubject({ ...TYPICAL, channel: "text" })).toBe("Quote Q-10432, Harlem Road school");
     const message = quoteMessage(TYPICAL, BRAND);
-    expect(message).toContain("Mike,\n\nYour quote is attached: 6 lines, $2,630.24 with tax, good through Feb 11.");
+    expect(message).toContain("Mike,\n\nYour quote is attached: 6 lines, $2,642.39 with tax, good through Feb 11.");
     expect(message).toContain("Line 3 is a substitute.");
     expect(message).toContain("Line 6, ECB142G-HD-208/230-60: special order, 9 days.");
     expect(message).toContain("1 item you asked for is not on this quote.");

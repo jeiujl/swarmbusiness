@@ -17,6 +17,8 @@ const CLEAR_WITHOUT_FIGURE = 90;
 const TRUST = { heading: 0.97, sentence: 0.91, above: 0.88 };
 /** Borrowing has to make this much more sense than going without. */
 const BETTER = 8;
+/** This sure of an item, a line under a heading is that item: "1/2 90s" under "Copper fittings" are the copper ones. */
+const PLAINLY = 90;
 
 export interface Neighbours {
   /** The words before the colon, and what the rows stand under. */
@@ -80,20 +82,30 @@ const loanFrom = (giver: Piece | null | undefined, taker: Piece, from: string, t
   return tokens.length > 0 ? [{ tokens, from, trust }] : [];
 };
 
-/** Whether a piece has enough of its own to borrow the rest. */
-function mayBorrow(piece: Piece): boolean {
-  const { number, noun, detail, figure, strange } = evidenceOf(piece);
-  if (piece.ask.parts.length > 0 || piece.answer.quality >= (figure ? CLEAR : CLEAR_WITHOUT_FIGURE)) return false;
-  if (number) return false;
+/** Whether a piece says something of its own that other words could complete. */
+function isOpen(piece: Piece): boolean {
+  const { number, noun, detail, strange } = evidenceOf(piece);
+  if (piece.ask.parts.length > 0 || number) return false;
   return noun ? detail || countedBy(piece) > 0 : detail && strange.length === 0;
 }
 
-function loansFor(piece: Piece, { colon, heading, beside, above }: Neighbours): Loan[] {
-  const loans = [
-    ...loanFrom(colon, piece, "the words before the colon", TRUST.heading),
-    ...loanFrom(heading, piece, "the heading", TRUST.heading),
-    ...beside.flatMap((other) => loanFrom(other, piece, "the same sentence", TRUST.sentence)),
-  ];
+/** Whether it needs them, too. */
+const mayBorrow = (piece: Piece): boolean => isOpen(piece) && piece.answer.quality < (evidenceOf(piece).figure ? CLEAR : CLEAR_WITHOUT_FIGURE);
+
+/** What a heading makes of a line that has an answer without it: another item, and plainly that one. */
+function meantBy(piece: Piece, loans: Loan[], weigh: (loan: Loan) => Piece): Piece | null {
+  const own = piece.answer.match;
+  if (!own || !isOpen(piece)) return null;
+  for (const loan of loans) {
+    const helped = weigh(loan);
+    const { match } = helped.answer;
+    if (match && match.item !== own.item && match.confidence * loan.trust >= PLAINLY && match.confidence >= own.confidence) return helped;
+  }
+  return null;
+}
+
+function loansFor(piece: Piece, { beside, above }: Neighbours): Loan[] {
+  const loans = beside.flatMap((other) => loanFrom(other, piece, "the same sentence", TRUST.sentence));
   if (countedBy(piece) === 0) return loans;
   const nouns = piece.answer.match?.item.nouns ?? piece.answer.others[0]?.item.nouns ?? new Set<string>();
   const alike = above.findLast((other) => [...(other.answer.match?.item.nouns ?? [])].some((noun) => nouns.has(noun)));
@@ -103,10 +115,13 @@ function loansFor(piece: Piece, { colon, heading, beside, above }: Neighbours): 
 
 /** The piece, completed with the words that make the most sense of it. */
 export function completed(piece: Piece, around: Neighbours, weigher: Weigher, prose: boolean): Piece {
+  const under = [...loanFrom(around.colon, piece, "the words before the colon", TRUST.heading), ...loanFrom(around.heading, piece, "the heading", TRUST.heading)];
+  const meant = meantBy(piece, under, (loan) => weigher.weigh(piece.ranges, piece.price, { loan, prose }));
+  if (meant) return meant;
   if (!mayBorrow(piece)) return piece;
   const sense = (one: Piece) => one.answer.quality * (one.loan?.trust ?? 1);
   let best = piece;
-  for (const loan of loansFor(piece, around)) {
+  for (const loan of [...under, ...loansFor(piece, around)]) {
     const helped = weigher.weigh(piece.ranges, piece.price, { loan, prose });
     if (helped.answer.match && sense(helped) > sense(best) + BETTER) best = helped;
   }
@@ -123,9 +138,11 @@ export function completed(piece: Piece, around: Neighbours, weigher: Weigher, pr
 
 /** A row of a table takes what it lacks from the heading over it. */
 export function underHeading(piece: Piece, heading: Piece | null, weigher: Weigher): Piece {
-  if (!heading || !mayBorrow(piece)) return piece;
   const [loan] = loanFrom(heading, piece, "the heading", TRUST.heading);
   if (!loan) return piece;
-  const helped = weigher.weigh(piece.ranges, piece.price, { reading: piece.reading, loan });
+  const weigh = (lent: Loan) => weigher.weigh(piece.ranges, piece.price, { reading: piece.reading, loan: lent });
+  const meant = meantBy(piece, [loan], weigh);
+  if (meant || !mayBorrow(piece)) return meant ?? piece;
+  const helped = weigh(loan);
   return helped.answer.quality > piece.answer.quality + BETTER ? helped : piece;
 }

@@ -12,10 +12,11 @@ export const HVAC_PARTS: Sku[] = [
   ...shelf(maker("WRO", "White-Rodgers", 5), [
     ["50A55-843", "control board", "CONTROL BOARD FURNACE UNIVERSAL HSI SILICON CARBIDE 120V", V120, 94.5, [9, 6, 0],
       ["universal furnace board", "white rodgers universal board"], {
-        subs: [["WRO-50M56U-843", "equivalent", "Also a universal hot surface board. It comes with a nitride ignitor, so change both together."]],
+        subs: [["WRO-50M56X-843", "equivalent",
+          "Also a universal hot surface board, set up from a phone. It comes with a nitride ignitor, so change both together."]],
       }],
-    ["50M56U-843", "control board", "CONTROL BOARD FURNACE UNIVERSAL HSI KIT W/21D64-2 IGNITOR 120V", V120, 88.2, [7, 5, 3],
-      ["universal hsi board kit"]],
+    ["50M56X-843", "control board", "CONTROL BOARD FURNACE UNIVERSAL HSI KIT W/21D64-2 IGNITOR 120V", V120, 88.2, [7, 5, 3],
+      ["universal hsi board kit"], { replaces: [["White-Rodgers", "50M56U-843"]] }],
     ["21D64-2", "ignitor", "IGNITOR HOT SURFACE UNIVERSAL NITRIDE KIT 120V", V120, 31.8, [26, 17, 13],
       ["universal hot surface ignitor", "nitride ignitor", "universal hsi ignitor"]],
     ["36J22-214", "gas valve", `GAS VALVE SINGLE STAGE FAST OPEN HSI/DSI 1/2" X 1/2" 24V`, { ...V24, size: "1/2" }, 83.6, [8, 5, 0],
@@ -28,7 +29,8 @@ export const HVAC_PARTS: Sku[] = [
   ...shelf(maker("HON", "Honeywell", 4), [
     ["S8610U3009", "ignition module", "IGNITION MODULE UNIVERSAL INTERMITTENT PILOT 24V", V24, 73.4, [8, 6, 3],
       ["spark ignition module", "intermittent pilot module"]],
-    ["S8910U1000", "ignition module", "IGNITION MODULE UNIVERSAL HOT SURFACE 24V", V24, 81.7, [0, 0, 0], ["hsi module", "hot surface module"]],
+    ["S8910U3000", "ignition module", "IGNITION MODULE UNIVERSAL HOT SURFACE 24V", V24, 81.7, [0, 0, 0], ["hsi module", "hot surface module"],
+      { replaces: [["Honeywell", "S8910U1000"]] }],
     ["VR8345M4302", "gas valve", `GAS VALVE UNIVERSAL ELECTRONIC IGNITION 3/4" X 3/4" STD OPEN 24V`, { ...V24, size: "3/4" }, 117, [7, 5, 4],
       ["3/4 gas valve 24v", "universal gas valve 3/4"]],
     ["VR8200A2132", "gas valve", `GAS VALVE STANDING PILOT 1/2" X 1/2" STD OPEN 24V`, { ...V24, size: "1/2" }, 78.6, [6, 4, 5],
@@ -41,7 +43,7 @@ export const HVAC_PARTS: Sku[] = [
       subs: [["ROB-1980-036", "equivalent", "Same 36 in lead and 30 mV output from another maker. Fits the usual pilot brackets."]],
     }],
     ["R845A1030", "switching relay", "RELAY SWITCHING HYDRONIC DPST W/TRANSFORMER 120V", V120, 74.8, [4, 2, 6], ["circulator relay", "hydronic relay"], {
-      subs: [["TAC-SR501-4", "equivalent", "Also a one zone, 120 V circulator relay with its own transformer. The terminals are laid out differently."]],
+      subs: [["TAC-SR501-5", "equivalent", "Also a one zone, 120 V circulator relay with its own transformer. The terminals are laid out differently."]],
     }],
     ["V8043E1012", "zone valve", `ZONE VALVE 3/4" SWEAT 2 WAY W/END SWITCH 24V LEADS`, { ...V24, size: "3/4" }, 67.5, [16, 9, 19],
       ["3/4 zone valve", "honeywell zone valve"], {
@@ -121,16 +123,19 @@ export const HVAC_PARTS: Sku[] = [
   ]),
   ...shelf(maker("TAC", "Taco", 5, 2.12), [
     ["007-F5", "circulator", "CIRCULATOR PUMP 1/25HP 115V CAST IRON FLANGED", V120, 95.8, [11, 6, 13], ["taco 007", "007 circulator", "007 pump"], {
-      subs: [["GRU-UPS15-58FC", "equivalent", "Same flange spacing with three speeds that cover the 007 curve. Set the speed at start-up."]],
+      subs: [["GRU-UPS15-58FRC", "equivalent",
+        "Same flanges with three speeds that cover the 007 curve. Set the speed at start-up. The Grundfos has a built-in check valve."]],
     }],
-    ["SR501-4", "switching relay", "RELAY SWITCHING 1 ZONE CIRCULATOR CONTROL 120V", V120, 62.4, [5, 3, 7], ["single zone relay", "taco 1 zone relay"], {
+    ["SR501-5", "switching relay", "RELAY SWITCHING 1 ZONE CIRCULATOR CONTROL 120V", V120, 62.4, [5, 3, 7], ["single zone relay", "taco 1 zone relay"], {
+      replaces: [["Taco", "SR501-4"]],
       subs: [["HON-R845A1030", "equivalent", "Also a one zone, 120 V circulator relay with its own transformer. The terminals are laid out differently."]],
     }],
   ]),
   ...shelf(maker("GRU", "Grundfos", 5, 2.12), [
-    ["UPS15-58FC", "circulator", "CIRCULATOR PUMP 3 SPEED 115V CAST IRON FLANGED", V120, 93.2, [7, 5, 9],
+    ["UPS15-58FRC", "circulator", "CIRCULATOR PUMP 3 SPEED 115V CAST IRON ROTATED FLANGE W/CHECK VALVE", V120, 93.2, [7, 5, 9],
       ["ups15-58", "grundfos 3 speed", "3 speed circulator"], {
-        subs: [["TAC-007-F5", "equivalent", "Same flange spacing, one fixed speed. Suits loops that ran at medium or high."]],
+        subs: [["TAC-007-F5", "equivalent",
+          "Same flanges, one fixed speed. Suits loops that ran at medium or high. The Grundfos has a built-in check valve, this one has none."]],
       }],
   ]),
   ...shelf(maker("AMT", "Amtrol", 6, 2.12), [
