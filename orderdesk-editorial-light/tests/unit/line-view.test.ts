@@ -11,6 +11,8 @@ import {
   whatIf,
   type LineView,
 } from "@/components/order/line-view";
+import { withAdded, type AddedLine } from "@/lib/added-lines";
+import { workingOrder } from "@/lib/order";
 import type { LineDecision, LineSource, OrderLine, PriceException } from "@/lib/types";
 import { item, makeOrder, type LineSpec } from "./make-orders";
 
@@ -158,6 +160,37 @@ describe("what was decided on a line", () => {
     const [quantity] = settledOn(line);
     const undone = whatIf(line, quantity.undo);
     expect([undone.qty, undone.unitPrice]).toEqual([4, 20]);
+  });
+});
+
+describe("a line answered with an earlier order", () => {
+  const open = makeOrder("P-1", { lines: [{ mpn: null, text: "same as last time" }, { qty: 4 }] });
+  const { start, end } = open.result.lines[0].source;
+  const again = { skuId: "TST-PLAIN2", span: { start, end }, from: "Q-7", by: "Renee Kowalczyk" };
+  const added: AddedLine[] = [
+    { ...again, id: "A1", qty: 2 },
+    { ...again, id: "A2", qty: 6 },
+    { id: "A3", skuId: "TST-PLAIN2", qty: 1, by: "Renee Kowalczyk" },
+  ];
+  const decisions = { L1: { removed: true } };
+  const result = withAdded(open.result, added, open.doc.text, open.ctx);
+  const order = workingOrder(result, decisions, open.ctx);
+  const views = linesOf({ ...open, result, order, work: { ...open.work, added, decisions } });
+
+  it("knows which quote it was, and which lines came of it", () => {
+    expect(views.map(({ line }) => line.id)).toEqual(["L1", "A1", "A2", "L2", "A3"]);
+    expect(views[0].repeats).toEqual({ quoteId: "Q-7", lineIds: ["A1", "A2"] });
+  });
+
+  it("tells those lines from one that was simply added, and from the ones that were read", () => {
+    expect(views.map(({ added }) => added?.from ?? (added ? "by hand" : "read"))).toEqual([
+      "read",
+      "Q-7",
+      "Q-7",
+      "read",
+      "by hand",
+    ]);
+    expect(views.slice(1).every(({ repeats }) => repeats === undefined)).toBe(true);
   });
 });
 

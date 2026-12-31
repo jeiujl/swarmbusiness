@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { moneyWhole } from "@/lib/format";
 import { calculate, rounded, type FieldId, type RoiInputs } from "@/lib/roi";
-import { FIELDS, fieldValue } from "@/lib/roi-fields";
+import { FIELDS, fieldValue, inside } from "@/lib/roi-fields";
 import { booksCheck, priceView, workings, type Part, type Token } from "@/lib/roi-workings";
 import { TOUR } from "@/lib/tour";
 import { fieldDomId } from "./slider-field";
@@ -26,7 +26,7 @@ function Words({ tokens }: { tokens: Token[] }) {
       <button
         key={i}
         type="button"
-        aria-label={`${token.text}, change ${FIELDS[token.field].label.toLowerCase()}`}
+        aria-label={`${token.text}, change ${inside(FIELDS[token.field].label)}`}
         onClick={() => goToField(token.field)}
         className="rounded-tag font-medium text-ink underline decoration-edge decoration-dotted underline-offset-3 touch:-my-2 touch:py-2 hover:text-carbon hover:decoration-carbon"
       >
@@ -108,7 +108,7 @@ function Line({ label, value, strong = false }: { label: string; value: string; 
       )}
     >
       <span className="text-body">{label}</span>
-      <span className={strong ? "text-heading" : "text-lead"}>{value}</span>
+      <span className={clsx("whitespace-nowrap", strong ? "text-heading" : "text-lead")}>{value}</span>
     </div>
   );
 }

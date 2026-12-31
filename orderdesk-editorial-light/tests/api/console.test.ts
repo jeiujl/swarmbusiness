@@ -168,6 +168,7 @@ describe("the console, on a server without any settings", () => {
     ["getQuote", "getQuoteHtml", "addQuoteEvent", "listQuotes", "getOrder", "reviseOrder", "storeQuote"],
     ["createDocument", "changeOrderAccount", "decideLine", "askForPrice", "listExceptions", "answerPrice"],
     ["listDocuments", "getDocument"],
+    ["createDocument", "closeOrder"],
     ["listItems", "getItem", "saveItems", "removeItem", "listCustomers", "getCustomer", "saveCustomers"],
     ["listMarginRules", "saveMarginRules", "listPeople", "savePeople", "removePerson"],
     ["getOrganization", "changeOrganization", "listChanges", "listKeys", "createKey", "revokeKey"],

@@ -1,6 +1,7 @@
 import type { Ask, Role } from "@/lib/engine/ask";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { compare, type Comparison } from "@/lib/engine/compare";
+import type { Token } from "@/lib/engine/tokens";
 import { versionOf } from "@/lib/engine/versions";
 import { ASKED_FOR } from "@/lib/engine/words";
 import type { MatchMethod } from "@/lib/types";
@@ -89,27 +90,29 @@ export class Matcher {
     return { match, others: [], rivals: [], quality: 100 * comparison.fit };
   }
 
-  /** What an item turns into: "make the 100 amp fuses 60 amp". */
-  turned(ask: Ask, of: Item): { ask: Ask; answer: Answer } | null {
+  /**
+   * What an item turns into: "make the 100 amp fuses 60 amp". `agreeing` counts
+   * the words that say it is this one they mean.
+   */
+  turned(ask: Ask, of: Item): { ask: Ask; answer: Answer; agreeing: number } | null {
     const { verdicts } = compare(of, this.index.items.indexOf(of), ask);
-    const words = ask.words.filter(({ role, token }, k) => verdicts[k] === "contradicts" ? role === "fact" : role === "feature" && token.means.some((m) => ASKED_FOR.has(m)) && verdicts[k] !== "matches");
+    const isAskedFor = (token: Token) => token.means.some((m) => ASKED_FOR.has(m));
+    const words = ask.words.filter(({ role, token }, k) =>
+      verdicts[k] === "contradicts" ? role === "fact" || role === "number" : role === "feature" && verdicts[k] !== "matches" && isAskedFor(token),
+    );
     const other = { ...ask, words };
     const answer = words.length > 0 ? this.version(other, of) : null;
-    return answer && { ask: other, answer };
+    return answer && { ask: other, answer, agreeing: verdicts.filter((verdict) => verdict === "matches").length };
   }
 
-  /**
-   * Which of a few items an ask points at: "the EMT", "the 30 amps". `loosely`
-   * lets one pass that two of the words fit, whatever the others say.
-   */
-  pick(ask: Ask, items: (Item | null)[], loosely = false): number | null {
+  /** Which of a few items an ask points at: "the EMT", "the 30 amps". */
+  pick(ask: Ask, items: (Item | null)[]): number | null {
     let best: { i: number; score: number } | null = null;
     items.forEach((item, i) => {
       if (!item) return;
       const { score, fit, verdicts } = compare(item, this.index.items.indexOf(item), ask);
-      const agreeing = ask.words.filter(({ role }, k) => role !== "support" && verdicts[k] === "matches").length;
-      const fits = agreeing > 0 && (fit > 0.5 || (loosely && agreeing > 1));
-      if (fits && (!best || score > best.score)) best = { i, score };
+      const agrees = ask.words.some(({ role }, k) => role !== "support" && verdicts[k] === "matches");
+      if (agrees && fit > 0.5 && (!best || score > best.score)) best = { i, score };
     });
     return (best as { i: number } | null)?.i ?? null;
   }

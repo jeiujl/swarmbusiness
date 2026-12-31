@@ -191,6 +191,24 @@ describe("laying out a document", () => {
   });
 
   // It takes some 60 ms on a quiet machine. The limit is for a mistake that makes it take minutes.
+  it("gives words that stand for several lines to all of them", () => {
+    const text = "same as last time\n2 QO120";
+    const said = { start: 0, end: 17, text: "same as last time", parts: [{ kind: "item", start: 0, end: 17 }] };
+    const result = {
+      header: {},
+      ignored: [],
+      lines: ["L1", "A1", "A2"].map((id) => ({ id, source: said })).concat([
+        { id: "L2", source: source(text, "2 QO120", "2", "QO120") as typeof said },
+      ]),
+    } as unknown as EngineResult;
+    const [first, second] = layOut(text, result)[0].rows;
+    const runs = first.cells[0].runs.filter((run) => run.lineId);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ lineId: "L1", others: ["A1", "A2"], first: true });
+    expect(first).toMatchObject({ lineId: "L1", others: ["A1", "A2"] });
+    expect(second).toMatchObject({ lineId: "L2", others: [] });
+  });
+
   it("lays out sixty thousand characters quickly", () => {
     const long = `${text}\n`.repeat(Math.ceil(60_000 / text.length));
     const started = performance.now();

@@ -66,7 +66,7 @@ export const STARTS: Start[] = [
   },
   {
     id: "regional",
-    label: "Mid-size regional",
+    label: "Regional",
     about: "Three branches, about $20M a year, like the sample company on this desk.",
     values: { requestsPerDay: 40, lostToFaster: 5 },
   },

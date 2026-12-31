@@ -213,6 +213,7 @@ describe("the examples", () => {
       const other = await send<OrderBody>("createDocument");
       const moved = await send<OrderBody>("changeOrderAccount", { orderId: other.body.id });
       expect(moved.body.customer).toMatchObject({ id: "C-1057", chosen: true });
+      expect((await send<OrderBody>("closeOrder", { orderId: other.body.id })).body.status).toBe("closed");
     });
 
     it("keep the catalog, the accounts and the desk up to date", async () => {

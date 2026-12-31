@@ -1,22 +1,60 @@
 "use client";
 
-import { Files, Send, X } from "lucide-react";
+import { Files, FileSpreadsheet, Send, X } from "lucide-react";
 import { useState } from "react";
 import { Button, IconButton } from "@/components/ui";
-import { downloadQuotesZip } from "@/lib/export/downloads";
+import type { Command } from "@/lib/commands";
+import { downloadErpFile, downloadQuotesZip } from "@/lib/export/downloads";
 import { ledgerTotals } from "@/lib/export/ledger";
-import { money } from "@/lib/format";
+import { money, plural } from "@/lib/format";
 import { quoteStatus } from "@/lib/quotes";
 import { useDesk } from "@/lib/store";
-import type { Quote } from "@/lib/types";
+import type { Brand, Quote } from "@/lib/types";
 import { markSent } from "./actions";
 import { ErpMenu } from "./erp-menu";
+
+const unsentOf = (quotes: Quote[], now: Date) => quotes.filter((quote) => quoteStatus(quote, now) === "open");
+
+/** The same for the command palette, because the bar is many Tab presses away from a row. */
+export function selectionCommands(quotes: Quote[], now: Date, brand: Brand, onClear: () => void): Command[] {
+  const group = "Selected quotes";
+  const all = plural(quotes.length, "quote");
+  const unsent = unsentOf(quotes, now);
+  const send: Command = {
+    id: "quotes.sent",
+    label: `Mark ${plural(unsent.length, "quote")} as sent`,
+    group,
+    icon: Send,
+    run: () => {
+      markSent(unsent);
+      onClear();
+    },
+  };
+  return [
+    ...(unsent.length > 0 ? [send] : []),
+    {
+      id: "quotes.pdfs",
+      label: `Download the ${quotes.length === 1 ? "PDF" : "PDFs"} of ${all}`,
+      group,
+      icon: Files,
+      run: () => void downloadQuotesZip(quotes, brand),
+    },
+    {
+      id: "quotes.erp",
+      label: `Save the ERP file of ${all}`,
+      group,
+      icon: FileSpreadsheet,
+      keywords: ["csv", "import", "export"],
+      run: () => void downloadErpFile(quotes),
+    },
+  ];
+}
 
 /** What can be done with the quotes that are ticked. Floats over the end of the list. */
 export function QuotesSelection({ quotes, now, onClear }: { quotes: Quote[]; now: Date; onClear: () => void }) {
   const brand = useDesk((s) => s.brand);
   const [busy, setBusy] = useState(false);
-  const unsent = quotes.filter((quote) => quoteStatus(quote, now) === "open");
+  const unsent = unsentOf(quotes, now);
 
   return (
     <div className="pointer-events-none sticky bottom-5 z-3 mt-4 flex justify-center">

@@ -1,4 +1,5 @@
 import { isOurs } from "@/lib/engine/account";
+import type { Item } from "@/lib/engine/book-index";
 import { applyChange, targetOf } from "@/lib/engine/changes";
 import type { Ignored, Section } from "@/lib/engine/layout";
 import { elsewhere, type Draft, type Found, type LineFinder } from "@/lib/engine/lines";
@@ -58,6 +59,14 @@ function priced(lines: Draft[], { piece }: Draft, matcher: Matcher): boolean {
   return true;
 }
 
+/** Which of the goods spoken of a counted line is about: the very item, or the one its words point at. */
+function mentionOf(items: (Item | null)[], { reading, answer, ask }: Piece, matcher: Matcher): number | null {
+  if (reading.qty === null) return null;
+  const named = answer.match ? items.indexOf(answer.match.item) : -1;
+  if (named >= 0) return named;
+  return (answer.match?.confidence ?? 0) < VAGUE ? matcher.pick(ask, items) : null;
+}
+
 /** Lays what a message says over the lines read so far. Answers with counts of things nobody named. */
 function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean): Draft[] {
   const mentions: Extract<Found, { mention: Draft }>[] = [];
@@ -79,14 +88,19 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
       const { draft } = one;
       const { piece } = draft;
       const { qty } = piece.reading;
-      const meant = mentions.length > 0 && qty !== null && (piece.answer.match?.confidence ?? 0) < VAGUE ? matcher.pick(piece.ask, mentions.map(({ mention }) => itemOf(mention) ?? null)) : null;
+      const meant = mentionOf(mentions.map(({ mention }) => itemOf(mention) ?? null), piece, matcher);
       if (meant !== null) {
         lines.push(counted(take(meant), piece));
         continue;
       }
       const same = itemOf(draft) ? lines.find((line) => itemOf(line) === itemOf(draft)) : undefined;
+      // "HOM2100 at 38.50" further up, and here "5 of the 100a 2 pole".
+      if (same && same.piece.reading.qty === null && qty !== null && !same.shared) {
+        Object.assign(same, counted(same, piece));
+        continue;
+      }
       // "Same as below but 40 of the EMT" is not 40 more.
-      if (same && over && qty !== null) applyChange([same], { cue: "set", piece, back: false }, matcher);
+      if (same && over && qty !== null) applyChange([same], { cue: "set", piece, back: false, all: false }, matcher);
       else if (same && qty === null && piece.price) priced([same], draft, matcher);
       else lines.push(draft);
       continue;
@@ -94,7 +108,7 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
     const { change } = one;
     const applied = applyChange(lines, change, matcher);
     if (!applied && change.piece.reading.qty !== null && change.piece.ask.words.length > 0 && (change.piece.answer.match || change.piece.ask.hasNoun)) {
-      lines.push({ piece: change.piece, shared: null, notes: [], place: -1, changed: null, riddle: null });
+      lines.push({ piece: change.piece, shared: null, notes: [], place: -1, changed: null, riddle: null, per: null });
     }
   }
   // "I need to be at 121 on the MC" may stand above the list.

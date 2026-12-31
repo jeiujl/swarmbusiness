@@ -83,6 +83,10 @@ function countIssue({ piece, shared, changed }: Draft, converted: Converted, mat
 function matchIssue({ match, others, rivals }: Answer, confidence: number, piece: Piece): Issue | null {
   if (!match) {
     const near = others[0] && others[0].comparison.fit > 0.3;
+    // "10 contactors": all of it fits, on more items than one.
+    if (near && others.length > 1 && others[0].comparison.verdicts.every((verdict) => verdict === "matches")) {
+      return { code: "no-match", severity: "stop", message: "They do not say which one. Several items fit." };
+    }
     return { code: "no-match", severity: "stop", message: near ? "Nothing in the catalog is quite this. The closest ones are listed." : "Nothing in the catalog fits this." };
   }
   if (confidence >= 90) return null;

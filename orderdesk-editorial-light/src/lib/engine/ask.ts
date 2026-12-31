@@ -36,6 +36,8 @@ export interface Ask {
   means: Set<Meaning>;
   hasNoun: boolean;
   parts: AskWord[];
+  /** Any one of the part numbers will do: "Q220 or HOM220". */
+  either: boolean;
   /** The words as written, spaced and in lower case. */
   literal: string;
   /** The same with the small words at either end, which belong to some slang: "exit light with heads". */
@@ -131,13 +133,16 @@ export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: To
   const written = (tokens: Token[]) => [...front, ...tokens, ...back].map((token) => literalOf(atoms.slice(token.at, token.next))).filter(Boolean).join(" ");
   const literal = written(own);
   const around = beside.length > own.length ? written(beside) : literal;
+  const parts = words.filter((word) => word.role === "part");
+  const [one, other] = [parts[0], parts.at(-1)].map((word) => (word ? own.indexOf(word.token) : -1));
   const playing = (word: AskWord) => (word.lent ? "+" : "") + word.role[0] + (word.token.means.join("|") || word.token.value);
 
   return {
     words,
     means: new Set(words.flatMap(({ token }) => token.means)),
     hasNoun: words.some((word) => word.role === "noun"),
-    parts: words.filter((word) => word.role === "part"),
+    parts,
+    either: parts.length > 1 && own.slice(one, other).some(({ value }) => value === "or" || value === "o"),
     literal,
     around,
     key: `${around} / ${literal.length} / ${words.map(playing).join(" ")}`,

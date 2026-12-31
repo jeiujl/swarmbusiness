@@ -7,6 +7,7 @@ import { Button, LinkButton } from "@/components/ui";
 import { duration, money, percent, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
+import { isUnclear } from "@/lib/no-match";
 import { quoteStatus } from "@/lib/quotes";
 import { useDesk, useMe, useQuote, type OpenOrder } from "@/lib/store";
 import type { Person, Quote, QuoteStatus } from "@/lib/types";
@@ -28,6 +29,18 @@ function keptOn({ lines, totals }: Quote): string | null {
   const held = lines.filter((line) => line.recovered > 0).length;
   if (held === 0) return null;
   return `Holding ${plural(held, "price")} kept ${money(totals.recovered)}.`;
+}
+
+/** "8 lines, 1 to source, 1 question": what is priced, and what the quote leaves open. */
+function countsOf({ lines }: Quote, { order }: OpenOrder): string[] {
+  const without = order.lines.filter((line) => !line.sku && !line.removed);
+  const unclear = without.filter(isUnclear).length;
+  const toSource = without.length - unclear;
+  return [
+    plural(lines.length, "line"),
+    ...(toSource > 0 ? [`${toSource} to source`] : []),
+    ...(unclear > 0 ? [plural(unclear, "question")] : []),
+  ];
 }
 
 /** Whose time it took, and how much. Nothing when it took none worth naming. */
@@ -61,7 +74,7 @@ function Downloads({ quote }: { quote: Quote }) {
 
 /** Takes the place of the approve button once the quote is filed: what it came to, and what to do with it. */
 export function Filed({ open }: { open: OpenOrder }) {
-  const { doc, work, order } = open;
+  const { doc, work } = open;
   const quote = useQuote(work.quoteId);
   const me = useMe();
   const now = useNow();
@@ -74,8 +87,6 @@ export function Filed({ open }: { open: OpenOrder }) {
   const { is, icon: Icon, mark } = STANDING[status];
   // A price held on an order that went elsewhere kept nothing.
   const kept = status === "lost" || status === "expired" ? null : keptOn(quote);
-  const toSource = order.lines.filter((line) => !line.sku && !line.removed).length;
-  const lines = plural(quote.lines.length, "line") + (toSource > 0 ? ` and ${toSource} to source` : "");
 
   return (
     <section
@@ -89,7 +100,7 @@ export function Filed({ open }: { open: OpenOrder }) {
             {quote.id} {is}, {money(totals.total)}
           </h2>
           <p className="mt-0.5 text-pretty text-ink-2">
-            {[customer.name, lines, timeOf(quote, me)].filter(Boolean).join(", ")}.{" "}
+            {[customer.name, ...countsOf(quote, open), timeOf(quote, me)].filter(Boolean).join(", ")}.{" "}
             {percent(totals.marginPct)} margin.{" "}
             {kept ? <span className="font-medium text-good">{kept}</span> : null}
           </p>

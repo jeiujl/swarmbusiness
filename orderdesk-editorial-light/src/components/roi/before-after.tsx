@@ -3,11 +3,12 @@ import { ChartFrame, ColumnChart, LineChart, type Position } from "@/components/
 import { Badge } from "@/components/ui";
 import { FIRST_WEEK, HISTORY, HISTORY_AFTER, HISTORY_BEFORE } from "@/data/history";
 import { count } from "@/lib/format";
+import { inside } from "@/lib/roi-fields";
 import { Section } from "./section";
 
 const WEEKS: Position[] = HISTORY.map(({ week, note }) => ({
   short: String(week),
-  long: note ? `Week ${week}: ${note.toLowerCase()}` : `Week ${week}`,
+  long: note ? `Week ${week}: ${inside(note)}` : `Week ${week}`,
 }));
 const STARTS = { at: FIRST_WEEK - 1, label: "OrderDesk starts" };
 const HEIGHT = 168;

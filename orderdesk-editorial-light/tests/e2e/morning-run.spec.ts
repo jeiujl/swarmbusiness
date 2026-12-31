@@ -9,14 +9,10 @@ const LOW = priceUnderFloor(CHEAP, 20);
 const JOB = "Harborline tower";
 
 /** Three requests that were not there before: one plain, one short, one at a price we cannot take. */
-async function threeRequests(desk: Desk) {
-  for (const line of [`12 ${EASY.mpn}`, `2 ${SHORT.mpn}`, `20 ${CHEAP.mpn} @ ${LOW}`]) {
-    await desk.paste(emailFrom(ACCOUNT, `For ${JOB}\n${line}`));
-  }
-}
+const THREE = [`12 ${EASY.mpn}`, `2 ${SHORT.mpn}`, `20 ${CHEAP.mpn} @ ${LOW}`];
 
-async function startRun(desk: Desk) {
-  await threeRequests(desk);
+async function startRun(desk: Desk, requests = THREE) {
+  for (const lines of requests) await desk.paste(emailFrom(ACCOUNT, `For ${JOB}\n${lines}`));
   await desk.go("/inbox");
   await desk.main.getByRole("searchbox").fill(JOB);
   await expect(desk.main.getByRole("checkbox", { name: startsWith("Select ") })).toHaveCount(4);
@@ -81,12 +77,13 @@ test("an answer can be taken back, and leaving halfway keeps the others", async 
 });
 
 test("a whole group of questions is settled at once, after a look at what that means", async ({ desk, page }) => {
-  await startRun(desk);
+  const [plain, short, cheap] = THREE;
+  await startRun(desk, [plain, short, `3 ${SHORT.mpn}\n${cheap}`]);
   await desk.press("enter");
   await desk.press("shift+a");
   const dialog = desk.dialog("Short or late");
-  await expect(dialog.getByRole("listitem")).toHaveCount(1);
-  await dialog.getByRole("button", { name: "Accept 1" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Accept 2" }).click();
   await expect(question(desk)).toContainText(CHEAP.mpn);
 
   await page.getByRole("button", { name: startsWith("Approve the 2 that are ready") }).click();

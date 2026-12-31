@@ -69,8 +69,8 @@ export function RepeatDialog({ view, order, quoteId }: { view: LineView; order: 
       title={`Same as ${quoteId}, ${past.won ? "ordered" : "quoted"} ${weekdayDate(past.at)}`}
       description={
         <>
-          <Quoted className="bg-canary box-decoration-clone px-1">{saidOn(view, order)}</Quoted> Change the counts that are
-          different this time.
+          <Quoted className="-ml-1 bg-canary box-decoration-clone px-1">{saidOn(view, order)}</Quoted>
+          <span className="mt-1 block">Change the counts that are different this time.</span>
         </>
       }
     >

@@ -5,7 +5,6 @@ import { CUE_START, cueIn, type Cue } from "@/lib/engine/changes";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { Stretch } from "@/lib/engine/stretches";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
-import type { Several } from "@/lib/engine/multiples";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { disagree, isCount, isNoun, namesGoods, tells } from "@/lib/engine/traits";
 
@@ -36,8 +35,6 @@ export interface Group {
   guessed: boolean;
   /** "With" stands in front of it: "boxes with blank covers". */
   along: boolean;
-  /** It is said of one of several: "per rooftop". */
-  several: Several | null;
 }
 
 /** From here on a number is a count, and not a stray figure. */
@@ -180,7 +177,7 @@ export class Grouper {
       else ranges.push([at, next]);
     }
     return {
-      tokens, ranges, price, asked, heading, sentence, guessed, along, several: null,
+      tokens, ranges, price, asked, heading, sentence, guessed, along,
       cue: cueIn(this.written(tokens)),
       names: tokens.some((token) => namesGoods(token, this.index)),
       counts: this.countIn(tokens),
@@ -335,7 +332,8 @@ export class Grouper {
       if (this.startsAsking(all, k)) cut(true);
       if ((token.kind === "chat" || token.value === "no") && CUE_START.test(this.text.slice(this.startOf(token.at), this.startOf(token.at) + 24))) cut(false);
       if (depth === 0 && !whole) {
-        const next = isCount(token) && count >= 0 && (name >= 0 || isRunOf(all.slice(count, told + 1))) && this.namesAhead(all, k);
+        // "10 breakers de 20 homeline": a figure behind "of" is a size.
+        const next = isCount(token) && count >= 0 && !/^(?:de|of)$/.test(all[k - 1].value) && (name >= 0 || isRunOf(all.slice(count, told + 1))) && this.namesAhead(all, k);
         const trailing = names && name >= 0 && count > name;
         // "Siemens Q220 or homeline 220": either will do.
         const another = token.kind === "part" && part >= 0 && areDifferent(all[part], token) && !/^(?:or|o)$/.test(all[k - 1].value);

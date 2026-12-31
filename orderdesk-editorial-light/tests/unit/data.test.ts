@@ -254,6 +254,8 @@ describe("requests", () => {
     expect(repeated(ranOut.map(({ id }) => id)), "short more than once").toContain("SQD-HOM120GFI");
     const dampers = month.filter(({ expected }) => expected.lines.some(({ skuId, text }) => !skuId && text.includes("FD-150")));
     expect(dampers.map(({ customerId }) => customerId), "asked for twice, not carried").toEqual(["C-1088", "C-1088"]);
+    const boughtIn = dampers.filter(({ expected }) => expected.lines.some(({ sourced }) => sourced));
+    expect(boughtIn.map(({ quoted }) => quoted?.outcome), "bought in the second time").toEqual(["won"]);
   });
 
   it("include three messages that ask for nothing", () => {

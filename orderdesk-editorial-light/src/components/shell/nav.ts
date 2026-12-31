@@ -36,7 +36,14 @@ export const PLACES: Place[][] = [
     { id: "margin-rules", href: "/margin-rules", label: "Margin rules", icon: Scale, keys: "g m", keywords: ["floors", "targets"] },
   ],
   [
-    { id: "reports", href: "/reports", label: "Reports", icon: FileChartColumn, keys: "g r" },
+    {
+      id: "reports",
+      href: "/reports",
+      label: "Reports",
+      icon: FileChartColumn,
+      keys: "g r",
+      keywords: ["monday", "summary", "margin", "short", "fill rate", "account review", "audit trail"],
+    },
     { id: "roi", href: "/roi", label: "ROI", icon: ChartNoAxesColumn, keys: "g o", keywords: ["calculator", "savings"] },
     { id: "connections", href: "/connections", label: "Connections", icon: Plug, keys: "g n", keywords: ["api", "keys", "erp", "webhooks"] },
   ],

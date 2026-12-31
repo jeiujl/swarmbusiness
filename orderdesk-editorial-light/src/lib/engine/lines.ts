@@ -4,6 +4,7 @@ import type { CatalogIndex } from "@/lib/engine/book-index";
 import { completed, underHeading } from "@/lib/engine/borrow";
 import type { Change, Changeable } from "@/lib/engine/changes";
 import type { Matcher } from "@/lib/engine/match";
+import { forAll, oneOf, severalIn, type Several } from "@/lib/engine/multiples";
 import { names, Weigher, without, type Piece } from "@/lib/engine/pieces";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { TextRow } from "@/lib/engine/rows";
@@ -25,6 +26,8 @@ export interface Draft extends Changeable {
   notes: Range[];
   /** What to ask them, when they point at something that is not in the text. */
   riddle: string | null;
+  /** The count is for one of several of these: "unit" for "each unit gets 4". */
+  per: string | null;
 }
 
 export type Found =
@@ -46,6 +49,11 @@ interface Weighed {
 /** Two halves are one thing when the whole makes about as much sense as the first of them. */
 const AS_GOOD = 3;
 const SENSIBLE = 60;
+/** A change that speaks of the line just before, and one that speaks of all of them. */
+const BACK = /\b(?:that|it|those|actually|no|instead)\b/i;
+const ALL = /\b(?:everything|all of (?:it|them|these|those)|the whole (?:list|order|thing))\b/i;
+/** Known well enough to be a line next to the thing it goes with: "handy boxes with duplex covers". */
+const COMPANION = 60;
 
 export class LineFinder {
   private readonly stretches: StretchFinder;
@@ -58,6 +66,9 @@ export class LineFinder {
   private heading: Piece | null = null;
   /** "2 each of the following:" */
   private each: Reading | null = null;
+  /** "6 units", and the word for one of them while a list of what each gets goes on. */
+  private several: Several | null = null;
+  private per: string | null = null;
   /** Rows a table shows with a count of nought. */
   readonly empty: TextRow[] = [];
 
@@ -77,17 +88,32 @@ export class LineFinder {
   /** Everything asked for or changed in some rows, in the order it was written. */
   find(rows: TextRow[]): Found[] {
     this.found = [];
-    this.heading = this.each = null;
-    for (const block of this.tables.blocks(rows)) {
-      if ("table" in block) this.table(block.table);
-      else this.loose(block.rows);
-    }
+    this.heading = this.each = this.several = this.per = null;
+    const blocks = this.tables.blocks(rows);
+    blocks.forEach((block, i) => {
+      if ("table" in block) return this.table(block.table);
+      const next = blocks[i + 1];
+      this.loose(block.rows, next !== undefined && "table" in next && next.table.header !== null);
+    });
+    this.multiply();
     return this.found;
+  }
+
+  /** Works out the lines that hold for one of several, now that everything has been read. */
+  private multiply() {
+    const { several } = this;
+    for (const one of this.found) {
+      if (!("draft" in one) || !one.draft.per) continue;
+      const { draft } = one;
+      if (several?.word !== draft.per) draft.changed ??= `This is for one ${draft.per}. They do not say how many there are.`;
+      else if (draft.shared) draft.shared = forAll(draft.shared, several);
+      else draft.piece = { ...draft.piece, reading: forAll(draft.piece.reading, several) };
+    }
   }
 
   private pieces = () => this.found.flatMap((one) => ("draft" in one ? [one.draft.piece] : []));
 
-  private draft = (piece: Piece, more: Partial<Draft> = {}): Draft => ({ piece, shared: null, notes: [], place: this.place, changed: null, riddle: null, ...more });
+  private draft = (piece: Piece, more: Partial<Draft> = {}): Draft => ({ piece, shared: null, notes: [], place: this.place, changed: null, riddle: null, per: this.per, ...more });
 
   private lastDraft(): Draft | null {
     const last = this.found.findLast((one) => "draft" in one);
@@ -109,7 +135,8 @@ export class LineFinder {
   /* Lists and sentences                                               */
   /* ---------------------------------------------------------------- */
 
-  private loose(rows: TextRow[]) {
+  /** `titled`: the headings of a table stand right below these rows. */
+  private loose(rows: TextRow[], titled: boolean) {
     const stretches = this.stretches.find(rows);
     let under = 0;
     let mood: boolean | null = null;
@@ -120,7 +147,8 @@ export class LineFinder {
       mood = groups.at(-1)?.asked ?? null;
       // "The contactor burnt up" is why they ask. Only "you shorted us:" speaks of what stands below it.
       if (mood === false && above !== false && !this.pointsDown(stretch)) mood = null;
-      if (stretch.opens && under > 0) this.heading = this.each = null;
+      if (stretch.opens && under > 0) this.heading = this.each = this.per = null;
+      if (this.counts(groups)) return;
       if (this.isHeading(stretch, groups, stretches[i + 1])) {
         this.heading = this.about(groups.flatMap((group) => group.tokens));
         under = 0;
@@ -132,8 +160,26 @@ export class LineFinder {
         under = 0;
         return;
       }
-      under += this.sentences(groups, stretch.prose);
+      under += this.sentences(groups, stretch.prose, titled);
     });
+  }
+
+  /**
+   * Hears how many there are of what a list is for one of: "2 rooftops, per
+   * rooftop:". Answers whether that was all the words were for.
+   */
+  private counts(groups: Group[]): boolean {
+    const tokens = groups.flatMap((group) => group.tokens);
+    const goods = tokens.some((token) => token.kind === "part") || groups.some((group) => group.names && this.weigher.weigh(group.ranges, null).answer.match);
+    const several = severalIn(tokens);
+    const word = oneOf(tokens, several ?? this.several);
+    if (several && (word || this.per === several.word || !this.several)) this.several = several;
+    if (!word || goods) return false;
+    this.per = word;
+    // "Counts are per unit, 6 units" below a list is about the list.
+    const colon = tokens.at(-1)?.value === ":";
+    if (!colon) for (const one of this.found) if ("draft" in one) one.draft.per ??= word;
+    return true;
   }
 
   private pointsDown({ from, to }: Stretch): boolean {
@@ -160,25 +206,29 @@ export class LineFinder {
   }
 
   /** Reads the groups of one stretch and keeps those that ask for something. Answers how many. */
-  private sentences(groups: Group[], prose: boolean): number {
-    const pieces = this.merged(groups.map((group) => ({ group, piece: this.weigher.weigh(group.ranges, group.price, { prose }) })), prose);
-    pieces.forEach((one, i) => {
+  private sentences(groups: Group[], prose: boolean, titled = false): number {
+    const read = this.merged(groups.map((group) => ({ group, piece: this.weigher.weigh(group.ranges, group.price, { prose }) })), prose);
+    read.forEach((one, i) => {
       if (one.group.cue) return;
-      const beside = [pieces[i - 1], pieces[i + 1]].filter((other) => other?.group.sentence === one.group.sentence).map((other) => other.piece);
+      const beside = [read[i - 1], read[i + 1]].filter((other) => other?.group.sentence === one.group.sentence).map((other) => other.piece);
       one.piece = completed(one.piece, { colon: this.about(one.group.heading), heading: this.heading, beside, above: this.pieces() }, this.weigher, prose);
     });
+    const pieces = this.accompanied(read, prose);
 
     let kept = 0;
     for (const [i, { group, piece }] of pieces.entries()) {
       if (group.cue) {
-        this.found.push({ change: { cue: group.cue, piece, back: /\b(?:that|it|those|actually|no|instead)\b/i.test(this.written(group)) } });
+        const written = this.written(group);
+        const [back, all] = [BACK.test(written), ALL.test(written)];
+        this.found.push({ change: { cue: group.cue, piece, back, all } });
         continue;
       }
-      const asks = asksFor(piece, group, prose);
+      const before = group.along ? pieces[i - 1]?.piece.reading : undefined;
+      const asks = before ? group.asked !== false : asksFor(piece, group, prose) && !(titled && this.isTitle({ group, piece }));
       const gives = (other: Weighed) => other.group.sentence === group.sentence && other.piece.reading.each && other.piece.reading.qty !== null;
       // "10 each of A and B, and 4 each of C and D"
       const giver = pieces.slice(0, i).findLast(gives) ?? pieces.slice(i + 1).find(gives);
-      const shared = piece.reading.qty === null ? (giver?.piece.reading ?? this.each) : null;
+      const shared = piece.reading.qty === null ? (before ? { ...before, unit: null } : (giver?.piece.reading ?? this.each)) : null;
       const counted = countedBy(piece) >= HINTED || shared !== null;
       if (group.price && !counted && !names(piece)) {
         // "We paid 11.95 on the last wing" is about the line before it.
@@ -187,13 +237,25 @@ export class LineFinder {
       } else if (!counted && prose && names(piece) && (group.price || (!asks && group.asked !== false && this.isClear(piece)))) {
         this.found.push({ mention: this.draft(piece), asks });
       } else if (asks) {
-        this.found.push({ draft: this.draft(piece, { shared }) });
+        const as = before && piece.reading.qty === null && before.qty !== null ? { changed: `No count of their own, so ${before.qty} of these as well.` } : {};
+        this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group), ...as }) });
         kept++;
       } else if (countedBy(piece) >= FIRM && !names(piece) && group.asked === true) {
         this.found.push({ count: this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." }) });
       }
     }
     return kept;
+  }
+
+  /** "Larkmoor Foods, Plant 2" over a table: nobody asks for it, and we do not know it. */
+  private isTitle({ group, piece }: Weighed): boolean {
+    return group.asked !== true && !piece.answer.match && piece.ask.parts.length === 0;
+  }
+
+  /** What the count of a group is for one of: "each unit gets 4 of these, 12 of those". */
+  private perOne({ tokens }: Group): string | null {
+    this.per = oneOf(tokens, this.several) ?? this.per;
+    return this.per;
   }
 
   /** Known for what it is without a count. */
@@ -224,6 +286,18 @@ export class LineFinder {
     return kept;
   }
 
+  /** Goods that go with others are a line when we know them. If not, the words are about the others. */
+  private accompanied(pieces: Weighed[], prose: boolean): Weighed[] {
+    const kept: Weighed[] = [];
+    for (const one of pieces) {
+      const last = kept.at(-1);
+      const known = (one.piece.answer.match?.confidence ?? 0) >= COMPANION;
+      if (one.group.along && !known && last && !last.group.cue) kept[kept.length - 1] = this.together(last, one, prose);
+      else kept.push(one);
+    }
+    return kept;
+  }
+
   /** Whether a piece may still belong to the one before it. */
   private isLoose({ group: before, piece }: Weighed, { group }: Weighed): boolean {
     if (before.cue || group.cue || !piece.answer.match) return false;
@@ -234,14 +308,21 @@ export class LineFinder {
     return group.counts < FIRM && before.sentence === group.sentence;
   }
 
-  private joined({ group: before, piece }: Weighed, { group, piece: more }: Weighed, prose: boolean): Weighed | null {
+  private together({ group: before }: Weighed, { group }: Weighed, prose: boolean): Weighed {
     const ranges = [...before.ranges, ...group.ranges];
-    const whole = this.weigher.weigh(ranges, before.price ?? group.price, { prose });
-    const { match, quality } = whole.answer;
-    if (!match || quality < Math.max(SENSIBLE, piece.answer.quality - AS_GOOD)) return null;
+    const tokens = [...before.tokens, ...group.tokens];
+    return {
+      piece: this.weigher.weigh(ranges, before.price ?? group.price, { prose }),
+      group: { ...before, ranges, tokens, counts: Math.max(before.counts, group.counts) },
+    };
+  }
+
+  private joined(first: Weighed, second: Weighed, prose: boolean): Weighed | null {
+    const whole = this.together(first, second, prose);
+    const { match, quality } = whole.piece.answer;
+    if (!match || quality < Math.max(SENSIBLE, first.piece.answer.quality - AS_GOOD)) return null;
     // "4 QO120 6 QO130": both halves are better off alone.
-    if (group.guessed && more.answer.quality > quality + AS_GOOD) return null;
-    return { piece: whole, group: { ...before, ranges, tokens: [...before.tokens, ...group.tokens], counts: Math.max(before.counts, group.counts) } };
+    return second.group.guessed && second.piece.answer.quality > quality + AS_GOOD ? null : whole;
   }
 
   /* ---------------------------------------------------------------- */

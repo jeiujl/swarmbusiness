@@ -82,6 +82,8 @@ function covers(item: Item, name: string, asked: string, accepted: Set<string>):
     const least = item.sku.category === "capacitors" ? most * 0.8 : 0;
     return Number(asked) < most && Number(asked) >= least;
   }
+  // "Approx 3000 lumens" is a class of lamp, and 2950 is in it.
+  if (name === "lumens") return [...accepted].some((value) => Math.abs(Number(value) - Number(asked)) <= Number(value) * 0.08);
   if (name === "hp" && accepted.size > 1) {
     // A motor marked 1/2-1/6 HP does every size in between.
     const sizes = [...accepted].filter((v) => !/\d-\d+\//.test(v) || /^\d+-\d+\/\d+$/.test(v)).map(worth).filter((v) => v > 0);
@@ -195,7 +197,11 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
       verdicts.push(found ? "matches" : "contradicts");
       // Our own number comes before the same number of a maker we do not carry.
       if (found) score += (match * found.sure) / 100 - (found.kind === "cross" ? 2.5 : 0);
-      else miss(role, cost, share);
+      else if (!ask.either) miss(role, cost, share);
+      continue;
+    }
+    if (role === "brand" && ask.either) {
+      verdicts.push(strength(item, token) > 0 ? "matches" : "silent");
       continue;
     }
     if (role === "fact") {

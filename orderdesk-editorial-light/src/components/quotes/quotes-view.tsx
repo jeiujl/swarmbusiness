@@ -1,6 +1,6 @@
 "use client";
 
-import { FileSpreadsheet, FilterX, Palette, Send } from "lucide-react";
+import { FileSpreadsheet, FilterX, Palette } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Button, EmptyState, LinkButton, Page, toast } from "@/components/ui";
@@ -18,13 +18,12 @@ import {
 import { money, percent, plural } from "@/lib/format";
 import { useFilters, useNow } from "@/lib/hooks";
 import { useListKeys } from "@/lib/list";
-import { QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
-import { useQuotes } from "@/lib/store";
+import { QUOTE_STATUS_LABEL } from "@/lib/quotes";
+import { useDesk, useQuotes } from "@/lib/store";
 import type { Quote, QuoteStatus } from "@/lib/types";
-import { markSent } from "./actions";
 import { BrandingDialog } from "./branding-dialog";
 import { QuotesLoading } from "./quotes-loading";
-import { QuotesSelection } from "./quotes-selection";
+import { QuotesSelection, selectionCommands } from "./quotes-selection";
 import { QuotesSummary } from "./quotes-summary";
 import { QuotesTable } from "./quotes-table";
 import { QuotesToolbar, type ChangeLedger } from "./quotes-toolbar";
@@ -112,33 +111,21 @@ function Ledger({
     remember: "quotes",
   });
   const selected = useMemo(() => shown.filter((quote) => list.isSelected(quote.id)), [shown, list]);
-  const unsent = selected.filter((quote) => quoteStatus(quote, now) === "open");
+  const brand = useDesk((s) => s.brand);
+  const { clear } = list;
 
   useCommands(
     useMemo((): Command[] => {
-      const group = "Quotes";
+      const group = "This list";
       return [
+        ...(selected.length > 0 ? selectionCommands(selected, now, brand, clear) : []),
         { id: "quotes.csv", label: "Save the quotes shown as CSV", group, icon: FileSpreadsheet, keywords: ["excel", "export"], run: saveCsv },
         { id: "quotes.branding", label: "Change the branding", group, icon: Palette, keywords: ["logo", "color", "letterhead"], run: editBranding },
-        ...(unsent.length > 0
-          ? [
-              {
-                id: "quotes.sent",
-                label: `Mark ${plural(unsent.length, "selected quote")} as sent`,
-                group,
-                icon: Send,
-                run: () => {
-                  markSent(unsent);
-                  list.clear();
-                },
-              },
-            ]
-          : []),
         ...(isNarrowed(filters)
           ? [{ id: "quotes.clear-filters", label: "Clear filters", group, icon: FilterX, run: () => change(LEDGER_DEFAULTS) }]
           : []),
       ];
-    }, [saveCsv, editBranding, unsent, filters, change, list]),
+    }, [selected, now, brand, clear, saveCsv, editBranding, filters, change]),
   );
 
   return (
@@ -160,7 +147,7 @@ function Ledger({
             list={list}
             onSort={(sort) => change({ sort })}
           />
-          {selected.length > 0 ? <QuotesSelection quotes={selected} now={now} onClear={list.clear} /> : null}
+          {selected.length > 0 ? <QuotesSelection quotes={selected} now={now} onClear={clear} /> : null}
         </div>
       )}
     </>

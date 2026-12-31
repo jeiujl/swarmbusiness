@@ -26,7 +26,7 @@ const SET = new RegExp(
   String.raw`\b(?:(?:make|change|bump|(?<!\b(?!and |please |then |so |to |you |just |can |we |i )[a-z0-9/-]{1,16} )switch) (?:${ONE}|line|item)\b|actually|correction|(?:no|oh|oops|sorry|wait)[ ,]{0,2}(?:wait|sorry|make|i mean|i meant)|i meant?|should(?:'ve| have)? be(?:en)?|let's (?:do|go with|make|say)|better (?:make|do|get)|call it \d|instead|on second thought|mejor|que sean)\b`,
 );
 const MORE = /\b(?:\d{1,5}|couple|few|one|two|three|four|five|six|dozen) (?:\w{1,12} )?(?:more|mas)\b/;
-const DOUBLE = new RegExp(String.raw`\b(?:double|twice)(?: up)?(?: on)? ${ONE}\b`);
+const DOUBLE = new RegExp(String.raw`\b(?:double|twice)(?: up)?(?: on)? (?:${ONE}|everything)\b`);
 const HALVE = /\b(?:half (?:as many|of the|the (?!size))|halve)\b/;
 
 /** Where a second thought starts inside a row: "12 QO120 make that 15". */
@@ -47,6 +47,8 @@ export interface Change {
   piece: Piece;
   /** It says "that" or "it", which is the line just before. */
   back: boolean;
+  /** "Double everything": it is about the whole list. */
+  all: boolean;
 }
 
 /** What a change needs to know of a line, and may alter. */
@@ -67,6 +69,19 @@ export function targetOf<Line extends Changeable>(lines: Line[], { piece, back }
   return lines.findLast((line) => line.piece.tokens.some((token) => token.kind === "unknown" && words.has(token.value))) ?? (back ? (lines.at(-1) ?? null) : null);
 }
 
+/** "Make the 100 amp fuses 60 amp": the line that is the one, and what it turns into. */
+function turnedBy<Line extends Changeable>(lines: Line[], { piece, back }: Change, matcher: Matcher): { line: Line; piece: Piece } | null {
+  if (piece.ask.parts.length > 0) return null;
+  let best: { line: Line; piece: Piece; agreeing: number } | null = null;
+  for (const line of lines) {
+    const item = line.piece.answer.match?.item;
+    const turned = item && matcher.turned(piece.ask, item);
+    const agreeing = (turned?.agreeing ?? 0) + (back && line === lines.at(-1) ? 1 : 0);
+    if (turned && agreeing > (best?.agreeing ?? 0)) best = { line, piece: { ...line.piece, ask: turned.ask, answer: turned.answer, tokens: piece.tokens }, agreeing };
+  }
+  return best;
+}
+
 const count = (qty: number | null) => (qty === null ? "no count" : String(qty));
 
 /**
@@ -79,9 +94,20 @@ export function applyChange<Line extends Changeable>(lines: Line[], change: Chan
     lines.length = 0;
     return true;
   }
+  const { qty, unit } = piece.reading;
+  if (change.all && lines.length > 1 && (cue === "double" || cue === "halve")) {
+    for (const line of lines) applyChange([line], { ...change, all: false }, matcher);
+    return true;
+  }
+  const turned = cue === "set" && qty === null ? turnedBy(lines, change, matcher) : null;
+  if (turned) {
+    const [was, now] = [turned.line.piece, turned.piece].map((one) => one.answer.match!.item.sku.mpn);
+    turned.line.piece = turned.piece;
+    turned.line.changed = `Changed from ${was} to ${now} in another sentence.`;
+    return true;
+  }
   const line = targetOf(lines, change, matcher);
   if (!line) return cue === "remove";
-  const { qty, unit } = piece.reading;
   const was = line.piece.reading.qty;
   const set = (now: number, words: string) => {
     line.changed = words;

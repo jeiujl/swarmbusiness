@@ -171,6 +171,10 @@ pressureswitch: pressure switch, pressure switches, press switch
 limitswitch: limit switch, limit switches, limit sw, rollout switch, roll out switch, limit control
 controlboard: control board, control boards, circuit board, furnace board, control module, defrost board, ignition board
 condensatepump: condensate pump, condensate pumps, cond pump
+thermocouple: thermocouples, thermo couple, thermo couples, thermocople, thermacouple, termopar, termopares
+aquastat: aquastats, aqua stat, aqua stats
+circulator: circulators, circulating pump, circulating pumps, circ pump, circ pumps, circulater
+multimeter: multimeters, multi meter, multi meters
 floatswitch: float switch, float switches, safety float, overflow switch, wet switch
 schrader: schraeder, access valve, valve core, valve cores, access fitting
 equipmentpad: equipment pad, equipment pads, condenser pad, condenser pads, unit pad
@@ -331,6 +335,14 @@ strap: clamp
 clamp: strap
 anchor: bolt
 nut: connector
+wirenut: connector
+levernut: connector
+condensatepump: pump
+circulator: pump
+highbay: light fixture
+flatpanel: light fixture
+wallpack: light fixture
+emergencylight: light fixture
 tee: fitting
 union: fitting
 bushing: fitting
@@ -451,7 +463,7 @@ export const FILLER_WORDS = `
 a an the of for with w and or in on at to by from as is are be it its it's that that's this these those them they em
 my our your his their some any all each every per one ones same such so just also plus then not
 please pls plz need needs needed want wants get got give send ship quote price order looking look like add
-type style kind brand make model new regular standard std normal plain basic good cheap decent usual typical whatever
+whichever whoever either type style kind brand make model new regular standard std normal plain basic good cheap decent usual typical whatever
 part parts item items number no num material product mfr mfg cat catalog class grade series
 x thx thanks ok okay yes yeah hey hi hello um uh oh well maybe probably think know
 de del la el los las un una unos unas para por con y o necesito quiero ocupo favor porfa gracias que
@@ -487,7 +499,7 @@ hora horas minuto minutos personas viajes paginas vez veces pisos
 
 /** What a number behind them names, instead of counting: "Van 3", "phase 2", "gate 4". */
 export const NUMBERED = `
-van truck unit phase page rev revision gate dock door suite ste apt apartment room rm building bldg floor lot site step section line cooler
+van truck unit plant warehouse whse wing tower hall terminal pier dist district branch phase page rev revision gate dock door suite ste apt apartment room rm building bldg floor lot site step section line cooler
 freezer rooftop rtu ahu release store shop route zone area bay level bid job ticket invoice po account acct highway hwy mile station number code lockbox combo pin lic license licence permit dot
 `;
 

@@ -161,9 +161,8 @@ export function DoneStep({ outcome: { list, before }, rows }: { outcome: Outcome
   return (
     <Step
       status={
-        <p className="text-pretty max-sm:text-small">
-          The old costs come back when you close this tab, or from the catalog page.
-        </p>
+        // One line at every width, so the bar keeps its height when the buttons change.
+        <p className="max-sm:text-small">The old costs come back when you close this tab.</p>
       }
       actions={
         <>
@@ -171,7 +170,7 @@ export function DoneStep({ outcome: { list, before }, rows }: { outcome: Outcome
             Undo
           </Button>
           {toRun.length > 0 ? (
-            <LinkButton href="/catalog" onClick={startOver} className="max-sm:hidden">
+            <LinkButton href="/catalog" onClick={startOver} className="max-lg:hidden">
               See the catalog
             </LinkButton>
           ) : null}

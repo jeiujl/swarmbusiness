@@ -1,18 +1,19 @@
 "use client";
 
+import clsx from "clsx";
 import { ChartFrame, RangeChart } from "@/components/charts";
 import { Button } from "@/components/ui";
 import { moneyWhole } from "@/lib/format";
 import { calculate, rounded, type RoiInputs } from "@/lib/roi";
 import { breakEvens, swingRows } from "@/lib/roi-case";
-import { FIELDS } from "@/lib/roi-fields";
+import { FIELDS, inside } from "@/lib/roi-fields";
 import { NOT_COUNTED } from "@/lib/roi-workings";
-import { Section, SPLIT } from "./section";
+import { Section } from "./section";
 
 const hundred = (value: number) => moneyWhole(Math.round(value / 100) * 100);
 
-/** A label in the middle of a sentence. Names in it keep their capitals. */
-const inside = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
+/** Side by side once the table on the left has room for its headings on one line. */
+const LAYOUT = "grid items-start gap-x-14 gap-y-10 @3xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]";
 
 function goToPrice() {
   const field = document.querySelector<HTMLElement>("[data-roi-price]");
@@ -92,7 +93,7 @@ function NotCounted() {
     { effect: "up", label: "Would make it bigger" },
   ] as const;
   return (
-    <div className={`${SPLIT} mt-12 gap-y-6`}>
+    <div className={clsx(LAYOUT, "mt-12 gap-y-6")}>
       <div>
         <h3 className="text-body font-medium">What we did not count</h3>
         <p className="mt-0.5 max-w-[52ch] text-small text-pretty text-ink-2">
@@ -123,7 +124,7 @@ export function BreakEven({ inputs }: { inputs: RoiInputs }) {
       title="What would have to be true"
       lead="Nobody gets twelve numbers right. This is which ones are worth getting right, and how far off they can be."
     >
-      <div className={SPLIT}>
+      <div className={LAYOUT}>
         <HowWrong inputs={inputs} />
         <ChartFrame
           title="Which number matters most"

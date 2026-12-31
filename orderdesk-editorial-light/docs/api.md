@@ -235,6 +235,24 @@ desk /quotes/$QUOTE/events -H "$JSON" -d '{"kind": "won", "note": "PO 44821"}' |
 }
 ```
 
+### Close what needs no quote
+
+A quotes mailbox also gets thank-you notes, and the same list twice. Close those with a reason, so that the open list holds only what waits for somebody:
+
+```bash
+NOTE=$(desk /documents -H "$JSON" -d '{"subject": "Yesterday", "text": "Thanks for the quick turnaround!"}' | jq -r .id)
+desk /orders/$NOTE/close -H "$JSON" -d '{"reason": "Not a request, they only said thank you."}' | jq '{status, reason: .closed.reason}'
+```
+
+```json
+{
+  "status": "closed",
+  "reason": "Not a request, they only said thank you."
+}
+```
+
+Nothing is lost: `GET /documents?status=closed` lists them, and `POST /orders/{orderId}/revise` opens one again.
+
 ## When a call fails
 
 Every error is a problem document (RFC 9457). `code` is for your program and never changes. `detail` is for the person who reads the log.
@@ -295,7 +313,8 @@ Worth repeating after a pause are 429, 503 and 504, and 409 with `changed-meanwh
 | 405 | `method-not-allowed` | That method does not exist here | The Allow header lists the methods this address answers. |
 | 409 | `order-not-ready` | The order still needs a person | Look at readiness in the answer: it lists the lines and what they wait for. |
 | 409 | `order-approved` | The order is already approved | Reopen it with POST /orders/{orderId}/revise before changing it. |
-| 409 | `order-open` | The order is still open | Only an approved order can be revised. This one can be changed as it is. |
+| 409 | `order-closed` | The order was closed without a quote | Reopen it with POST /orders/{orderId}/revise before changing it. |
+| 409 | `order-open` | The order is still open | Only an approved or closed order can be reopened. This one can be changed as it is. |
 | 409 | `exception-not-needed` | The price does not need a manager | It clears the floor. Set it with PATCH /orders/{orderId}/lines/{lineId}. |
 | 409 | `exception-answered` | A manager has already answered | Ask again with POST /orders/{orderId}/exceptions if something has changed. |
 | 409 | `quote-number-taken` | Another quote has this number | Read the quote on file with GET /quotes/{quoteId} and compare. |
@@ -349,6 +368,7 @@ These calls take a key:
 - `POST /documents`
 - `POST /orders/{orderId}/exceptions`
 - `POST /orders/{orderId}/approve`
+- `POST /orders/{orderId}/close`
 - `POST /quotes`
 - `POST /quotes/{quoteId}/send`
 - `PUT /items`
@@ -567,7 +587,7 @@ Email goes through [Resend](https://resend.com). Both directions need `RESEND_AP
 
 One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each. `GET /documents/{documentId}` says which ones could not be read and why, and whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices.
 
-A message is filed once, however often it is delivered. When your server is down, Resend goes on trying for more than a day.
+Not every message asks for parts. [Close](#close-what-needs-no-quote) the ones that do not. A message is filed once, however often it is delivered. When your server is down, Resend goes on trying for more than a day.
 
 ## Going live
 
@@ -872,4 +892,4 @@ Nothing goes to another service unless you connect one. Email goes to Resend, qu
 - The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
 - A photo attached to an email is not copied out by itself. It is listed as unread, because somebody should check what was read from a picture.
 - The facts in `src/data/company.ts` are the same for every company on a server. The branch codes RFD, MSN and DBQ are also in the types and in the database, so other codes or a fourth branch take a developer and a migration (`npm run db:generate`).
-- There is no call that deletes a request, an order or a quote.
+- There is no call that deletes a request, an order or a quote. A closed order leaves the open list, and stays on file.

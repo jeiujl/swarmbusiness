@@ -7,13 +7,14 @@ import { resetCalculator } from "@/components/roi/roi-state";
 import { Button, Dialog, toast } from "@/components/ui";
 import { DEFAULT_BRAND } from "@/data/company";
 import { DEMO_BOOK } from "@/lib/book";
+import { forgetLayouts, useErpLayouts } from "@/lib/export/layouts";
 import { plural } from "@/lib/format";
 import { forgetShown } from "@/lib/inbox";
 import { useDesk, type DeskState } from "@/lib/store";
 import { closeOverlay, useOverlay } from "./overlay";
 
 /** What a reset takes away, in the words of someone who might want to keep it. */
-function whatIsLost({ quotes, work, docs, floors, book, brand, views }: DeskState): string[] {
+function whatIsLost({ quotes, work, docs, floors, book, brand, views }: DeskState, layouts: number): string[] {
   const filed = new Set(quotes.map((quote) => quote.id));
   const started = Object.values(work).filter(
     ({ quoteId, touches }) => touches > 0 && !(quoteId && filed.has(quoteId)),
@@ -23,6 +24,7 @@ function whatIsLost({ quotes, work, docs, floors, book, brand, views }: DeskStat
     [started.length, "order with decisions on it", "orders with decisions on them"],
     [docs.length, "pasted or dropped request"],
     [views.length, "saved inbox view"],
+    [layouts, "layout saved for the ERP file", "layouts saved for the ERP file"],
   ];
   return [
     ...lost.filter(([count]) => count > 0).map(([count, one, many]) => plural(count, one, many)),
@@ -55,9 +57,10 @@ export function ResetDialog() {
 
 function LostList() {
   const desk = useDesk();
+  const layouts = useErpLayouts((s) => s.saved.length);
   return (
     <ul className="list-disc space-y-1 pl-5 marker:text-ink-3">
-      {whatIsLost(desk).map((item) => (
+      {whatIsLost(desk, layouts).map((item) => (
         <li key={item}>{item}</li>
       ))}
     </ul>
@@ -75,6 +78,7 @@ function ResetButton() {
         forgetRecent();
         forgetShown();
         forgetFloorDraft();
+        forgetLayouts();
         closeOverlay();
         router.push("/");
         toast({ title: "The demo is back to the start" });

@@ -1,6 +1,6 @@
 "use client";
 
-import { CirclePlay, FilePlus2, Keyboard, RotateCcw, UserRound } from "lucide-react";
+import { CirclePlay, Columns3Cog, FilePlus2, Keyboard, RotateCcw, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
 import { PEOPLE } from "@/data/company";
@@ -77,6 +77,14 @@ export function useGlobalCommands() {
           icon: CirclePlay,
           keywords: ["morning", "batch", "inbox", "bulk", "requests"],
           run: () => router.push("/inbox/run"),
+        },
+        {
+          id: "erp.columns",
+          label: "Change the columns of the ERP file",
+          group: EVERYWHERE,
+          icon: Columns3Cog,
+          keywords: ["prophet", "eclipse", "netsuite", "import", "export", "mapping", "layout"],
+          run: () => router.push("/quotes/erp-file"),
         },
         {
           id: "shortcuts.open",

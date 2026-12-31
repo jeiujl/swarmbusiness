@@ -136,6 +136,9 @@ export const FIELDS: Record<FieldId, RoiField> = {
 
 export const FIELD_IDS = Object.keys(FIELDS) as FieldId[];
 
+/** A label or a note in the middle of a sentence. Names in it keep their capitals. */
+export const inside = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);
+
 /** "7.5", "$37", "28%", "2 min": as it reads inside a sentence. */
 export function fieldValue(id: FieldId, value: number): string {
   const { before, after, decimals } = FIELDS[id];

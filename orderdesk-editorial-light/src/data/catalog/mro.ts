@@ -85,7 +85,7 @@ export const MRO: Sku[] = [
     ["EN22", "battery", "BATTERY 9V ALKALINE INDUSTRIAL BX/12", {}, 17.8, [36, 29, 31], ["9v batteries", "9 volt batteries for smokes"], boxOf(12)],
   ]),
   ...shelf(supply("SAS", "SAS Safety"), [
-    ["66518", "gloves", "GLOVES NITRILE DISPOSABLE RAVEN 6MIL BLACK LARGE BX/100", { color: "black" }, 8.6, [71, 48, 63],
+    ["66518", "gloves", "GLOVES NITRILE DISPOSABLE RAVEN BLACK LARGE POWDER FREE BX/100", { color: "black" }, 8.6, [71, 48, 63],
       ["nitrile gloves large", "black nitrile gloves"], boxOf(100)],
   ]),
   ...shelf(supply("RAD", "Radians"), [

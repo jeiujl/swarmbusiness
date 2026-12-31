@@ -112,7 +112,7 @@ export function Calculator({ roi }: { roi: Roi }) {
   };
   return (
     <Panel className="min-w-0">
-      <div data-tour={TOUR.roiInputs}>
+      <div data-tour={TOUR.roiInputs} className="@container">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line px-5 py-4">
           <h2 ref={heading} tabIndex={-1} className="text-heading font-semibold outline-none">
             Your numbers
@@ -173,7 +173,7 @@ export function Calculator({ roi }: { roi: Roi }) {
             onChange={(cautious) => editInputs({ cautious })}
           />
         </div>
-        <div className="grid gap-x-9 gap-y-8 px-5 py-5 xl:grid-cols-2">
+        <div className="grid gap-x-9 gap-y-8 px-5 py-5 @lg:grid-cols-2">
           <div className="flex flex-col gap-8">
             <FieldSet group="volume" roi={roi} />
             <FieldSet group="orders" roi={roi} />

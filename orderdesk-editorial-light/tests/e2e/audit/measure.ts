@@ -27,8 +27,13 @@ export async function unfold(page: Page) {
   }
 }
 
-/** Waits for fonts and for whatever is animating, without guessing how long that takes. */
+/** Waits for what is still being worked out, for fonts and for whatever is animating, without guessing how long that takes. */
 export async function settled(page: Page) {
+  // Words that hold a place are there and cannot be seen.
+  await page.waitForFunction(() => {
+    const held = [...document.querySelectorAll<HTMLElement>("main [aria-hidden]")].filter((el) => el.checkVisibility());
+    return !held.some((el) => el.textContent!.trim() !== "" && getComputedStyle(el).color === "rgba(0, 0, 0, 0)");
+  });
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
