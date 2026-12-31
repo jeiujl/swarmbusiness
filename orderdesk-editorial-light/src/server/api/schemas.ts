@@ -17,6 +17,7 @@ import {
   PACK_UNITS,
   PRICE_BASES,
   QUOTE_STATUSES,
+  REMARK_TOPICS,
   ROLES,
   SCOPES,
   SUBSTITUTION_KINDS,
@@ -405,6 +406,9 @@ export const EngineResult = z
     ignored: z
       .array(z.strictObject({ ...span, reason: z.string() }))
       .meta({ description: "Text set aside: signatures, disclaimers, old threads" }),
+    remarks: z
+      .array(z.strictObject({ ...span, topic: z.enum(REMARK_TOPICS), customerId: id.optional() }))
+      .meta({ description: "What else the message says and somebody has to read: who pays, how it ships, goods no line speaks of" }),
     stages: z.array(
       z.strictObject({
         id: z.enum(["read", "match", "stock", "substitute", "margin"]),
@@ -461,7 +465,7 @@ export const SourcedItem = z
     cost: Amount.positive(),
     leadDays: Count.max(3650),
   })
-  .meta({ id: "SourcedItem", description: "A part you do not carry, bought in for this order" });
+  .meta({ id: "SourcedItem", description: "A part you do not carry, bought in for this order. When its number is one of yours, whoever makes it, the higher of the two costs counts, and your category." });
 
 export const Quantity = z.number().positive().max(1_000_000);
 export const UnitPrice = Amount.positive();

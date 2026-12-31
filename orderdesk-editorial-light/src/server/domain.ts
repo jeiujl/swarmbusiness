@@ -8,6 +8,7 @@ import type {
   PriceBasis,
   QuoteEventKind,
   QuoteStatus,
+  RemarkTopic,
   Role,
   SubstituteGrade,
   Tier,
@@ -48,6 +49,9 @@ export const PACK_UNITS = ["FT", "EA"] as const;
 export const ORIGINS = ["rfq", "paste", "file"] as const;
 export const ATTACHMENT_KINDS = ["scan", "digital"] as const;
 export const DELIVERY_METHODS = ["delivery", "will-call"] as const;
+export const REMARK_TOPICS = keys<RemarkTopic>({
+  tax: true, "bill-to": true, payment: true, "earlier-order": true, papers: true, delivery: true, price: true, reply: true, change: true, question: true, goods: true,
+});
 export const EXCEPTION_STATUSES = ["waiting", "approved", "declined"] as const;
 export type ExceptionStatus = (typeof EXCEPTION_STATUSES)[number];
 export const SUBSTITUTION_KINDS = ["stand-in", "cross-reference"] as const;

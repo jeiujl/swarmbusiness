@@ -1,4 +1,4 @@
-import { packSizes, readingsOf, type Reading } from "@/lib/engine/amounts";
+import { NO_QUANTITY, packSizes, readingsOf, type Reading } from "@/lib/engine/amounts";
 import { askOf, type Ask } from "@/lib/engine/ask";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { sells } from "@/lib/engine/convert";
@@ -6,6 +6,7 @@ import type { Answer, Matcher } from "@/lib/engine/match";
 import { perPhrases } from "@/lib/engine/multiples";
 import type { Price } from "@/lib/engine/prices";
 import type { Range } from "@/lib/engine/segments";
+import { articleIn, wordsForThing } from "@/lib/engine/strangers";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { isCount, tells } from "@/lib/engine/traits";
 
@@ -67,8 +68,12 @@ const WRONG_UNIT = 25;
 const LEADING = 82;
 const ROBBED = 25;
 
+/** How surely "a" counts one. */
+const HINT = 45;
 /** Numbers that stand where a count would. */
 const LIKELY = 60;
+/** And those that hardly can be anything else, though the item has a 25 in its description. */
+const FIRM = 80;
 
 /**
  * A second number that reads like a count and is no size of the item: the 10 of
@@ -78,7 +83,7 @@ function rivalOf({ reading, ask, answer }: Piece, readings: Reading[]): number |
   const own = [...reading.used, ...reading.aside];
   const said = (from: number) => ask.words.some(({ token }, i) => token.at === from && answer.match?.comparison.verdicts[i] === "matches" && ask.parts.length === 0);
   const rival = readings.find(({ qty, prior, unit, how, used }) =>
-    qty !== null && qty !== reading.qty && prior >= LIKELY && !unit && !how && used.every(([from, to]) => !own.some(([a, b]) => a < to && b > from) && !said(from)));
+    qty !== null && qty !== reading.qty && prior >= LIKELY && !unit && !how && used.every(([from, to]) => !own.some(([a, b]) => a < to && b > from) && (prior >= FIRM || !said(from))));
   return reading.qty === null ? null : (rival?.qty ?? null);
 }
 
@@ -129,7 +134,8 @@ export class Weigher {
       const quality = figureOnly ? Math.min(answer.quality, 20) : answer.quality;
       // "2 thermostats" are two of them, though one of ours has 2H/2C on it. "2 wire romex" goes by that name.
       const { hit, alias } = answer.match?.comparison ?? {};
-      const robbed = option.qty === null && readings[0].prior >= LEADING && ask.hasNoun && !hit && !alias ? ROBBED : 0;
+      const strange = ask.words.some(({ role }) => role === "unknown");
+      const robbed = option.qty === null && readings[0].prior >= LEADING && (ask.hasNoun || strange) && !hit && !alias ? ROBBED : 0;
       const worth = option.prior * FORM + quality * SENSE - misfit - robbed;
       if (!best || worth > best.worth) best = { ranges, reading: option, price, item, tokens: words, ask, answer, loan, worth, rival: null };
       if (option.prior >= PLAIN && quality >= 80 && !misfit) break;
@@ -143,10 +149,20 @@ export class Weigher {
     return answer && { ...piece, answer };
   }
 
+  /** The same piece with all the words for goods nobody here has heard of: "a pallet of ice melt". */
+  unheardOf(piece: Piece, tokens: Token[]): Piece {
+    const words = wordsForThing(tokens);
+    if (piece.answer.match || words.length === 0) return piece;
+    const article = piece.reading.qty === null ? articleIn(words) : null;
+    const reading: Reading = article ? { ...NO_QUANTITY, qty: 1, prior: HINT, used: [[article.at, article.next]] } : piece.reading;
+    const ranges = without([[words[0].at, words[words.length - 1].next]], reading.used);
+    return { ...piece, reading, item: ranges, tokens: words };
+  }
+
   /** Words that ask for something without saying what: "2 of these", "same as last time". */
-  pointer(item: Range, reading: Reading): Piece {
+  pointer(range: Range, reading: Reading): Piece {
     const ask = askOf([], this.reader.atoms, this.index);
-    return { ranges: [item], reading, price: null, item: [item], tokens: [], ask, answer: this.matcher.answer(ask), loan: null, worth: 0, rival: null };
+    return { ranges: [range], reading, price: null, item: without([range], reading.used), tokens: [], ask, answer: this.matcher.answer(ask), loan: null, worth: 0, rival: null };
   }
 
   /** The stretch of words that names the item, without the talk around it. */

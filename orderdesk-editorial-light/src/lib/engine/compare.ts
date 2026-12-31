@@ -1,4 +1,4 @@
-import type { Ask, AskWord } from "@/lib/engine/ask";
+import { MACHINES, type Ask, type AskWord } from "@/lib/engine/ask";
 import { CALLED, type Item } from "@/lib/engine/book-index";
 import { asFraction, pairKind, worth } from "@/lib/engine/numbers";
 import type { PartHit } from "@/lib/engine/part-numbers";
@@ -233,7 +233,9 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
     const how = strength(item, token);
     const passing = head && how > 0 && token.means.length > 0 && !token.means.some((m) => item.names.has(m));
     verdicts.push(how > 0 && !passing ? "matches" : "silent");
-    if (passing) miss(role, HEAD_IN_PASSING.score, HEAD_IN_PASSING.fit);
+    // What is made for a heat pump is no heat pump.
+    const lost = passing && token.means.some((m) => MACHINES.has(m)) ? HEAD_MISS : HEAD_IN_PASSING;
+    if (passing) miss(role, lost.score, lost.fit);
     else if (how > 0) {
       // A number on the end of a part number tells more than one in passing.
       const plainly = how > CALLED || (role === "number" && token.value.length > 2);

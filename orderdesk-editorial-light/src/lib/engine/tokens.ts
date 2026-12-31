@@ -58,6 +58,8 @@ export interface Token {
   hits: PartHit[];
   /** How something damaged was read: "breakr" as "breaker". */
   read: string | null;
+  /** What stands there, when it was read as something else. */
+  wrote: string | null;
 }
 
 /** What the reader has to know about the book it reads for. */
@@ -170,6 +172,7 @@ export class Reader {
     const known = this.read.get(at);
     if (known) return known;
     const token = this.fresh(at);
+    if (token.read) token.wrote ??= this.written(at, token.next);
     this.read.set(at, token);
     return token;
   }
@@ -177,7 +180,7 @@ export class Reader {
   private make(kind: TokenKind, at: number, next: number, more: Partial<Token> = {}): Token {
     return {
       kind, at, next, means: [], value: this.atoms[at].text, n: NaN, unit: null, unitNext: next,
-      spoken: false, loose: false, hits: [], read: null, ...more,
+      spoken: false, loose: false, hits: [], read: null, wrote: null, ...more,
     };
   }
 
@@ -464,7 +467,7 @@ export class Reader {
     if (!figure.labelled && !/^[\d/.-]+$/.test(restored)) return null;
     let next = end;
     while (atoms[next] && atoms[next].end - from <= mini[figure.next - 1].end) next++;
-    return { ...this.number(at, { ...figure, next }), read: restored.toUpperCase() };
+    return { ...this.number(at, { ...figure, next }), read: restored.toUpperCase(), wrote: this.written(at, end) };
   }
 
   private damagedPart(at: number, end: number): Token | null {

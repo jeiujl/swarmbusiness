@@ -8,14 +8,17 @@ import { layOut, type Section } from "@/lib/engine/layout";
 import { LineFinder, type Draft } from "@/lib/engine/lines";
 import { Matcher } from "@/lib/engine/match";
 import { spanOfRows } from "@/lib/engine/messages";
+import { remarksIn } from "@/lib/engine/remarks";
 import { readRequest, type Request } from "@/lib/engine/request";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { skippedAtoms } from "@/lib/engine/skips";
+import { idleTail, mayBeGoods } from "@/lib/engine/strangers";
 import { substituteFor } from "@/lib/engine/substitutes";
-import { atomize, plain } from "@/lib/engine/text";
+import { atomize, plain, type Atom } from "@/lib/engine/text";
 import { Reader } from "@/lib/engine/tokens";
 import { isCount, namesGoods, spokenWords, tells } from "@/lib/engine/traits";
 import { daysBetween, plural } from "@/lib/format";
+import { isUnclear } from "@/lib/no-match";
 import { checkPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
 import type { Book, Customer, EngineInput, EngineResult, Extracted, OrderHeader, OrderLine, Span, StageId, StageReport } from "@/lib/types";
@@ -62,29 +65,34 @@ function readSubject(subject: string | null | undefined, today: Date): HeaderRea
   return readHeader({ raw: subject, text, today }, textRows(text, atomize(text)));
 }
 
+/** The text cut into words and rows, and the messages it holds. */
+export function openPage({ text: raw, from }: Pick<EngineInput, "text" | "from">, index: CatalogIndex) {
+  const text = plain(raw);
+  const atoms = atomize(text);
+  const reader = new Reader(raw, index, skippedAtoms(text, atoms), text, atoms);
+  const rows = textRows(text, atoms);
+  const sections = layOut(raw, rows, (row, counted = false) => itemRow(row, reader, index, counted), from?.name ?? null);
+  return { raw, text, atoms, reader, rows, sections };
+}
+
 export function run(input: EngineInput, book: Book): EngineResult {
   // Built once for a catalog and kept, so it is not part of what reading this request takes.
   const index = indexCatalog(book);
   const started = performance.now();
   const marks: Partial<Record<StageId, number>> = {};
-  const { text: raw } = input;
-  const text = plain(raw);
-  const atoms = atomize(text);
-  const reader = new Reader(raw, index, skippedAtoms(text, atoms), text, atoms);
-  const rows = textRows(text, atoms);
-  const sections = layOut(raw, rows, (row, counted = false) => itemRow(row, reader, index, counted), input.from?.name ?? null);
+  const { raw, text, atoms, reader, rows, sections } = openPage(input, index);
 
   const account = readAccount(input, sections, book.customers);
   const { customer } = account;
   const today = new Date(input.receivedAt);
   const isPart = ({ start, end }: Span) =>
-    reader.tokens(firstAtom(atoms, start), firstAtom(atoms, end)).some((token) => token.kind === "part" && token.next - token.at > 1 && token.hits[0].sure > 90);
-  const orderIn = ({ start, end }: Span, loose: boolean) => orderStart(reader, firstAtom(atoms, start), firstAtom(atoms, end), index, loose);
+    reader.tokens(firstAfter(atoms, start), firstAfter(atoms, end)).some((token) => token.kind === "part" && token.next - token.at > 1 && token.hits[0].sure > 90);
+  const orderIn = ({ start, end }: Span, loose: boolean) => orderStart(reader, firstAfter(atoms, start), firstAfter(atoms, end), index, loose);
   const page = { raw, text, today, isPart, orderIn };
   const headers = new Map(sections.map((section) => [section, readHeader(page, section.request)]));
   const claimed = new Uint8Array(atoms.length);
   for (const { claims } of headers.values()) {
-    for (const { start, end } of claims) for (let at = firstAtom(atoms, start); at < atoms.length && atoms[at].start < end; at++) claimed[at] = 1;
+    for (const { start, end } of claims) for (let at = firstAfter(atoms, start); at < atoms.length && atoms[at].start < end; at++) claimed[at] = 1;
   }
 
   const matcher = new Matcher(index, new Set(Object.keys(customer?.lastPaid ?? {})));
@@ -113,9 +121,16 @@ export function run(input: EngineInput, book: Book): EngineResult {
   marks.match = matcher.ms;
   marks.read = performance.now() - started - matcher.ms;
 
+  const rowsRead = read.flatMap((section) => section.request).sort((a, b) => a.start - b.start);
+  const fields = read.flatMap((section) => HEADER_FIELDS.flatMap((field) => headers.get(section)![field]?.span ?? []));
+  // "Kyle" on the last row is who writes, and nothing to buy.
+  const writer = new Set(plain(`${input.from?.name ?? ""} ${account.contact ?? ""}`).split(/[^a-z0-9]+/));
+  const goods = leftOver(finder, drafts, rowsRead, lines, atoms).filter(({ start, end }) => text.slice(start, end).split(/[^a-z0-9]+/).some((word) => word && !writer.has(word)));
+  const remarks = remarksIn({ raw, text, rows: rowsRead, lines, fields, leftOver: goods, customers: book.customers, customer });
+
   const checked = checkLines(lines, header, input, book, index, customer, marks);
   const ms = performance.now() - started;
-  return { header, lines, ignored, stages: report(checked, lines, rows.length, marks), ms };
+  return { header, lines, ignored, remarks, stages: report(checked, lines, rows.length, marks), ms };
 }
 
 /** A sales message, or a customer who says there is nothing to order. Everything in it is set aside. */
@@ -127,12 +142,41 @@ function asksNothing([top, ...older]: Section[], known: boolean): Request | null
   return { drafts: [], ignored: ignored.sort((a, b) => a.start - b.start), read: [] };
 }
 
-function firstAtom(atoms: { end: number }[], position: number): number {
+/** Where goods may stand that no line speaks of. */
+function leftOver({ unused }: LineFinder, drafts: Draft[], rows: TextRow[], lines: OrderLine[], atoms: Atom[]): Span[] {
+  const spanOf = (from: number, to: number): Span => ({ start: atoms[from].start, end: atoms[to - 1].end });
+  const tails = drafts.flatMap(({ piece }) => {
+    const tail = idleTail(piece, atoms);
+    return tail ? [spanOf(...tail)] : [];
+  });
+  // The rows of a line, so that a thing right below one can be told from a letterhead.
+  const withLine = new Set(lines.flatMap(({ source }) => rowsAt(rows, source)));
+  const groups = unused.flatMap(({ group: { tokens, ranges, asked }, prose }) => {
+    const [from, to] = [ranges[0]?.[0] ?? -1, ranges.at(-1)?.[1] ?? 0];
+    if (from < 0 || asked === false) return [];
+    const span = spanOf(from, to);
+    const [at] = rowsAt(rows, span);
+    if (at === undefined || !mayBeGoods(tokens, { asked: asked === true, listed: !prose, beside: !rows[at].opens && withLine.has(at - 1) })) return [];
+    return [span];
+  });
+  return [...tails, ...groups];
+}
+
+/** Positions of the rows some words stand in. */
+function rowsAt(rows: TextRow[], { start, end }: Span): number[] {
+  let at = firstAfter(rows, start);
+  const found: number[] = [];
+  while (at < rows.length && rows[at].start < end) found.push(at++);
+  return found;
+}
+
+/** The first of some spans in order that ends behind a position. */
+function firstAfter(spans: { end: number }[], position: number): number {
   let low = 0;
-  let high = atoms.length;
+  let high = spans.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (atoms[middle].end <= position) low = middle + 1;
+    if (spans[middle].end <= position) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -165,7 +209,7 @@ function restrictions(rows: TextRow[], drafts: Draft[], reader: Reader): { all: 
   return { all, lines };
 }
 
-const atomsIn = (reader: Reader, start: number, row: TextRow): [number, number] => [Math.max(row.from, firstAtom(reader.atoms, start)), row.to];
+const atomsIn = (reader: Reader, start: number, row: TextRow): [number, number] => [Math.max(row.from, firstAfter(reader.atoms, start)), row.to];
 
 interface Checked {
   short: number;
@@ -224,11 +268,12 @@ function checkLines(
 function report(checked: Checked, lines: OrderLine[], rows: number, marks: Partial<Record<StageId, number>>): StageReport[] {
   const some = (parts: [number, string][]) => parts.filter(([n]) => n > 0).map(([n, words]) => `${n} ${words}`).join(", ");
   const inBand = (...bands: OrderLine["band"][]) => lines.filter((line) => bands.includes(line.band)).length;
+  const unclear = lines.filter(isUnclear).length;
   const none = "Nothing to check";
   const { priced, short, transfer, offered, needed, under } = checked;
   const summaries: Record<StageId, string> = {
     read: `${lines.length === 0 ? "No lines" : plural(lines.length, "line")} found in ${plural(rows, "line")} of text`,
-    match: lines.length === 0 ? "Nothing to match" : some([[inBand("high"), "sure"], [inBand("check", "low"), "to check"], [inBand("none"), "not found"]]),
+    match: lines.length === 0 ? "Nothing to match" : some([[inBand("high"), "sure"], [inBand("check", "low"), "to check"], [unclear, "to ask about"], [inBand("none") - unclear, "not in our catalog"]]),
     stock: priced === 0 ? none : some([[short, "short"], [transfer, "by transfer"]]) || `${priced === 1 ? "It is" : `All ${priced}`} in stock at the branch`,
     substitute: needed === 0 ? "None needed" : some([[offered, "offered"], [needed - offered, "without one"]]),
     margin: priced === 0 ? none : under > 0 ? `${under} under the floor` : priced === 1 ? "It clears the floor" : `All ${priced} clear the floor`,
@@ -244,6 +289,7 @@ export const nothingRead = (input: EngineInput): EngineResult => ({
   },
   lines: [],
   ignored: [],
+  remarks: [],
   stages: report({ short: 0, transfer: 0, offered: 0, needed: 0, under: 0, priced: 0 }, [], 0, {}),
   ms: 0,
 });

@@ -17,6 +17,11 @@ describe("why a line has no item", () => {
     expect(noMatchOf(lineOf(text))).toBe(why);
   });
 
+  it("is what the match step sums up", () => {
+    const { stages } = runEngine({ text: "4 hom120\n1 30 amp disconnect\n1 trane cnt05165", receivedAt: "2027-01-12T15:00:00.000Z" });
+    expect(stages.find(({ id }) => id === "match")?.summary).toBe("1 sure, 1 to ask about, 1 not in our catalog");
+  });
+
   it("says nothing about a line that has an item", () => {
     expect(noMatchOf(lineOf("4 hom120"))).toBeNull();
   });

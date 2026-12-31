@@ -33,6 +33,7 @@ const ASKING = oneOf(
   "(?<!(?:your|the|an?|this|that|my|our|last|old|unit|list|target|same) )(?:quotes?|quoted|prices?|priced)", "pricing", "ordering",
   "looking (?:for|to (?:get|buy|order))", "(?:can|could) (?:you|i|we)", "do you(?: guys)?(?: still)? (?:have|stock|carry|got|sell|keep)",
   "(?:you|ya|y'all)(?: guys)? (?:have|got|carry|stock|sell)(?= (?:an? |any |some |the |\\d))", "(?:have|got) any", "add", "pick(?:ing)? up",
+  "if (?:you|ya|u|y'all)(?: guys)?(?: (?:can|could|do|happen|have|got|carry|stock|sell|still))", "if (?:it's |its )?(?:available|possible|in stock)",
   "requir\\w{1,5}", "request(?:ing)?", "replac\\w{1,5}", "please", "pls", "plz", "(?:we'll|i'll|we will|i will) (?:need|take)", "run (?:me|us)", "how much",
   "what(?:'s|s| is| are) (?:(?:the|your|ur) (?:best |current |going )?(?:prices?|pricing|cost|rate)|an?)", "due", "necesit\\w{1,4}", "ocup\\w{1,3}", "quiero", "queremos", "mand[ae](?:me|nos)?", "favor",
   "cotiz\\w{1,5}", "aparta\\w{0,4}", "me (?:puede|das|da|manda)n?",

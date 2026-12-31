@@ -124,14 +124,28 @@ export class Matcher {
 
   /** Which of a few items an ask points at: "the EMT", "the 30 amps". */
   pick(ask: Ask, items: (Item | null)[]): number | null {
-    let best: { i: number; score: number } | null = null;
-    items.forEach((item, i) => {
-      if (!item) return;
+    return this.pickAll(ask, items)[0] ?? null;
+  }
+
+  /** All of them that it points at equally well, best first: "the wire" is every wire on the list. */
+  pickAll(ask: Ask, items: (Item | null)[]): number[] {
+    const fitting = items.flatMap((item, i) => {
+      if (!item) return [];
       const { score, fit, verdicts } = compare(item, this.index.items.indexOf(item), ask);
       const agrees = ask.words.some(({ role }, k) => role !== "support" && verdicts[k] === "matches");
-      if (agrees && fit > 0.5 && (!best || score > best.score)) best = { i, score };
+      return agrees && fit > 0.5 ? [{ i, score }] : [];
     });
-    return (best as { i: number } | null)?.i ?? null;
+    fitting.sort((a, b) => b.score - a.score || a.i - b.i);
+    return fitting.filter(({ score }) => score > fitting[0].score - 1).map(({ i }) => i);
+  }
+
+  /** Those of a few items that belong to the kind of thing it names: "the wire" is the romex and the THHN. */
+  ofKind(ask: Ask, items: (Item | null)[]): number[] {
+    const kinds = ask.words.filter(({ role }) => role === "noun").flatMap(({ token }) => token.means);
+    return items.flatMap((item, i) => {
+      if (!item || !kinds.some((kind) => `${item.sku.category} ${item.sku.kind}`.toLowerCase().includes(kind))) return [];
+      return compare(item, this.index.items.indexOf(item), ask).verdicts.includes("contradicts") ? [] : [i];
+    });
   }
 
   /** Items that share the most with the ask, by position. */
@@ -208,8 +222,8 @@ export class Matcher {
     const crowd = rest.filter((c) => c.score > best.score - 1.2).length + 1;
     const share = crowd > RIVALS_COUNTED ? 1 / crowd : 1 / total;
     const match = found(best, share);
-    const hopeless = best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0 || match.confidence < TOO_THIN;
-    if (hopeless) return { match: null, others: [match, ...others].slice(0, 4), rivals: [], quality: 100 * best.fit * 0.5 };
+    const hopeless = !hasReason(best, ask) || best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0 || match.confidence < TOO_THIN;
+    if (hopeless) return { match: null, others: [match, ...others].filter((other) => isWorthShowing(other, ask)).slice(0, 4), rivals: [], quality: 100 * best.fit * 0.5 };
     return {
       match,
       others,
@@ -219,13 +233,25 @@ export class Matcher {
   }
 }
 
+/** "5 lbs duct seal" and a capacitor of 5 MFD have a five in common, and that is nothing. */
+const hasReason = ({ hit, alias, verdicts, versionOf }: Comparison, { words }: Ask) =>
+  hit !== null || alias !== null || versionOf !== null || words.some(({ role, token }, k) => /^(?:matches|covers)$/.test(verdicts[k]) && role !== "support" && !(role === "number" && /^\d{1,2}$/.test(token.value)));
+
+/** A guess helps when it is at least the kind of thing they ask for. A check valve is no portable generator. */
+const isWorthShowing = ({ confidence, comparison: { hit, alias, verdicts } }: Found, { words }: Ask) =>
+  confidence >= 30 || hit !== null || alias !== null || words.some(({ head }, k) => head && verdicts[k] === "matches") ||
+  !words.some(({ head, role }, k) => (head || role === "unknown") && verdicts[k] !== "matches");
+
 function methodOf({ hit, alias }: Comparison): MatchMethod {
   if (!hit) return alias ? "alias" : "description";
   if (hit.kind === "cross") return "cross-reference";
-  if (hit.how === "repaired") return "corrected";
+  if (hit.how === "repaired" || hit.how === "changed") return "corrected";
   if (hit.how !== "exact") return "partial";
   return hit.kind === "house" ? "house-number" : hit.kind === "alias" ? "alias" : "part-number";
 }
+
+/** A number we had to change is always worth a look, whatever the words beside it say. */
+const CHANGED_AT_MOST = 89;
 
 function confidenceOf(comparison: Comparison, share: number): number {
   const { hit, fit, verdicts } = comparison;
@@ -233,5 +259,5 @@ function confidenceOf(comparison: Comparison, share: number): number {
   // Words that agree make a damaged number surer. Two are as good as knowing.
   const agreeing = verdicts.filter((verdict) => verdict === "matches").length - 1;
   const sure = hit.sure < 97 ? hit.sure + (97 - hit.sure) * Math.min(0.7, agreeing * 0.35) : hit.sure;
-  return Math.round(sure * fit * share);
+  return Math.round(Math.min(sure, hit.how === "changed" ? CHANGED_AT_MOST : 100) * fit * share);
 }

@@ -38,12 +38,17 @@ export interface Group {
   along: boolean;
   /** "Same count in the 50 amp" is 1, "half that in the 60" is a half: how much of the count before it. */
   echo: number | null;
+  /** Cut off the words before it, because it speaks of something else. */
+  stranger?: boolean;
+  /** "And so is the range outlet": another thing than the one before it. */
+  another: boolean;
 }
 
 /** From here on a number is a count, and not a stray figure. */
 export const FIRM = 75;
 
 const BREAKS = new Set([",", ";", "|", "\u2022", "&", "+", "and", "n", "plus", "also", "then", "y", "ademas", "tambien"]);
+const isArticle = ({ value }: Token) => /^(?:a|an|another|una?)$/.test(value);
 /** A sentence that opens with one of these goes on asking. */
 export const GOES_ON = new Set(["and", "n", "also", "plus", "then", "oh", "y", "tambien", "ademas", "+", "&"]);
 const ABBREVIATED = new Set(
@@ -107,6 +112,9 @@ const isBend = (tokens: Token[]) =>
 /** "Same in B60", "same count in the 40 amp", "twice that in black". */
 const SAME = /^(?:the )?(?:same|ditto|(half|twice|double))(?: (?:count|qty|quantity|amount|number|thing|again|that|that many|as many|the count))?(?: also| too)? (?:in|of|for|on|with) (?:the )?/;
 const SHARE: Record<string, number> = { half: 0.5, twice: 2, double: 2 };
+
+/** Nobody needs this many words for one item. Past it a new one starts, so that a page of commas is read as fast as any other. */
+const ENOUGH = 150;
 
 interface Segment {
   tokens: Token[];
@@ -203,10 +211,23 @@ export class Grouper {
     }
     return {
       tokens, ranges, price, asked, heading, sentence, guessed, along, echo,
+      another: /^so (?:is|are|was|were|did)$/.test(tokens.slice(0, 2).map(({ value }) => value).join(" ")),
       cue: cueIn(this.written(tokens)),
       names: isBend(tokens) || tokens.some((token) => namesGoods(token, this.index)),
       counts: this.countIn(tokens),
     };
+  }
+
+  /** Two groups out of one, cut in front of a token. The price goes with the words it stands behind. */
+  part(group: Group, k: number): [Group, Group] {
+    const { asked, heading, sentence, price } = group;
+    const [first, second] = [group.tokens.slice(0, k), group.tokens.slice(k)];
+    const isLater = price !== null && price.used[0] > second[0].at;
+    const { cue, guessed, along, echo } = group;
+    return [
+      { ...this.group(first, { ...newSegment(false, guessed), along, echo, price: isLater ? null : price }, asked, heading, sentence), cue },
+      { ...this.group(second, { ...newSegment(false, true), price: isLater ? price : null }, asked, heading, sentence), stranger: true },
+    ];
   }
 
   private countIn(tokens: Token[]): number {
@@ -226,16 +247,20 @@ export class Grouper {
   /** Whether some more words still speak of the same thing. */
   private belongs(group: Group, more: Group): boolean {
     // Whether these are two things is settled once both have been matched.
-    if (more.along || more.echo !== null) return false;
+    if (more.along || more.echo !== null || group.tokens.length > ENOUGH) return false;
     // "45/5 round caps, 8 of them": a count and nothing else goes with what stands before it.
     // "I need 40 breakers and 12 rolls" counts two things.
     const twice = group.counts >= FIRM && more.counts >= FIRM && more.tokens.some((token) => token.unit !== null && token.unit !== "EA");
     const lengths = [group, more].filter(({ tokens }) => tokens.some((token) => token.unit === "FT")).length;
+    // "The 50 amp is fried and so is the range outlet": two things went.
+    if (more.another) return false;
     if (!more.tokens.some(speaks)) return !twice || lengths === 1;
     if (!group.tokens.some((token) => speaks(token) || isCount(token))) return true;
     if (group.names && saysWhich(more.tokens)) return true;
     // "a taco 007, a 30 extrol": an article counts as well as a figure does.
-    if (group.tokens.some(speaks) && /^(?:a|an|another|una?)$/.test(more.tokens[0].value)) return false;
+    if (group.tokens.some(speaks) && isArticle(more.tokens[0])) return false;
+    // "a goodman condenser and 10 QO120": in front of the first thing, too.
+    if (more.names && more.counts >= FIRM && group.tokens.some((token, k) => isArticle(token) && speaks(group.tokens[k + 1] ?? token))) return false;
     // "for 3 floors, 12 QO120 each floor"
     const grouping = (g: Group) => g.tokens.some((token, k) => isCount(token) && GROUPS.has(g.tokens[k + 1]?.value ?? "")) && !g.names;
     if (grouping(group) || grouping(more)) return true;

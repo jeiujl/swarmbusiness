@@ -127,6 +127,13 @@ function loansFor(piece: Piece, { beside, above }: Neighbours): Loan[] {
   return [...loans, ...(alike === last ? [] : loanFrom(alike, piece, "a line above", TRUST.above)), ...loanFrom(last, piece, "the line above", TRUST.above)];
 }
 
+/**
+ * Whether what they wrote themselves has any part in the answer. Lent a cable,
+ * "3 ton goodman condenser" finds one, and nothing they said is true of it.
+ */
+const hasPart = ({ ask, answer }: Piece): boolean =>
+  answer.match !== null && ask.words.some(({ lent, role }, k) => !lent && role !== "support" && /^(?:matches|covers)$/.test(answer.match!.comparison.verdicts[k]));
+
 /** The piece, completed with the words that make the most sense of it. */
 export function completed(piece: Piece, around: Neighbours, weigher: Weigher, prose: boolean): Piece {
   const under = [...loanFrom(around.colon, piece, "the words before the colon", TRUST.heading), ...loanFrom(around.heading, piece, "the heading", TRUST.heading)];
@@ -137,7 +144,7 @@ export function completed(piece: Piece, around: Neighbours, weigher: Weigher, pr
   let best = piece;
   for (const loan of [...under, ...loansFor(piece, around)]) {
     const helped = weigher.weigh(piece.ranges, piece.price, { loan, prose });
-    if (helped.answer.match && sense(helped) > sense(best) + BETTER) best = helped;
+    if (hasPart(helped) && sense(helped) > sense(best) + BETTER) best = helped;
   }
   if (piece.ask.hasNoun) return best;
   // "12 QO120 and 4 two pole 30s": the same breaker in another size.

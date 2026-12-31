@@ -542,11 +542,37 @@ export interface EngineInput {
   rules?: MarginRules;
 }
 
+/** What a sentence next to the order is about. */
+export type RemarkTopic =
+  | "tax"
+  | "bill-to"
+  | "payment"
+  | "earlier-order"
+  | "papers"
+  | "delivery"
+  | "price"
+  /** When and how they want our answer. */
+  | "reply"
+  /** Something about the order that no line could take: "double the wire". */
+  | "change"
+  | "question"
+  /** Goods they may want, and that no line speaks of. */
+  | "goods";
+
+/** What somebody has to read before the quote goes out, because no line and no field holds it. */
+export interface Remark extends Span {
+  topic: RemarkTopic;
+  /** The account that "charge it to Dorsey" speaks of. */
+  customerId?: string;
+}
+
 export interface EngineResult {
   header: OrderHeader;
   lines: OrderLine[];
   /** Text that was recognised and set aside: signatures, disclaimers, old threads. */
   ignored: (Span & { reason: string })[];
+  /** What else the message says and a rep has to know, in the order it was written. */
+  remarks: Remark[];
   stages: StageReport[];
   /** Total measured compute time. */
   ms: number;

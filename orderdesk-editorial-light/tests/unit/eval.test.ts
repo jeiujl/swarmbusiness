@@ -75,6 +75,7 @@ function run(body: string, expected: ExpectedLine[], lines: OrderLine[], header:
     },
     lines,
     ignored: [],
+    remarks: [],
     stages: [],
     ms: 0,
   };

@@ -72,11 +72,19 @@ What a key reads includes cost and margin. It belongs on your own machines, neve
 
 Changes are recorded under the name of the key, unless the call says who is at work: `OrderDesk-Person: renee`. `GET /people` lists the ids. A key can also belong to one person, and then it speaks for nobody else.
 
-Only a manager can answer a price under the floor, or file a quote that has one. A shared key can name any manager: in the call, or in `exception.approvedBy` on the line, which is what the screens send after a manager has allowed a price there. So where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever names come along. A yes covers what the manager saw, which is on the ask as `terms`: the same item and account, no more of it, and no higher cost or floor. When one of these gets worse, the line stops again.
+Only a manager can answer a price under the floor, or file a quote that has one. A shared key can name any manager: in the call, or in `exception.approvedBy` on the line, which is what the screens send after a manager has allowed a price there. So where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever names come along. A yes covers what the manager saw, which is on the ask as `terms`: the same item, unit and account, a price no lower, no more of it, and no higher cost or floor. When one of these gets worse, the line stops again.
 
-What a manager allowed on a quote also holds on its next revision, for the same account and item, as long as the price is no lower and the quantity no larger. Each yes covers one line. The audit log names the lines that rest on one, and who gave it.
+What a manager allowed on a quote also holds on its next revision, by the same rule. For a part you buy in, the part number, maker and unit have to be the same. Each yes covers one line. The audit log names the lines that rest on one, and who gave it.
 
-A floor rests on what an item is, what it costs and its category, and on the tier of an account. A call made for a rep can therefore not add an item, change its cost, category, selling unit, pack, part number, maker or description, or give an account a tier with lower floors. A key that names nobody can, because that is how a program keeps them in step with your ERP. Do not hand such a key to a rep.
+A floor rests on what an item is, what it costs and its category, on the margin rules, and on the tier of an account. A call made for a rep can therefore not do any of this, in JSON or as a file:
+
+- add an item, or take one out
+- change an item's cost, category, selling unit, pack, part number, maker or description, what can stand in for it, or what it replaces
+- change a margin rule
+- change the tier of an account, or add an account with another tier than `counter`
+- make somebody a manager or a manager a rep, or make a key for anyone but themselves
+
+The answer is 403 `manager-required`, and names each field. A key that names nobody can do all of it, because that is how a program keeps items and accounts in step with your ERP. Do not hand such a key to a rep.
 
 ## From an email to the ERP
 
@@ -229,7 +237,9 @@ desk /quotes/$QUOTE/release -X POST | jq -c '{code, missing}'
 
 A quote that was approved somewhere else, such as on the screens, is filed with `POST /quotes`. The server takes over what was sold, to whom and at which price. Cost, margin, floor and tier it works out by itself, from what is on file. An item is what your file on the server says it is: when a line has another part number, maker or selling unit for it, the quote is refused with 422 and the line says what differs. The description always comes from the file.
 
-For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. When the part is one of your items after all, by maker and part number, the floor rests on the higher of the two costs and on the category in your file.
+For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. When its number is one of your part numbers or item ids, or has one of at least five characters in it as a word of its own, it counts as that item, whoever is said to make it. The floor then rests on the higher of the two costs and on the category in your file, and the audit log has both costs. When two makers really use one number and the typed cost is right, a manager says yes to the price.
+
+The two costs can be by different units. When the item's pack tells how they go together, such as a reel of 500 ft, the cost on file is converted. When nothing does, the line is refused with the way out: "Our file has Southwire 22964158 by RL. Give what it costs by RL".
 
 A quote that got another number in a browser carries the earlier ones in `formerIds`. They stay with it, go to your ERP, and are in the audit log as `formerly`.
 
@@ -446,18 +456,36 @@ OrderDesk-Signature: t=1768225320,v1=5cef236628105d82d168f4486e93cc6e69354d403e4
 On your side:
 
 1. Check the signature. When it is wrong, answer 401.
-2. Look up `OrderDesk-Delivery`. It is the same for every try, and a repeat of it is the same delivery, never a second order. If you have it already, give the same answer again and do nothing else. OrderDesk counts on this: when it does not know whether a try arrived, it sends the same delivery again to find out.
+2. Look up `OrderDesk-Delivery`. It is the same for every try. If you have seen it before, answer 2xx again, with the same `reference`, and create nothing. OrderDesk counts on this: when it does not know whether a try arrived, it sends the same delivery again. A receiver that takes it for a new order ends up with two.
 3. Store the quote, and answer within 10 seconds. When `quote.formerIds` is there, somebody may know the quote by one of those numbers. An answer of `{"reference": "SO-48210"}` is kept with the quote.
 
 | Your answer | What happens |
 |---|---|
 | 2xx | The quote counts as released, whatever else is in the answer. |
-| 408, 425, 429 or 5xx, or none within 10 seconds | It is tried again after 1, 5 and 30 minutes, then after 2, 6, 12 and 24 hours. |
-| Anything else, redirects included | It is not tried again. Whoever released the quote gets your status in the answer. |
+| 425 or 429 | You do not have it. It is tried again after 1, 5 and 30 minutes, then after 2, 6, 12 and 24 hours. |
+| 408 or 5xx, or none within 10 seconds | Nobody knows whether you have it. It is tried again at the same times. |
+| Any other 4xx | You do not have it, and it is not tried again. Whoever released the quote gets your status in the answer. |
+| A redirect | It is not followed and not tried again. Nobody knows whether you have it. |
+
+So answer with a 4xx only when you kept nothing.
 
 A scheduler of yours sets off the second and later tries, see [Going live](#going-live). Releasing the quote once more tries at once. A new revision of a quote is a delivery of its own, with the same `quote.id` and a higher `quote.revision`.
 
-What waits is checked again right before each try. When a newer revision has replaced it, or the quote was marked as lost, it is not sent any more, and `erp.lastError` says why. The exception is a try that may have arrived, such as one your server never answered: that delivery is repeated until the answer is known. When the tries run out first, `erp.lastError` says that nobody knows whether the ERP has the quote, and to look for it there. A quote that your ERP has already stays there: take it back over there when it is lost afterwards.
+Right before each try, OrderDesk checks whether the quote may still go. Once a newer revision has replaced it, or it was marked as lost, nothing is sent any more, not even to find out about an earlier try.
+
+`erp.status` on the quote is one of these:
+
+| Status | What it means |
+|---|---|
+| `pending` | A try is running, or the next one is set for `nextAttemptAt`. |
+| `delivered` | Your ERP answered 2xx. |
+| `failed` | Nothing more is sent by itself. `erp.lastError` says why, and whether your ERP may have the quote. Releasing it again starts over, under the same delivery id. |
+
+`erp.lastError` only says that your ERP does not have a quote when it said so itself, or could not be reached at all. In every other case it reads like this:
+
+> Sent once, and the ERP answered 502. We do not know whether it has it. Look for order Q-1201 there.
+
+Whoever marks such a quote as lost, or files a revision of it, gets the same sentence under `warnings` in the answer. It stays there for that quote, and is in the audit log as `quote.delivery-unknown`. Somebody then has to look in the ERP, and take the order back there if it is in it. The same goes for a quote that was delivered and is lost afterwards: OrderDesk does not take it back.
 
 ### Check the signature
 
@@ -590,6 +618,8 @@ desk /quotes/$QUOTE/release -X POST | jq '{status, erp: (.erp | {status, attempt
 Email goes through [Resend](https://resend.com). Both directions need `RESEND_API_KEY`, and a domain that you have verified there.
 
 **Out.** Set `QUOTE_FROM_EMAIL` to the address quotes come from. `POST /quotes/{quoteId}/send` then sends the quote with the PDF attached. Answers go to the address on your letterhead.
+
+Each email is listed on the quote with a status. `sent` means that Resend took it, and `failed` that it did not go out. `unknown` means that Resend was reached and gave no clear answer: "We do not know whether it went out." Send the same message again then, to the same people. It carries the same key, so Resend sends it once if you do that within a day. Another text or another address makes another message.
 
 **In.** Mail to your quotes address becomes a request, read and priced as it arrives.
 

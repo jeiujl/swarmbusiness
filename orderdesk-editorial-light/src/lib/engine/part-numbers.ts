@@ -16,8 +16,11 @@ export interface PartEntry {
   printed: string;
 }
 
-/** Exact, one slip away, or only a piece of the number. */
-export type PartReading = "exact" | "repaired" | "longer" | "piece";
+/**
+ * Exact, damaged on the way to us, another number but for one character, or only
+ * a piece of the number.
+ */
+export type PartReading = "exact" | "repaired" | "changed" | "longer" | "piece";
 
 export interface PartHit extends PartEntry {
   how: PartReading;
@@ -67,6 +70,9 @@ function seek(sorted: string[], key: string): number {
   return low;
 }
 
+/** A letter typed twice, or one of a pair left out. */
+const DOUBLED = 88;
+
 /**
  * How sure we are that `written` is `key` with one slip, or 0. A different digit
  * is a different part. Two digits the wrong way round, or one too many, are only
@@ -86,7 +92,7 @@ function slipSure(written: string, key: string): number {
   if (without(more, i) !== less || (more === key && i === less.length)) return 0;
   const doubled = more[i] === more[i - 1] || more[i] === more[i + 1];
   if (isDigit(more[i])) return doubled ? (long ? 82 : 74) : long ? 60 : 0;
-  return doubled ? 88 : more === key ? 82 : 80;
+  return doubled ? DOUBLED : more === key ? 82 : 80;
 }
 
 export class PartNumbers {
@@ -174,7 +180,8 @@ export class PartNumbers {
     if (hasLetter(key) || key.length > 4) add(this.byLook.get(skeleton(key)) ?? [], "repaired", 94);
     add(this.byPadding.get(unpadded(key)) ?? [], "repaired", hits.size > 0 ? 60 : 95);
     if (hits.size === 0) {
-      for (const [known, sure] of this.oneSlip(key)) add([known], "repaired", sure);
+      // A key hit twice is a slip. A letter more or less may be another part of the same family.
+      for (const [known, sure] of this.oneSlip(key)) add([known], sure === DOUBLED ? "repaired" : "changed", sure);
       add(this.within(key), "longer", 80);
       const { starts, middles } = this.around(key);
       add(starts, "piece", 86);

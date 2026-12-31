@@ -1,6 +1,7 @@
 import type { Verdict } from "@/lib/engine/compare";
 import type { Found } from "@/lib/engine/match";
 import type { Piece } from "@/lib/engine/pieces";
+import { bare } from "@/lib/engine/text";
 import type { Meaning } from "@/lib/engine/words";
 import type { Candidate, CrossReference, Sku } from "@/lib/types";
 
@@ -60,18 +61,22 @@ function numberEvidence({ item, comparison }: Found, piece: Piece): string | nul
   if (versionOf) return `The version of ${versionOf.sku.mpn} that they describe`;
   if (!hit) return null;
   const { sku } = item;
-  const written = piece.ask.parts.find(({ token }) => token.hits.some((h) => h.item === hit.item))?.token.value ?? hit.printed;
+  const token = piece.ask.parts.find((part) => part.token.hits.some((h) => h.item === hit.item))?.token;
+  const written = token?.value ?? hit.printed;
   if (hit.kind === "cross") {
     const read = hit.how === "exact" ? hit.printed : `${written}, read as ${hit.printed},`;
     return `${hit.brand} ${read} crosses to ${sku.mpn}`;
   }
   switch (hit.how) {
     case "repaired":
+    case "changed":
       return `Read ${written} as ${hit.printed}`;
     case "longer":
       return `${written} starts with ${hit.printed}`;
-    case "piece":
-      return `${written} is part of ${hit.printed}`;
+    case "piece": {
+      const isOnlyOne = token?.hits.every((h) => h.item === hit.item);
+      return isOnlyOne ? `${hit.printed} is the only ${written.toUpperCase()} we carry` : `${written} is part of ${hit.printed}`;
+    }
     default:
       if (hit.kind === "house") return `Our item number ${sku.id}`;
       return hit.kind === "alias" ? `"${written}" is ${sku.mpn}` : `Part number ${sku.mpn} matches exactly`;
@@ -107,7 +112,8 @@ export function evidenceOf(found: Found, piece: Piece): string[] {
   piece.ask.words.forEach(({ token, role, head, lent }, i) => {
     const verdict = comparison.verdicts[i];
     const from = lent ? (piece.loan?.from ?? null) : null;
-    if (token.read && verdict === "matches" && role !== "part") facts.unshift(`Read "${token.value}" as ${token.read}`);
+    const { read, wrote } = token;
+    if (read && wrote && verdict === "matches" && role !== "part" && bare(read) !== bare(wrote)) facts.unshift(`Read "${wrote}" as ${read}`);
     if (role === "fact" || (role === "number" && token.means.some((m) => m.startsWith("@")))) {
       const words = factEvidence(sku, token.means, verdict, from);
       if (words) (verdict === "matches" ? facts : against).push(words);

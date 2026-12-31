@@ -57,6 +57,8 @@ const SORRY = new Set(["sorry", "wait", "oops", "whoops", "actually", "rather", 
 /** A run of dots or dashes that leads the eye across to the count. */
 export const isLeader = (sign: string) => /^([._=~-])\1+$/.test(sign);
 
+const NEED = /^(?:need|needs|want|wants)$/;
+
 const isMark = (token: Token) => token.kind === "sign" || token.kind === "chat" || token.kind === "skip";
 /** A part number, a maker or a measure is goods, whatever else the word may mean: "2 Gates A48". */
 const isGoods = (token: Token | undefined) => token !== undefined && (token.kind === "part" || token.kind === "code" || token.kind === "brand" || token.kind === "fact");
@@ -102,6 +104,12 @@ class Counter {
   /** Tokens before the first and after the last that say something about the item. */
   private readonly first: number;
   private readonly last: number;
+  /** The first part number, or the first thing with a colon behind it. */
+  private readonly firstNamed: number;
+  /** After this one there are only counts and small talk. */
+  private readonly lastWord: number;
+  /** The unit of "each unit" and "per unit", and where that is said last. */
+  private readonly sharers = new Map<string, number>();
 
   constructor(
     private readonly tokens: Token[],
@@ -109,6 +117,12 @@ class Counter {
   ) {
     this.first = Math.max(0, tokens.findIndex((token) => !isMark(token) && token.kind !== "unit" && !isAside(token)));
     this.last = tokens.findLastIndex((token) => !isMark(token) && token.kind !== "unit");
+    const named = tokens.findIndex(({ kind, value }) => kind === "part" || value === ":");
+    this.firstNamed = named < 0 ? tokens.length : named;
+    this.lastWord = tokens.findLastIndex((token) => !isMark(token) && !isCount(token));
+    tokens.forEach(({ value }, k) => {
+      if (/^(?:each|every|per|cada)$/.test(value)) this.sharers.set(singular(this.value(k + 1)), k);
+    });
   }
 
   private value(k: number): string {
@@ -122,9 +136,9 @@ class Counter {
 
   /** "I'm in the mechanical room and what I need is, let's see, two taco 007s": only small talk since the need. */
   private followsNeed(k: number): boolean {
-    const said = this.tokens.slice(0, k);
-    const need = said.findLastIndex(({ value }) => /^(?:need|needs|want|wants)$/.test(value));
-    return need >= 0 && said.length - need > 1 && said.slice(need).every((token) => isMark(token) || token.kind === "chat");
+    let at = k - 1;
+    while (at >= 0 && isMark(this.tokens[at]) && !NEED.test(this.value(at))) at--;
+    return at >= 0 && at < k - 1 && isMark(this.tokens[at]);
   }
 
   /** "1 for truck 2, 25 for truck 5": each of the counts goes somewhere else. */
@@ -136,7 +150,7 @@ class Counter {
   }
 
   private trails(k: number, next: number): boolean {
-    return k >= this.last || this.tokens.slice(Math.max(next, k + 1)).every((t) => isMark(t) || t.kind === "unit");
+    return Math.max(next, k + 1) > this.last;
   }
 
   private wrapped(k: number, next: number): boolean {
@@ -151,7 +165,7 @@ class Counter {
     if ((isNotForSale(this.value(after)) && !isGoods(this.tokens[after])) || WHOSE.has(before)) return true;
     // "4 units, each unit gets 2 of these"
     const group = this.value(after);
-    if (GROUPS.has(group) && this.tokens.slice(after).some(({ value }, i) => /^(?:each|every|per|cada)$/.test(value) && singular(this.value(after + i + 1)) === singular(group))) return true;
+    if (GROUPS.has(group) && (this.sharers.get(singular(group)) ?? -1) >= after) return true;
     // "the 1900 block of Auburn"
     if (this.value(after) === "block" && this.value(after + 1) === "of") return true;
     // "I'll be by around 10"
@@ -206,7 +220,7 @@ class Counter {
       if (this.value(next) === "of" && after && !after.unit) return COUNTED + 2;
       if (this.followsNeed(k) || this.isShare(k)) return 80 - doubt;
       // "QO120: 4 now, 6 next week", "QO120 in 10, 50 and 100"
-      if (tokens.slice(0, k).some(({ kind, value }) => kind === "part" || value === ":") && tokens.slice(next).every((other) => isMark(other) || other.kind === "chat" || isCount(other))) return 62 - doubt;
+      if (this.firstNamed < k && next > this.lastWord) return 62 - doubt;
       // "The big fan takes two B68s."
       if (after?.kind === "part" && tokens[k].n < 100 && behind?.kind !== "word") return COUNTED + 2;
       // "BAL-EM3558T    2", and the description on the row below.

@@ -162,6 +162,7 @@ export function makeOrder(id: string, spec: OrderSpec = {}): OpenOrder {
     },
     lines,
     ignored: [],
+    remarks: [],
     stages: [],
     ms: 2,
   };

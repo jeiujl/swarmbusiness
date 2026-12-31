@@ -54,7 +54,7 @@ const RELATIVE: [RegExp, Reading][] = [
     const count = COUNTS[n] ?? Number(n);
     return /business|working/.test(words) ? workingDays(today, count) : plus(today, unit === "week" ? count * 7 : count);
   }],
-  [/\b(next |this |coming )?(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?(?:'s)?\b\.?/g, ([, which, name], today) => {
+  [/\b(next |this |coming )?(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day(?:'?s)?)?\b\.?/g, ([, which, name], today) => {
     const weekday = WEEKDAYS.indexOf(name.slice(0, 3));
     return plus(today, which === "next " ? inNextWeek(today, weekday) : until(today, weekday));
   }],
@@ -86,13 +86,16 @@ function workingDays(today: Date, count: number): Date {
 /** Every date in plain text, in order, none inside another. */
 export function datesIn(text: string, today: Date): DateWords[] {
   const found: DateWords[] = [];
+  const taken = new Uint8Array(text.length);
   for (const [patterns, exact] of [[EXACT, true], [RELATIVE, false]] as const) {
     for (const [pattern, read] of patterns) {
       for (const match of text.matchAll(pattern)) {
         const span = { start: match.index, end: match.index + match[0].length };
-        if (found.some((f) => f.start < span.end && span.start < f.end)) continue;
+        if (taken.subarray(span.start, span.end).includes(1)) continue;
         const day = read(match, today);
-        if (day) found.push({ ...span, day, exact });
+        if (!day) continue;
+        found.push({ ...span, day, exact });
+        taken.fill(1, span.start, span.end);
       }
     }
   }

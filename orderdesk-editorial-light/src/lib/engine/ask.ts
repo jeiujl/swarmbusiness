@@ -77,6 +77,14 @@ function nameByBend(words: AskWord[]) {
   words.push({ token: { ...bend.token, kind: "fact", means: degrees }, role: "fact", head: false, lent: false });
 }
 
+/** Words that describe goods of ours, and name a machine when they stand alone: "heat pump thermostat", "a 4 ton heat pump". */
+export const MACHINES = new Set(["heatpump"]);
+
+function nameByMachine(words: AskWord[]) {
+  const machine = words.findLast(({ role, lent, token }) => role === "feature" && !lent && token.means.some((m) => MACHINES.has(m)));
+  if (machine) machine.role = "noun";
+}
+
 /** "Loctite 242, small tube": nothing Loctite makes is called a tube, so that is only what it comes in. */
 function setContainersAside(words: AskWord[], index: CatalogIndex) {
   const makers = words.flatMap(({ role, token }) => (role === "brand" ? token.means : []));
@@ -128,6 +136,7 @@ export function askOf(own: Token[], atoms: Atom[], index: CatalogIndex, lent: To
   for (const token of back) add(token, true);
   setContainersAside(words, index);
   if (!words.some((word) => word.role === "noun")) nameByBend(words);
+  if (!words.some((word) => word.role === "noun")) nameByMachine(words);
   const head = headOf(words, phrases);
   if (head) head.head = true;
   const written = (tokens: Token[]) => [...front, ...tokens, ...back].map((token) => literalOf(atoms.slice(token.at, token.next))).filter(Boolean).join(" ");

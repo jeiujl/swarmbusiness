@@ -233,7 +233,7 @@ Dolores`,
     id: "HELD-08",
     channel: "email",
     from: { name: "Priya Raman", email: "praman@larkmoorfoods.example" },
-    customerId: null,
+    customerId: "C-1134",
     subject: "Fuses for the shutdown",
     received: "2027-01-12T08:18",
     body: `Price and lead time on (8) LPS-RK-100SP please. We need them here by the 20th.

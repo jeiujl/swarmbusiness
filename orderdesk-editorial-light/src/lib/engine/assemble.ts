@@ -1,9 +1,11 @@
+import type { Reading } from "@/lib/engine/amounts";
 import { pricePerSellingUnit, toSellingUnits, type Converted } from "@/lib/engine/convert";
 import { countDoubt } from "@/lib/engine/doubts";
 import type { Draft } from "@/lib/engine/lines";
 import type { Answer, Found } from "@/lib/engine/match";
-import type { Piece } from "@/lib/engine/pieces";
+import { without, type Piece } from "@/lib/engine/pieces";
 import type { Range } from "@/lib/engine/segments";
+import { idleTail } from "@/lib/engine/strangers";
 import type { Reader } from "@/lib/engine/tokens";
 import { stated } from "@/lib/engine/traits";
 import { unitWord, type Unit } from "@/lib/engine/units";
@@ -26,11 +28,12 @@ function placed(reader: Reader, [from, to]: Range, kind: SourcePartKind) {
 
 /** Where the line stands in the document, and which words said what. */
 function sourceOf(reader: Reader, { piece, notes }: Draft): LineSource {
+  const idle = idleTail(piece, reader.atoms);
   const ranges: [SourcePartKind, Range[]][] = [
     ["qty", piece.reading.used],
     ["price", piece.price ? [piece.price.used] : []],
     ["note", [...piece.reading.aside, ...notes]],
-    ["item", piece.item],
+    ["item", idle ? without(piece.item, [[idle[0], Infinity]]) : piece.item],
   ];
   const parts: LineSource["parts"] = [];
   for (const [kind, some] of ranges) {
@@ -62,10 +65,14 @@ function packNamed({ uom, pack }: Sku, { tokens }: Piece, qty: number): Unit | n
 const isPlural = (word: string) => /[^s]s$/.test(word);
 
 /** What is unclear about the count, or null. */
-function countIssue({ piece, shared, changed }: Draft, converted: Converted, match: Found | null): Issue | null {
+function countIssue(reader: Reader, { piece, shared, changed }: Draft, converted: Converted, match: Found | null): Issue | null {
   const reading = shared ?? piece.reading;
+  // "3 ton goodman condenser" and "5 lbs duct seal": only they know what the figure is.
+  const [figure] = piece.tokens.filter(({ kind, n }) => (kind === "fact" || kind === "number") && !Number.isNaN(n));
   if (reading.qty === null) {
     if (reading.vague) return { code: "qty-unclear", severity: "stop", message: `They wrote "${reading.vague}". How many is that?` };
+    const size = match === null && figure ? reader.raw.slice(reader.atoms[figure.at].start, reader.atoms[figure.next - 1].end) : null;
+    if (size) return { code: "qty-unclear", severity: "stop", message: `They wrote "${size}". Is that how many, or what size?` };
     const noun = piece.ask.words.findLast(({ role }) => role === "noun")?.token;
     const one = noun !== undefined && !isPlural(noun.value) && match !== null && piece.ask.parts.length === 0;
     return one
@@ -104,6 +111,13 @@ function matchIssue({ match, others, rivals }: Answer, confidence: number, piece
   return { code: "low-confidence", severity, message: reason ? `${reason}. Please check it.` : "This is the closest item, and not a sure one." };
 }
 
+/** What a count comes to in the unit an item is sold in. */
+export function convertedFor(sku: Sku, piece: Piece, reading: Reading): { unit: Unit | null; converted: Converted } {
+  const amount = reading.qty ?? 1;
+  const unit = reading.unit ?? packNamed(sku, piece, amount);
+  return { unit, converted: toSellingUnits(sku, amount, unit, lengthIn(piece), reading.inEach) };
+}
+
 export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean): OrderLine {
   const { piece, shared, riddle } = draft;
   const { answer, loan, price } = piece;
@@ -113,10 +127,8 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   const sku = found?.item.sku;
   const confidence = found ? trusted(found) : 0;
 
-  const amount = reading.qty ?? 1;
-  const plain: Converted = { qty: Math.max(1, Math.ceil(amount)), conversion: null, rounded: false, doubt: null };
-  const unit = reading.unit ?? (sku ? packNamed(sku, piece, amount) : null);
-  const converted = sku ? toSellingUnits(sku, amount, unit, lengthIn(piece), reading.inEach) : plain;
+  const plain: Converted = { qty: Math.max(1, Math.ceil(reading.qty ?? 1)), conversion: null, rounded: false, doubt: null };
+  const { unit, converted } = sku ? convertedFor(sku, piece, reading) : { unit: reading.unit, converted: plain };
 
   const issues: Issue[] = [];
   const add = (issue: Issue | null) => {
@@ -125,7 +137,7 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   if (riddle) add({ code: "no-match", severity: "stop", message: riddle });
   else {
     add(matchIssue(answer, confidence, piece));
-    add(countIssue(draft, converted, found));
+    add(countIssue(reader, draft, converted, found));
   }
   const crossed = crossedFrom(found);
   if (crossed && sku) add({ code: "cross-referenced", severity: "info", message: `They asked for ${crossed.brand} ${crossed.mpn}. We stock ${sku.brand} ${sku.mpn} in its place.` });

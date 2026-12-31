@@ -163,13 +163,16 @@ const DIGIT_WORDS: Record<string, string> = {
 /** "Two double oh sevens": the last figure takes the plural. */
 const LAST_DIGITS: Record<string, string> = { ones: "1", twos: "2", threes: "3", fours: "4", fives: "5", sixes: "6", sevens: "7", eights: "8", nines: "9" };
 
+/** Longer than any number people say figure by figure, a phone number included. */
+const SAID = 12;
+
 /** A number spelled out figure by figure, as over the phone: "double oh seven", "one oh five". */
 export function spelledOut(atoms: Atom[], at: number): { value: string; next: number } | null {
   let value = "";
   let next = at;
   // "Double-oh-seven"
   const past = (i: number) => (atoms[i]?.text === "-" && atoms[i].gap === TOUCHING ? i + 1 : i);
-  while (next < atoms.length) {
+  while (next < atoms.length && value.length < SAID) {
     const from = next === at ? at : past(next);
     if (atoms[from]?.kind !== "word" || (from > at && atoms[from].gap > SPACED)) break;
     const times = { double: 2, triple: 3 }[atoms[from].text] ?? 1;
