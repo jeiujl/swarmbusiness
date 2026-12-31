@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { FIGURES, Logo, paper, type PdfStyle } from "@/lib/export/pdf-parts";
 import { PDF } from "@/lib/export/pdf-theme";
@@ -17,9 +18,9 @@ import {
   PAGE,
   PARTY,
   ROW,
+  ROW_HEADING,
   RUNNING_HEAD,
   SIGN,
-  SKIPPED_HEADING,
   STRIP,
   TABLE_HEAD,
   TEXT,
@@ -167,6 +168,9 @@ function TableHead({ sheet, laid: { columns } }: Drawn) {
   );
 }
 
+const Heading = ({ words }: { words: string | null }) =>
+  words ? <Text style={[paper.strong, { height: ROW_HEADING, paddingTop: 8 }]}>{words}</Text> : null;
+
 function Line({ row, sheet, laid: { columns } }: Drawn & { row: LineRow }) {
   const { label, hairline } = inksOf(sheet);
   const { line } = row;
@@ -200,9 +204,7 @@ function Line({ row, sheet, laid: { columns } }: Drawn & { row: LineRow }) {
 function Skipped({ row, sheet, laid: { columns } }: Drawn & { row: SkippedRow }) {
   return (
     <>
-      {row.heading ? (
-        <Text style={[paper.strong, { height: SKIPPED_HEADING, paddingTop: 8 }]}>{row.heading}</Text>
-      ) : null}
+      <Heading words={row.heading} />
       <View
         style={[
           inksOf(sheet).hairline,
@@ -289,7 +291,10 @@ function Sheet({ page, sheet, laid }: Drawn & { page: QuotePage }) {
         </View>
         {page.rows.map((row, i) =>
           row.kind === "line" ? (
-            <Line key={i} row={row} sheet={sheet} laid={laid} />
+            <Fragment key={i}>
+              <Heading words={row.heading} />
+              <Line row={row} sheet={sheet} laid={laid} />
+            </Fragment>
           ) : (
             <Skipped key={i} row={row} sheet={sheet} laid={laid} />
           ),

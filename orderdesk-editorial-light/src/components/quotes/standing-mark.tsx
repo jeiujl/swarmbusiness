@@ -1,9 +1,10 @@
 import clsx from "clsx";
 import { CalendarX, CircleCheck, CircleX, Hourglass, MailWarning, type LucideIcon } from "lucide-react";
 import { orderPo, poWords } from "@/lib/export/acceptance";
-import { daysBetween, plural, shortDate } from "@/lib/format";
+import { dateLabel, daysBetween, plural } from "@/lib/format";
 import { isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
 import type { Quote, QuoteStatus } from "@/lib/types";
+import { revisionInHand } from "@/lib/versions";
 
 const LOOK: Record<QuoteStatus, { icon: LucideIcon; tone: string }> = {
   open: { icon: MailWarning, tone: "text-check" },
@@ -20,6 +21,8 @@ const SOON = 5;
 function detail(quote: Quote, status: QuoteStatus, now: Date): { words: string; urgent?: boolean } {
   switch (status) {
     case "open": {
+      const theirs = revisionInHand(quote);
+      if (theirs) return { words: `They have revision ${theirs}` };
       const days = daysBetween(quote.createdAt, now);
       return { words: days <= 0 ? "Approved today" : `For ${plural(days, "day")}` };
     }
@@ -28,7 +31,7 @@ function detail(quote: Quote, status: QuoteStatus, now: Date): { words: string; 
       return { words: left === 0 ? "Last day of its prices" : `${plural(left, "day")} left`, urgent: left <= SOON };
     }
     case "expired":
-      return { words: `Since ${shortDate(quote.validUntil)}` };
+      return { words: `Since ${dateLabel(quote.validUntil, now)}` };
     case "won": {
       if (!isReleased(quote)) return { words: "No ERP file yet", urgent: true };
       const po = orderPo(quote);

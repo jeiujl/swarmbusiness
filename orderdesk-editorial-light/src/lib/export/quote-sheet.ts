@@ -1,9 +1,13 @@
 import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT } from "@/data/company";
 import { dayLabel, longDate, money, quantity, unitAmount } from "@/lib/format";
+import { orderPo, poWords } from "@/lib/export/acceptance";
 import { formInks, type FormInks } from "@/lib/export/color";
-import { shipToLines } from "@/lib/export/ship-to";
+import { nameOnPaper, shipToLines } from "@/lib/export/ship-to";
 import { printable } from "@/lib/export/text-fit";
-import type { WhyNotQuoted } from "@/lib/order";
+import { headingsOver } from "@/lib/headings";
+import type { WhyNotQuoted } from "@/lib/not-quoted";
+import { COUNTER_SALE } from "@/lib/order-details";
+import { settledAs } from "@/lib/quotes";
 import type { Brand, Quote, QuoteLine } from "@/lib/types";
 
 /**
@@ -34,12 +38,14 @@ export interface QuoteSheet {
   /** The ruled strip above the lines: PO, job, terms and so on. */
   facts: { label: string; value: string }[];
   lines: SheetLine[];
-  /** isTheirs: they took it off themselves, so they know. */
-  notQuoted: { text: string; reason: string; isTheirs: boolean }[];
+  /** isTheirs: they took it off themselves, so they know. isFile: the name of a file that nobody could read. */
+  notQuoted: { text: string; reason: string; isTheirs: boolean; isFile: boolean }[];
   totals: { label: string; value: string }[];
   total: string;
-  /** How to say yes. */
+  /** How to say yes, or that they have. */
   toOrder: string;
+  /** They said yes to it, so it is an order. */
+  isOrdered: boolean;
   /** Who to call with a question. The letterhead may have another number. */
   phone: string;
   notes: string[];
@@ -47,6 +53,10 @@ export interface QuoteSheet {
 }
 
 export interface SheetLine {
+  /** The customer's own heading that starts above this line, as "Panel B". */
+  heading: string | null;
+  /** The heading it stands under, on this page or the one before. */
+  under: string | null;
   position: string;
   mpn: string;
   brand: string;
@@ -77,10 +87,12 @@ export const amount = (value: number): string => twoDecimals.format(value);
 export const listed = (items: (string | number)[]): string =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
-/** Keeps a pasted paragraph from taking over the page. */
+/** Keeps a pasted paragraph from taking over the page. It ends between two words, unless one word is all there is. */
 function clipped(text: string, most: number): string {
   const tidy = printable(text);
-  return tidy.length <= most ? tidy : `${tidy.slice(0, most - 1).trimEnd()}\u2026`;
+  if (tidy.length <= most) return tidy;
+  const start = tidy.slice(0, most);
+  return `${start.slice(0, start.lastIndexOf(" ")).replace(/[\s.,;:]+$/, "") || start.slice(0, -1)}\u2026`;
 }
 
 /** Only a picture we stored ourselves goes into a document, never an address to fetch. */
@@ -136,6 +148,7 @@ const NOT_QUOTED: Record<WhyNotQuoted, string> = {
   "Left off at approval": "Not included. Call us if you still need it.",
 };
 const THEIRS: WhyNotQuoted = "You took this off";
+const A_FILE: WhyNotQuoted = "Could not be read";
 const isReason = (reason: string): reason is WhyNotQuoted => Object.hasOwn(NOT_QUOTED, reason);
 
 /**
@@ -146,8 +159,10 @@ const deskPhone = (quote: Quote, brand: Brand): string =>
   brand.phone === DEFAULT_BRAND.phone ? BRANCH_BY_ID[quote.branch].phone : brand.phone;
 
 function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
-  const { name, address } = quote.customer;
-  const street = address.filter((line) => line !== name);
+  const name = nameOnPaper(quote);
+  const street = quote.customer.address.filter((line) => line !== name);
+  const shipTo = shipToLines(quote);
+  const attention = quote.contact && quote.contact !== name ? [`Attention ${quote.contact}`] : [];
   const branch = BRANCH_BY_ID[quote.branch];
   const headOffice = brand.address.some((line) => line.includes(branch.city));
 
@@ -160,12 +175,12 @@ function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
             ...(headOffice ? brand.address : [`${branch.city}, ${branch.state}`]),
           ],
         }
-      : { label: "Ship to", lines: [name, ...shipToLines(quote)] };
+      : { label: "Ship to", lines: [...(name === COUNTER_SALE ? [] : [name]), ...(shipTo.length > 0 ? shipTo : ["Address not given yet"])] };
 
   return [
     {
       label: "Quote for",
-      lines: [name, ...street, ...(quote.contact ? [`Attention ${quote.contact}`] : [])],
+      lines: [name, ...street, ...attention],
     },
     destination,
     {
@@ -175,14 +190,33 @@ function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
   ].map(({ label, lines }) => ({ label, lines: lines.map(printable).filter(Boolean) }));
 }
 
+/** How to order. Whoever has done so is told that we have it. */
+function howToOrder(isOrdered: boolean, po: string | null, phone: string, firstName: string): string {
+  const call = `call ${phone}${firstName ? ` and ask for ${firstName}` : ""}`;
+  if (!isOrdered) return `To order, reply with ${po ? "a go-ahead" : "your PO number"}, ${call}, or sign below and send this page back.`;
+  return po ? `We have your order, ${poWords(po)}. With a question, ${call}.` : `We have your order. Send us your PO number, or ${call}.`;
+}
+
+/** Each line with the heading over it, and the one it stands under. */
+function underHeadings(lines: QuoteLine[]): Pick<SheetLine, "heading" | "under">[] {
+  let under: string | null = null;
+  return headingsOver(lines).map((over) => {
+    const heading = over === null ? null : clipped(over, 120);
+    under = heading ?? under;
+    return { heading, under };
+  });
+}
+
 export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
   const { totals } = quote;
+  const headings = underHeadings(quote.lines);
   const fraction = ({ unitPrice }: QuoteLine) => unitAmount(unitPrice).split(".")[1].length;
   const longest = Math.max(2, ...quote.lines.map(fraction));
   const [firstName] = quote.approval.by.split(" ");
   const validUntil = longDate(quote.validUntil);
   const issued = longDate(quote.createdAt);
-  const po = quote.po ? printable(quote.po) : null;
+  const po = printable(orderPo(quote) ?? "") || null;
+  const isOrdered = settledAs(quote) === "won";
   const phone = printable(deskPhone(quote, brand));
   const logo = brand.logo && LOGO.test(brand.logo) ? brand.logo : null;
   const name = printable(brand.name);
@@ -212,7 +246,8 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
     validUntil,
     parties: parties(quote, brand),
     facts: facts.filter((fact) => fact.value),
-    lines: quote.lines.map((line) => ({
+    lines: quote.lines.map((line, i) => ({
+      ...headings[i],
       position: String(line.position),
       mpn: printable(line.mpn),
       brand: printable(line.brand),
@@ -229,6 +264,7 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
       text: clipped(text, 240),
       reason: NOT_QUOTED[isReason(reason) ? reason : "Left off at approval"],
       isTheirs: reason === THEIRS,
+      isFile: reason === A_FILE,
     })),
     totals: [
       { label: "Subtotal", value: money(totals.subtotal) },
@@ -236,7 +272,8 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
       taxRow(quote),
     ],
     total: money(totals.total),
-    toOrder: `To order, reply with ${po ? "a go-ahead" : "your PO number"}, call ${phone}${firstName ? ` and ask for ${firstName}` : ""}, or sign below and send this page back.`,
+    toOrder: howToOrder(isOrdered, po, phone, firstName),
+    isOrdered,
     phone,
     notes: [
       `Prices are good through ${validUntil} for the quantities shown.`,

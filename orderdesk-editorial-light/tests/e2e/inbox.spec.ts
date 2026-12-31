@@ -129,6 +129,17 @@ test("something that is not a request is set aside, and brought back", async ({ 
   await expect(rowOf(desk, subject)).toBeVisible();
 });
 
+test("a subject too long for its column ends in dots, on a request somebody pasted as well", async ({ desk }) => {
+  const subject = "Panel schedule and everything else for the second floor of the annex";
+  await desk.go("/");
+  await desk.paste(`From: Sam <sam@example.com>\nSubject: ${subject}\n\n4 ${PLENTY[0].mpn}`);
+  await desk.go("/inbox");
+  const title = desk.main.getByRole("button", { name: subject });
+  await expect(title).toBeVisible();
+  const cut = await title.evaluate((el) => ({ tooLong: el.scrollWidth > el.clientWidth, dots: getComputedStyle(el).textOverflow }));
+  expect(cut).toEqual({ tooLong: true, dots: "ellipsis" });
+});
+
 test("what somebody without an account pays has one name in the inbox, the run and on the order", async ({ desk, page }) => {
   const words = /counter pricing, due on receipt/i;
   await desk.go("/");

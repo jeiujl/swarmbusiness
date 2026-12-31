@@ -50,8 +50,8 @@ export function checkLength(lines: number) {
 
 export type ReadFile =
   | { ok: true; doc: SourceDoc; scan: boolean }
-  /** brief is what the file is, in a few words, as far as that is the reason. */
-  | { ok: false; reason: string; brief: string | null; scan: boolean };
+  /** brief is what the file is, in a few words, as far as that is the reason. problem is what the service for scans made of it. */
+  | { ok: false; reason: string; brief: string | null; scan: boolean; problem?: ApiProblem };
 
 /** Reads a file. A picture of text goes to the transcription service, when one is connected. */
 export async function readFile(file: File, receivedAt: Date, signal?: AbortSignal): Promise<ReadFile> {
@@ -81,7 +81,7 @@ export async function readFile(file: File, receivedAt: Date, signal?: AbortSigna
       },
     };
   } catch (error) {
-    if (error instanceof ApiProblem) return { ...refused, reason: error.detail };
+    if (error instanceof ApiProblem) return { ...refused, reason: error.detail, problem: error };
     throw error;
   }
 }

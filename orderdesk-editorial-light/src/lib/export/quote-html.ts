@@ -67,10 +67,16 @@ function opening({ sheet, laid }: Drawn) {
 const running = ({ left, right }: LaidQuote["running"]) => html`
 <div class="running"><span>${left}</span><span>${right}</span></div>`;
 
+/** A heading that goes on from the page before. A phone shows one long page, without it. */
+const isAgain = (heading: string) => /, continued$/.test(heading);
+
 function lineRow({ line, ...row }: LineRow) {
   const item = row.mpn.length + (row.brandBeside ? 0 : row.brand.length) + row.description.length;
   const drop = Math.max(0, row.availability.length - item) * TEXT.line;
-  return html`
+  return html`${
+    row.heading && html`
+<tr class="under${row.heading !== line.heading && " again"}"><th colspan="7" scope="rowgroup">${row.heading}</th></tr>`
+  }
 <tr style="height:${row.height}pt"><td class="at">${line.position}</td>
 <td class="item"><span class="mpn">${brokenLines(line.mpn, row.mpn)}</span>${
     row.brandBeside ? html` ` : html`<br class="b"> `
@@ -93,7 +99,7 @@ const table = (rows: LineRow[]) => html`
 const skipped = (rows: SkippedRow[]) => html`
 <div class="skipped">${rows.map(
   ({ heading, text, reason, height }) => html`${
-    heading && html`<h2${/continued/.test(heading) && html` class="again"`}>${heading}</h2>`
+    heading && html`<h2${isAgain(heading) && html` class="again"`}>${heading}</h2>`
   }<div class="ask" style="height:${height}pt"><p><i>${brokenLines(text.join(" "), text)}</i></p><p>${brokenLines(reason.join(" "), reason)}</p></div>`,
 )}</div>`;
 

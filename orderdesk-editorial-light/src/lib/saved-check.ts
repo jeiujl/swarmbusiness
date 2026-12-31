@@ -197,6 +197,7 @@ const isQuoteLine = shaped<QuoteLine>({
     shaped<NonNullable<QuoteLine["substitution"]>>({ kind: oneOf("stand-in", "cross-reference"), note: isText }),
   ),
   compliance: maybe(isText),
+  under: maybe(isText),
 });
 
 const isTotals = shaped<OrderTotals>({

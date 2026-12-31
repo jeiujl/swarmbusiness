@@ -176,6 +176,17 @@ describe("items", () => {
     const kept = await api.get<{ quote: { lines: { skuId: string }[] } }>(`/quotes/${quote.quote.id}`);
     expect(kept.body.quote.lines[0].skuId).toBe(CAPACITOR.id);
   });
+
+  it("are found under their own id, whatever is in it", async () => {
+    const ids = ["1/2-13", "50%", "A/50%", "x%2Fy", "a b", "a+b", "a?b", "a#b&c=d", "é", "100%25"];
+    const items = ids.map((id, i) => ({ ...BREAKER, id, mpn: `ODD-${i}` }));
+    expect((await api.put("/items", { items })).body).toMatchObject({ added: ids.length });
+    for (const id of ids) {
+      const at = `/items/${encodeURIComponent(id)}`;
+      const { status, body } = await api.get<{ id: string }>(at);
+      expect({ at, status, id: body.id }).toEqual({ at, status: 200, id });
+    }
+  });
 });
 
 describe("a vendor's price file", () => {
@@ -341,6 +352,11 @@ describe("people", () => {
       expect(refused.errors).toEqual([{ path: "people[0].name", message: "Is the name of somebody else" }]);
       const twins = ["kit", "kim"].map((id) => ({ ...REP, id, name: "Kit Moreno" }));
       expectProblem(await who.put("/people", { people: twins }), 422, "validation-failed");
+      // Written with a letter of another alphabet, or with a character nobody sees.
+      for (const alike of [MANAGER.name.replace("e", "\u0435"), MANAGER.name.replace(" ", "\u200d "), MANAGER.name.replace("e", "e\u00ad")]) {
+        expect(alike).not.toBe(MANAGER.name);
+        expectProblem(await who.put("/people", { people: [{ ...REP, name: alike }] }), 422, "validation-failed");
+      }
     }
     expect(await people()).toEqual(before);
 

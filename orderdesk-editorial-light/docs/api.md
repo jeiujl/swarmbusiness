@@ -77,19 +77,21 @@ Only a manager can answer a price under the floor, or file a quote that has one.
 
 What a manager allowed on a quote also holds on its next revision, by the same rule. For a part you buy in, the part number, maker, unit and description have to be the same. Each yes covers one line. The audit log names the lines that rest on one, and who gave it.
 
-A floor rests on what an item is, what it costs and its category, on the margin rules, and on the tier of an account. A call made for a rep can therefore not do any of this, in JSON or as a file:
+A floor rests on what an item is, what it costs and its category, on the margin rules, and on the tier of an account. What a customer pays in the end also rests on the sales tax, the branch and the payment terms of the account. A call made for a rep can therefore not do any of this, in JSON or as a file:
 
 - add an item, or take one out
 - change an item's cost, category, selling unit, pack, part number, maker or description, what can stand in for it, what it replaces, or whether it takes an EPA 608 certificate to buy (`compliance`)
 - change a margin rule
 - change the tier of an account, or add an account with another tier than `counter`
+- change whether an account is tax exempt, or add one that is
+- change the branch, the payment terms or the credit hold of an account on file
 - make somebody a manager or a manager a rep
 - make a key for anyone but themselves
 - change the entry of somebody else, take a manager off the list, or give a person a name that another person has
 
 The answer is 403 `manager-required`, and names each field. A key that names nobody can do all of it, because that is how a program keeps items and accounts in step with your ERP. Do not hand such a key to a rep.
 
-Two people cannot have one name, whoever asks, because quotes and yeses carry names. When a name changes, the audit log has the old one and the new one.
+Two people cannot have one name, whoever asks, because quotes and yeses carry names. A name that only looks different is the same one: with a letter from another alphabet in it, an accent, a character nobody can see, or other spacing and capitals. When a name changes, the audit log has the old one and the new one.
 
 ## From an email to the ERP
 
@@ -161,6 +163,19 @@ desk /orders/$ORDER/lines/L4 -X PATCH -H "$JSON" -d '{"qty": 3}' | jq '{nextStep
 }
 ```
 
+`{"notCarried": true}` says that you do not carry what a line asks for, whatever it was read as. The quote then goes out without it, and lists it under `notQuoted`. Lines like that are named before you approve: `readiness.without` has their ids, and `nextStep` says "Accept 1 fix and approve without line 3".
+
+What he says about the order as a whole goes under `details`: the PO, the job, whom to talk to, the day he needs it by, where it goes, and whether you deliver or he picks it up. Freight, tax and the quote follow, `null` takes something off again, and `byHand` names what somebody set.
+
+```bash
+desk /orders/$ORDER -X PATCH -H "$JSON" -d '{"details": {"job": "Kilburn Ave, unit 4"}}' |
+  jq -c '.result.header | {job: .job.value, byHand}'
+```
+
+```json
+{"job":"Kilburn Ave, unit 4","byHand":["job"]}
+```
+
 ### Ask for a price under the floor
 
 Mike has a written quote of $7.25 for the breakers. That is under the floor for his account, so a manager has to agree.
@@ -212,11 +227,19 @@ jq -c '.quote | {id, revision, total: .totals.total}' quote.json
 {"id":"Q-20001","revision":1,"total":654.59}
 ```
 
-The quote is frozen now, and a new cost tomorrow does not change it. To change it yourself, reopen the order with `POST /orders/{orderId}/revise`. Approving it again files revision 2 under the same number.
+The quote is frozen now, and a new cost tomorrow does not change it. To change it yourself, reopen the order with `POST /orders/{orderId}/revise`. Approving it again files revision 2 under the same number, and revision 1 stays on file as it was. `revisions` lists them all, and `inHand` is the one the customer has, the last that went out. With `?revision=1`, an earlier one can be read, and printed as HTML or as a PDF.
+
+```bash
+desk "/quotes/$QUOTE?revision=1" | jq -c '{inHand, revisions: [.revisions[] | {revision, total, sentAt}]}'
+```
+
+```json
+{"inHand":null,"revisions":[{"revision":1,"total":654.59,"sentAt":null}]}
+```
 
 An order that still needs a person is refused with 409 and the code `order-not-ready`. The answer lists the lines and what they wait for.
 
-One reason is a line that was read and is not certain, such as "2 boxes" of something sold by the foot. Look at what was written. When the line is right, say so with `PATCH /orders/{orderId}/lines/{lineId}` and `{"approved": true}`. When it is not, send another `skuId` or `qty`.
+One reason is a line that was read and is not certain, such as "2 boxes" of something sold by the foot. Another is a price they wrote that is far above yours. Look at what was written. When the line is right, say so with `PATCH /orders/{orderId}/lines/{lineId}` and `{"approved": true}`. When it is not, send another `skuId`, `qty` or `price`.
 
 ### Pass it on
 
@@ -244,7 +267,7 @@ desk /quotes/$QUOTE/release -X POST | jq -c '{code, missing}'
 
 A quote that was approved somewhere else, such as on the screens, is filed with `POST /quotes`. The server takes over what was sold, to whom and at which price. Cost, margin, floor and tier it works out by itself, from what is on file. An item is what your file on the server says it is: when a line has another part number, maker or selling unit for it, the quote is refused with 422 and the line says what differs. The description always comes from the file.
 
-Sales tax and freight it works out from the account and its branch. A quote filed for a rep has to have the same ones. It also has to be approved by now, and to stand no longer than your usual days. Otherwise it is refused with 403, and `errors` has the right figure: "Has to be 8.69". A manager may file another one, and then the audit log has both, under `ownTerms`.
+Payment terms, address and branch come from the account on file, and sales tax and freight follow from them. Without an account, a quote is due on receipt. A quote filed for a rep has to have the same ones. It also has to be approved by now, and to stand no longer than your usual days. Otherwise it is refused with 403, and `errors` has the right figure: "Has to be 8.69". A manager may file another one, and then the audit log has both, under `ownTerms`.
 
 For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. Its `skuId` is `SPECIAL-` and the line, such as `SPECIAL-L4`. Any other id that is not in your file is refused.
 
@@ -283,6 +306,14 @@ desk /orders/$NOTE/close -H "$JSON" -d '{"reason": "Not a request, they only sai
 ```
 
 Nothing is lost: `GET /documents?status=closed` lists them, and `POST /orders/{orderId}/revise` opens one again.
+
+### When the catalog changes
+
+Open orders are read again with the new catalog. That can also change what a line means, or turn a row that was no line into one, so that the lines after it get other numbers. What somebody decided goes with the words it was about, not with the number of the line. When those words mean another item now, nothing that was said about the old one is kept. The order says so under `warnings`, and cannot be approved until somebody has looked:
+
+> The catalog changed since you decided on line 3. Look at it again.
+
+`readiness` is `look` and names the lines. Change them, or send `{"approved": true}` when they are right. An ask for a price on a line like that is off the manager's list, and an answer to it gets 409 `exception-answered`. A quote on file stays as it is, and revising it starts from the lines it was filed with.
 
 ## When a call fails
 
@@ -330,11 +361,13 @@ The server writes one line to its log for each call, with the same `requestId`. 
 
 Worth repeating after a pause are 429, 503 and 504, and 409 with `changed-meanwhile` or `idempotency-key-busy`. When the answer has a `Retry-After`, wait that many seconds. For everything else, change the call first.
 
+A 500 or 503 can come after something has left the house. `detail` then says what is known: "The email went out, and our note of it may be missing", or "The ERP took Q-20001 as SO-48210, and that is on file". It says "Nothing was changed" only when that is so. When the database stops answering altogether, a call gives up after about 20 seconds, so let your program wait a little longer than that.
+
 <!-- errors, written by the test -->
 
 | Status | Code | What it means | What to do |
 | --- | --- | --- | --- |
-| 400 | `malformed-request` | The request could not be read | Check that the body is valid JSON and that the headers are well formed. |
+| 400 | `malformed-request` | The request could not be read | Check that the body is valid JSON, and that the address and the headers are well formed. |
 | 401 | `key-missing` | No API key | Send the header Authorization: Bearer, followed by your key. |
 | 401 | `key-invalid` | The API key was not accepted | The key is mistyped, revoked or expired. Make a new one with npm run api:key. |
 | 401 | `signature-invalid` | The signature does not match | Check the signing secret and the clock of the server, and pass the body on unchanged. |
@@ -347,7 +380,7 @@ Worth repeating after a pause are 429, 503 and 504, and 409 with `changed-meanwh
 | 409 | `order-closed` | The order was closed without a quote | Reopen it with POST /orders/{orderId}/revise before changing it. |
 | 409 | `order-open` | The order is still open | Only an approved or closed order can be reopened. This one can be changed as it is. |
 | 409 | `exception-not-needed` | The price does not need a manager | It clears the floor. Set it with PATCH /orders/{orderId}/lines/{lineId}. |
-| 409 | `exception-answered` | A manager has already answered | Ask again with POST /orders/{orderId}/exceptions if something has changed. |
+| 409 | `exception-answered` | That ask is no longer open | The detail says why. Read the order, and ask again with POST /orders/{orderId}/exceptions if the price is still needed. |
 | 409 | `quote-number-taken` | Another quote has this number | Send it again under the number in nextId. Without one it is another state of the same quote: read that with GET /quotes/{quoteId}. |
 | 409 | `quote-lost` | The quote was lost | Revise the order to put it back in play, then try again. |
 | 409 | `quote-expired` | The quote has expired | Revise the order. Approving it again gives it today's prices and a new date. |
@@ -362,12 +395,12 @@ Worth repeating after a pause are 429, 503 and 504, and 409 with `changed-meanwh
 | 422 | `validation-failed` | Something in the request is not right | Every problem is listed under errors, with the path to the field. |
 | 422 | `document-unreadable` | The document could not be read | The detail says why. A scan can be read with POST /transcribe when that is connected. |
 | 429 | `rate-limited` | Too many requests | Wait as long as Retry-After says. The RateLimit headers show what is left. |
-| 500 | `internal-error` | Something went wrong on our side | Read what you were changing again, because part of it may have gone through: an ERP can have an order that was not written down here. Then try again, and quote the request id if it keeps happening. |
+| 500 | `internal-error` | Something went wrong on our side | The detail says what was changed or sent before it failed. Look at that first, then try again, and quote the request id if it keeps happening. |
 | 500 | `misconfigured` | The server is not set up correctly | The server's log names the setting and what is wrong with it. |
 | 501 | `not-configured` | This is not connected yet | Set the variables named under missing and restart the server. |
-| 502 | `service-refused` | The other service said no | The detail says what it objected to. Repeating the call unchanged will not help. |
+| 502 | `service-refused` | The other service did not do it | The detail says what it objected to, or what was wrong with its answer. Repeating the call unchanged will not help. |
 | 504 | `service-unreachable` | The other service did not answer | Try again in a minute with the same Idempotency-Key. |
-| 503 | `database-unavailable` | The database did not answer | Nothing was changed. Try again shortly. |
+| 503 | `database-unavailable` | The database did not answer | The detail says what was changed or sent before that. Try again shortly, with the same Idempotency-Key. |
 
 <!-- end -->
 
@@ -388,8 +421,9 @@ idempotent-replayed: true
 
 Take a key that belongs to the job, such as the id of the message in your own system. A program that crashed and starts over then comes up with the same one.
 
-- Answers are kept for a day, and only good ones. A call that failed changed nothing, so repeating it really tries again.
-- The same key with another request is refused with `idempotency-key-reused`.
+- Answers are kept for a day, and only good ones. A call that failed really is tried again when you repeat it.
+- It belongs to the API key that sent it, so another program with the same one never gets your answer.
+- The same one with another request, or for another person, is refused with `idempotency-key-reused`.
 - While the first call is still running, the second gets `idempotency-key-busy`.
 
 These calls take a key:
@@ -442,6 +476,7 @@ Each key may spend 300 units a minute (`API_RATE_LIMIT_PER_MINUTE`). Every answe
 | Changes to items and accounts, and price files | 10 MB |
 | A document for `POST /documents` | 20 MB |
 | A request | 500,000 characters and 1,500 lines |
+| A quote for `POST /quotes` | 1,500 lines |
 | A photo for `POST /transcribe` | 7.5 MB |
 | A scanned PDF for `POST /transcribe` | 10 MB, not counting the form around it |
 | A page of a list | 100 rows, and 200 for items, accounts and the audit log |
@@ -469,7 +504,7 @@ On your side:
 
 1. Check the signature. When it is wrong, answer 401.
 2. Look up `OrderDesk-Delivery`. It is the same for every try. If you have seen it before, answer 2xx again, with the same `reference`, and create nothing. OrderDesk counts on this: when it does not know whether a try arrived, it sends the same delivery again. A receiver that takes it for a new order ends up with two.
-3. Store the quote, and answer within 10 seconds. When `quote.formerIds` is there, somebody may know the quote by one of those numbers. An answer of `{"reference": "SO-48210"}` is kept with the quote.
+3. Store the quote, and answer within 10 seconds. When `quote.formerIds` is there, somebody may know the quote by one of those numbers. An answer of `{"reference": "SO-48210"}` is kept with the quote. That is text of up to 200 characters, or a number. Anything else, such as `null`, counts as no number, and the quote as released all the same.
 
 | Your answer | What happens |
 |---|---|
@@ -493,7 +528,7 @@ Right before each try, OrderDesk checks whether the quote may still go. Once a n
 | `delivered` | Your ERP answered 2xx. |
 | `failed` | Nothing more is sent by itself. `erp.lastError` says why, and whether your ERP may have the quote. Releasing it again starts over, under the same delivery id. |
 
-`erp.lastError` only says that your ERP does not have a quote when it said so itself, or could not be reached at all. A certificate that was not accepted counts as not reached, because nothing was sent: "The ERP's certificate was not accepted." In every other case it reads like this:
+`erp.lastError` only says that your ERP does not have a quote when it said so itself, or could not be reached at all. A secure connection that did not come about counts as not reached, because nothing was sent: "The ERP's certificate was not accepted." In every other case it reads like this:
 
 > Sent once, and the ERP answered 502. We do not know whether it has it. Look for order Q-1201 there.
 
@@ -655,9 +690,9 @@ Each email is listed on the quote with a status. `sent` means that Resend took i
 3. Say which address is yours: `npm run db:seed -- --organization org_... --inbound quotes@rfq.yoursupply.example`
 4. Have your mail server redirect your quotes mailbox to that address. A redirect keeps the contractor as the sender, and the sender decides the account. Forwarding by hand puts you there instead.
 
-One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest. It has a row of its own in the text, such as `[Attached: po.xls, not read: the old Excel format]`, and the order asks about it on a line without an item, because the order may be in there. A tax form or a drawing sent along with a list is only mentioned, and so is a logo. A list of more than 1,500 rows is not read either, because it is a price list and no order. `GET /documents/{documentId}` lists every unread file with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
+One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest. It has a row of its own in the text, such as `[Attached: po.xls, not read: the old Excel format]`, and the order asks about it on a line without an item, because the order may be in there. A tax form or a drawing sent along with a list is only mentioned, and so is a logo. A list of more than 1,500 rows is not read either, because it is a price list and no order. When the message and what came with it have more than 1,500 lines together, the request is filed with all of its text and without lines, and its next step is "Too long to read at once". Hand in the part they want with `POST /documents`, and close the long one. `GET /documents/{documentId}` lists every unread file with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
 
-When Resend does not hand out an attachment, the message is refused at first, so that Resend delivers it again. Once it is ten minutes old, it is filed without that attachment.
+When Resend does not hand out an attachment, or the transcription service is too busy for a photo, the message is refused at first, so that Resend delivers it again. Once it is ten minutes old, it is filed without that attachment, and says why.
 
 Not every message asks for parts. [Close](#close-what-needs-no-quote) the ones that do not. A message is filed once, however often it is delivered. When your server is down, Resend goes on trying for more than a day.
 
@@ -727,7 +762,7 @@ Not every message asks for parts. [Close](#close-what-needs-no-quote) the ones t
 10. Connect [your ERP](#quotes-to-your-erp) and [your email](#email-in-and-out), and photos and scans if you want them.
 11. Set `CRON_SECRET` to something long and random (`openssl rand -hex 32`), and have a scheduler call `POST /api/v1/cron/deliver` every five minutes or so, with `Authorization: Bearer` and that secret. It sends again what the ERP missed, and clears out expired records.
 12. Make a key for each program and each person, with no more scopes than they need. Reps paste theirs on the Connections page.
-13. Have an uptime check watch `/api/v1/health`. It answers 503 when the database does not.
+13. Have an uptime check watch `/api/v1/health`. It answers 503 within a few seconds when the database does not. It has a connection of its own, so it also answers while every other one is busy.
 14. Set up [backups](#backups), and restore one once.
 
 The screens have no sign-in. They hold none of your data until somebody saves a key in their browser, but they are for your people only, so put them behind your sign-on or your VPN. Leave `/api/v1` reachable for what calls it from outside. It checks every call by itself.
@@ -735,7 +770,7 @@ The screens have no sign-in. They hold none of your data until somebody saves a 
 ### On Vercel
 
 - Point the project at the folder with this app's `package.json`. It needs no other build settings.
-- Vercel starts as many copies of the server as it needs, and each has its own connections. Use the address of your database's connection pooler as `DATABASE_URL`, and a `DATABASE_POOL_MAX` of 1 to 5.
+- Vercel starts as many copies of the server as it needs, and each has its own connections. Use the address of your database's connection pooler as `DATABASE_URL`, and a `DATABASE_POOL_MAX` of 1 to 5. The health check takes one more.
 - Vercel refuses bodies over 4.5 MB, unless your plan offers more and you switch it on. Larger documents can still come in by email, because the server fetches attachments itself.
 - For the scheduler, add a `vercel.json`. Vercel sends `CRON_SECRET` along by itself.
 
@@ -841,9 +876,11 @@ desk /items -X PUT -H "Content-Type: text/csv" --data-binary @items.csv | jq -c 
 {"itemId":"SQU-QO230","outcome":"added"}
 ```
 
+Of an old and a new cost in one file, the new one counts. The answer names the column under `columns`.
+
 Each maker and part number can be on file once. A second item with the same ones is refused.
 
-A new item gets an id made of its maker and part number, and the files for your ERP carry that id. If your ERP knows its items by other ids, load them as JSON and set `id` yourself.
+A new item gets an id made of its maker and part number, and the files for your ERP carry that id. If your ERP knows its items by other ids, load them as JSON and set `id` yourself. In an address, an id is percent-encoded: the item `A/50%` is at `/items/A%2F50%25`.
 
 Every night, send only what is different, such as cost and stock:
 
@@ -897,7 +934,7 @@ desk /margin-rules -X PUT -H "$JSON" -d '{
 {"key":0.17,"contract":0.2,"standard":0.24,"counter":0.29}
 ```
 
-Open orders follow new costs, stock and floors right away. Approved ones stay as they are.
+Open orders follow new costs, stock and floors right away, and say so [when a line means another item now](#when-the-catalog-changes). Approved ones stay as they are.
 
 People are kept with `PUT /people`, and the letterhead with `PATCH /organization`, logo included.
 
@@ -952,7 +989,7 @@ A setting is read when the server starts, so none of these changes counts before
 ## What is kept
 
 - Of a request: its text, its subject, the name and address of the sender, and the names of the files. The files themselves are not kept.
-- Every revision of a quote as it was approved, and what happened to it.
+- Every revision of a quote as it was approved, when it was sent, and what happened to it.
 - An audit log of who changed what, when, and with which key. `GET /audit-log` reads it.
 - Of a key: its hash, never the key.
 - Repeated answers for a day, and rate limits for an hour.
@@ -963,7 +1000,7 @@ Nothing goes to another service unless you connect one. Email goes to Resend, qu
 
 ## What it does not do yet
 
-- The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Every browser numbers its quotes by itself, so two of them can come to the same number. The second one is then offered the next free number when it is emailed or released. When its customer has it under the old number already, the screen says so and offers to email it again. A quote approved there for an item that is not in the catalog on the server is refused, so load the same price file on both sides. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
+- The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there, along with the revisions before it. Every browser numbers its quotes by itself, so two of them can come to the same number. The second one is then offered the next free number when it is emailed or released. When its customer has it under the old number already, the screen says so and offers to email it again. A quote approved there for an item that is not in the catalog on the server is refused, so load the same price file on both sides. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
 - A photo inside a saved email (`.eml`) is not copied out, with or without the transcription connection. The order asks what is in it. Photos on mail that comes in through the webhook are copied out once transcription is connected.
 - The facts in `src/data/company.ts` are the same for every company on a server. The branch codes RFD, MSN and DBQ are also in the types and in the database, so other codes or a fourth branch take a developer and a migration (`npm run db:generate`).
 - There is no call that deletes a request, an order or a quote. A closed order leaves the open list, and stays on file.

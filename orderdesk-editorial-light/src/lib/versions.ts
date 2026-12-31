@@ -1,4 +1,4 @@
-import { money, shortDate } from "@/lib/format";
+import { dateLabel, money } from "@/lib/format";
 import { reachesCustomer, seenByCustomer } from "@/lib/quotes";
 import type { Quote, QuoteEvent } from "@/lib/types";
 
@@ -26,6 +26,12 @@ export const versionHref = (quote: Pick<Quote, "id" | "revision">, { revision }:
 /** The newest version that reached the customer. Null when nothing has gone out. */
 export const inHandOf = <T extends Pick<Quote, "events">>(versions: T[]): T | null => versions.findLast(seenByCustomer) ?? null;
 
+/** The number of that version, read from what has happened to the quote. */
+export function revisionInHand({ events }: Pick<Quote, "events">): number | null {
+  const out = events.findLastIndex((event) => reachesCustomer(event) && event.revision === undefined);
+  return out < 0 ? null : events.slice(0, out).filter(isFiling).length || null;
+}
+
 /** What there is, for whoever asks for a version that was never filed. */
 export const whichThereAre = (revisions: number[]): string =>
   revisions.length === 1
@@ -46,13 +52,14 @@ export function eventsOf({ revision: newest, events }: Pick<Quote, "revision" | 
 }
 
 /** What a customer goes by while the newest version has not gone out. Null when that is what they have, or when they have none. */
-export function stillHave(versions: Quote[]): string | null {
+export function stillHave(versions: Quote[], now: Date): string | null {
   const theirs = inHandOf(versions);
   const newest = versions[versions.length - 1];
   if (!theirs || theirs === newest) return null;
   const { kind, at } = theirs.events.findLast(reachesCustomer)!;
   const which = `revision ${theirs.revision}, ${money(theirs.totals.total)}`;
-  const said = kind === "sent" ? `They have ${which}, sent ${shortDate(at)}.` : `They said ${kind === "won" ? "yes" : "no"} to ${which}, on ${shortDate(at)}.`;
+  const day = dateLabel(at, now);
+  const said = kind === "sent" ? `They have ${which}, sent ${day}.` : `They said ${kind === "won" ? "yes" : "no"} to ${which}, on ${day}.`;
   return `${said} Revision ${newest.revision} has not gone out.`;
 }
 

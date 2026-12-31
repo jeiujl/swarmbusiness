@@ -45,7 +45,10 @@ export async function callRoute(request: Request): Promise<Response> {
     const found = pattern.exec(pathname);
     if (!found) continue;
     const params = Object.fromEntries(
-      names.map((name, i) => [name, route.includes(`[...${name}]`) ? found[i + 1].split("/") : found[i + 1]]),
+      names.map((name, i) => {
+        const parts = found[i + 1].split("/").map(decodeURIComponent);
+        return [name, route.includes(`[...${name}]`) ? parts : parts[0]];
+      }),
     );
     const handlers = await loadRoute(file);
     return handlers[request.method](request, { params: Promise.resolve(params) });

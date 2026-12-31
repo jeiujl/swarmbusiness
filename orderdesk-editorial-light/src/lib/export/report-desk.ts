@@ -14,7 +14,6 @@ import {
   timeToAnswer,
   untimedNote,
   wait,
-  waited,
   words,
   work,
   type Column,
@@ -22,7 +21,7 @@ import {
   type Section,
 } from "@/lib/export/report-model";
 import { grouped, inLedger, personId, type RequestRecord, type Scope } from "@/lib/export/report-records";
-import { clockTime, count, daysBetween, decimal, duration, money, plural } from "@/lib/format";
+import { clockTime, count, daysBetween, decimal, duration, money, plural, waited } from "@/lib/format";
 import { quoteStatus } from "@/lib/quotes";
 import { isWon, measureDesk, median, type DeskMeasure } from "@/lib/roi-measure";
 import { sentCounts, whereIs } from "@/lib/sent";

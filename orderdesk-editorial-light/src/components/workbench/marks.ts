@@ -52,6 +52,8 @@ export interface TextRow {
   lineId: string | null;
   others: string[];
   beside: boolean;
+  /** The last of its two cells was pushed to the right edge with the space bar. */
+  aside: boolean;
 }
 
 export interface TextBlock {
@@ -158,6 +160,19 @@ function cellRanges(row: Span, cells: (Span | null)[]): (Span & { next: number }
   });
 }
 
+/** A row that goes on for longer than a page was never broken by hand. */
+const PAGE = 100;
+
+/**
+ * Where the words start that somebody pushed to the right edge of the page: a
+ * total under its column, the page number beside a title. In letters of uneven
+ * width that many spaces lead anywhere but there.
+ */
+function pushedAt(row: string, widest: number): number | null {
+  const at = [...row.matchAll(/ {8,}(?=\S)/g)].map((gap) => gap.index + gap[0].length).at(-1) ?? 0;
+  return at > Math.max(40, Math.min(widest, PAGE) / 2) ? at : null;
+}
+
 /** Space, and the "> " of a quoted row unless there is nothing else in it. */
 const BEFORE_WORDS = /^[\s>]*(?=[^\s>])|^\s*/;
 
@@ -169,6 +184,7 @@ export function layOut(
   const marks = marksOf(result);
   const rows = rowsOf(text);
   const typed = rows.map((row) => text.slice(row.start, row.end).trimEnd());
+  const widest = Math.max(0, ...typed.map((row) => row.length));
   const seen = new Set<string>();
 
   const grids = new Map<number, { cells: (Span | null)[]; table: number }>();
@@ -197,9 +213,16 @@ export function layOut(
       ? last.ignored
       : reasonFor(row, i);
 
+    const pushed = tables && kind === "prose" ? pushedAt(typed[i], widest) : null;
+    const whole = { start: row.start, end: row.end, next: row.end };
     const ranges = kind === "table"
       ? cellRanges(row, grid!.cells)
-      : [{ start: row.start, end: row.end, next: row.end }];
+      : pushed === null
+        ? [whole]
+        : [
+            { start: row.start, end: row.start + typed[i].slice(0, pushed).trimEnd().length, next: row.start + pushed },
+            { ...whole, start: row.start + pushed },
+          ];
     const cells = ranges.map(({ start, end, next }): Cell => ({
       runs: runsIn(text, { start, end }, marks, seen),
       gap: text.slice(end, next),
@@ -212,6 +235,7 @@ export function layOut(
       lineId: one?.lineId ?? null,
       others: one?.others ?? [],
       beside: one !== null && owned.every((run) => run.beside),
+      aside: pushed !== null,
     };
     if (last && last.kind === kind && last.table === table && last.ignored === ignored) {
       last.rows.push(drawn);

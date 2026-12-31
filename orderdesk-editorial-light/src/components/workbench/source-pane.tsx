@@ -85,7 +85,7 @@ export function SourcePane({
 
   return (
     <>
-      <div className="flex h-12 shrink-0 items-center gap-1 pr-3 pl-4">
+      <div className="flex h-12 shrink-0 items-center gap-1 pr-3 pl-4 @max-[22rem]/source:pr-0 @max-[22rem]/source:pl-1">
         <div className="max-lg:hidden">
           <RequestSteps docId={doc?.id ?? null} />
         </div>
@@ -132,7 +132,10 @@ export function SourcePane({
           )}
         </div>
       </div>
-      <div data-pane="source" className="relative min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4">
+      <div
+        data-pane="source"
+        className="relative min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-16 max-sm:px-4 @max-[22rem]/source:px-3"
+      >
         <Sheet
           doc={sheet}
           received={doc && now ? receivedAtLabel(doc.receivedAt, now) : null}

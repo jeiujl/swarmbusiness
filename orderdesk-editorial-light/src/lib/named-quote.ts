@@ -99,7 +99,8 @@ const onIt = ({ lines }: WorkingOrder) => lines.filter(({ removed }) => !removed
 function isTheSame(order: WorkingOrder, quote: Quote): boolean {
   // Our paper names what it leaves out, so that comes back with it.
   const skipped = new Set(quote.notQuoted.map(({ text }) => plainly(text)));
-  const goods = onIt(order).filter(({ sku, source }) => sku !== null || !skipped.has(plainly(source.text)));
+  const isSkipped = (words: string) => [...skipped].some((text) => text.startsWith(words));
+  const goods = onIt(order).filter(({ sku, source }) => sku !== null || !isSkipped(plainly(source.text)));
   return goods.length > 0 && sameGoods(goods.map(({ sku, qty }) => ({ skuId: sku?.id, qty })), quote);
 }
 

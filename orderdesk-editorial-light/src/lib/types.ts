@@ -530,6 +530,8 @@ export interface OrderLine {
   leftOff?: LeftOff;
   /** Where else in the text they speak of it: a new count, a price, no substitutes. */
   said?: Span[];
+  /** Their own heading over it: "Panel B", "Release 2, about 2 weeks out". See headings.ts. */
+  under?: string;
 }
 
 /** A header field and the words it was read from. */
@@ -811,6 +813,8 @@ export interface QuoteLine {
    */
   substitution?: { kind: "stand-in" | "cross-reference"; note: string };
   compliance?: Sku["compliance"];
+  /** The customer's own heading over it. See headings.ts. */
+  under?: string;
 }
 
 export type QuoteEventKind =

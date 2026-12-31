@@ -14,7 +14,7 @@ import {
   type Shop,
   type TestServer,
 } from "./support/server";
-import { saying, startStub, type Stub } from "./support/stub";
+import { saying, startStub, type Said, type Stub } from "./support/stub";
 
 /** Mail coming in: a signed notice from the mail service, whose API this process plays. */
 
@@ -53,6 +53,8 @@ let shop: Shop;
 const box = new Map<string, Mail>();
 /** What the service answers in place of the message. */
 let trouble: { status: number } | null = null;
+/** What the transcription service says, when it does not copy out the usual list. */
+let photos: Said | null = null;
 
 beforeAll(async () => {
   mail = await startStub();
@@ -63,7 +65,7 @@ beforeAll(async () => {
   });
   shop = await openShop(server.db, { addresses: [DESK] });
   mail.say(async ({ path }) => {
-    if (path === "/v1/messages") return saying("12 QO120\n3 QO230");
+    if (path === "/v1/messages") return photos ?? saying("12 QO120\n3 QO230");
     if (trouble) return { status: trouble.status, body: { message: "Not now" } };
     const [, id, rest] = /^\/emails\/receiving\/([^/?]+)(.*)$/.exec(path) ?? [];
     const message = box.get(id);
@@ -97,7 +99,10 @@ afterAll(async () => {
 beforeEach(() => {
   mail.heard.length = 0;
   trouble = null;
+  photos = null;
 });
+
+const JUST_NOW = () => new Date().toISOString();
 
 let count = 0;
 
@@ -282,6 +287,34 @@ describe("a message", () => {
     expect(await linesOf(answer)).toEqual(["1 TRCFD455", "12 QO120", "3 QO230"]);
   });
 
+  it("waits a while for a transcription service that is busy, and is filed with the reason after that", async () => {
+    setEnv({ ANTHROPIC_BASE_URL: mail.url, ANTHROPIC_API_KEY: "stub-key", ORDERDESK_TRANSCRIBE_MODEL: "stub-model" });
+    const old = new Date(Date.now() - 60 * 60_000).toISOString();
+    const error = (status: number, type: string): Said => ({
+      status,
+      headers: { "retry-after-ms": "5" },
+      body: { type: "error", error: { type, message: "No" } },
+    });
+    try {
+      photos = error(529, "overloaded_error");
+      const text = "The list is in the photo.";
+      const young = putIn({ text, created_at: JUST_NOW(), attachments: [PHOTO] });
+      expectProblem(await deliver(received(young)), 504, "service-unreachable");
+      const late = await deliver(received(putIn({ text, created_at: old, attachments: [PHOTO] })));
+      expect((await read(late)).message!.unread).toEqual([{ filename: PHOTO.filename, reason: "The transcription service is busy." }]);
+
+      // Nothing gets better by waiting when the service says no.
+      photos = error(401, "authentication_error");
+      const refused = await deliver(received(putIn({ text, created_at: JUST_NOW(), attachments: [PHOTO] })));
+      expect((await read(refused)).message!.unread).toEqual([{ filename: PHOTO.filename, reason: "The transcription service did not accept ANTHROPIC_API_KEY." }]);
+
+      photos = null;
+      expect(await linesOf(await deliver(received(young)))).toEqual(["12 QO120", "3 QO230"]);
+    } finally {
+      setEnv({ ANTHROPIC_BASE_URL: "", ANTHROPIC_API_KEY: "", ORDERDESK_TRANSCRIBE_MODEL: "" });
+    }
+  });
+
   it("written as a table is read from the table, where the plain version has lost its rows", async () => {
     const answer = await deliver(
       received(
@@ -334,7 +367,6 @@ describe("a message", () => {
 
 describe("a message that is hard to take in", () => {
   const FINE = { filename: "list.txt", content: "8 QO230" };
-  const JUST_NOW = () => new Date().toISOString();
 
   it("is filed without the attachment that is gone, and says so", async () => {
     const answer = await deliver(

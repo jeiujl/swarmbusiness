@@ -81,8 +81,8 @@ export const PROBLEMS = {
   },
   "exception-answered": {
     status: 409,
-    title: "A manager has already answered",
-    fix: "Ask again with POST /orders/{orderId}/exceptions if something has changed.",
+    title: "That ask is no longer open",
+    fix: "The detail says why. Read the order, and ask again with POST /orders/{orderId}/exceptions if the price is still needed.",
   },
   "quote-number-taken": {
     status: 409,
@@ -171,8 +171,8 @@ export const PROBLEMS = {
   },
   "service-refused": {
     status: 502,
-    title: "The other service said no",
-    fix: "The detail says what it objected to. Repeating the call unchanged will not help.",
+    title: "The other service did not do it",
+    fix: "The detail says what it objected to, or what was wrong with its answer. Repeating the call unchanged will not help.",
   },
   "service-unreachable": {
     status: 504,

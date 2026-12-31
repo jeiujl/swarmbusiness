@@ -69,6 +69,7 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
 
   const started = performance.now();
   let message;
+  let hasBegun = false;
   try {
     message = await client.messages
       .stream({
@@ -87,9 +88,10 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
           },
         ],
       }, { signal })
+      .once("streamEvent", () => void (hasBegun = true))
       .finalMessage();
   } catch (error) {
-    throw explained(error, sdk);
+    throw explained(error, sdk, hasBegun);
   }
   log("info", "transcription", {
     ms: Math.round(performance.now() - started),
@@ -118,14 +120,19 @@ export async function transcribe(bytes: Uint8Array, type: Picture, signal?: Abor
   return text;
 }
 
-function explained(error: unknown, sdk: typeof import("@anthropic-ai/sdk")): unknown {
+/** What went wrong with it. The code says whether another try is worth it, so the words do not. */
+function explained(error: unknown, sdk: typeof import("@anthropic-ai/sdk"), hasBegun: boolean): unknown {
+  if (!(error instanceof sdk.AnthropicError)) return error;
   if (error instanceof sdk.APIConnectionTimeoutError) {
     return new ApiProblem("service-unreachable", `${SERVICE} took too long. A sharper crop of the list is quicker to read.`);
   }
-  if (error instanceof sdk.APIConnectionError) {
-    return new ApiProblem("service-unreachable", `${SERVICE} could not be reached.`);
+  // No word of an error in it: the line is gone, or what came was no transcription.
+  if (error instanceof sdk.APIConnectionError || !(error instanceof sdk.APIError)) {
+    if (hasBegun) return new ApiProblem("service-unreachable", `${SERVICE} broke off in the middle of its answer.`);
+    if (error instanceof sdk.APIConnectionError) return new ApiProblem("service-unreachable", `${SERVICE} could not be reached.`);
+    const isOwn = env().ANTHROPIC_BASE_URL !== undefined;
+    return new ApiProblem("service-refused", `${SERVICE} did not answer the way it should.${isOwn ? " Check ANTHROPIC_BASE_URL." : ""}`);
   }
-  if (!(error instanceof sdk.APIError)) return error;
 
   const refused = (detail: string) =>
     new ApiProblem("service-refused", detail, { extra: { serviceStatus: error.status } });
@@ -136,7 +143,7 @@ function explained(error: unknown, sdk: typeof import("@anthropic-ai/sdk")): unk
     return refused(`${SERVICE} does not know the model in ORDERDESK_TRANSCRIBE_MODEL.`);
   }
   if (error instanceof sdk.RateLimitError || (error.status ?? 500) >= 500) {
-    return new ApiProblem("service-unreachable", `${SERVICE} is busy. Try again in a minute.`, {
+    return new ApiProblem("service-unreachable", `${SERVICE} is busy.`, {
       extra: { serviceStatus: error.status },
     });
   }

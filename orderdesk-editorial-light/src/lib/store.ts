@@ -722,8 +722,8 @@ export const useDesk = create<DeskState>()(
           if (refused) return refused;
           const customerId = work.customerId === undefined ? result.header.customerId : work.customerId;
           const now = { lines: result.lines, book, customerId, added: work.added };
-          const { asksAgain: _, ...standing } = carried({ ...work, behind, asksAgain: again !== undefined }, doc.text, text, now);
-          change(docId, () => ({ ...standing, text: text === docOf(state, docId)!.text ? undefined : text }));
+          const { decisions, added, behind: left } = carried({ ...work, behind, asksAgain: again !== undefined }, doc.text, text, now);
+          change(docId, () => ({ decisions, behind: left, ...(added && { added }), text: text === docOf(state, docId)!.text ? undefined : text }));
           return null;
         },
 

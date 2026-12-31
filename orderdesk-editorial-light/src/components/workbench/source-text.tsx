@@ -6,9 +6,10 @@ import { memo, useMemo, type KeyboardEvent, type PointerEvent } from "react";
 import { useDesk } from "@/lib/store";
 import type { EngineResult } from "@/lib/types";
 import { selectLine, useBench } from "./bench";
+import { useFitted } from "./fitted";
 import { isBlank, layOut, type TextBlock, type TextRow } from "./marks";
 import { CellText, lineAt } from "./source-marks";
-import { SourceTable, type SweepAt } from "./source-table";
+import { Gap, SourceTable, type SweepAt } from "./source-table";
 
 /** How long the highlighter takes from the top of the page to the bottom. */
 const SWEEP_MS = 480;
@@ -24,11 +25,23 @@ const Row = ({ row, sweepAt }: { row: TextRow; sweepAt: SweepAt }) =>
   row.cells.map((cell, i) => <CellText key={i} cell={cell} sweep={sweepAt(row.start)} />);
 
 const Rows = ({ rows, sweepAt }: { rows: TextRow[]; sweepAt: SweepAt }) =>
-  rows.map((row) => (
-    <span key={row.start} className="block">
-      <Row row={row} sweepAt={sweepAt} />
-    </span>
-  ));
+  rows.map((row) =>
+    row.aside ? (
+      <span key={row.start} className="flex flex-wrap justify-between">
+        <span className="mr-4">
+          <CellText cell={row.cells[0]} sweep={sweepAt(row.start)} />
+          <Gap text={row.cells[0].gap} />
+        </span>
+        <span className="ml-auto text-right">
+          <CellText cell={row.cells[1]} sweep={sweepAt(row.start)} />
+        </span>
+      </span>
+    ) : (
+      <span key={row.start} className="block">
+        <Row row={row} sweepAt={sweepAt} />
+      </span>
+    ),
+  );
 
 /** A paragraph of a text message is one bubble, the way it was sent. */
 function Bubbles({ blocks, sweepAt }: { blocks: TextBlock[]; sweepAt: SweepAt }) {
@@ -114,11 +127,13 @@ export const SourceText = memo(function SourceText({
     () => layOut(text, result, { tables: layout === "page" }),
     [text, result, layout],
   );
+  const page = useFitted<HTMLDivElement>(layout === "typed" ? text : null);
   const sweepAt: SweepAt = (start) =>
     sweeping ? Math.round((start / Math.max(1, text.length)) * SWEEP_MS) : null;
 
   return (
     <div
+      ref={page}
       data-source-text=""
       onPointerMove={(event: PointerEvent) => {
         const line = lineAt(event.target);
@@ -140,7 +155,7 @@ export const SourceText = memo(function SourceText({
         selectLine(line, { focus: true });
       }}
       className={clsx(
-        layout === "typed" ? "overflow-x-auto whitespace-pre" : "wrap-anywhere whitespace-pre-wrap",
+        layout === "typed" ? "overflow-x-auto whitespace-pre data-tight:whitespace-pre-wrap" : "wrap-anywhere whitespace-pre-wrap",
         className,
       )}
     >

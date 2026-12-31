@@ -38,6 +38,11 @@ export function lookOf(doc: SheetDoc): Look {
 
 type HeaderProps = Pick<SheetProps, "doc" | "received" | "heading">;
 
+/** In a narrow pane the words get the room. */
+const MARGINS = "px-7 @max-[28rem]/source:px-5 @max-[22rem]/source:px-3.5";
+/** The same on a scan, which is drawn smaller with everything on it. */
+const SCAN_MARGINS = "px-[2.3em] pt-[3em] pb-[4.6em] @max-[28rem]/source:px-[1.6em] @max-[22rem]/source:px-[1.2em]";
+
 /** Holds its line while the date is still unknown, so nothing moves when it arrives. */
 const When = ({ received }: { received: string | null }) => <span>{received ?? "\u00a0"}</span>;
 
@@ -83,7 +88,7 @@ const Sender = ({ from }: { from: SheetDoc["from"] }) => {
 
 function EmailHeader({ doc, received, heading: Heading = "h1" }: HeaderProps) {
   return (
-    <header className="border-b border-line px-7 pt-6 pb-4 @max-[24rem]/source:px-5">
+    <header className={clsx("border-b border-line pt-6 pb-4", MARGINS)}>
       <Heading className="font-serif text-heading font-semibold text-pretty">{doc.title}</Heading>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-small text-ink-2">
         <dt className="text-ink-3">From</dt>
@@ -104,7 +109,7 @@ function CoverNote({ doc, received, heading: Heading = "h1" }: HeaderProps) {
   return (
     <aside
       aria-label="Email it came with"
-      className="mx-auto mb-4 w-full max-w-[680px] rounded-sheet border border-line bg-paper px-7 py-4 @max-[24rem]/source:px-5"
+      className={clsx("mx-auto mb-4 w-full max-w-[680px] rounded-sheet border border-line bg-paper py-4", MARGINS)}
     >
       <p className="text-small text-ink-2">
         <Sender from={doc.from} />
@@ -153,7 +158,7 @@ export function Sheet({ doc, received, result, sweeping, heading: Heading = "h1"
       return (
         <Paper>
           <EmailHeader doc={doc} received={received} heading={Heading} />
-          <SourceText {...text} className={clsx(BODY, "px-7 pt-5 pb-9 @max-[24rem]/source:px-5")} />
+          <SourceText {...text} className={clsx(BODY, MARGINS, "pt-5 pb-9")} />
         </Paper>
       );
     case "message":
@@ -171,7 +176,7 @@ export function Sheet({ doc, received, result, sweeping, heading: Heading = "h1"
         <>
           <AttachmentHeader doc={doc} received={received} heading={Heading} />
           <Paper>
-            <SourceText {...text} className="px-7 pt-8 pb-10 font-serif text-body leading-5.5 @max-[24rem]/source:px-5" />
+            <SourceText {...text} className={clsx("pt-8 pb-10 font-serif text-body leading-5.5", MARGINS)} />
           </Paper>
         </>
       );
@@ -183,7 +188,7 @@ export function Sheet({ doc, received, result, sweeping, heading: Heading = "h1"
             <SourceText
               {...text}
               layout="typed"
-              className="px-7 pt-9 pb-14 font-typed text-micro leading-5 font-bold text-ink-2 @max-[24rem]/source:px-5"
+              className={clsx("font-typed text-micro leading-[1.66] font-bold text-ink-2", SCAN_MARGINS)}
             />
           </Paper>
         </>
@@ -192,7 +197,7 @@ export function Sheet({ doc, received, result, sweeping, heading: Heading = "h1"
       return (
         <Paper>
           <Heading className="sr-only">{doc.title}</Heading>
-          <SourceText {...text} className={clsx(BODY, "px-7 pt-7 pb-9 @max-[24rem]/source:px-5")} />
+          <SourceText {...text} className={clsx(BODY, MARGINS, "pt-7 pb-9")} />
         </Paper>
       );
   }

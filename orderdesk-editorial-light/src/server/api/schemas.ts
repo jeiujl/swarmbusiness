@@ -381,6 +381,8 @@ const LeftOff = z
   })
   .meta({ id: "LeftOff", description: "The customer's own words that take a line off the order again" });
 
+const Heading = line(300).meta({ description: 'The customer\'s own heading over the line: "Panel B", "Release 2, about 2 weeks out"' });
+
 const ReadLine = z
   .strictObject({
     id: z.string().meta({ description: '"L1", "L2" and so on, in the order of the document' }),
@@ -400,6 +402,7 @@ const ReadLine = z
     issues: z.array(Issue),
     leftOff: LeftOff.optional().meta({ description: "Absent on a line they want" }),
     said: z.array(Span).optional().meta({ description: "Where else in the text they speak of the line: a new count, a price, no substitutes" }),
+    under: Heading.optional(),
   })
   .meta({ id: "ReadLine", description: "One line as the engine read it" });
 
@@ -668,6 +671,7 @@ const QuoteLine = z
     availability: line(160),
     substitution: z.strictObject({ kind: z.enum(SUBSTITUTION_KINDS), note: block(600) }).optional(),
     compliance: Compliance.optional(),
+    under: Heading.optional(),
   })
   .meta({ id: "QuoteLine" });
 
@@ -717,7 +721,9 @@ export const Quote = z
     contact: line(200).nullable(),
     po: line(120).nullable(),
     job: line(200).nullable(),
-    needBy: Day.nullable(),
+    needBy: Day.nullable().meta({
+      description: "The day they need it by. null when they gave none, or when it had passed as the quote was filed",
+    }),
     rush: z.boolean(),
     delivery: z.enum(DELIVERY_METHODS),
     shipTo: block(400).optional(),
@@ -789,9 +795,11 @@ export const Order = z
     ...standing,
     warnings: z.array(z.string()).meta({
       description:
-        "For mail: what to know before answering it, in whole sentences. Nobody vouches for the sender, or an attachment could not be read.",
+        "What to know before answering it, in whole sentences: nobody vouches for the sender of a mail, an attachment could not be read, the request is too long to read at once, or the catalog has changed since somebody decided on a line.",
     }),
-    decisions: z.record(z.string(), LineDecision).meta({ description: "By line id" }),
+    decisions: z.record(z.string(), LineDecision).meta({
+      description: "By the id each line has now. Where a changed catalog reads the request into other lines, a decision goes with the words it was made on, not with the number",
+    }),
     exceptions: z
       .array(z.strictObject({ id, lineId: z.string(), ...PriceException.shape }))
       .meta({ description: "Prices under the floor that were asked for, one per line at the most" }),

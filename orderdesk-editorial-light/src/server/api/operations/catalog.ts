@@ -188,7 +188,7 @@ export const putCustomers = operation({
   tag: "Catalog",
   summary: "Add or change accounts",
   description:
-    "Send only what is different. domains decide which account a sender belongs to, and lastPaid is what an account is offered again when no price was asked for. A call made for a rep cannot set a tier, because floors rest on it, so a new account starts as counter there. Accounts are never deleted, because orders and quotes refer to them.",
+    "Send only what is different. domains decide which account a sender belongs to, and lastPaid is what an account is offered again when no price was asked for. A call made for a rep cannot set a tier, make an account tax exempt, or change the branch, the payment terms or the credit hold of one on file: prices, sales tax and payment rest on them. A new account starts as counter there. Accounts are never deleted, because orders and quotes refer to them.",
   access: "write",
   cost: 10,
   body: json(

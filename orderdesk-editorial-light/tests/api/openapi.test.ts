@@ -8,7 +8,7 @@ import { openApiDocument, openApiText } from "@/server/api/openapi";
 import { inTransaction } from "@/server/db/client";
 import { SCOPES } from "@/server/domain";
 import type { Operation } from "@/server/http/operation";
-import { PROBLEMS } from "@/server/http/problem";
+import { PROBLEMS, type ProblemCode } from "@/server/http/problem";
 import { newId } from "@/server/ids";
 import { createKey } from "@/server/services/keys";
 import { createDemoOrganization } from "@/server/services/organizations";
@@ -16,6 +16,7 @@ import { ROUTE_FILES } from "./support/routes";
 import {
   call,
   clientWith,
+  expectProblem,
   nobody,
   startServer,
   type Answer,
@@ -240,6 +241,24 @@ describe("the examples", () => {
       expect((await send<PageBody<unknown>>("savePeople")).body.data).toHaveLength(5);
       expect((await send("storeQuote")).status).toBe(201);
       expect((await send("storeQuote")).status).toBe(200);
+    });
+
+    it("say what is wrong with the headers of any call, and the document names it", async () => {
+      const wrong: [Record<string, string>, number, ProblemCode][] = [
+        [{ Authorization: "Basic eDp5" }, 401, "key-missing"],
+        [{ Authorization: "Bearer od_live_nothing" }, 401, "key-invalid"],
+        [{ "OrderDesk-Person": "nobody" }, 422, "validation-failed"],
+      ];
+      const withKey = OPERATIONS.filter(({ access }) => !["open", "signed", "scheduler"].includes(access));
+      expect(withKey.length).toBeGreaterThan(40);
+      for (const { method, path: address, repeatable, needs } of withKey) {
+        // What is not connected here says so first.
+        const cases = repeatable && !needs ? [...wrong, [{ "Idempotency-Key": "two words" }, 400, "malformed-request"] as const] : wrong;
+        for (const [headers, status, code] of cases) {
+          const answer = await call(method, address.replace(/\{\w+\}/g, "x"), undefined, { Authorization: `Bearer ${api.key}`, ...headers });
+          expectProblem(answer, status, code);
+        }
+      }
     });
 
     it("find what they ask for", async () => {

@@ -1,3 +1,4 @@
+import { sameName } from "@/lib/names";
 import type { AccountFlag, Customer, Person, Sku, Tier } from "@/lib/types";
 import { requireManager } from "@/server/http/auth";
 import type { FieldError } from "@/server/http/problem";
@@ -70,12 +71,10 @@ export function movesOfAccount(before: Customer | null, after: Customer, path: s
 export const holdsOn = (account: Customer | null): AccountFlag[] =>
   (account?.flags ?? []).filter(({ kind }) => kind === "credit-hold");
 
-const asSpoken = (name: string) => name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
-
 /** Where somebody would go by a name that another person has. */
 export const sharedNames = (wanted: Person[], after: Person[]): FieldError[] =>
   wanted.flatMap(({ id, name }, i) =>
-    after.some((other) => other.id !== id && asSpoken(other.name) === asSpoken(name))
+    after.some((other) => other.id !== id && sameName(other.name, name))
       ? [{ path: `people[${i}].name`, message: "Is the name of somebody else" }]
       : [],
   );

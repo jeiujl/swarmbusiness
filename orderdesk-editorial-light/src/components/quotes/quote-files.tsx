@@ -8,8 +8,8 @@ import { TOUR } from "@/lib/tour";
 import type { Quote } from "@/lib/types";
 import { ErpMenu } from "./erp-menu";
 
-/** The quote in every form it can leave in. */
-export function QuoteFiles({ quote, erpFirst }: { quote: Quote; erpFirst: boolean }) {
+/** The quote in every form it can leave in. A version that was replaced has no ERP file, or the order would go out with it. */
+export function QuoteFiles({ quote, erp }: { quote: Quote; erp: "first" | "last" | null }) {
   const brand = useDesk((s) => s.brand);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -32,7 +32,7 @@ export function QuoteFiles({ quote, erpFirst }: { quote: Quote; erpFirst: boolea
       {button("Download HTML", downloadQuoteHtml)}
       {button("Copy for email", copyQuoteForEmail)}
       {button("Print", printQuote)}
-      <ErpMenu quotes={[quote]} variant={erpFirst ? "primary" : "secondary"} className="col-span-2" />
+      {erp ? <ErpMenu quotes={[quote]} variant={erp === "first" ? "primary" : "secondary"} className="col-span-2" /> : null}
     </div>
   );
 }

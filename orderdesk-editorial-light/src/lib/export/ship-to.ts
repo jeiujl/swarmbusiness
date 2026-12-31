@@ -1,4 +1,9 @@
+import { COUNTER_SALE } from "@/lib/order-details";
 import type { Quote } from "@/lib/types";
+
+/** Who the paper is for: the account, the company, or whoever stands at the counter. */
+export const nameOnPaper = ({ customer, contact }: Pick<Quote, "customer" | "contact">): string =>
+  customer.id === null && customer.name === COUNTER_SALE ? (contact ?? COUNTER_SALE) : customer.name;
 
 /** Written on one line, as address lines. A state stays with its city. */
 const clauses = (text: string): string[] =>

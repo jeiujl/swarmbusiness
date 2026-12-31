@@ -19,6 +19,7 @@ import { writeCustomers, writeItems } from "@/server/services/book";
 import { createKey } from "@/server/services/keys";
 import { addInboundAddress, createOrganization } from "@/server/services/organizations";
 import { BRAND, CUSTOMERS, ITEMS, RULES, STAFF } from "./book";
+import { expectDocumented } from "./documented";
 import { callRoute } from "./routes";
 
 /**
@@ -209,6 +210,7 @@ export async function call<T>(
     : response.body
       ? new Uint8Array(await response.arrayBuffer())
       : null;
+  expectDocumented(method, address, response.status, read);
   return { status: response.status, headers: response.headers, body: read as T };
 }
 

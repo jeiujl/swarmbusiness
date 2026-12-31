@@ -1,3 +1,4 @@
+import { nameOnPaper } from "@/lib/export/ship-to";
 import type { Quote } from "@/lib/types";
 
 /** Letters any system accepts in a file name, at a length that survives a zip and a mail server. */
@@ -14,8 +15,8 @@ export const safeFileName = (text: string): string =>
 const revisionName = ({ id, revision }: Pick<Quote, "id" | "revision">): string => (revision > 1 ? `${id} rev ${revision}` : id);
 
 /** "Q-10432 rev 2 Dorsey Mechanical.pdf" */
-export function quoteFileName(quote: Pick<Quote, "id" | "revision" | "customer">, extension: string): string {
-  return `${safeFileName(`${revisionName(quote)} ${quote.customer.name}`)}.${extension}`;
+export function quoteFileName(quote: Pick<Quote, "id" | "revision" | "customer" | "contact">, extension: string): string {
+  return `${safeFileName(`${revisionName(quote)} ${nameOnPaper(quote)}`)}.${extension}`;
 }
 
 /** "Q-10432 rev 2", or "Q-10428 to Q-10432, 3 quotes" for several. */

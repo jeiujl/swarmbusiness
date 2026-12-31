@@ -757,6 +757,8 @@ export const quoteLines = pgTable(
     substitutionKind: text("substitution_kind").$type<(typeof SUBSTITUTION_KINDS)[number]>(),
     substitutionNote: text("substitution_note"),
     compliance: text("compliance").$type<Sku["compliance"]>(),
+    /** The customer's own heading over it. */
+    under: text("under"),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.quoteId, t.revision, t.position] }),

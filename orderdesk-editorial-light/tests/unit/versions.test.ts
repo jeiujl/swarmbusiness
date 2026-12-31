@@ -6,8 +6,8 @@ import { pastedDoc } from "@/lib/documents";
 import { usableDesk } from "@/lib/saved-check";
 import { allQuotes, useDesk, versionsOnFile } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { inHandOf, stillHave, sumOf, versionAt, versionsOf } from "@/lib/versions";
-import { at, event, filed, line } from "./export-fixtures";
+import { inHandOf, revisionInHand, stillHave, sumOf, versionAt, versionsOf } from "@/lib/versions";
+import { at, event, filed, line, NOW } from "./export-fixtures";
 import { account, item } from "./make-orders";
 
 /** A quote that was revised keeps every version of it, as it was filed. */
@@ -31,19 +31,25 @@ describe("the versions of a quote", () => {
 
   it("say which one the customer has", () => {
     expect(inHandOf([first, second])).toBe(first);
-    expect(stillHave([first, second])).toBe(`They have revision 1, ${money(first)}, sent Jan 5. Revision 2 has not gone out.`);
+    expect(stillHave([first, second], NOW)).toBe(`They have revision 1, ${money(first)}, sent Jan 5. Revision 2 has not gone out.`);
     const out = { ...second, events: [...second.events, event("sent", at(1, 6, 11))] };
     expect(inHandOf([first, out])).toBe(out);
-    expect(stillHave([first, out])).toBeNull();
+    expect(stillHave([first, out], NOW)).toBeNull();
     const never = { ...first, events: first.events.slice(0, 1) };
     expect(inHandOf([never, { ...second, events: [...never.events, second.events.at(-1)!] }])).toBeNull();
-    expect(stillHave([never])).toBeNull();
+    expect(stillHave([never], NOW)).toBeNull();
+  });
+
+  it("say it by number where only what happened is at hand", () => {
+    expect(revisionInHand(second)).toBe(1);
+    expect(revisionInHand({ events: [...second.events, event("sent", at(1, 6, 11))] })).toBe(2);
+    expect(revisionInHand({ events: first.events.slice(0, 1) })).toBeNull();
   });
 
   it("tell a yes or a no to the earlier one from one that was only sent", () => {
     const answered = (kind: "won" | "lost") => {
       const one = { ...first, events: [...first.events, event(kind, at(1, 5, 12))] };
-      return stillHave([one, { ...second, events: [...one.events, second.events.at(-1)!] }]);
+      return stillHave([one, { ...second, events: [...one.events, second.events.at(-1)!] }], NOW);
     };
     expect(answered("won")).toBe(`They said yes to revision 1, ${money(first)}, on Jan 5. Revision 2 has not gone out.`);
     expect(answered("lost")).toBe(`They said no to revision 1, ${money(first)}, on Jan 5. Revision 2 has not gone out.`);

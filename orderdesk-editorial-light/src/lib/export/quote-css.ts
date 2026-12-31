@@ -8,9 +8,9 @@ import {
   PAGE,
   PARTY,
   ROW,
+  ROW_HEADING,
   RUNNING_HEAD,
   SIGN,
-  SKIPPED_HEADING,
   STRIP,
   TABLE_HEAD,
   TEXT,
@@ -75,6 +75,7 @@ const onPaper = (inks: FormInks) => `
 .quote table{width:${CONTENT}pt;table-layout:fixed;border-collapse:separate;border-spacing:0}
 ${columns}
 .quote th{height:${TABLE_HEAD}pt;padding-top:4pt;text-align:left;vertical-align:top;border-bottom:${ROW.rule}pt solid ${inks.accent}}
+.quote .under th{height:${ROW_HEADING}pt;padding-top:8pt;color:inherit;font-weight:600;border:0}
 .quote .num{text-align:right}
 .quote td{padding-top:${ROW.pad + 0.9}pt;vertical-align:top;border-bottom:${ROW.rule}pt solid ${inks.hairline}}
 .quote td.item{padding-top:${ROW.pad}pt}
@@ -86,7 +87,7 @@ ${columns}
 .qty,.price,.ext{text-align:right;white-space:nowrap}
 .quote .price{padding-right:calc(var(--tail, 0) * (1ch - .25pt))}
 .quote .uom{padding-left:${UOM_GAP}pt}
-.skipped h2{height:${SKIPPED_HEADING}pt;padding-top:8pt;font-weight:600}
+.skipped h2{height:${ROW_HEADING}pt;padding-top:8pt;font-weight:600}
 .ask{display:flex;padding:${ROW.pad}pt 0 0 var(--at);border-bottom:${ROW.rule}pt solid ${inks.hairline}}
 .ask>p:first-child{flex:none;width:var(--item);padding-right:${GUTTER}pt}
 .ask>p+p{color:${INK2}}
@@ -130,6 +131,9 @@ const onPhone = (inks: FormInks) => `
 .quote table,.quote tbody{display:block;width:auto}
 .quote tr{display:grid;grid-template-columns:26px auto auto auto 1fr;height:auto!important;padding:10px 0;border-bottom:1px solid ${inks.hairline}}
 .quote td,.quote td.item{padding:0;border:0}
+.quote tr.under{display:block;padding:16px 0 4px;border:0}
+.quote tr.under.again{display:none}
+.quote .under th{display:block;height:auto;padding:0}
 .item{grid-column:2/-1}
 .mpn{font-size:15px}
 .brand{margin-left:4px}

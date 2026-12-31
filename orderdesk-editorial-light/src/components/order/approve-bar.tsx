@@ -46,13 +46,13 @@ function Totals({ totals }: { totals: OrderTotals }) {
 }
 
 /** What the order comes to once every recommended fix is taken: the thing the button agrees to. */
-function useFixedTotals({ order, result, work, ctx, readiness }: OpenOrder): OrderTotals | null {
+function useFixedTotals({ result, work, ctx, readiness }: OpenOrder): OrderTotals | null {
   return useMemo(() => {
     if (readiness.kind !== "fixes") return null;
     const { decisions } = work;
     const after = readiness.waiting.length > 0 ? acceptFixes(result, decisions, ctx) : approveAll(result, decisions, ctx);
     return workingOrder(result, after, ctx).totals;
-  }, [order, readiness, result, work, ctx]);
+  }, [readiness, result, work, ctx]);
 }
 
 /** In a narrow pane it takes no more room than the button above it. */

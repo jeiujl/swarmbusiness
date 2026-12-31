@@ -6,21 +6,26 @@ import { newId } from "@/server/ids";
 
 const METHODS: Method[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-type Params = Record<string, string | string[] | undefined>;
 export type RouteHandler = (
   request: Request,
-  context: { params: Promise<Params> },
+  context: { params: Promise<Record<string, string | string[] | undefined>> },
 ) => Promise<Response>;
 
-/** Next hands over path parameters still encoded, and nothing at all when the path has none. */
-function decoded(params: Params | undefined): Record<string, string> {
+/**
+ * The parameters of a path such as "/items/{itemId}", out of the address itself. Next has
+ * decoded the ones it hands over, and an id may have a percent sign in it, so doing it once
+ * more would look for another one.
+ */
+function paramsIn(address: string, path: string): Record<string, string> {
+  const names = path.split("/").slice(1);
+  const parts = new URL(address).pathname.replace(/\/$/, "").split("/").slice(-names.length);
   return Object.fromEntries(
-    Object.entries(params ?? {}).map(([name, value]) => {
-      const text = Array.isArray(value) ? value.join("/") : (value ?? "");
+    names.flatMap((name, i) => {
+      if (!name.startsWith("{")) return [];
       try {
-        return [name, decodeURIComponent(text)];
+        return [[name.slice(1, -1), decodeURIComponent(parts[i])]];
       } catch {
-        return [name, ""];
+        return [[name.slice(1, -1), ""]];
       }
     }),
   );
@@ -36,7 +41,7 @@ export function routes(...operations: Operation[]): Record<Method | "OPTIONS", R
     return [
       method,
       operation
-        ? async (request, context) => operation.answer(request, decoded(await context.params))
+        ? async (request) => operation.answer(request, paramsIn(request.url, operation.path))
         : async () =>
             new ApiProblem("method-not-allowed", `This address answers ${allowed.join(", ")}.`, {
               headers: { Allow: allow },

@@ -1,5 +1,5 @@
 import type { Cell as CsvCell } from "@/lib/csv";
-import { count, duration, isoDay, money, percent, plural, quantity, shortDate, unitMoney, unitPlain } from "@/lib/format";
+import { count, duration, isoDay, money, percent, plural, quantity, shortDate, unitMoney, unitPlain, waited } from "@/lib/format";
 import type { DeskMeasure } from "@/lib/roi-measure";
 
 /**
@@ -124,13 +124,6 @@ export const wait = (minutes: number | null, none = ""): Cell =>
 export const day = (moment: string): Cell => ({ text: shortDate(moment), raw: isoDay(new Date(moment)) });
 export const quoteList = (ids: string[]): Cell => ({ text: shortList(ids), raw: ids.join(" "), quotes: ids });
 export const BLANK: Cell = { text: "", raw: null };
-
-/** "26 min", "5 h 12 min", "19 h", "3 days". Nobody needs the minutes of a wait over a weekend. */
-export function waited(minutes: number): string {
-  if (minutes >= 2880) return plural(Math.round(minutes / 1440), "day");
-  if (minutes >= 600) return `${Math.round(minutes / 60)} h`;
-  return minutes < 1 ? "under 1 min" : duration(Math.round(minutes) * 60);
-}
 
 /** The middle time from a request to its quote being sent, what it says, and how much of it was work. */
 export function timeToAnswer(desk: Pick<DeskMeasure, "turnaround" | "answered"> | null, work?: string): Figure {

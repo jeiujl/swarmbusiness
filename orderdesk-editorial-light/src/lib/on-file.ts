@@ -1,5 +1,6 @@
 import type { BookIndex } from "@/lib/book";
 import { bare as bareText } from "@/lib/engine/text";
+import { asRead } from "@/lib/names";
 import { roundPrice } from "@/lib/pricing";
 import type { Sku, Uom } from "@/lib/types";
 import { byUnit } from "@/lib/units-sold";
@@ -14,10 +15,7 @@ export type Part = Pick<Sku, "mpn" | "brand" | "uom">;
 /** "TH 8" inside of a longer number says nothing by itself. Five characters are hardly there by chance. */
 const LONG_ENOUGH = 5;
 
-/** Cyrillic and Greek letters that look like ours. "R410А" reads the same to a person whichever A is in it. */
-const ALIKE = new Map([..."АВЕКМНОРСТУХІЅЈΑΒΕΖΗΙΚΜΝΟΡΤΥΧ"].map((letter, i) => [letter, "ABEKMHOPCTYXISJABEZHIKMNOPTYX"[i]]));
-const plain = (text: string) => text.normalize("NFKC").toUpperCase().replace(/[Ͱ-ӿ]/g, (letter) => ALIKE.get(letter) ?? letter);
-const bare = (text: string) => bareText(plain(text));
+const bare = (text: string) => bareText(asRead(text));
 
 const numbers = new WeakMap<BookIndex, Map<string, Sku[]>>();
 
@@ -37,7 +35,7 @@ function itemsByNumber(book: BookIndex): Map<string, Sku[]> {
 
 /** Every run of whole words, written together: "QO-120 breaker" holds QO, 120, QO120, 120BREAKER and so on. */
 function runsOf(text: string): string[] {
-  const words = plain(text).split(/[^A-Z0-9]+/).filter(Boolean);
+  const words = asRead(text).split(/[^A-Z0-9]+/).filter(Boolean);
   return words.flatMap((_, from) => words.slice(from).map((_, more) => words.slice(from, from + more + 1).join("")));
 }
 

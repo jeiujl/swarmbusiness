@@ -228,6 +228,37 @@ describe("laying out a document", () => {
   });
 });
 
+describe("what was pushed to the right edge by hand", () => {
+  const QUOTE = [
+    "Quotation 55172                                          Page 1 of 1",
+    "",
+    "Ln  Qty  Item                  Description                     Unit price  Extended",
+    "1   1    HOM3060M200PC         Load center 200A main breaker       189.00    189.00",
+    "2   8    HOM120                Breaker 1 pole 20A                    5.79     46.32",
+    "",
+    "                                                         Merchandise total   235.32",
+    "Prices firm for 10 days.",
+  ].join("\n");
+  const wordsOf = (cells: TextBlock["rows"][0]["cells"]) =>
+    cells.map((cell) => cell.runs.flatMap((run) => run.pieces.map((piece) => piece.text)).join("").trim());
+  const aside = (text: string, tables?: boolean) =>
+    layOut(text, null, { tables }).flatMap(({ rows }) => rows.filter((row) => row.aside).map((row) => wordsOf(row.cells)));
+
+  it("is a piece of its own, and nothing of the text is lost", () => {
+    expect(aside(QUOTE)).toEqual([["Quotation 55172", "Page 1 of 1"], ["", "Merchandise total   235.32"]]);
+    expect(textOf(layOut(QUOTE, null))).toBe(QUOTE);
+  });
+
+  it("stays where it is on a page in typewriter letters", () => {
+    expect(aside(QUOTE, false)).toEqual([]);
+  });
+
+  it("is no indented list and no second column further left", () => {
+    expect(aside("Need these:\n        12 QO120\n        4 QO230\nThanks")).toEqual([]);
+    expect(aside("Ship to:          14 Mill Rd\nThis is a sentence that is quite a bit longer than the row above it.")).toEqual([]);
+  });
+});
+
 describe("sentences no line uses", () => {
   it("are marked where they stand, also over a line break, and lose nothing of the text", () => {
     const text = "10 QO120\nand call me before\nthe truck leaves\n";

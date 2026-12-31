@@ -8,9 +8,9 @@ import {
   PAGE,
   PARTY,
   ROW,
+  ROW_HEADING,
   RUNNING_HEAD,
   SIGN,
-  SKIPPED_HEADING,
   STRIP,
   TABLE_HEAD,
   TEXT,
@@ -28,6 +28,8 @@ import { figuresWidth, oneLine, textWidth, wrapText } from "@/lib/export/text-fi
 export interface LineRow {
   kind: "line";
   line: SheetLine;
+  /** The customer's own heading, where it starts and again on top of the next page. It never stands without a line. */
+  heading: string | null;
   /** The part number, broken only when it is wider than its column. */
   mpn: string[];
   /** True when the maker's name fits beside the part number. */
@@ -134,6 +136,7 @@ function lineRow(line: SheetLine, columns: Columns): LineRow {
   return {
     kind: "line",
     line,
+    heading: line.heading && onOneRow(line.heading),
     mpn,
     brandBeside: beside,
     brand,
@@ -159,8 +162,16 @@ function skippedRows(notQuoted: QuoteSheet["notQuoted"], columns: Columns): Skip
   });
 }
 
-const heightOf = (row: QuoteRow) =>
-  row.height + (row.kind === "skipped" && row.heading ? SKIPPED_HEADING : 0);
+const onOneRow = (heading: string) => oneLine(heading, CONTENT, TEXT.size, 600);
+
+const heightOf = (row: QuoteRow) => row.height + (row.heading ? ROW_HEADING : 0);
+
+/** The first row of a page says what it belongs to, also where its heading stands on the page before. */
+function openingPage(row: QuoteRow): QuoteRow {
+  if (row.heading) return row;
+  if (row.kind === "skipped") return { ...row, heading: "Not on this quote, continued" };
+  return row.line.under ? { ...row, heading: onOneRow(`${row.line.under}, continued`) } : row;
+}
 
 const most = (lists: unknown[][]) => Math.max(...lists.map((list) => list.length));
 
@@ -237,8 +248,7 @@ function paginate(rows: QuoteRow[], firstRoom: number, nextRoom: number, closing
   const turn = ([first, ...rest]: QuoteRow[]) => {
     pages.push([]);
     room = nextRoom;
-    const again = first.kind === "skipped" && !first.heading;
-    put(again ? { ...first, heading: "Not on this quote, continued" } : first);
+    put(openingPage(first));
     rest.forEach(put);
   };
 

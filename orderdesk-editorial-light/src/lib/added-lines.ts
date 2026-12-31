@@ -78,6 +78,15 @@ export function withAdded(
   ctx: OrderContext,
 ): EngineResult {
   if (!added?.length) return result;
-  const lines = added.map((line) => toOrderLine(line, text, result.header.noSubs, ctx));
-  return { ...result, lines: [...result.lines, ...lines].sort((a, b) => a.source.start - b.source.start) };
+  const all = [...result.lines, ...added.map((line) => toOrderLine(line, text, result.header.noSubs, ctx))];
+  all.sort((a, b) => a.source.start - b.source.start);
+  return { ...result, lines: all.map((line, i) => (isAdded(line) ? { ...line, ...headingOver(line, all[i - 1], all[i + 1], text) } : line)) };
+}
+
+/** Words of theirs stand under the heading of the line before them, or under the next one where that comes first. */
+function headingOver({ source }: OrderLine, before: OrderLine | undefined, next: OrderLine | undefined, text: string): Pick<OrderLine, "under"> {
+  if (source.end === source.start) return {};
+  const between = text.slice(before?.source.end ?? 0, source.start);
+  const under = next?.under && between.includes(next.under) ? next.under : before?.under;
+  return under ? { under } : {};
 }

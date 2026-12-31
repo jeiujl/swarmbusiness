@@ -3,7 +3,7 @@ import { CUSTOMERS } from "@/data/customers";
 import { seedQuotes } from "@/lib/desk";
 import { LEDGER_DEFAULTS, ledgerRows, ledgerTotals, sumMoney, type LedgerFilters } from "@/lib/export/ledger";
 import { PERIODS } from "@/lib/export/period";
-import { waited } from "@/lib/export/report-model";
+import { waited } from "@/lib/format";
 import { grouped, REPORT_DEFAULTS, type ReportFilters } from "@/lib/export/report-records";
 import { buildReport, REPORTS } from "@/lib/export/reports";
 import { count, money, percent } from "@/lib/format";

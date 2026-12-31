@@ -56,6 +56,23 @@ const SAFETY = [
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
 ];
 
+/**
+ * What an address may be made of: characters as they are, or the bytes of UTF-8
+ * behind percent signs. On anything else Next gives up before it gets to a route.
+ */
+const MORE = "%[89ABab][0-9A-Fa-f]";
+const READABLE = [
+  "[^%]",
+  "%[0-7][0-9A-Fa-f]",
+  `%(?:[Cc][2-9A-Fa-f]|[Dd][0-9A-Fa-f])${MORE}`,
+  `%[Ee]0%[ABab][0-9A-Fa-f]${MORE}`,
+  `%[Ee][1-9A-CEFa-cef]${MORE}${MORE}`,
+  `%[Ee][Dd]%[89][0-9A-Fa-f]${MORE}`,
+  `%[Ff]0%[9ABab][0-9A-Fa-f]${MORE}${MORE}`,
+  `%[Ff][1-3]${MORE}${MORE}${MORE}`,
+  `%[Ff]4%8[0-9A-Fa-f]${MORE}${MORE}`,
+].join("|");
+
 const nextConfig: NextConfig = {
   // The app ships as its own project, so pin the workspace root to this folder
   // instead of letting Next walk up the tree looking for a lockfile.
@@ -81,6 +98,12 @@ const nextConfig: NextConfig = {
       "./node_modules/@electric-sql/pglite/dist/*.{wasm,data}",
     ],
   },
+  // To the route that says what is wrong with them.
+  rewrites: async () => ({
+    beforeFiles: [{ source: `/api/v1/((?!(?:${READABLE})*$).*)`, destination: "/api/v1/unreadable" }],
+    afterFiles: [],
+    fallback: [],
+  }),
   headers: async () => [
     { source: "/((?!api/).*)", headers: [policy(PAGE_POLICY), ...SAFETY] },
     { source: "/api/:path*", headers: [policy(API_POLICY), ...SAFETY] },

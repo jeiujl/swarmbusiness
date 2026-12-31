@@ -57,5 +57,5 @@ export const CLOSING = {
 /** Where the customer signs. */
 export const SIGN = { height: 42, gap: 12, po: 160, widestPo: 230, date: 120 } as const;
 
-/** Over the items asked for and not quoted. */
-export const SKIPPED_HEADING = 21;
+/** A heading among the rows: the customer's own over some of the lines, and ours over what is not quoted. */
+export const ROW_HEADING = 21;

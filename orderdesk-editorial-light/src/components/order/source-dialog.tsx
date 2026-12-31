@@ -27,6 +27,7 @@ import { allOnFile, leftToManager, needsOwnUnit, withoutCost, type OnFile } from
 import { dayToMeet } from "@/lib/order-details";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { Brand, CategoryId, SourcedItem, Uom } from "@/lib/types";
+import { byUnit } from "@/lib/units-sold";
 import { PRICE_FIELD } from "./fields";
 import { asWritten, itemWords, whatIf, type LineView } from "./line-view";
 
@@ -98,7 +99,7 @@ function complete(draft: Draft): SourcedItem | null {
 function fromOurFile([found]: OnFile[], { cost, uom }: SourcedItem): string | null {
   if (!found || found.cost === null || found.cost <= cost) return null;
   const { brand, mpn } = found.item;
-  return `Our file has ${brand} ${mpn} at ${unitMoney(found.cost)} by ${uom}. The price rests on that.`;
+  return `Our file has ${brand} ${mpn} at ${unitMoney(found.cost)} ${byUnit(uom)}. The price rests on that.`;
 }
 
 const STEPS = ["Ask a vendor", "Enter the answer"];

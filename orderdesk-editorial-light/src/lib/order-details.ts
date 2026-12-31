@@ -22,6 +22,9 @@ export interface DetailsChange {
   company?: string | null;
 }
 
+/** What a quote is filed under that goes to no account and no company. */
+export const COUNTER_SALE = "Counter sale";
+
 export type Detail = keyof DetailsChange;
 
 /** All of it, as it stands on a header. */

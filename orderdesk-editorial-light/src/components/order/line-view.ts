@@ -199,7 +199,7 @@ export function questionsOn({ n, line }: LineView): OpenQuestion[] {
 const SHOWN_ELSEWHERE: IssueCode[] = ["near-floor", "short-stock", "late", "below-floor", "below-cost", "no-match"];
 
 /** Worth knowing, nothing to answer: "200 ft is 20 sticks of 10 ft". */
-export function notesOn({ line, read, exact }: LineView): string[] {
+export function notesOn({ line, exact }: LineView): string[] {
   if (line.removed) return [];
   const notes = line.issues.filter((i) => i.severity === "info" && !SHOWN_ELSEWHERE.includes(i.code)).map(({ message }) => message);
   // Where it is short, the question about it says so.

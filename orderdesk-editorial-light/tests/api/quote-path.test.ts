@@ -251,6 +251,31 @@ describe("working on an order", () => {
     expect(filed.body.quote.notQuoted).toEqual([{ text: "5 ZZT-99913-Q", reason: expect.any(String) }]);
   });
 
+  it("names the lines a quote goes out without before it is approved, and on the quote", async () => {
+    const order = await handIn(api, "3 TRCFD455\n2 97F9895\n12 QO120");
+    const line = `/orders/${order.id}/lines/L1`;
+    const item = order.lines[0].sku!.id;
+    expect(order.readiness).toEqual({ kind: "fixes", count: 1, waiting: [], without: [] });
+
+    // Somebody says that it is not one of ours, whatever it was read as.
+    const said = await api.patch<OrderBody>(line, { notCarried: true });
+    expect(said.body.lines[0].sku).toBeNull();
+    expect(said.body.readiness).toEqual({ kind: "fixes", count: 1, waiting: [], without: ["L1"] });
+    expect(said.body.nextStep).toBe("Accept 1 fix and approve without line 1");
+    expectProblem(await api.post(`${line}/accept`), 422, "validation-failed");
+    const both = expectProblem(await api.patch(line, { notCarried: true, skuId: item }), 422, "validation-failed");
+    expect(both.errors).toEqual([{ path: "notCarried", message: "A line that you do not carry has no item. Send notCarried by itself" }]);
+
+    const back = await api.patch<OrderBody>(line, { notCarried: null });
+    expect(back.body.lines[0].sku?.id).toBe(item);
+    expect(back.body.readiness).toMatchObject({ kind: "fixes", without: [] });
+
+    await api.patch(line, { notCarried: true });
+    const filed = await api.post<QuoteBody>(`/orders/${order.id}/approve`);
+    expect(filed.body.quote.lines).toHaveLength(2);
+    expect(filed.body.quote.notQuoted).toEqual([{ text: "3 TRCFD455", reason: "Not in our catalog, sourcing" }]);
+  });
+
   it("goes back to the recommended price when nobody allowed a lower one", async () => {
     const order = await handIn(api, "3 QO120");
     await api.patch(`/orders/${order.id}/lines/L1`, { price: 5 });

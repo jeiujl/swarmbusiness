@@ -1,4 +1,5 @@
 import { plural, shortDate } from "@/lib/format";
+import { poWords } from "@/lib/export/acceptance";
 import { escapeHtml, html, Markup } from "@/lib/export/html";
 import { listed, quoteSheet, type QuoteSheet, type SheetLine } from "@/lib/export/quote-sheet";
 import type { Brand, PriceBasis, Quote } from "@/lib/types";
@@ -46,11 +47,15 @@ function headsUp(quote: Quote, sheet: QuoteSheet): string[] {
   } else if (waiting.length > 4) {
     out.push(`${lines(waiting)} are not all in stock. The dates are on each line.`);
   }
-  const missing = sheet.notQuoted.filter(({ isTheirs }) => !isTheirs).length;
+  const missing = sheet.notQuoted.filter(({ isTheirs, isFile }) => !isTheirs && !isFile).length;
   if (missing > 0) {
     out.push(
       `${plural(missing, "item")} you asked for ${missing === 1 ? "is" : "are"} not on this quote. The list is under the lines.`,
     );
+  }
+  const files = sheet.notQuoted.flatMap(({ text, isFile }) => (isFile ? [text] : []));
+  if (files.length > 0) {
+    out.push(`I could not read ${listed(files)}. Can you type what ${files.length === 1 ? "it says" : "they say"} into your reply?`);
   }
   return out;
 }
@@ -68,7 +73,9 @@ export function quoteMessage(quote: Quote, brand: Brand): string {
     firstName ? `${firstName},` : "Hello,",
     `Your quote is attached: ${plural(quote.lines.length, "line")}, ${sheet.total}${included}, good through ${shortDate(quote.validUntil)}.`,
     ...(notes.length > 0 ? [notes.join("\n")] : []),
-    `To order, reply with ${sheet.po ? "a go-ahead" : "your PO number"} or call ${quote.approval.by ? "me" : "us"} at ${sheet.phone}.`,
+    sheet.isOrdered
+      ? `We have your order${sheet.po ? `, ${poWords(sheet.po)}` : ""}. With a question, call ${quote.approval.by ? "me" : "us"} at ${sheet.phone}.`
+      : `To order, reply with ${sheet.po ? "a go-ahead" : "your PO number"} or call ${quote.approval.by ? "me" : "us"} at ${sheet.phone}.`,
     [quote.approval.by, sheet.seller.name, sheet.phone].filter(Boolean).join("\n"),
   ].join("\n\n");
 }
@@ -92,14 +99,15 @@ export function quoteText(quote: Quote, brand: Brand): string {
       `${sheet.parties[1].label}: ${sheet.parties[1].lines.join(", ")}`,
       ...sheet.facts.map(({ label, value }) => `${label}: ${value}`),
     ]),
-    ...sheet.lines.map((line) =>
+    ...sheet.lines.flatMap((line) => [
+      ...(line.heading ? [line.heading] : []),
       block([
         `${line.position}. ${line.qty} ${line.uom} ${line.mpn}, ${line.brand}, at $${line.price}, $${line.extended}`,
         `   ${line.description}`,
         `   ${line.availability}.`,
         ...(line.note ? [`   ${line.note}`] : []),
       ]),
-    ),
+    ]),
     ...(sheet.notQuoted.length > 0
       ? [block(["Not on this quote", ...sheet.notQuoted.map(({ text, reason }) => `- ${text}: ${reason}`)])]
       : []),
@@ -142,7 +150,9 @@ export function quoteTable(quote: Quote, brand: Brand): Markup {
 <tr><td><table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;${BASE}">
 <thead><tr>${th("left", "Line")}${th("left", "Item")}${th("right", "Qty")}${th("right", "Price")}${th("right", "Extended")}</tr></thead>
 <tbody>${sheet.lines.map(
-    (line) => html`<tr><td style="color:${inks.label};padding:8px 10px 8px 0;vertical-align:top;${rule}">${line.position}</td>
+    (line) => html`${
+      line.heading && html`<tr><th colspan="5" align="left" style="${FONT};font-size:14px;font-weight:600;text-align:left;padding:14px 0 2px">${line.heading}</th></tr>`
+    }<tr><td style="color:${inks.label};padding:8px 10px 8px 0;vertical-align:top;${rule}">${line.position}</td>
 <td style="padding:8px 0;vertical-align:top;${rule}"><strong style="font-weight:600">${line.mpn}</strong> <span style="${QUIET}">${line.brand}</span><br>${line.description}<br><span style="${QUIET}">${line.availability}</span>${
       line.note && html`<br><span style="${QUIET}">${line.note}</span>`
     }</td>

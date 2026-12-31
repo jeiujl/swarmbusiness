@@ -139,6 +139,35 @@ export function show(element: HTMLElement | null) {
 /** Longer than anything takes to unfold. */
 const UNFOLD_MS = 300;
 
+/** What people do to go somewhere themselves. */
+const MOVES = ["keydown", "wheel", "touchmove", "pointerdown"];
+
+/**
+ * Brings the line an order opens on into view, with its question and its words.
+ * After a reveal the question unfolds first. Whoever is on their way somewhere
+ * else by then is left alone, and so is a phone, where nothing points at a line
+ * and an order is read from its top. Returns the way to stop.
+ */
+export function arriveAt(lineId: string, afterReveal: boolean): (() => void) | undefined {
+  if (!window.matchMedia("(width >= 64rem)").matches) return;
+  if (!afterReveal) {
+    for (const element of [markOf(lineId), rowOf(lineId)]) element?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const moved = new AbortController();
+  const timer = window.setTimeout(() => {
+    moved.abort();
+    show(markOf(lineId));
+    show(rowOf(lineId));
+  }, UNFOLD_MS);
+  const stop = () => {
+    window.clearTimeout(timer);
+    moved.abort();
+  };
+  for (const move of MOVES) window.addEventListener(move, stop, { capture: true, passive: true, signal: moved.signal });
+  return stop;
+}
+
 /**
  * Goes along with something that is still growing, until all of it is in view
  * or the person goes somewhere else. Returns the way to stop.
@@ -156,9 +185,7 @@ export function keepInView(element: HTMLElement): () => void {
     if (performance.now() < until) frame = requestAnimationFrame(step);
     else stop();
   };
-  for (const move of ["keydown", "wheel", "touchmove"]) {
-    window.addEventListener(move, stop, { capture: true, passive: true, signal: watching.signal });
-  }
+  for (const move of MOVES) window.addEventListener(move, stop, { capture: true, passive: true, signal: watching.signal });
   step();
   return stop;
 }
@@ -184,7 +211,9 @@ export function onRow(lineId: string, change: () => void) {
 /** Runs a change that takes a row away, and leaves the keyboard on the row beside it. */
 export function withoutRow(lineId: string, change: () => void) {
   const row = rowOf(lineId);
-  const beside = row?.nextElementSibling ?? row?.previousElementSibling;
+  const rows = [...(row?.parentElement?.querySelectorAll(":scope > [data-line-row]") ?? [])];
+  const at = rows.indexOf(row!);
+  const beside = rows[at + 1] ?? rows[at - 1];
   change();
   requestAnimationFrame(() => {
     if (beside instanceof HTMLElement && beside.isConnected) beside.focus({ preventScroll: true });

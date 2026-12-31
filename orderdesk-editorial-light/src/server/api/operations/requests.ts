@@ -129,7 +129,8 @@ export const postDocument = operation({
     } else {
       const { file, fields } = body.value;
       const read = await readFile(file, fields.receivedAt ? new Date(fields.receivedAt) : now);
-      if (!read.ok) throw new ApiProblem("document-unreadable", read.reason, { extra: { scan: read.scan } });
+      // With the code of its own, or a program would not know that a busy service is worth another try.
+      if (!read.ok) throw read.problem ?? new ApiProblem("document-unreadable", read.reason, { extra: { scan: read.scan } });
       doc = filed(read.doc);
       customerId = fields.customerId;
     }

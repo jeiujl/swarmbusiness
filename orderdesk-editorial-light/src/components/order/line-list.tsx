@@ -2,10 +2,12 @@
 
 import clsx from "clsx";
 import { Fragment } from "react";
+import { Quoted } from "@/components/ui";
 import { useBench } from "@/components/workbench/bench";
 import { isAdded } from "@/lib/added-lines";
 import { lastingKey } from "@/lib/decisions";
 import { plural } from "@/lib/format";
+import { headingsOver } from "@/lib/headings";
 import type { OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import { figureColumns } from "./figure-columns";
@@ -40,6 +42,15 @@ function Headings({ count }: { count: string }) {
   );
 }
 
+/** "Release 2, about 2 weeks out", as they wrote it over the lines below, or ours over the lines after those. */
+function GroupHeading({ words, isTheirs }: { words: string; isTheirs: boolean }) {
+  return (
+    <li className={clsx("line-grid grid-rows-none border-b border-line bg-desk py-1.5", GUTTER)}>
+      <h3 className="col-start-2 col-end-[-1] text-small text-pretty text-ink-2">{isTheirs ? <Quoted>{words}</Quoted> : words}</h3>
+    </li>
+  );
+}
+
 /** Every line of the order, and the way to put on one that is missing. */
 export function LineList({
   open,
@@ -58,6 +69,7 @@ export function LineList({
   const start = adding?.picked?.span.start ?? Infinity;
   // It opens where it will end up: beside the lines its words stand between, or at the end.
   const at = adding ? lines.filter(({ read }) => read.source.start <= start).length : -1;
+  const headings = headingsOver(lines.map(({ read }) => read));
   const newLine = adding ? (
     <NewLineRow key={`new-${start}`} open={open} picked={adding.picked} />
   ) : null;
@@ -72,6 +84,7 @@ export function LineList({
           // By its words, so what is being typed on one never turns up on another when they are counted anew.
           <Fragment key={lastingKey(view.read)}>
             {i === at ? newLine : null}
+            {headings[i] ? <GroupHeading words={headings[i]} isTheirs={headings[i] === view.read.under} /> : null}
             <LineRow view={view} stage={stage} locked={locked} />
           </Fragment>
         ))}

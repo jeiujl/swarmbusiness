@@ -1,12 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button, Dialog, Field, Reasons, TextInput } from "@/components/ui";
+import { Button, Dialog, Field, Notice, Reasons, TextInput } from "@/components/ui";
 import { orderPo } from "@/lib/export/acceptance";
 import { LOST_REASONS, OTHER_REASON } from "@/lib/export/lost";
 import { money } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
 import { reasonFor } from "@/lib/quote-answer";
+import { useVersions } from "@/lib/store";
 import type { Quote } from "@/lib/types";
+import { stillHave } from "@/lib/versions";
 import { markLost, markWon, type SaidIn } from "./actions";
 
 interface OutcomeProps {
@@ -41,6 +44,8 @@ export function WonDialog({ quote, open, onClose, ...given }: WonProps) {
 function WonForm({ quote, onClose, by, onDone, po: given }: Omit<WonProps, "open">) {
   const [po, setPo] = useState(given ?? orderPo(quote) ?? "");
   const insists = quote.notices.some((notice) => notice.kind === "po-required");
+  const now = useNow();
+  const theyHave = stillHave(useVersions(quote), now ?? new Date(quote.createdAt));
   return (
     <form
       onSubmit={(event) => {
@@ -50,6 +55,11 @@ function WonForm({ quote, onClose, by, onDone, po: given }: Omit<WonProps, "open
         onDone?.();
       }}
     >
+      {theyHave ? (
+        <Notice tone="check" title="Check which one they said yes to" className="mb-5">
+          {theyHave} This files the order for revision {quote.revision}, {money(quote.totals.total)}.
+        </Notice>
+      ) : null}
       <Field
         label="PO number"
         hint={

@@ -4,6 +4,7 @@ import type { BookIndex } from "@/lib/book";
 import { chargesOn, goodThrough, WITHOUT_ACCOUNT } from "@/lib/charges";
 import { bare } from "@/lib/engine/text";
 import { longDate, money, unitMoney } from "@/lib/format";
+import { sameName } from "@/lib/names";
 import { allOnFile, isSamePart, leftToManager, onFile, partOf, saysOtherwise, withoutCost, type Part } from "@/lib/on-file";
 import { marginPct, marginStatus, priceForMargin } from "@/lib/pricing";
 import type { BranchId, Customer, MarginRules, Quote, QuoteLine, Sku, Tier, Uom } from "@/lib/types";
@@ -202,7 +203,7 @@ const isUnderFloor = ({ unitPrice, cost, floorPct = 0 }: QuoteLine): boolean => 
 };
 
 const sameCustomer = (a: Quote["customer"], b: Quote["customer"]): boolean =>
-  a.id === b.id && (a.id !== null || a.name === b.name);
+  a.id === b.id && (a.id !== null || sameName(a.name, b.name));
 
 const floorOf = ({ cost, floorPct = 0 }: QuoteLine): number => priceForMargin(cost, floorPct);
 

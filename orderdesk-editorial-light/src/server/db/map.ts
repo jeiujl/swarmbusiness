@@ -427,6 +427,7 @@ const lineToRow = (
   substitutionKind: line.substitution?.kind ?? null,
   substitutionNote: line.substitution?.note ?? null,
   compliance: line.compliance ?? null,
+  under: line.under ?? null,
 });
 
 const lineFromRow = (row: QuoteLineRow): QuoteLine => ({
@@ -458,6 +459,7 @@ const lineFromRow = (row: QuoteLineRow): QuoteLine => ({
         ? { kind: row.substitutionKind, note: row.substitutionNote }
         : null,
     compliance: row.compliance,
+    under: row.under,
   }),
 });
 

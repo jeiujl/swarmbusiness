@@ -224,7 +224,8 @@ export const getExceptions = operation({
   path: "/exceptions",
   tag: "Orders",
   summary: "List prices waiting for a manager",
-  description: "The longest wait first, with the line each one is about.",
+  description:
+    "The longest wait first, with the line each one is about. An ask that a change to the line or to the catalog has overtaken is not among them.",
   access: "read",
   cost: 2,
   query: z.strictObject({

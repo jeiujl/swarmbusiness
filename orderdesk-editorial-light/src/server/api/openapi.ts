@@ -150,13 +150,13 @@ function problemsOf({ access, params, query, body, needs, repeatable, method, pr
   const scoped = known && access !== "optional";
   const codes: (ProblemCode | false)[] = [
     ...problems,
-    known && "key-invalid",
-    scoped && "key-missing",
-    scoped && "scope-missing",
-    known && "rate-limited",
+    // A header that is no key, somebody else's name, or a name nobody here has.
+    ...(known ? (["key-invalid", "key-missing", "scope-missing", "rate-limited", "validation-failed"] as const) : []),
     params !== null && "not-found",
     (query !== null || body !== null) && "validation-failed",
-    ...(body ? (["malformed-request", "too-large", "unsupported-type"] as const) : []),
+    // An address, a body or an Idempotency-Key that cannot be read.
+    (params !== null || body !== null || repeatable) && "malformed-request",
+    ...(body ? (["too-large", "unsupported-type"] as const) : []),
     ...(repeatable ? (["idempotency-key-reused", "idempotency-key-busy"] as const) : []),
     method !== "GET" && scoped && "changed-meanwhile",
     needs !== null && "not-configured",

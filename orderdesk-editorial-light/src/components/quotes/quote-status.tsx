@@ -2,14 +2,16 @@
 
 import { ChevronDown, CircleCheck, CircleX, Ellipsis, Mail, PencilLine, Send, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Menu, type Tone } from "@/components/ui";
+import { Badge, Button, LinkButton, Menu, type Tone } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { orderPo, poWords } from "@/lib/export/acceptance";
-import { daysBetween, plural, shortDate } from "@/lib/format";
+import { dateLabel, daysBetween, plural } from "@/lib/format";
 import { erpFileReplaced, isLiveRelease, isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
+import { ended } from "@/lib/sentences";
 import { useSettling } from "@/lib/settling";
 import { useDesk } from "@/lib/store";
 import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
+import { inHandOf, stillHave, versionAt, versionHref } from "@/lib/versions";
 import { markSent, useOpenRequest, useRequest } from "./actions";
 import { EmailDialog } from "./email-dialog";
 import { LostDialog, WonDialog } from "./outcome-dialogs";
@@ -29,8 +31,10 @@ export const StatusBadge = ({ status }: { status: QuoteStatus }) => (
 const last = (quote: Quote, kind: string) => quote.events.findLast((event) => event.kind === kind);
 
 /** One or two sentences: what has happened, and what that means today. */
-function standing(quote: Quote, status: QuoteStatus, now: Date, canRevise: boolean): string {
-  const until = shortDate(quote.validUntil);
+function standing(versions: Quote[], status: QuoteStatus, now: Date, canRevise: boolean): string {
+  const quote = versions[versions.length - 1];
+  const day = (at: string) => dateLabel(at, now);
+  const until = day(quote.validUntil);
   const left = daysBetween(now, quote.validUntil);
   const holds =
     left > 0 ? `Prices hold for ${plural(left, "more day", "more days")}, through ${until}.` : "Prices hold through today.";
@@ -38,26 +42,49 @@ function standing(quote: Quote, status: QuoteStatus, now: Date, canRevise: boole
   const also = replaced ? ` ${replaced}` : "";
   switch (status) {
     case "open":
-      return `The customer has not seen it yet. ${holds}${also}`;
+      return `${stillHave(versions, now) ?? "The customer has not seen it yet."} ${holds}${also}`;
     case "sent": {
       const sent = last(quote, "sent")!;
-      return `Sent ${shortDate(sent.at)} by ${sent.by}. ${holds}${also}`;
+      return `Sent ${day(sent.at)} by ${sent.by}. ${holds}${also}`;
     }
     case "expired":
       return `Prices held through ${until}. ${canRevise ? "Revise it to give it a new date." : "To give it a new date, quote the request again."}${also}`;
     case "won": {
       const po = orderPo(quote);
-      const order = `Won ${shortDate(last(quote, "won")!.at)}${po ? ` on ${poWords(po)}` : ", no PO number yet"}.`;
+      const order = `Won ${day(last(quote, "won")!.at)}${po ? ` on ${poWords(po)}` : ", no PO number yet"}.`;
       const released = last(quote, "released");
       return isReleased(quote)
-        ? `${order} ${isLiveRelease(released!) ? "Written to the ERP" : "ERP file saved"} ${shortDate(released!.at)}.`
+        ? `${order} ${isLiveRelease(released!) ? "Written to the ERP" : "ERP file saved"} ${day(released!.at)}.`
         : `${order} Next, save the ERP file.${also}`;
     }
     case "lost": {
       const { at, note = "No reason was given" } = last(quote, "lost")!;
-      return `Lost ${shortDate(at)}. ${note}${/[.!?]$/.test(note) ? "" : "."}`;
+      return `Lost ${day(at)}. ${ended(note)}`;
     }
   }
+}
+
+/** What an earlier version is worth today: which one took its place, and whether it is the one the customer has. */
+export function Replaced({ quote, versions, shown, now }: { quote: Quote; versions: Quote[]; shown: Quote; now: Date }) {
+  const next = versionAt(versions, shown.revision + 1);
+  const sent = last(shown, "sent");
+  const isTheirs = inHandOf(versions) === shown;
+  const theirs = isTheirs
+    ? `This is the one they have${sent ? `, sent ${dateLabel(sent.at, now)}` : ""}.`
+    : sent
+      ? `It was sent ${dateLabel(sent.at, now)}.`
+      : "The customer never got it.";
+  return (
+    <div>
+      <p className="text-body text-pretty text-ink-2">
+        {next ? `Revision\u00a0${next.revision} took its place on ${dateLabel(next.createdAt, now)}. ` : ""}
+        {theirs}
+      </p>
+      <LinkButton href={versionHref(quote, quote)} variant="primary" className="mt-4">
+        Open revision {quote.revision}
+      </LinkButton>
+    </div>
+  );
 }
 
 /**
@@ -128,7 +155,7 @@ function useActions(quote: Quote, status: QuoteStatus, request: SourceDoc | null
 }
 
 /** Where the quote stands and the next thing to do about it. */
-export function QuoteNextStep({ quote, now }: { quote: Quote; now: Date }) {
+export function QuoteNextStep({ quote, versions, now }: { quote: Quote; versions: Quote[]; now: Date }) {
   const [task, setTask] = useState<Task | null>(null);
   const request = useRequest(quote);
   const status = quoteStatus(quote, now);
@@ -155,7 +182,7 @@ export function QuoteNextStep({ quote, now }: { quote: Quote; now: Date }) {
   return (
     <div>
       <p ref={sentence} tabIndex={-1} className="rounded-tag text-body text-pretty text-ink-2">
-        {standing(quote, status, now, request != null)}
+        {standing(versions, status, now, request != null)}
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-2" {...settling}>
         {ready.map((step, i) => (

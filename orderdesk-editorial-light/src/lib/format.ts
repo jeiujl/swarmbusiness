@@ -107,9 +107,16 @@ export function daysBetween(from: Date | string, to: Date | string): number {
   return Math.round((midnight(b) - midnight(a)) / 86_400_000);
 }
 
-/** Without a year a day is taken for the nearest one of its name. Past half a year away it says which: "Mar 3, 2025". */
+/** Without a year a day is taken for the nearest one of its name. Past half a year away it has to say which. */
+const needsYear = (value: Date | string, now: Date): boolean => Math.abs(daysBetween(value, now)) > 182;
+
+/** "Tue, Jan 12", and "Mar 3, 2025" for a day that is not near. */
 export const dayLabel = (value: Date | string, now: Date): string =>
-  Math.abs(daysBetween(value, now)) > 182 ? dayMonthYear.format(asDate(value)) : weekdayDate(value);
+  needsYear(value, now) ? dayMonthYear.format(asDate(value)) : weekdayDate(value);
+
+/** "Jan 12", and "Mar 3, 2025" for a day that is not near. */
+export const dateLabel = (value: Date | string, now: Date): string =>
+  needsYear(value, now) ? dayMonthYear.format(asDate(value)) : shortDate(value);
 
 /** "7:42 AM" today, "Yesterday" then "Tue, Jan 12". */
 export function receivedLabel(value: Date | string, now: Date): string {
@@ -131,4 +138,11 @@ export function duration(seconds: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.round((s % 3600) / 60);
   return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** The same for a wait: "26 min", "5 h 12 min", "19 h", "3 days". Nobody needs the minutes of a wait over a weekend. */
+export function waited(minutes: number): string {
+  if (minutes >= 2880) return plural(Math.round(minutes / 1440), "day");
+  if (minutes >= 600) return `${Math.round(minutes / 60)} h`;
+  return minutes < 1 ? "under 1 min" : duration(Math.round(minutes) * 60);
 }

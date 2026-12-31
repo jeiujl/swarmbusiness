@@ -198,6 +198,7 @@ const FULL_QUOTE: Full<Quote> = {
       availability: "Ships in 6 days",
       substitution: { kind: "cross-reference", note: "Replaces Siemens Q220." },
       compliance: "hazmat-ground",
+      under: "Release 2, about 2 weeks out",
     },
     {
       position: 2,
@@ -221,6 +222,7 @@ const FULL_QUOTE: Full<Quote> = {
       availability: "In stock, Madison",
       substitution: { kind: "stand-in", note: "" },
       compliance: "epa-608",
+      under: "",
     },
   ],
   notQuoted: [{ text: "that thing\nfrom last time", reason: "Not found in the catalog" }],
@@ -252,6 +254,7 @@ const NO_CATALOG_FIELDS = {
   category: undefined,
   substitution: undefined,
   compliance: undefined,
+  under: undefined,
 };
 
 let server: TestServer;

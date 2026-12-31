@@ -1,5 +1,5 @@
 import { BRANCH_BY_ID, BRANCHES } from "@/data/company";
-import { isAdded, isAnswered, isInOurWords } from "@/lib/added-lines";
+import { isAdded, isAnswered } from "@/lib/added-lines";
 import { beyond, type Offer } from "@/lib/allowance";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { chargesOn, goodThrough, WITHOUT_ACCOUNT } from "@/lib/charges";
@@ -9,9 +9,10 @@ import { substituteFor } from "@/lib/engine/substitutes";
 import { ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
 import { holds as holdsOf, volumeIn } from "@/lib/engine/volumes";
 import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
-import { isUnclear, noMatchOf } from "@/lib/no-match";
+import { isUnclear } from "@/lib/no-match";
+import { notQuotedOf } from "@/lib/not-quoted";
 import { onFile } from "@/lib/on-file";
-import { contactOf, dayToMeet, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
+import { contactOf, COUNTER_SALE, dayToMeet, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
 import { checkPrice, isFarAbove, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { emptyShelf, leftOf, type Shelf } from "@/lib/shelf";
 import { checkStock, needsStandIn, networkStock } from "@/lib/stock";
@@ -758,6 +759,7 @@ function toQuoteLine(
       : availabilityLabel(line.stock!),
     substitution,
     compliance: sku.compliance,
+    ...(source.under && { under: source.under }),
   };
 }
 
@@ -774,14 +776,6 @@ export interface FilingDetails {
   history?: QuoteEvent[];
 }
 
-/** Why something they asked for is not on the quote, as it is filed. The paper says it to them in full: see quote-sheet.ts. */
-export type WhyNotQuoted = "You took this off" | "Left off at approval" | "Could not be read" | "Not clear which item" | "Not in our catalog, sourcing";
-
-function whyNotQuoted(line: WorkingLine, { leftOff }: OrderLine): WhyNotQuoted {
-  if (line.removed) return leftOff ? "You took this off" : "Left off at approval";
-  if (noMatchOf(line) === "unread") return "Could not be read";
-  return isUnclear(line) ? "Not clear which item" : "Not in our catalog, sourcing";
-}
 
 /** Freezes the working order into a quote. Later price or rule changes do not touch it. */
 export function buildQuote(
@@ -805,7 +799,7 @@ export function buildQuote(
     validUntil: goodThrough(approvedAt).toISOString(),
     customer: {
       id: ctx.customer?.id ?? null,
-      name: ctx.customer?.name ?? result.header.company ?? "Counter sale",
+      name: ctx.customer?.name ?? result.header.company ?? COUNTER_SALE,
       address: ctx.customer?.address ?? [],
       terms: (ctx.customer ?? WITHOUT_ACCOUNT).terms,
       tier: ctx.tier,
@@ -821,13 +815,7 @@ export function buildQuote(
     lines: sold.map((line, i) =>
       toQuoteLine(line, sourceById.get(line.id)!, decisions[line.id] ?? {}, ctx, i + 1),
     ),
-    notQuoted: order.lines
-      // What was added in our own words and taken off again, they never asked for.
-      .filter((l) => (!l.sku || l.removed) && l.source.text !== "" && !(l.removed && isInOurWords(l)) && !isAnswered(l, sold))
-      .map((l) => ({
-        text: l.source.text.trim(),
-        reason: whyNotQuoted(l, sourceById.get(l.id)!),
-      })),
+    notQuoted: notQuotedOf(order.lines, result.lines, sold, doc.text),
     notices: order.notices,
     totals: order.totals,
     approval: { by, seconds, touches },

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MB } from "@/server/http/body";
+import type { ProblemCode } from "@/server/http/problem";
 import { pictureType } from "@/server/outbound/transcribe";
 import {
   expectProblem,
@@ -142,6 +143,58 @@ describe("copying the text out of a photo", () => {
     service.say(() => busy);
     expectProblem(await api.post("/transcribe", photo()), 504, "service-unreachable");
     expect(service.heard).toHaveLength(4);
+  });
+
+  /** One that stops after so many of its events, without an end. */
+  const cutOff = (events: number): Said => {
+    const { headers, body } = saying("12 QO120");
+    return { headers, body: String(body).split("\n\n").slice(0, events).map((event) => `${event}\n\n`).join("") };
+  };
+
+  it.each<[string, Said]>([
+    ["a web page", { headers: { "Content-Type": "text/html" }, body: "<!doctype html><title>Sign in</title>" }],
+    ["something in JSON", { body: { ok: true } }],
+    ["nothing at all", { headers: { "Content-Type": "text/event-stream" } }],
+  ])("says so when the answer is %s, for a photo to read and for a request", async (_, said) => {
+    service.say(() => said);
+    for (const address of ["/transcribe", "/documents"]) {
+      const { detail } = expectProblem(await api.post(address, photo()), 502, "service-refused");
+      expect(detail).toBe("The transcription service did not answer the way it should. Check ANTHROPIC_BASE_URL.");
+    }
+  });
+
+  it.each([1, 3])("says that it is worth another try when the answer breaks off after %i events", async (events) => {
+    service.say(() => cutOff(events));
+    for (const address of ["/transcribe", "/documents"]) {
+      const { detail } = expectProblem(await api.post(address, photo()), 504, "service-unreachable");
+      expect(detail).toBe("The transcription service broke off in the middle of its answer.");
+    }
+  });
+
+  it("gives a request with a photo the same code as the photo alone, so that a program knows what to do", async () => {
+    const error = (status: number, type: string): Said => ({
+      status,
+      headers: { "retry-after-ms": "5" },
+      body: { type: "error", error: { type, message: "No" } },
+    });
+    const cases: [Said, number, ProblemCode][] = [
+      [error(429, "rate_limit_error"), 504, "service-unreachable"],
+      [error(529, "overloaded_error"), 504, "service-unreachable"],
+      [{ hangUp: true }, 504, "service-unreachable"],
+      [error(401, "authentication_error"), 502, "service-refused"],
+      [error(400, "invalid_request_error"), 502, "service-refused"],
+      [saying("[no text]"), 422, "document-unreadable"],
+    ];
+    for (const [said, status, code] of cases) {
+      service.say(() => said);
+      const photoAlone = expectProblem(await api.post("/transcribe", photo()), status, code);
+      const request = expectProblem(await api.post("/documents", photo()), status, code);
+      expect(request.detail).toBe(photoAlone.detail);
+      // Whoever reads this on a mail that is filed can do nothing in a minute. The code says it to a program.
+      expect(request.detail).not.toContain("minute");
+    }
+    const large = photo(new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(7_600_000)])));
+    expectProblem(await api.post("/documents", large), 413, "too-large");
   });
 
   it("needs both of its settings", async () => {

@@ -1,4 +1,5 @@
 import { money } from "@/lib/format";
+import { byUnit } from "@/lib/units-sold";
 import { expect, startsWith, test, type Desk, type Page } from "./support/app";
 import { ACCOUNT, emailFrom, item, PLENTY, priceFor, priceUnderFloor } from "./support/world";
 
@@ -181,7 +182,7 @@ test.describe("a part bought in", () => {
     const { brand, mpn, uom } = item(ITEM.id);
     const dialog = await answer(desk, mpn, brand, "0.50");
     await dialog.getByRole("combobox", { name: "Per" }).selectOption("LB");
-    const why = `Our file has ${brand} ${mpn} by ${uom}. Give what it costs by ${uom}`;
+    const why = `Our file has ${brand} ${mpn} ${byUnit(uom)}. Give what it costs ${byUnit(uom)}`;
     await expect(dialog).toContainText(`${why}. If this is another part, a manager can file it.`);
     await expect(dialog.getByRole("button", { name: "Add to the order" })).toBeDisabled();
     await dialog.getByRole("button", { name: "Close" }).click();
