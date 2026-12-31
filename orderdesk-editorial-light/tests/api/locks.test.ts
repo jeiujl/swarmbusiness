@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { goodThrough } from "@/lib/charges";
 import type { Person, Quote } from "@/lib/types";
 import { BREAKER, HARLAN, MANAGER, OXBOW, REP, STAFF } from "./support/book";
 import {
@@ -68,13 +69,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("calls that cross", () => {
     });
 
   let minute = 0;
-  const at = () => new Date(Date.UTC(2027, 0, 12, 15, minute++)).toISOString();
+  const at = () => new Date(Date.now() - 7 * 86_400_000 + minute++ * 60_000).toISOString();
 
   /** As a browser would send it. */
   function quoteFrom(like: Quote, id: string): Quote {
     const approved = at();
     return {
       ...like, id, revision: 1, sourceTitle: `Parts ${id}`, createdAt: approved,
+      validUntil: goodThrough(new Date(approved)).toISOString(),
       events: [{ kind: "approved", at: approved, by: REP.name }],
     };
   }

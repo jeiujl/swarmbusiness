@@ -22,16 +22,21 @@ export interface Unread {
 export function layOutWithFiles(raw: string, rows: TextRow[], isItem: ItemTest, sender: string | null): { sections: Section[]; unread: Unread[] } {
   const unread: Unread[] = [];
   const message: TextRow[] = [];
-  const files: { title: TextRow; rows: TextRow[] }[] = [];
+  const files: { title: TextRow; note: FileNote; rows: TextRow[] }[] = [];
   for (const row of rows) {
     const note = row.quoted === 0 && row.text.startsWith("[") ? fileNoteIn(raw.slice(row.start, row.end)) : null;
-    if (note?.kind === "file") files.push({ title: row, rows: [] });
+    if (note?.kind === "file") files.push({ title: row, note, rows: [] });
     else if (note) unread.push({ row, note });
     else (files.at(-1)?.rows ?? message).push(row);
   }
 
   const sections = layOut(raw, message, isItem, sender);
   for (const file of files) {
+    // Its name, and nothing in it.
+    if (file.rows.length === 0) {
+      unread.push({ row: file.title, note: file.note });
+      continue;
+    }
     const [first, ...older] = layOut(raw, file.rows, isItem, null);
     // Its name may give the PO number. It is no goods: see skips.ts.
     const request = [file.title, ...(first?.request ?? [])];

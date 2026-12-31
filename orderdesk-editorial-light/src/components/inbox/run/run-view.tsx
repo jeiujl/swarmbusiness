@@ -100,9 +100,9 @@ function Steps({ docIds, step, answers }: Pick<Session, "docIds" | "step" | "ans
   const ticks = useSession((s) => s.ticks);
   switch (step) {
     case DECIDE:
-      return <DecideStep list={list} ready={sorted.ready.filter((open) => isGoing(open, ticks)).length} />;
+      return <DecideStep list={list} ready={sorted.ready.filter((open) => isGoing(open, ticks, list)).length} />;
     case APPROVE:
-      return <ApproveStep sorted={sorted} />;
+      return <ApproveStep list={list} sorted={sorted} />;
     case DONE:
       return <DoneStep list={list} sorted={sorted} />;
     default:

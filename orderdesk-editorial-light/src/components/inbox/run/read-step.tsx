@@ -17,7 +17,7 @@ import { APPROVE, DECIDE, go } from "./session";
 const landing = (i: number) => ({ animationDelay: `${Math.min(i, 24) * 40}ms` });
 
 const FOUND: { kinds: RunKind[]; words: string }[] = [
-  { kinds: ["match", "unsaid", "earlier", "quantity"], words: "to check" },
+  { kinds: ["match", "unsaid", "earlier", "unread", "quantity"], words: "to check" },
   { kinds: ["stock"], words: "short" },
   { kinds: ["price", "allow"], words: "under the floor" },
   { kinds: ["no-match"], words: "not in our catalog" },
@@ -140,8 +140,8 @@ export function ReadStep({
               >
                 {Channel ? <Channel aria-hidden="true" className="size-4 text-ink-3" /> : <span />}
                 <p title={doc?.title} className="truncate @max-[30rem]:line-clamp-2 @max-[30rem]:whitespace-normal">
-                  <span className="font-medium">{open ? accountName({ doc: open.doc, open }) : (doc?.from?.name ?? "")}</span>{" "}
-                  <Quoted className="ml-1.5">{doc?.title}</Quoted>
+                  <span className="mr-1.5 font-medium">{open ? accountName({ doc: open.doc, open }) : (doc?.from?.name ?? "")}</span>{" "}
+                  <Quoted>{doc?.title}</Quoted>
                 </p>
                 <p className="text-right whitespace-nowrap text-ink-2">
                   {open ? linesIn(open) : <Skeleton className="ml-auto h-4 w-12" />}

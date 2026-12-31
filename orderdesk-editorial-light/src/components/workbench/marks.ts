@@ -1,3 +1,4 @@
+import { fileNoteIn } from "@/lib/attached";
 import type { EngineResult, SourcePartKind, Span } from "@/lib/types";
 import { gridOf, isRule, tableRuns } from "./columns";
 
@@ -51,7 +52,8 @@ export interface TextRow {
 }
 
 export interface TextBlock {
-  kind: "prose" | "table" | "rule";
+  /** file: the row that says which file follows, or could not be read. */
+  kind: "prose" | "table" | "rule" | "file";
   start: number;
   rows: TextRow[];
   /** Why the engine left this out of the order. */
@@ -172,7 +174,7 @@ export function layOut(
   let before: string | null = null;
   rows.forEach((row, i) => {
     const grid = grids.get(i);
-    const kind: TextBlock["kind"] = grid ? "table" : isRule(typed[i]) ? "rule" : "prose";
+    const kind: TextBlock["kind"] = grid ? "table" : isRule(typed[i]) ? "rule" : fileNoteIn(typed[i]) ? "file" : "prose";
     const table = grid?.table ?? -1;
     const last = blocks.at(-1);
     // An empty row carries on whatever it stands in, so a quoted thread stays one block.

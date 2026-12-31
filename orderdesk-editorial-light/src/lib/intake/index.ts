@@ -19,6 +19,8 @@ export type Intake =
       title: string;
       /** What to do instead, in one sentence. */
       help: string;
+      /** What it is instead, for the row that stands in for it: "the old Excel format". */
+      brief?: string | null;
       /** A picture of text: a connected server may be able to transcribe it. */
       scan: boolean;
     };
@@ -31,7 +33,7 @@ export async function readDocument(file: File, now: Date): Promise<Intake> {
     const { isRefusal, MOST_BYTES, MOST_CHARACTERS, readFile } = await import("@/lib/intake/files");
     if (file.size > MOST_BYTES) {
       return {
-        ok: false, scan: false,
+        ok: false, scan: false, brief: `larger than ${megabytes(MOST_BYTES)}`,
         title: `This file is ${megabytes(file.size)}. The limit is ${megabytes(MOST_BYTES)}.`,
         help: "Send only the pages with the order on them, or paste the text here.",
       };
@@ -39,10 +41,10 @@ export async function readDocument(file: File, now: Date): Promise<Intake> {
     const read = await readFile(new Uint8Array(await file.arrayBuffer()), file.name);
     if (isRefusal(read)) return { ok: false, ...read };
     const { text, mail, pages } = read;
-    if (!text.trim()) return { ok: false, scan: false, title: "There is no text in this file.", help: "Paste or type the request instead." };
+    if (!text.trim()) return { ok: false, scan: false, brief: "a file without text", title: "There is no text in this file.", help: "Paste or type the request instead." };
     if (text.length > MOST_CHARACTERS) {
       return {
-        ok: false, scan: false,
+        ok: false, scan: false, brief: "too long to read",
         title: `This file holds more than ${MOST_CHARACTERS.toLocaleString("en-US")} characters.`,
         help: "Send only the part with the order in it.",
       };

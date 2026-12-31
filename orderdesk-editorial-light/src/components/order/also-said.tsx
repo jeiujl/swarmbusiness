@@ -1,10 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { Plus, Reply } from "lucide-react";
+import { PencilLine, Plus, Reply } from "lucide-react";
 import { useMemo } from "react";
 import { Button, Quoted, toast } from "@/components/ui";
-import { answerThem, focusSoon, pointAt, selectFact, startLine, turnTo, useBench } from "@/components/workbench/bench";
+import { answerThem, editText, focusSoon, pointAt, selectFact, startLine, turnTo, useBench } from "@/components/workbench/bench";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { GUTTER, Unfold } from "./issue-frame";
 import { readPicked } from "./new-line";
@@ -31,6 +31,13 @@ function Step({ open, said: { id, words, step } }: { open: OpenOrder; said: Said
     return (
       <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => startLine(readPicked(open, step.span))}>
         Add a line
+      </Button>
+    );
+  }
+  if (step.kind === "text") {
+    return (
+      <Button size="sm" icon={<PencilLine className="size-3.5" />} onClick={() => editText(step.row)}>
+        Type in what it says
       </Button>
     );
   }

@@ -43,18 +43,20 @@ export function filed(doc: SourceDoc, change: Partial<SourceDoc> = {}): SourceDo
 
 export type ReadFile =
   | { ok: true; doc: SourceDoc; scan: boolean }
-  | { ok: false; reason: string; scan: boolean };
+  /** brief is what the file is, in a few words, as far as that is the reason. */
+  | { ok: false; reason: string; brief: string | null; scan: boolean };
 
 /** Reads a file. A picture of text goes to the transcription service, when one is connected. */
 export async function readFile(file: File, receivedAt: Date, signal?: AbortSignal): Promise<ReadFile> {
   const intake = await readDocument(file, receivedAt);
   if (intake.ok) return { ok: true, doc: intake.doc, scan: false };
-  const { title, help, scan } = intake;
-  if (!scan || missingFor("transcription").length > 0) return { ok: false, reason: `${title} ${help}`, scan };
+  const { title, help, brief = null, scan } = intake;
+  const refused = { ok: false as const, reason: `${title} ${help}`, brief, scan };
+  if (!scan || missingFor("transcription").length > 0) return refused;
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const type = pictureType(bytes);
-  if (!type) return { ok: false, reason: `${title} ${help}`, scan };
+  if (!type) return refused;
   try {
     const text = await transcribe(bytes, type, signal);
     return {
@@ -72,7 +74,7 @@ export async function readFile(file: File, receivedAt: Date, signal?: AbortSigna
       },
     };
   } catch (error) {
-    if (error instanceof ApiProblem) return { ok: false, reason: error.detail, scan };
+    if (error instanceof ApiProblem) return { ...refused, reason: error.detail };
     throw error;
   }
 }

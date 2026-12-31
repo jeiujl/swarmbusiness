@@ -296,12 +296,18 @@ describe("a part bought in under one of our numbers", () => {
     const short = { ...NEW_ITEM, brand: "Aprilaire" };
     const items = [{ ...short, id: "APR-10", mpn: "10", cost: 40 }, { ...short, id: "SQD-H361", mpn: "H361", brand: "Square D", cost: 221 }];
     expect((await lou.put("/items", { items })).status).toBe(200);
-    const ask = (mpn: string, brand: string) =>
-      store(ana, draftQuote("Q-5971", { line: boughtIn({ mpn, brand, uom: "EA", cost: 1, unitPrice: 9 }) }));
+    const ask = (mpn: string, brand: string, id = "Q-5971") =>
+      store(ana, draftQuote(id, { line: boughtIn({ mpn, brand, uom: "EA", cost: 1, unitPrice: 9 }) }));
     for (const [mpn, brand] of [["H361 SWITCH", "Square D"], ["SQD H361", "x"], ["SWITCH H361", "by Square D Co"], ["Н361 SWITCH", "Square D"], ["Square D H361 switch", "None"], ["10 WATER PANEL", "Aprilaire"]]) {
       expect(expectProblem(await ask(mpn, brand), 403, "manager-required").detail, mpn).toMatch(/its floor is \$(294\.67|53\.34)/);
     }
     expect((await ask("10 AMP FUSE", "Bussmann")).status).toBe(201);
+    // Another one of ours inside a number that is ours as a whole does not count.
+    const elbow = { ...short, id: "SQD-EL-H361", mpn: "EL-H361", brand: "Square D", cost: 6 };
+    expect((await lou.put("/items", { items: [elbow] })).status).toBe(200);
+    items.push(elbow);
+    expect((await ask("EL-H361", "Square D", "Q-5978")).status).toBe(201);
+    expect((await ask("EL-H361 90", "Square D", "Q-5979")).status).toBe(403);
     for (const { id } of items) await lou.delete(`/items/${id}`);
   });
 

@@ -7,7 +7,7 @@ import { applyChange } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
 import { unitOf } from "@/lib/engine/units";
 import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
-import { isUnclear } from "@/lib/no-match";
+import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { onFile } from "@/lib/on-file";
 import { checkPrice, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
@@ -662,9 +662,11 @@ export function buildQuote(
         text: l.source.text.trim(),
         reason: l.removed
           ? "Left off at approval"
-          : isUnclear(l)
-            ? "Not clear which item"
-            : "Not in our catalog, sourcing",
+          : noMatchOf(l) === "unread"
+            ? "Could not be read"
+            : isUnclear(l)
+              ? "Not clear which item"
+              : "Not in our catalog, sourcing",
       })),
     notices: order.notices,
     totals: order.totals,

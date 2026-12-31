@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import type { Picked } from "@/components/order/new-line";
 import { useDesk } from "@/lib/store";
+import type { Span } from "@/lib/types";
 import type { PlaceId } from "./marks";
 
 /**
@@ -23,13 +24,15 @@ export interface Bench {
   /**
    * ask: a price under the floor, for a manager. source: a part we do not carry.
    * repeat: what they had on an earlier quote. reply: to the contractor, on a
-   * question of theirs if there is one.
+   * question of theirs if there is one. text: to put right what was read, with
+   * the cursor on the words it is about.
    */
   dialog:
     | { kind: "ask"; lineId: string; price?: number }
     | { kind: "source"; lineId: string }
     | { kind: "repeat"; lineId: string; quoteId: string }
     | { kind: "reply"; lineId?: never; asked?: string; answer?: string | null }
+    | { kind: "text"; lineId?: string; about?: Span }
     | null;
   /** The header fact or the sentence whose words are lit in the document. */
   factId: PlaceId | null;
@@ -84,6 +87,10 @@ export const writeBack = () => useBench.setState({ dialog: { kind: "reply" } });
 /** The same, led by something they asked us and the answer, as far as we have it. */
 export const answerThem = (asked: string, answer: string | null) =>
   useBench.setState({ dialog: { kind: "reply", asked, answer } });
+
+/** Opens the text of the request. What is typed takes the place of the words it is about. */
+export const editText = (about?: Span, lineId?: string) =>
+  useBench.setState({ dialog: { kind: "text", about, lineId } });
 
 /** The button that opened it may be gone by now, so the keyboard goes back to the line itself. */
 export function closeDialog() {

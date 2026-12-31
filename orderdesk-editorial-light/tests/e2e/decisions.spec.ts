@@ -181,6 +181,28 @@ test("a part we do not carry is priced from a vendor's answer and quoted as a sp
   await expect(desk.main).toContainText("Quad Cities Controls");
 });
 
+test("a part we have on file by another unit is for a manager to buy in, and the dialog says so", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `3 ${ITEM.mpn}\n2 Zorbex ZX-9917 flow sensor`));
+  await onLine(desk, 2, "Find a source").click();
+  const dialog = desk.dialog("Find a source for line 2");
+  await dialog.getByRole("button", { name: "Enter the answer" }).last().click();
+  for (const [label, words] of [["Part number", "R410A-25 E940E"], ["Maker", "Zorbex"], ["Description", "refrigerant 25lb"], ["Vendor", "Quad Cities Controls"]]) {
+    await dialog.getByRole("textbox", { name: label }).fill(words);
+  }
+  await dialog.getByRole("combobox", { name: "Category" }).selectOption({ index: 1 });
+  await dialog.getByRole("spinbutton", { name: "Our cost" }).fill("1.00");
+  await dialog.getByRole("spinbutton", { name: "Lead time" }).fill("9");
+  await expect(dialog).toContainText(/by CYL\. If this is another part, a manager can file it\./);
+  await expect(dialog.getByRole("button", { name: "Add to the order" })).toBeDisabled();
+  if (process.env.SHOTS) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: `${process.env.SHOTS}/source-${width}.png` });
+    }
+  }
+});
+
 test("a line left off is not charged, and the quote lists it honestly", async ({ desk }) => {
   await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}\n5 ${OTHER.mpn}`));
   await desk.row(2).hover();

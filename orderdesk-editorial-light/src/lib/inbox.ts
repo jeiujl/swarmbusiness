@@ -53,11 +53,14 @@ export function standingOf(open: OpenOrder): Standing {
 export const isUntouched = ({ doc, work }: Pick<OpenOrder, "doc" | "work">): boolean =>
   openOrder(useDesk.getState(), doc.id)?.work === work;
 
-/**
- * Why somebody should think twice about an order that has nothing left to settle
- * on its lines. It never stops one. Null when there is no reason to.
- */
-export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "readiness">): { label: string; detail: string } | null {
+/** Why somebody should think twice about an order. It never stops one. */
+export interface Attention {
+  label: string;
+  detail: string;
+}
+
+/** What is to be said about the account of an order that has nothing left to settle on its lines. Null when there is nothing. */
+export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "readiness">): Attention | null {
   if (readiness.kind !== "ready" && readiness.kind !== "partial") return null;
   const hold = order.notices.find(({ kind }) => kind === "credit-hold");
   if (hold) return { label: "On credit hold", detail: hold.note };

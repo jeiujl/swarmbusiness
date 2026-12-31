@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acceptableGroups,
   choicesFor,
+  heldBack,
   isGoing,
   leaveItOff,
   needsALook,
@@ -181,9 +182,29 @@ describe("saying yes to a whole group", () => {
 describe("where the orders of a run stand", () => {
   it("does not send out one that wants attention, unless somebody ticks it", () => {
     const [plain, held, stranger] = orders({ lines: [{}] }, { customerId: "C-3", lines: [{}] }, { customerId: null, lines: [{}] });
-    const going = (ticks: Record<string, boolean>) => [plain, held, stranger].filter((open) => isGoing(open, ticks)).map(({ doc }) => doc.id);
+    const going = (ticks: Record<string, boolean>) => [plain, held, stranger].filter((open) => isGoing(open, ticks, [])).map(({ doc }) => doc.id);
     expect(going({})).toEqual(["RFQ-1"]);
     expect(going({ "RFQ-1": false, "RFQ-2": true })).toEqual(["RFQ-2"]);
+  });
+
+  it("does not send out one whose open question may be most of it, until that is answered", () => {
+    const earlier = { code: "no-match", severity: "stop", message: "This is an order from before. Pick which one." } as const;
+    const file = { code: "no-match", severity: "stop", message: "We could not read po.xls. The order may be in it." } as const;
+    const all = orders(
+      { lines: [{}, { mpn: null, text: "same as last time", issues: [earlier] }] },
+      { lines: [{}, { mpn: null, text: "po.xls", issues: [file] }] },
+      { lines: [{}, { mpn: null, text: "2 widgets" }] },
+    );
+    const open = questionList(all, [], RENEE);
+    expect(all.map((order) => heldBack(order, open))).toEqual([
+      { label: "Not answered", detail: "\u201csame as last time\u201d may be most of the order" },
+      { label: "Not answered", detail: "\u201cpo.xls\u201d may be most of the order" },
+      null,
+    ]);
+    expect(all.map((order) => isGoing(order, {}, open))).toEqual([false, false, true]);
+    expect(isGoing(all[0], { "RFQ-1": true }, open)).toBe(true);
+    const answered = open.map((question) => ({ ...question, answer: { text: "Asked on the quote" } }) as unknown as RunQuestion);
+    expect(all.map((order) => isGoing(order, {}, answered))).toEqual([true, true, true]);
   });
 
   it("counts only the questions of the orders that are still open", () => {

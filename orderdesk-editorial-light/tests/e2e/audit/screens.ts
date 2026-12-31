@@ -32,8 +32,13 @@ const paste = (text: string, then?: (desk: Desk) => Promise<unknown>) => async (
   await then?.(desk);
 };
 const button = (desk: Desk, name: RegExp | string) => desk.page.getByRole("button", { name }).first();
+/** A control that takes the place of another lets the second click of a double click go by. Nobody clicks faster than this on purpose. */
+const HUMAN_PACE = 450;
 const press = (...names: (RegExp | string)[]) => async (desk: Desk) => {
-  for (const name of names) await button(desk, name).click();
+  for (const name of names) {
+    await desk.page.waitForTimeout(HUMAN_PACE);
+    await button(desk, name).click();
+  }
 };
 const asManager = (then?: (desk: Desk) => Promise<unknown>) => async (desk: Desk) => {
   await desk.switchTo("Dale Brandt");
@@ -136,6 +141,7 @@ const toDecide = async (desk: Desk) => {
 const toApprove = async (desk: Desk) => {
   await toDecide(desk);
   await press(/^(Go to approval|Approve the \d+)/)(desk);
+  await desk.main.getByRole("heading", { name: /ready to go out$|^No order is ready yet$/ }).waitFor();
 };
 
 const RUN: Screen[] = [

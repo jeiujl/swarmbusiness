@@ -55,7 +55,7 @@ export function Spotlight() {
     const from = last.current?.page === page && !calm ? last.current.box : null;
     const start = performance.now();
     let frame = 0;
-    let drawn = "";
+    let drawn: string | null = null;
 
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);

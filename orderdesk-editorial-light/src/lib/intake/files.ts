@@ -108,11 +108,14 @@ const DECORATION = /^image\d{3}\.|logo|banner|signature|icon|facebook|linkedin|i
 /** Nobody puts a larger picture under each of their messages. */
 const LARGEST_LOGO = 200_000;
 
+/** Whether a picture that stands in the message itself is most likely only a logo. size is in bytes. */
+export const looksLikeLogo = (name: string, size: number): boolean => DECORATION.test(name) && size < LARGEST_LOGO;
+
 async function cameAlong({ name, bytes, inline }: MailFile, depth: number): Promise<CameAlong> {
   const read = depth > 2 ? damaged : await readFile(bytes, name, depth + 1);
   if (!isRefusal(read) && read.text.trim()) return { filename: name, text: read.text };
   const { brief: why } = isRefusal(read) ? read : textless;
-  return { filename: name, unread: { why, decoration: inline && why === A_PICTURE && DECORATION.test(name) && bytes.length < LARGEST_LOGO } };
+  return { filename: name, unread: { why, decoration: inline && why === A_PICTURE && looksLikeLogo(name, bytes.length) } };
 }
 
 /** A message with the text of the files that came with it. */

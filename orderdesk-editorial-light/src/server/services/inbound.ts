@@ -1,6 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { A_PICTURE } from "@/lib/attached";
 import { mailText } from "@/lib/intake";
+import { looksLikeLogo } from "@/lib/intake/files";
 import { hasDataTable, htmlText } from "@/lib/intake/html";
+import { SMALL_PICTURE } from "@/lib/intake/mail";
+import type { CameAlong } from "@/lib/intake/pasted";
 import { oneLine, storable } from "@/server/api/schemas";
 import { inTransaction, type Db } from "@/server/db/client";
 import { documents, inboundAddresses, inboundMessages, orders, organizations } from "@/server/db/schema";
@@ -30,7 +34,8 @@ import { ALL_ATTACHMENTS, fileDocument, MORE_ATTACHMENTS, WHOLE_MESSAGE } from "
  * stored under the service's own id, and whoever comes second changes nothing.
  *
  * A message is worth more than its attachments. Whatever is wrong with those is
- * written down next to it, and the message is filed all the same.
+ * written down next to it, and the message is filed all the same. A file nobody
+ * could read keeps a row of its own in the text, so the order asks about it.
  */
 
 /** In ms. The route may take 120 seconds, and filing needs some of them. */
@@ -49,8 +54,6 @@ const MOST_BYTES = 15 * MB;
 const MOST_IN_ALL = MOST_CHARACTERS - 30_000;
 /** Of the message itself, so that something is left for a list that came with it. */
 const MOST_IN_BODY = 400_000;
-/** Logos and social media icons in a signature are pictures too. A photo of a list is larger. */
-const LARGEST_ORNAMENT = 40 * 1024;
 
 /** The address in "Mike Dorsey <mike@dorsey.example>", and the name if there is one. */
 export function parseAddress(text: string): { name: string; email?: string } {
@@ -62,19 +65,24 @@ export function parseAddress(text: string): { name: string; email?: string } {
 
 const addressOf = (text: string): string => (parseAddress(text).email ?? "").toLowerCase();
 
-/** One file that came along. */
-interface Attached {
-  filename: string;
-  text: string;
-  scan: boolean;
-  /** Why there is no text. */
-  unread: string | null;
-}
+/** What was read of one file that came along, or why nothing was. */
+type Attached =
+  | { filename: string; text: string; scan: boolean }
+  | {
+      /** Or what stands in for one: see ALL_ATTACHMENTS. */
+      filename: string;
+      /** In whole sentences, for whoever wants to know. */
+      reason: string;
+      /** In a few words, for its row in the text. */
+      brief: string | null;
+      /** A picture in the message itself that looks like a logo. */
+      decoration: boolean;
+    };
 
-const isOrnament = ({ content_type, content_disposition, size }: ReceivedAttachment) =>
-  /^image\//i.test(content_type ?? "") &&
-  /^inline/i.test(content_disposition ?? "") &&
-  (size ?? 0) < LARGEST_ORNAMENT;
+const isPicture = ({ content_type }: ReceivedAttachment) => /^image\//i.test(content_type ?? "");
+const isInline = ({ content_disposition }: ReceivedAttachment) => /^inline/i.test(content_disposition ?? "");
+/** Icons and logos in a signature are pictures too. A photo of a list is larger. */
+const isOrnament = (one: ReceivedAttachment) => isPicture(one) && isInline(one) && (one.size ?? 0) < SMALL_PICTURE;
 
 interface Reading {
   emailId: string;
@@ -101,8 +109,8 @@ function reasonFor(error: unknown, { mayWait }: Reading, late: boolean): string 
 async function readAttachments(reading: Reading): Promise<Attached[]> {
   const { emailId, receivedAt, signal } = reading;
   const files: Attached[] = [];
-  const passOver = (filename: string, reason: string) =>
-    void files.push({ filename, text: "", scan: false, unread: reason });
+  const passOver = (filename: string, reason: string, brief: string | null = null, decoration = false) =>
+    void files.push({ filename, reason, brief, decoration });
 
   let all: ReceivedAttachment[];
   let hasMore: boolean;
@@ -117,12 +125,15 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
   let { room } = reading;
   for (const [i, attachment] of all.entries()) {
     const filename = oneLine(storable(attachment.filename ?? "")).slice(0, 200) || `Attachment ${i + 1}`;
+    // Several pictures in a row are one question, so it helps to know that this is one.
+    const picture = isPicture(attachment) ? A_PICTURE : null;
     if (i >= MOST_ATTACHMENTS) {
-      passOver(filename, `Only the first ${MOST_ATTACHMENTS} attachments are read.`);
+      passOver(filename, `Only the first ${MOST_ATTACHMENTS} attachments are read.`, picture);
       continue;
     }
     if ((attachment.size ?? 0) > MOST_BYTES) {
-      passOver(filename, `It is larger than ${MOST_BYTES / MB} MB.`);
+      const large = `larger than ${MOST_BYTES / MB} MB`;
+      passOver(filename, `It is ${large}.`, picture ?? large);
       continue;
     }
     const time = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE.file)]);
@@ -131,21 +142,30 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
       const type = attachment.content_type ?? "";
       const result = await readFile(new File([bytes], filename, { type }), receivedAt, time);
       if (!result.ok) {
-        if (time.aborted) passOver(filename, reasonFor(null, reading, true));
-        else passOver(filename, result.reason);
+        const { reason, brief } = result;
+        const logo = brief === A_PICTURE && isInline(attachment) && looksLikeLogo(filename, bytes.byteLength);
+        if (time.aborted) passOver(filename, reasonFor(null, reading, true), picture);
+        else passOver(filename, reason, brief, logo);
       } else if (result.doc.text.length > room) {
         const most = MOST_CHARACTERS.toLocaleString("en-US");
-        passOver(filename, `With it, the request would be longer than ${most} characters.`);
+        passOver(filename, `With it, the request would be longer than ${most} characters.`, "too long to go with the rest");
       } else {
         room -= result.doc.text.length;
-        files.push({ filename, text: result.doc.text, scan: result.scan, unread: null });
+        files.push({ filename, text: result.doc.text, scan: result.scan });
       }
     } catch (error) {
-      passOver(filename, reasonFor(error, reading, time.aborted));
+      passOver(filename, reasonFor(error, reading, time.aborted), picture);
     }
   }
   if (hasMore) passOver(MORE_ATTACHMENTS, `The message has more than the ${MOST_LISTED} that were listed.`);
   return files;
+}
+
+/** The file as it goes into the text. Nothing for what is about more than one: its warning says it. */
+function rowOf(file: Attached): CameAlong[] {
+  if ("text" in file) return [file];
+  const { filename, brief: why, decoration } = file;
+  return filename === ALL_ATTACHMENTS || filename === MORE_ATTACHMENTS ? [] : [{ filename, unread: { why, decoration } }];
 }
 
 /** What they wrote: the plain version, unless a table in the HTML version got lost in it. */
@@ -223,9 +243,10 @@ export async function receiveEmail(
     mayWait: now.getTime() - sentAt.getTime() < PATIENCE.young,
     room: MOST_IN_ALL - body.length,
   });
-  const read = files.filter((file) => !file.unread);
+  const read = files.flatMap((file) => ("text" in file ? [file] : []));
+  // A logo is mentioned in the text. Nobody has to be warned about it.
   const unread = files.flatMap((file) =>
-    file.unread ? [{ filename: file.filename, reason: file.unread }] : [],
+    "text" in file || file.decoration ? [] : [{ filename: file.filename, reason: file.reason }],
   );
   if (body.length < written.length) {
     const most = MOST_IN_BODY.toLocaleString("en-US");
@@ -239,8 +260,7 @@ export async function receiveEmail(
   const dmarc = email.authentication?.dmarc;
   const senderVerified = dmarc === "pass" ? true : dmarc === "fail" ? false : null;
 
-  // A file nobody read is not in here, not even by its name: the engine would take that for a line.
-  const text = mailText(body, read);
+  const text = mailText(body, files.flatMap(rowOf));
 
   const made: Received["documents"] = [];
   for (const organization of missing) {

@@ -8,13 +8,13 @@ import { Landing, Step } from "@/components/shell/task";
 import { Button, Checkbox, KeyHint, LinkButton, Quoted, Td, Th } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { money, percent, plural, quantity, unitMoney } from "@/lib/format";
-import { attentionOn, useGoTo } from "@/lib/inbox";
+import { useGoTo, type Attention } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
-import { isUnclear } from "@/lib/no-match";
+import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { withoutItem } from "@/lib/order";
 import { useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
-import { isGoing, type Sorted } from "./questions";
+import { heldBack, isGoing, type RunQuestion, type Sorted } from "./questions";
 import { approve, showOpen, tick, useSession } from "./session";
 
 const idOf = (open: OpenOrder) => open.doc.id;
@@ -28,6 +28,11 @@ function noteOn(line: WorkingLine): string | null {
   if (line.substituted) return "Substitute";
   if (line.stock && line.stock.short > 0) return `${quantity(line.stock.short)} ship later`;
   return null;
+}
+
+function whyNothing(lines: WorkingLine[]): string {
+  if (lines.some((line) => noMatchOf(line) === "unread")) return "We could not read what they sent";
+  return lines.some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry";
 }
 
 /** Lines the quote goes out without a price for: "2 to source, 1 to ask about". */
@@ -58,7 +63,11 @@ function Lines({ open }: { open: OpenOrder }) {
               <span title={line.source.text} className="truncate @max-[40rem]:whitespace-normal">
                 <Quoted>{line.source.text}</Quoted>{" "}
                 <span className="text-ink-2">
-                  {isUnclear(line) ? "The quote asks them what this is." : "The quote says we do not stock it."}
+                  {noMatchOf(line) === "unread"
+                    ? "The quote asks them what it says."
+                    : isUnclear(line)
+                      ? "The quote asks them what this is."
+                      : "The quote says we do not stock it."}
                 </span>
               </span>
             )}
@@ -72,9 +81,8 @@ function Lines({ open }: { open: OpenOrder }) {
   );
 }
 
-/** What to know before it goes out: something about the account, and what else they wrote. */
-function BeforeItGoes({ open }: { open: OpenOrder }) {
-  const attention = attentionOn(open);
+/** What to know before it goes out: why it is held back, and what else they wrote. */
+function BeforeItGoes({ open, attention }: { open: OpenOrder; attention: Attention | null }) {
   const wrote = remarksOf(open).map(({ start, end }) => open.doc.text.slice(start, end).replace(/\s+/g, " ").trim());
   if (!attention && wrote.length === 0) return null;
   return (
@@ -111,7 +119,7 @@ const LINES_AT = [
   { span: 2, className: "hidden @max-[40rem]:table-row" },
 ];
 
-function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
+function Ready({ open, out, attention }: { open: OpenOrder; out: boolean; attention: Attention | null }) {
   const [shown, setShown] = useState(false);
   const { totals } = open.order;
   const id = idOf(open);
@@ -148,7 +156,7 @@ function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
               </span>
             </span>
           </button>
-          <BeforeItGoes open={open} />
+          <BeforeItGoes open={open} attention={attention} />
         </Td>
         <Td align="right" className="@max-[52rem]:hidden">
           {plural(totals.lines, "line")}
@@ -202,19 +210,19 @@ function Rest({ title, orders, detail, action }: { title: string; orders: OpenOr
 }
 
 /** The orders that can go out, all in one press. */
-export function ApproveStep({ sorted }: { sorted: Sorted }) {
+export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted }) {
   const me = useMe();
   const goTo = useGoTo();
   const ticks = useSession((s) => s.ticks);
   const { ready, waiting, open, nothing } = sorted;
-  const going = useMemo(() => ready.filter((order) => isGoing(order, ticks)), [ready, ticks]);
+  const going = useMemo(() => ready.filter((order) => isGoing(order, ticks, list)), [ready, ticks, list]);
   const total = sum(going, ({ order }) => order.totals.total);
   const subtotal = sum(going, ({ order }) => order.totals.subtotal);
   const cost = sum(going, ({ order }) => order.totals.cost);
   const kept = sum(going, ({ order }) => order.totals.recovered);
   const label = `Approve ${plural(going.length, "order")}`;
   const all = going.length === ready.length;
-  const held = ready.filter((order) => attentionOn(order) && !isGoing(order, ticks)).length;
+  const held = ready.filter((order) => heldBack(order, list) && !isGoing(order, ticks, list)).length;
 
   useCommands(
     useMemo(
@@ -264,7 +272,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
             : kept > 0
               ? `Approving files a quote for each. Together they keep ${money(kept)} that their asking prices would have given away.`
               : "Approving files a quote for each. Nothing is sent to a customer yet."}
-          {held > 0 ? ` ${held} ${held === 1 ? "is" : "are"} not ticked, because of the account.` : null}
+          {held > 0 ? ` ${held} ${held === 1 ? "is" : "are"} not ticked, for the reason below ${held === 1 ? "it" : "each"}.` : null}
         </p>
         {ready.length > 0 ? (
           <table aria-label="Orders ready to approve" className="mt-6 w-full table-fixed border-separate border-spacing-0">
@@ -289,7 +297,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
             </thead>
             <tbody>
               {ready.map((order) => (
-                <Ready key={idOf(order)} open={order} out={!isGoing(order, ticks)} />
+                <Ready key={idOf(order)} open={order} out={!isGoing(order, ticks, list)} attention={heldBack(order, list)} />
               ))}
             </tbody>
           </table>
@@ -333,9 +341,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
         <Rest
           title="Nothing to quote"
           orders={nothing}
-          detail={({ order }) =>
-            withoutItem(order).some(isUnclear) ? "They did not say which item" : "Nothing in it that we carry"
-          }
+          detail={({ order }) => whyNothing(withoutItem(order))}
           action={openIt}
         />
       </div>

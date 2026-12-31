@@ -42,7 +42,7 @@ function whichOne(view: LineView): string {
 const WHICH_ITEM: Record<NoMatch, string> = {
   unsaid: "which item is that? The part number or a photo of the label is enough.",
   earlier: "which order do you mean? A quote number or the date is enough.",
-  unread: "I cannot open that one here. Can you send it as a PDF, or type what is in it?",
+  unread: "I could not read that. Can you type what it says into your reply?",
   near: "can you send the part number, or a photo of the label?",
   none: "can you send the part number, or a photo of the label?",
 };

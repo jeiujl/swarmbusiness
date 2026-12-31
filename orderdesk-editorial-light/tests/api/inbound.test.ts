@@ -144,7 +144,7 @@ interface Order {
   id: string;
   customer: object;
   warnings: string[];
-  lines: { qty: number; sku: { mpn: string } | null }[];
+  lines: { qty: number; sku: { mpn: string } | null; issues: { message: string }[] }[];
 }
 const orderOf = async ({ body }: Answer<Receipt>) =>
   (await shop.api.get<Order>(`/orders/${body.documents[0].orderId}`)).body;
@@ -238,24 +238,35 @@ describe("a message", () => {
     expect(document).toMatchObject({ channel: "pdf", attachment: { filename: "job 114.txt", kind: "digital" } });
     expect(document.text).toContain("List attached.");
     expect(document.text).toContain("8 QO230\n2 TRCFD455");
+    expect(document.text).toContain("[Attached: drawings.txt, not read: larger than 15 MB]");
+    expect(document.text).not.toContain("logo.png");
     expect(message!.unread).toEqual([{ filename: "drawings.txt", reason: "It is larger than 15 MB." }]);
     expect(mail.heard.filter((one) => one.path.startsWith("/files/"))).toHaveLength(1);
   });
 
   const PHOTO = { filename: "IMG_2231.jpg", type: "image/jpeg", content: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]) };
 
+  it("mentions a larger logo in the text, and warns nobody about it", async () => {
+    const picture = { type: "image/png", disposition: "inline", content: Uint8Array.from({ length: 30_000 }, (_, i) => [0x89, 0x50, 0x4e, 0x47][i] ?? 1) };
+    const answer = await deliver(received(putIn({ text: "4 QO120", attachments: [{ filename: "image001.png", ...picture }, { filename: "list.png", ...picture }] })));
+    const { document, message } = await read(answer);
+    expect(document.text).toBe("4 QO120\n\n[Picture in the message: image001.png]\n\n[Attached: list.png, not read: a picture]");
+    expect(message!.unread.map(({ filename }) => filename)).toEqual(["list.png"]);
+  });
+
   it("keeps a photo in sight that nobody can read yet", async () => {
     const answer = await deliver(received(putIn({ text: "Need these by Friday, list in the photo.", attachments: [PHOTO] })));
     const { document, message } = await read(answer);
     expect(document).toMatchObject({
       channel: "email",
-      text: "Need these by Friday, list in the photo.",
+      text: "Need these by Friday, list in the photo.\n\n[Attached: IMG_2231.jpg, not read: a picture]",
     });
     expect(document.attachment).toBeUndefined();
     expect(message!.unread).toEqual([
       { filename: "IMG_2231.jpg", reason: "This is a picture, with no text in it. Type or paste what it says instead." },
     ]);
-    expect(await linesOf(answer)).toEqual([]);
+    const { lines } = await orderOf(answer);
+    expect(lines.map(({ issues }) => issues[0].message)).toEqual(["We could not read IMG_2231.jpg, a picture. The order may be in it."]);
   });
 
   it("has its photos read once the transcription service is connected", async () => {
@@ -264,7 +275,7 @@ describe("a message", () => {
     const answer = await deliver(received(putIn({ text: "1 TRCFD455 and what is in the photo", attachments: [PHOTO] })));
     setEnv({ ANTHROPIC_BASE_URL: "", ANTHROPIC_API_KEY: "", ORDERDESK_TRANSCRIBE_MODEL: "" });
     expect((await read(answer)).document).toMatchObject({
-      text: "1 TRCFD455 and what is in the photo\n\nIMG_2231.jpg\n12 QO120\n3 QO230",
+      text: "1 TRCFD455 and what is in the photo\n\n[Attached: IMG_2231.jpg]\n12 QO120\n3 QO230",
       attachment: { filename: "IMG_2231.jpg", kind: "scan" },
     });
     expect(await linesOf(answer)).toEqual(["1 TRCFD455", "12 QO120", "3 QO230"]);
@@ -330,7 +341,7 @@ describe("a message that is hard to take in", () => {
     );
     expect(answer.status).toBe(200);
     const { document, message } = await read(answer);
-    expect(document.text).toBe("Two lists.\n\nlist.txt\n8 QO230");
+    expect(document.text).toBe("Two lists.\n\n[Attached: gone.pdf, not read]\n\n[Attached: list.txt]\n8 QO230");
     expect(message!.unread).toEqual([
       { filename: "gone.pdf", reason: "The email service refused the call (status 404). It said: Not found." },
     ]);
@@ -360,22 +371,23 @@ describe("a message that is hard to take in", () => {
     ]);
   });
 
-  it("never brings the name of a file nobody read onto the quote", async () => {
+  it("asks about a file nobody read under its own name, which is never goods", async () => {
     const names = ["10 QO230 drawing.pdf", "photo 5 QO120.jpg"];
     const attachments = [
       { filename: names[0], content: "x", status: 404 },
       { ...FINE, filename: names[1], type: "image/jpeg", content: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]) },
     ];
     const answer = await deliver(received(putIn({ text: "4 QO120", attachments })));
-    expect(await linesOf(answer)).toEqual(["4 QO120"]);
-    const { document, message } = await read(answer);
-    expect(document.text).toBe("4 QO120");
+    // A drawing goes along with the rest. A photo may be the rest.
+    expect(await linesOf(answer)).toEqual(["4 QO120", "1 undefined"]);
+    const { message } = await read(answer);
     expect(message!.unread.map(({ filename }) => filename)).toEqual(names);
     const { id, warnings } = await orderOf(answer);
     expect(warnings).toHaveLength(2);
-    const approved = await shop.api.post<{ quote: object }>(`/orders/${id}/approve`);
-    expect(approved.status).toBe(201);
-    for (const name of names) expect(JSON.stringify(approved.body.quote)).not.toContain(name);
+    const { status, body } = await shop.api.post<{ quote: { lines: { qty: number }[]; notQuoted: object[] } }>(`/orders/${id}/approve`);
+    expect(status).toBe(201);
+    expect(body.quote.lines.map(({ qty }) => qty)).toEqual([4]);
+    expect(body.quote.notQuoted).toEqual([{ text: names[1], reason: "Could not be read" }]);
   });
 
   it("is worth another try while the service may only be busy, and filed without the file after that", async () => {
@@ -399,9 +411,9 @@ describe("a message that is hard to take in", () => {
     );
     expect(answer.status).toBe(200);
     const { document, message } = await read(answer);
-    expect(document.text).toContain("a.txt\nPlease quote");
-    expect(document.text).not.toContain("b.txt");
-    expect(document.text).toContain("list.txt\n8 QO230");
+    expect(document.text).toContain("[Attached: a.txt]\nPlease quote");
+    expect(document.text).toContain("[Attached: b.txt, not read: too long to go with the rest]");
+    expect(document.text).toContain("[Attached: list.txt]\n8 QO230");
     expect(message!.unread).toEqual([
       { filename: "b.txt", reason: "With it, the request would be longer than 500,000 characters." },
     ]);
@@ -431,7 +443,9 @@ describe("a message that is hard to take in", () => {
       );
       expect(answer.status).toBe(200);
       expect(Date.now() - started).toBeLessThan(4_000);
-      expect(await linesOf(answer)).toEqual(["4 QO120", "8 QO230"]);
+      // Each of the others is a question, in the order they came in.
+      expect((await linesOf(answer)).filter((line) => !line.endsWith("undefined"))).toEqual(["4 QO120", "8 QO230"]);
+      expect(await linesOf(answer)).toHaveLength(7);
       const { message } = await read(answer);
       expect(message!.unread.map(({ filename }) => filename)).toEqual(["a", "b", "c", "d", "e"].map((i) => `slow ${i}.txt`));
       expect(new Set(message!.unread.map(({ reason }) => reason))).toEqual(new Set(["It took too long to fetch and read."]));

@@ -67,11 +67,13 @@ function madeBy({ id, brand }: Sku, maker: string): boolean {
  */
 export function allOnFile(book: BookIndex, { mpn, brand, uom }: Part): OnFile[] {
   const byNumber = itemsByNumber(book);
+  // A number of ours, letter for letter, is that item: "EL90-EMT-125" is an elbow and not the EMT-125 inside it.
+  const whole = byNumber.get(bare(mpn));
   const makers = new Set([...runsOf(brand), ...runsOf(mpn)]);
   const isNamed = (item: Sku) => madeBy(item, brand) || makers.has(bare(item.brand));
-  const items = [bare(mpn), ...runsOf(mpn)].flatMap((number) => {
+  const items = whole ?? runsOf(mpn).flatMap((number) => {
     const found = byNumber.get(number) ?? [];
-    return number === bare(mpn) || number.length >= LONG_ENOUGH ? found : found.filter(isNamed);
+    return number.length >= LONG_ENOUGH ? found : found.filter(isNamed);
   });
   return [...new Set(items)]
     .map((item): OnFile => ({ item, cost: costBy(item, uom) }))

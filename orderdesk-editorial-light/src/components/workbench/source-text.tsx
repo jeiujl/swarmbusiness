@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { Paperclip } from "lucide-react";
 import { memo, useMemo, type KeyboardEvent, type PointerEvent } from "react";
 import { useDesk } from "@/lib/store";
 import type { EngineResult } from "@/lib/types";
@@ -73,10 +74,12 @@ function Page({ blocks, typed, sweepAt }: { blocks: TextBlock[]; typed: boolean;
         className={clsx(
           "block",
           block.kind === "rule" && !typed && "overflow-hidden whitespace-pre text-line-2",
+          block.kind === "file" && "font-sans text-small text-ink-2",
           block.ignored && "text-ink-3",
           block.note && [NOTE, !above || isBlank(above) ? NOTE_ABOVE : NOTE_BESIDE],
         )}
       >
+        {block.kind === "file" ? <Paperclip aria-hidden="true" className="float-left mt-1 mr-1.5 size-3.5 text-ink-3" /> : null}
         {block.kind === "table" ? (
           <SourceTable rows={block.rows} sweepAt={sweepAt} />
         ) : (

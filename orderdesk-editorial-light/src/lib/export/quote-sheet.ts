@@ -129,6 +129,7 @@ function shippingNotes(lines: QuoteLine[]): string[] {
 const NOT_QUOTED: Record<string, string> = {
   "Not in our catalog, sourcing": "We do not stock this. Ask us to find a source and a price.",
   "Not clear which item": "We could not tell which item this is. Send us the part number or a photo and we will price it.",
+  "Could not be read": "We could not read this. Send us what it says in the text of an email and we will price it.",
 };
 const LEFT_OFF = "Not included. Call us if you still need it.";
 

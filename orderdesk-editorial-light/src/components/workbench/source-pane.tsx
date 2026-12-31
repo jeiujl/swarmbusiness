@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Copy, FilePlus2, FileText, PencilLine } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { withNewLine } from "@/components/order/new-line";
 import { withRemarks } from "@/components/order/remarks";
 import { Button, buttonClass, IconButton } from "@/components/ui";
@@ -9,9 +9,8 @@ import { clockTime, daysBetween, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { STAGES, useDesk, type OpenOrder } from "@/lib/store";
-import { useBench } from "./bench";
+import { editText, useBench } from "./bench";
 import { copyText } from "./copy";
-import { EditTextDialog } from "./edit-text-dialog";
 import { PickedWords } from "./picked-words";
 import { Sheet, type SheetDoc } from "./sheet";
 
@@ -77,7 +76,6 @@ export function SourcePane({
   stage: number;
 }) {
   const now = useNow();
-  const [editing, setEditing] = useState(false);
   const reading = useReading(open);
   const doc = open?.doc ?? null;
   const seeded = sheet.origin === "rfq";
@@ -114,7 +112,7 @@ export function SourcePane({
             size="sm"
             icon={<PencilLine className="size-3.5" />}
             disabled={!doc}
-            onClick={() => setEditing(true)}
+            onClick={() => editText()}
           >
             <Tool>Edit text</Tool>
           </Button>
@@ -139,7 +137,6 @@ export function SourcePane({
         />
         {open && stage === STAGES.length && !open.work.approved ? <PickedWords open={open} /> : null}
       </div>
-      {doc && editing ? <EditTextDialog doc={doc} onClose={() => setEditing(false)} /> : null}
     </>
   );
 }

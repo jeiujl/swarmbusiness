@@ -20,8 +20,8 @@ export interface Mail {
 }
 
 const DEEPEST = 12;
-/** Logos and icons in a signature are pictures too. */
-const SMALL_PICTURE = 25_000;
+/** In bytes. Logos and icons in a signature are pictures too. */
+export const SMALL_PICTURE = 25_000;
 
 const ADDRESS = /[^\s<>"(),;:[\]]{1,80}@[^\s<>"(),;:[\]]{1,120}/;
 

@@ -1,5 +1,6 @@
 import type { RemarkId } from "@/components/workbench/marks";
 import { isAdded } from "@/lib/added-lines";
+import { fileNoteIn } from "@/lib/attached";
 import { resultFor } from "@/lib/desk";
 import { money, plural } from "@/lib/format";
 import type { OpenOrder } from "@/lib/store";
@@ -11,6 +12,8 @@ import type { EngineResult, Remark, Span } from "@/lib/types";
 export type RemarkStep =
   | { kind: "account"; customerId: string; name: string }
   | { kind: "line"; span: Span }
+  /** A picture that may hold more than a logo. row is where it stands in the text. */
+  | { kind: "text"; row: Span }
   /** answer is what to say, as far as the file knows it. */
   | { kind: "reply"; answer: string | null };
 
@@ -33,7 +36,10 @@ export function remarksOf({ doc, result, work, order, ctx }: OpenOrder): Remark[
   // An account chosen by hand answers some of them, and what they wrote still stands there.
   const { remarks } = work.customerId === undefined ? result : resultFor(doc, undefined, ctx.book, ctx.rules);
   const byHand = result.lines.filter(isAdded);
-  const isFree = ({ start, end }: Remark) => !byHand.some(({ source }) => source.start < end && source.end > start);
+  // "But double the wire" was on show and counted with when the earlier order was put on this one.
+  const repeats = work.added?.some(({ from }) => from) ?? false;
+  const isFree = ({ topic, start, end }: Remark) =>
+    !(repeats && topic === "change") && !byHand.some(({ source }) => source.start < end && source.end > start);
   return remarks.every(isFree) ? remarks : remarks.filter(isFree);
 }
 
@@ -86,11 +92,26 @@ function about(remark: Remark, words: string, open: OpenOrder): Pick<Said, "note
   }
 }
 
+/** A file nobody could read, by its name. The rest of its row is ours and not theirs. */
+function aboutFile({ start, end }: Remark, words: string): Pick<Said, "words" | "note" | "step"> | null {
+  const file = fileNoteIn(`[${words}]`);
+  if (!file) return null;
+  if (file.kind !== "picture") return { words: file.name, note: "Attached, and not read.", step: null };
+  return { words: file.name, note: "A picture in the message. Most of them are logos.", step: { kind: "text", row: { start: start - 1, end: end + 1 } } };
+}
+
 /** The sentences no line uses, each with what follows from it. Nothing changes a filed order, but it can still be answered. */
 export function saidBesides(open: OpenOrder): Said[] {
   return remarksOf(open).map((remark) => {
     const words = wordsOf(open.doc.text, remark);
-    const { note, step } = about(remark, words, open);
-    return { id: remarkId(remark), words, note, step: open.work.approved && step?.kind !== "reply" ? null : step };
+    const file = aboutFile(remark, words);
+    const said = about(remark, words, open);
+    const step = file ? file.step : said.step;
+    return {
+      id: remarkId(remark),
+      words: file?.words ?? words,
+      note: said.note ?? file?.note ?? null,
+      step: open.work.approved && step?.kind !== "reply" ? null : step,
+    };
   });
 }

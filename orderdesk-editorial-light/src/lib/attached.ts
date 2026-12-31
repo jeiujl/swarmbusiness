@@ -1,3 +1,5 @@
+import type { Span } from "@/lib/types";
+
 /**
  * The rows that say what came along with a message. The intake writes them and the
  * engine knows them: the name of a file is never goods, and a file nobody could read
@@ -34,10 +36,26 @@ export interface FileNote {
 
 const ROW = /^\[(?:(attached|picture in the message): )?(.{1,200}?)(, not read(?:: ([^\]]{1,80}))?)?\]$/i;
 
+/** The rows of a text that stand in for a file nobody could read. */
+export const unreadRowsIn = (text: string): Span[] =>
+  [...text.matchAll(/^\[.+\](?=\s*$)/gm)].flatMap(({ index, 0: row }) => (fileNoteIn(row)?.kind === "unread" ? [{ start: index, end: index + row.length }] : []));
+
+const isPage = (name: string) => /^page \d{1,4}$/i.test(name);
+
+/**
+ * The text with room for what a file says, right below its name, and at the place
+ * where it goes. A page belongs to the file it stands in, so its row makes way.
+ */
+export function roomFor(text: string, row: Span): { text: string; at: number; name: string } {
+  const { name } = fileNoteIn(text.slice(row.start, row.end))!;
+  const head = text.slice(0, row.start) + (isPage(name) ? "" : `${fileRow(name)}\n`);
+  return { text: head + text.slice(row.end), at: head.length, name };
+}
+
 /** What a row says about a file, or null when it is a row like any other. */
 export function fileNoteIn(row: string): FileNote | null {
   const [, lead, name, unread, why = null] = ROW.exec(row) ?? [];
-  if (!name || !(lead || (unread && /^page \d{1,4}$/i.test(name)))) return null;
+  if (!name || !(lead || (unread && isPage(name)))) return null;
   const kind = unread ? "unread" : lead.toLowerCase() === "attached" ? "file" : "picture";
   return { kind, name, at: lead ? lead.length + 3 : 1, why };
 }

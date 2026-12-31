@@ -5,7 +5,7 @@ import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
 import { percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
-import { attentionOn } from "@/lib/inbox";
+import { attentionOn, type Attention } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
 import { fitsSeveral, noMatchOf } from "@/lib/no-match";
 import { outgrown, quotable, workingLine } from "@/lib/order";
@@ -26,6 +26,8 @@ export type RunKind =
   | "unsaid"
   /** They mean something they bought before: "same as last time". */
   | "earlier"
+  /** They sent a file that nobody could read. */
+  | "unread"
   | "quantity"
   | "stock"
   | "price"
@@ -37,12 +39,13 @@ export type RunKind =
 
 export type RunGroup = "items" | "stock" | "price" | "sourcing" | "no-parts";
 
-const KINDS: RunKind[] = ["match", "unsaid", "earlier", "quantity", "stock", "price", "allow", "no-match", "empty"];
+const KINDS: RunKind[] = ["match", "unsaid", "earlier", "unread", "quantity", "stock", "price", "allow", "no-match", "empty"];
 
 const GROUP_OF: Record<RunKind, RunGroup> = {
   match: "items",
   unsaid: "items",
   earlier: "items",
+  unread: "items",
   quantity: "items",
   stock: "stock",
   price: "price",
@@ -106,14 +109,14 @@ const KIND_OF: Record<Exclude<Question, "check">, RunKind> = {
   waiting: "allow",
 };
 
-/** A line without an item is one of four things, and each is asked about in its own way. */
+/** A line without an item is one of five things, and each is asked about in its own way. */
 function kindOf({ read }: LineView, { kind: question, issue }: OpenQuestion): RunKind {
   // Not certain: of the item, or of how many.
   if (question === "check") return issue.code === "low-confidence" ? "match" : "quantity";
   if (question !== "no-match") return KIND_OF[question];
   const why = noMatchOf(read);
   if (fitsSeveral(read)) return "match";
-  return why === "unsaid" || why === "earlier" ? why : "no-match";
+  return why === "unsaid" || why === "earlier" || why === "unread" ? why : "no-match";
 }
 
 const isManager = (me: Pick<Person, "role">) => me.role === "manager";
@@ -245,6 +248,8 @@ export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quot
               ? `There is no earlier quote for ${open.ctx.customer.name} here.`
               : "We do not know the account, so there is nothing to look back at.",
       };
+    case "unread":
+      return { title: "What does it say?", detail: issue?.message ?? null };
     case "quantity":
       return { title: "How many do they want?", detail: issue?.message ?? null };
     case "stock": {
@@ -293,6 +298,8 @@ export function briefOf({ kind, view }: RunQuestion): string {
       return "They did not say which";
     case "earlier":
       return "An order from before";
+    case "unread":
+      return "Not read";
     case "quantity":
       return "How many";
     case "stock":
@@ -406,7 +413,7 @@ function writeBack(open: OpenOrder, label: string): Choice {
 }
 
 /** Only they can say what it is, so the choice is when to ask. */
-function unclearChoices({ open, view }: RunQuestion): Choice[] {
+function unclearChoices({ kind, open, view }: RunQuestion): Choice[] {
   const ask = writeBack(open, `Ask ${writerOf(open) ?? "them"} now`);
   const others = open.order.lines.some(({ id, sku, removed }) => id !== view!.line.id && sku && !removed);
   if (!others) return [ask, keepIt];
@@ -414,7 +421,7 @@ function unclearChoices({ open, view }: RunQuestion): Choice[] {
     {
       id: "open",
       label: "Ask on the quote",
-      why: "The quote goes out for the rest and asks them what this is.",
+      why: `The quote goes out for the rest and asks them ${kind === "unread" ? "what it says" : "what this is"}.`,
       act: { do: "decide", change: { approved: true } },
       said: "Asked on the quote",
     },
@@ -577,6 +584,7 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
     case "match":
       return itemChoices(view!);
     case "unsaid":
+    case "unread":
       return unclearChoices(question);
     case "earlier":
       return [...pastOrders(quotes, open).map(pastChoice), ...unclearChoices(question)];
@@ -672,6 +680,7 @@ const CLEAR_LEAD = 15;
 export function needsALook({ kind, view }: RunQuestion): string | null {
   if (kind === "allow") return "Someone asked for this price";
   if (kind === "unsaid" || kind === "earlier") return "Only they can say";
+  if (kind === "unread") return "Somebody has to open it";
   if (kind === "quantity" && view!.line.qty <= 0) return "No quantity to go on";
   if (kind !== "match") return null;
   const [first, second] = candidatesOn(view!);
@@ -742,8 +751,19 @@ export function sortOut(orders: OpenOrder[]): Sorted {
   return sorted;
 }
 
-/** What goes out with one press: everything that is ready, but for what wants attention. A tick by hand has the last word. */
-export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>): boolean => ticks[open.doc.id] ?? attentionOn(open) === null;
+/** A few words, or the name of a file, that may stand for a whole list. */
+const MAY_BE_MOST: RunKind[] = ["earlier", "unread"];
+
+/** Why an order that could go out does not start with a tick. Null when it does. */
+export function heldBack(open: OpenOrder, list: RunQuestion[]): Attention | null {
+  const passedOver = unanswered(list).find(({ docId, kind }) => docId === open.doc.id && MAY_BE_MOST.includes(kind));
+  if (!passedOver?.view) return attentionOn(open);
+  return { label: "Not answered", detail: `\u201c${asWritten(passedOver.view.read)}\u201d may be most of the order` };
+}
+
+/** What goes out with one press: everything that is ready and not held back. A tick by hand has the last word. */
+export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>, list: RunQuestion[]): boolean =>
+  ticks[open.doc.id] ?? heldBack(open, list) === null;
 
 /** How many questions are open on these orders. A part to source is asked about on orders that are ready as well. */
 export const questionsLeft = (list: RunQuestion[], orders: OpenOrder[]): number =>

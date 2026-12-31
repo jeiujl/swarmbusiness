@@ -5,7 +5,9 @@ import { rfqDoc } from "@/lib/desk";
 import { findRfq } from "@/lib/documents";
 import { useNow } from "@/lib/hooks";
 import { useDesk, useOrder } from "@/lib/store";
+import { closeDialog, useBench } from "./bench";
 import { DropZone } from "./drop-zone";
+import { EditTextDialog } from "./edit-text-dialog";
 import { Intake } from "./intake";
 import { sheetOf } from "./sheet";
 import { Split } from "./split-view";
@@ -20,6 +22,7 @@ export function Workbench({ rfqId }: { rfqId?: string }) {
   const now = useNow();
   const onBench = useOrder();
   const intake = useIntake();
+  const dialog = useBench((s) => s.dialog);
 
   useEffect(() => {
     if (!rfqId || !now) return;
@@ -35,6 +38,7 @@ export function Workbench({ rfqId }: { rfqId?: string }) {
     <>
       {sheet ? <Split key={rfq?.id ?? open?.doc.id} sheet={sheet} open={open} /> : <Intake intake={intake} />}
       <DropZone onFile={intake.readFile} />
+      {open && dialog?.kind === "text" ? <EditTextDialog doc={open.doc} about={dialog.about} onClose={closeDialog} /> : null}
     </>
   );
 }

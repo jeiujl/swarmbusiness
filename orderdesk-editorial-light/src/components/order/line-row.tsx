@@ -7,7 +7,7 @@ import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button, IconButton, Quoted, Skeleton } from "@/components/ui";
 import { editLine, selectLine, show, turnTo, useBench } from "@/components/workbench/bench";
 import { money, quantity, unitMoney } from "@/lib/format";
-import { isUnclear } from "@/lib/no-match";
+import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { useDesk } from "@/lib/store";
 import { leaveOff, putBack, toggleAccepted } from "./actions";
 import { GUTTER } from "./issue-frame";
@@ -90,6 +90,8 @@ function NoItem({ view: { read, repeats } }: { view: LineView }) {
             {repeats.quoteId}
           </Link>
         </>
+      ) : noMatchOf(read) === "unread" ? (
+        "Not read"
       ) : isUnclear(read) ? (
         "Not clear which item"
       ) : (
@@ -308,7 +310,8 @@ export const LineRow = memo(function LineRow({
       </div>
 
       {active && read.source.text ? (
-        <div className={clsx("line-grid pb-2.5 lg:hidden", GUTTER)}>
+        // Under the item, and no taller than the button.
+        <div className={clsx("line-grid grid-rows-none gap-y-0 pb-2.5 lg:hidden", GUTTER)}>
           <Button size="sm" className="justify-self-start [grid-area:item]" onClick={() => turnTo("document", line.id)}>
             Show in document
           </Button>

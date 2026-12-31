@@ -1,10 +1,11 @@
 "use client";
 
 import clsx from "clsx";
-import { Check, Reply, Search, Truck } from "lucide-react";
+import { Check, PencilLine, Reply, Search, Truck } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
-import { editLine, findSource, writeBack } from "@/components/workbench/bench";
+import { editLine, editText, findSource, writeBack } from "@/components/workbench/bench";
+import { unreadRowsIn } from "@/lib/attached";
 import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
@@ -168,11 +169,54 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Issue })
   );
 }
 
+const LeaveOff = ({ view }: { view: LineView }) => (
+  <Button size="sm" variant="quiet" aria-label={`Leave line ${view.n} off the quote`} onClick={() => leaveOff(view)}>
+    Leave it off
+  </Button>
+);
+
+/** A file came along that we could not read. Whoever can open it types in what it says. */
+function UnreadQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+  const { n, line } = view;
+  const { start, end } = line.source;
+  const rows = unreadRowsIn(useOrder()?.doc.text ?? "");
+  // "The attached list" stands somewhere else than the file it means.
+  const row = rows.find((one) => one.start <= start && one.end >= end) ?? rows[0];
+  return (
+    <IssueFrame
+      tone="ask"
+      title={issue.message}
+      actions={
+        <>
+          {row ? (
+            <Button size="sm" icon={<PencilLine className="size-3.5" />} onClick={() => editText(row, line.id)}>
+              Type in what it says
+            </Button>
+          ) : null}
+          <Button size="sm" icon={<Search className="size-3.5" />} onClick={() => editLine(line.id, "item")}>
+            Search the catalog
+          </Button>
+          <AskWriter n={n} />
+          <LeaveOff view={view} />
+        </>
+      }
+    >
+      <p className="mt-0.5 text-body text-pretty text-ink-2">
+        If it stays open, the quote asks them to send what it says.
+      </p>
+    </IssueFrame>
+  );
+}
+
 /**
  * No item: they did not name one, or nothing on file fits. It does not hold the
  * order up. The quote says where the line stands.
  */
-export function NoMatchQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+export function NoMatchQuestion(props: { view: LineView; issue: Issue }) {
+  return noMatchOf(props.view.line) === "unread" ? <UnreadQuestion {...props} /> : <WithoutItem {...props} />;
+}
+
+function WithoutItem({ view, issue }: { view: LineView; issue: Issue }) {
   const { line, n } = view;
   const open = useOrder();
   const quotes = useQuotes();
@@ -197,14 +241,7 @@ export function NoMatchQuestion({ view, issue }: { view: LineView; issue: Issue 
               <AskWriter n={n} />
             </>
           )}
-          <Button
-            size="sm"
-            variant="quiet"
-            aria-label={`Leave line ${n} off the quote`}
-            onClick={() => leaveOff(view)}
-          >
-            Leave it off
-          </Button>
+          <LeaveOff view={view} />
         </>
       }
     >
