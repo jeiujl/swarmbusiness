@@ -17,6 +17,7 @@ import {
 } from "@/lib/export/report-records";
 import { shortAndSubstituted } from "@/lib/export/report-short";
 import { longDate } from "@/lib/format";
+import { seenByCustomer } from "@/lib/quotes";
 
 /** The six reports, in the order an owner would read them on a Monday. */
 export const REPORTS: { id: ReportId; title: string; about: string }[] = [
@@ -75,10 +76,18 @@ export function buildReport(records: Records, filters: ReportFilters, now: Date,
   };
 }
 
+/** What an account has seen of us: its quotes in the last revision that went out, and nothing of our own work on them. */
+const asTheyKnowIt = (records: Records): Records => ({
+  ...records,
+  quotes: records.quotes.flatMap((quote) => (seenByCustomer(quote) ? quote : (records.inHand[quote.id] ?? []))),
+  requests: [],
+});
+
 function reviewOf(records: Records, filters: ReportFilters, now: Date, made: string): Report {
   const account = accountShown(records, filters, now);
   const forCustomer = filters.copy === "customer";
-  const scope = scopeOf(records, { ...filters, branch: "", rep: "", account: account?.id ?? "" }, now);
+  const shown = forCustomer ? asTheyKnowIt(records) : records;
+  const scope = scopeOf(shown, { ...filters, branch: "", rep: "", account: account?.id ?? "" }, now);
   const about = {
     id: "account" as const,
     title: "Account review",
@@ -100,7 +109,7 @@ function reviewOf(records: Records, filters: ReportFilters, now: Date, made: str
     };
   }
   const reviewIn = (room: Room): Report => {
-    const body = accountReview(scope, records, account, forCustomer, room);
+    const body = accountReview(scope, shown, account, forCustomer, room);
     return { ...about, ...body, notes: withSource(body.notes, records) };
   };
   for (const room of ROOMS) {

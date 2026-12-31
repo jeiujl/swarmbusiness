@@ -52,6 +52,8 @@ export interface AskRecord {
 
 export interface Records {
   quotes: Quote[];
+  /** The revision a customer still has, by quote id, where the one that replaces it has not gone out. */
+  inHand: Record<string, Quote>;
   requests: RequestRecord[];
   asks: AskRecord[];
   accounts: Customer[];

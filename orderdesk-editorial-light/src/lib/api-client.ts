@@ -269,11 +269,11 @@ export async function releaseToErp(quotes: Quote[]): Promise<void> {
   for (const quote of quotes) {
     try {
       await send("/quotes", { json: quote });
-      const { erp } = await send<{ erp: { status: string } | null }>(`${pathOf(quote)}/release`, {
+      const { erp } = await send<{ erp: { status: string; lastError: string | null } | null }>(`${pathOf(quote)}/release`, {
         json: { revision: quote.revision },
       });
       if (erp?.status !== "delivered") {
-        failed.push(`${quote.id}: the ERP did not answer. The server keeps trying.`);
+        failed.push(`${quote.id}: ${erp?.lastError ?? "The ERP has not answered yet."} The server keeps trying.`);
       }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;

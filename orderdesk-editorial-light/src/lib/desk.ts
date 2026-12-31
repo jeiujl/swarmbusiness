@@ -215,11 +215,11 @@ export function hasBeenRead(
 /** Quotes approved in this browser are numbered from here. */
 export const FIRST_LIVE_QUOTE_NUMBER = 10432;
 
-const numberOf = (quoteId: string): number => Number(quoteId.slice(2));
+export const numberOf = (quoteId: string): number => Number(quoteId.slice(2));
 
-/** The number after the highest one used in this browser. */
-export const nextQuoteId = (used: string[]): string =>
-  `Q-${Math.max(FIRST_LIVE_QUOTE_NUMBER - 1, ...used.map(numberOf)) + 1}`;
+/** The number after the highest one ever given in this browser, or known here from somewhere else. */
+export const nextQuoteId = (lastNumber: number, known: string[]): string =>
+  `Q-${Math.max(FIRST_LIVE_QUOTE_NUMBER - 1, lastNumber, ...known.map(numberOf)) + 1}`;
 
 /** The first number from here on that this browser has not used. */
 export function freeQuoteId(from: string, used: string[]): string {

@@ -10,7 +10,7 @@ import { BRANCH_BY_ID } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { daysBetween, plural, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { undoable, useDesk, type OpenOrder } from "@/lib/store";
+import { undoable, useDesk, workOf, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
 import { GUTTER, TextButton } from "./issue-frame";
 import { linesOf } from "./line-view";
@@ -76,6 +76,22 @@ export function setAsideWithUndo(docId: string) {
   });
 }
 
+export function startOverWithUndo(docId: string) {
+  const { quoteId } = workOf(useDesk.getState(), docId) ?? {};
+  const undo = undoable([docId], () => useDesk.getState().restart(docId));
+  toast({
+    title: "Started over",
+    body: quoteId ? `Every choice is gone. Quote ${quoteId} stays on file until you approve its next revision.` : "Every choice on this order is gone.",
+    action: {
+      label: "Undo",
+      run: () => {
+        undo();
+        if (useDesk.getState().docId === docId) useDesk.getState().skip();
+      },
+    },
+  });
+}
+
 /** Whose order it is, on what terms, and what the request said about the whole of it. */
 export function OrderHeader({
   open,
@@ -128,7 +144,7 @@ export function OrderHeader({
                   label: "Start over",
                   hint: "Drops every choice and reads it again",
                   icon: <RotateCcw className="size-4" />,
-                  onSelect: () => useDesk.getState().restart(doc.id),
+                  onSelect: () => startOverWithUndo(doc.id),
                 },
                 {
                   label: "Not a request",

@@ -84,3 +84,27 @@ test("a seeded order approved in one tab is a quote in the other", async ({ desk
   await desk.page.getByRole("link", { name: "Quotes", exact: true }).first().click();
   await expect(desk.main).toContainText(id);
 });
+
+test("orders filed together all stay while somebody else has the desk open too", async ({ desk, page }) => {
+  const FIVE = PLENTY.slice(0, 5).map(({ mpn }, i) => `For Harborline tower\n${i + 2} ${mpn}`);
+  for (const lines of FIVE) await desk.paste(emailFrom(ACCOUNT, lines));
+  const other = await secondTab(page);
+  await other.go("/inbox");
+  await desk.go("/inbox");
+  await desk.switchTo("Dale Brandt");
+
+  await desk.main.getByRole("searchbox").fill("Harborline tower");
+  await desk.main.getByRole("checkbox", { name: "Select all shown" }).check();
+  await page.getByRole("group", { name: "Selected requests" }).getByRole("button", { name: startsWith("Run") }).click();
+  await expect(desk.main.getByRole("heading", { level: 2, name: startsWith("5 requests read in") })).toBeVisible();
+  await desk.press("enter");
+  await expect(desk.main.getByRole("heading", { level: 2, name: startsWith("5 orders ready to go out") })).toBeVisible();
+  await desk.press("mod+enter");
+  await expect(desk.main.getByRole("heading", { level: 2, name: startsWith("5 quotes filed in") })).toBeVisible();
+
+  await other.page.getByRole("link", { name: "Quotes", exact: true }).first().click();
+  const ids = await desk.main.getByRole("table", { name: "Quotes filed in this run" }).getByRole("link").allInnerTexts();
+  expect(new Set(ids).size).toBe(5);
+  for (const id of ids) await expect(other.main).toContainText(id);
+  expect((await kept(page)).quotes.map((quote) => quote.id)).toEqual(expect.arrayContaining(ids));
+});

@@ -23,7 +23,7 @@ import { grouped, scopeOf, type Party, type Records, type ReportFilters, type Sc
 import { fillings } from "@/lib/export/report-short";
 import { toBringUp } from "@/lib/export/report-visit";
 import { count, duration, longDate, money, percent, plural } from "@/lib/format";
-import { quoteStatus, seenByCustomer } from "@/lib/quotes";
+import { quoteStatus } from "@/lib/quotes";
 import { isWon, measureDesk } from "@/lib/roi-measure";
 import type { Quote, QuoteLine } from "@/lib/types";
 
@@ -213,13 +213,12 @@ function lead(name: string, quotes: Quote[], open: Quote[]): string {
 }
 
 export function accountReview(
-  everything: Scope,
+  scope: Scope,
   records: Records,
   account: Party,
   forCustomer: boolean,
   room: Room,
 ): Pick<Report, "lead" | "facts" | "figures" | "points" | "sections" | "notes" | "empty"> {
-  const scope = forCustomer ? { ...everything, quotes: everything.quotes.filter(seenByCustomer), requests: [] } : everything;
   const { quotes, now } = scope;
   const all = ledgerTotals(quotes);
   const won = quotes.filter(isWon);

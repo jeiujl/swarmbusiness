@@ -2,9 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { nextQuoteId } from "@/lib/desk";
 import { hasRoomToFetch } from "@/lib/offline";
-import { useDesk } from "@/lib/store";
+import { nextNumber, useDesk } from "@/lib/store";
 
 /** Long enough after a page for whoever came with something to do to have started on it. */
 const WAIT_MS = 2000;
@@ -26,7 +25,7 @@ function whenIdle(run: () => void): () => void {
  */
 export function FetchAhead() {
   const router = useRouter();
-  const next = useDesk(({ quotes, renumbered }) => nextQuoteId([...quotes.map(({ id }) => id), ...Object.keys(renumbered)]));
+  const next = useDesk(nextNumber);
   useEffect(() => {
     let cancel = () => {};
     const timer = window.setTimeout(() => {

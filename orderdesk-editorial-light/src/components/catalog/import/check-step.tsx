@@ -268,7 +268,7 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
     <Step
       status={
         <p className="text-pretty max-sm:text-small">
-          {going.length === 0 ? "Nothing goes in yet." : "The new costs are for this visit. Closing the tab brings the old ones back."}
+          {going.length === 0 ? "Nothing goes in yet." : "The new costs stay in this browser. You can undo the import afterwards."}
         </p>
       }
       actions={

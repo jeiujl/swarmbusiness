@@ -206,3 +206,34 @@ test("a filed quote is revised: same number, second revision, new price", async 
   expect(page.url()).toBe(quote);
   await expect(desk.sheet).toContainText("Revision 2");
 });
+
+test("starting over keeps the quote that is out there, and can be undone", async ({ desk, page }) => {
+  await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn}`));
+  await desk.approve();
+  const quote = page.url();
+  const number = /Q-\d+/.exec(quote)![0];
+  await page.goBack();
+  await page.getByRole("button", { name: "Revise" }).click();
+  await desk.press("j");
+  await desk.press("e");
+  await page.getByRole("spinbutton", { name: "Quantity" }).fill("25");
+  await desk.press("enter");
+  await expect(desk.row(1)).toContainText("25");
+
+  await page.getByRole("button", { name: "More for this order" }).click();
+  await page.getByRole("menuitem", { name: startsWith("Start over") }).click();
+  await desk.toast("Started over").getByRole("button", { name: "Undo" }).click();
+  await desk.reviewed();
+  await expect(desk.row(1)).toContainText("25");
+
+  await desk.command("Start over");
+  await expect(desk.toast(`Quote ${number} stays on file`)).toBeVisible();
+  await desk.reviewed();
+  await expect(desk.row(1)).toContainText(money(priceFor(ITEM, 10).offered * 10));
+  await desk.go("/quotes");
+  await expect(desk.main).toContainText(number);
+
+  await desk.paste(emailFrom(ACCOUNT, `3 ${ITEM.mpn}`));
+  await desk.approve();
+  expect(page.url()).not.toBe(quote);
+});

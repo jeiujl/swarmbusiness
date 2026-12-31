@@ -104,6 +104,61 @@ describe("what is saved may be damaged, or come from an older version", () => {
   });
 });
 
+describe("two tabs, two people", () => {
+  /** Counts what is written to the desk both tabs share. */
+  const writes = () => {
+    const spy = vi.spyOn(local, "setItem");
+    return () => spy.mock.calls.filter(([key]) => key === KEY).length;
+  };
+
+  it("takes over what the other tab saved, and never writes it back", async () => {
+    const rep = await openTab();
+    const manager = await openTab();
+    manager.desk().setPerson("dale");
+    expect(rep.desk().personId).not.toBe("dale");
+    manager.desk().setFloor("breakers", "key", 0.3);
+
+    const written = writes();
+    rep.catchUp();
+    expect(rep.desk()).toMatchObject({ floors: { breakers: { key: 0.3 } } });
+    expect(rep.desk().personId).not.toBe("dale");
+    expect(written()).toBe(0);
+  });
+
+  it("leaves everyone who they are after a reload", async () => {
+    const rep = await openTab();
+    const who = rep.desk().personId;
+    const manager = await openTab();
+    manager.desk().setPerson("dale");
+    expect((await openTab(rep.session)).desk().personId).toBe(who);
+    expect((await openTab(manager.session)).desk().personId).toBe("dale");
+    // A tab of its own starts as whoever worked here last.
+    expect((await openTab()).desk().personId).toBe("dale");
+  });
+
+  it("files several orders in one go", async () => {
+    const { desk } = await openTab();
+    const written = writes();
+    const quotes = desk().approveMany(["RFQ-2041", "RFQ-2043"], 60);
+    expect(quotes).toHaveLength(2);
+    expect(new Set(quotes.map(({ id }) => id)).size).toBe(2);
+    expect(written()).toBe(1);
+    expect(kept().quotes.map((quote: Quote) => quote.id)).toEqual(quotes.map(({ id }) => id).reverse());
+  });
+});
+
+describe("a number that was given", () => {
+  it("is not given again when the quote cannot be read any more", async () => {
+    put({ quotes: [{ id: "Q-10440", revision: "broken" }] });
+    const { desk, nextNumber } = await openTab();
+    expect(desk().quotes).toEqual([]);
+    expect(nextNumber(desk())).toBe("Q-10441");
+    desk().setFloor("breakers", "key", 0.3);
+    const later = await openTab();
+    expect(later.nextNumber(later.desk())).toBe("Q-10441");
+  });
+});
+
 describe("a browser that cannot remember", () => {
   it("says so once something would have been saved, and carries on", async () => {
     const { desk, useRemembering } = await openTab();

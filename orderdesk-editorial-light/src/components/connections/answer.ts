@@ -143,7 +143,8 @@ const onFile = (found: QuoteOnFile): string =>
 function released(found: QuoteOnFile): string {
   const { erp } = found;
   if (erp?.status === "delivered") return `The ERP has it${erp.reference ? `, as ${erp.reference}` : ""}.`;
-  return `The ERP did not take it. ${erp?.nextAttemptAt ? "The server will try again by itself." : "Release it again once that is fixed."}`;
+  // 202 only: whatever ends without a yes is a problem document.
+  return `${erp?.lastError ?? "The ERP has not answered yet."} The server will try again by itself.`;
 }
 
 /** One of what a list holds, and many. */

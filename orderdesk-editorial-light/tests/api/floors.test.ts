@@ -166,7 +166,12 @@ it("every call that writes either leaves the floors alone or needs a manager", a
     for (const attempt of manager) {
       const answer = await send(ana, id, attempt);
       expect(answer.body?.code, `${id}: ${attempt.what}`).toBe("manager-required");
-      expect(OPERATIONS.find((one) => one.id === id)!.problems, id).toContain("manager-required");
+    }
+    // Whoever reads the reference should not have to find out by trying.
+    if (manager.length > 0) {
+      const { problems, description } = OPERATIONS.find((one) => one.id === id)!;
+      expect(problems, id).toContain("manager-required");
+      expect(description, id).toMatch(/manager|made for a rep/);
     }
   }
   const { body: untouched } = await shop.api.get<PageBody<{ id: string }>>("/items?limit=200");

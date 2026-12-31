@@ -29,7 +29,7 @@ import {
   takeSubstitute,
 } from "@/components/order/actions";
 import { cannotAccept, linesOf, type LineView } from "@/components/order/line-view";
-import { setAsideWithUndo } from "@/components/order/order-header";
+import { setAsideWithUndo, startOverWithUndo } from "@/components/order/order-header";
 import { somethingToAsk } from "@/components/order/reply";
 import { useCommands, type Command } from "@/lib/commands";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
@@ -250,7 +250,7 @@ export function BenchCommands({ open, stage }: { open: OpenOrder; stage: number 
                 group: ORDER,
                 icon: RotateCcw,
                 keywords: ["reset", "again", "read"],
-                run: () => useDesk.getState().restart(doc.id),
+                run: () => startOverWithUndo(doc.id),
               },
               {
                 id: "order.aside",

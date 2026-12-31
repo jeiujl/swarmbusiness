@@ -2,7 +2,7 @@ import { CATEGORY_BY_ID, TIERS } from "@/data/categories";
 import { BRANCHES, DEFAULT_BRAND, PERSON_BY_ID } from "@/data/company";
 import type { AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK } from "@/lib/book";
-import { seedFor, type FloorOverrides, type Work } from "@/lib/desk";
+import { numberOf, seedFor, type FloorOverrides, type Work } from "@/lib/desk";
 import type { Saved, SavedView } from "@/lib/store";
 import type {
   Brand,
@@ -283,6 +283,9 @@ export function usableDesk(value: unknown): Saved {
   const saved = isRecord(value) ? value : {};
   const quotes = listOf(saved.quotes, isQuote);
   const renumbered = recordOf(saved.renumbered, (id) => textIn(id) ?? null);
+  // A damaged quote is not shown, but somebody has a piece of paper with its number on it.
+  const given = [...(Array.isArray(saved.quotes) ? saved.quotes : []), ...Object.keys(renumbered).map((id) => ({ id }))];
+  const numbers = given.map((quote) => numberOf(textIn(isRecord(quote) ? quote.id : null) ?? "")).filter(Number.isFinite);
   const onFile = new Set([...quotes.map(({ id }) => id), ...Object.keys(renumbered)]);
   const personId = textIn(saved.personId) ?? "";
   return {
@@ -290,7 +293,9 @@ export function usableDesk(value: unknown): Saved {
     work: recordOf(saved.work, (work, docId) => workIn(work, docId, (id) => onFile.has(id))),
     quotes,
     events: recordOf(saved.events, (events) => (Array.isArray(events) ? listOf(events, isEvent) : null)),
+    inHand: recordOf(saved.inHand, (quote) => (isQuote(quote) ? quote : null)),
     renumbered,
+    lastNumber: Math.max(...[saved.lastNumber, ...numbers].filter(isNumber) as number[], 0),
     floors: floorsIn(saved.floors),
     brand: brandIn(saved.brand),
     personId: personId in PERSON_BY_ID ? personId : Object.keys(PERSON_BY_ID)[0],

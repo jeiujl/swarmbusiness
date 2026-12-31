@@ -19,6 +19,7 @@ import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
 import { CATEGORIES, TIER_LABEL } from "@/data/categories";
 import { longDate, money, percent, plural, quantity, unitMoney } from "@/lib/format";
+import { needsOwnUnit, onFile, type OnFile } from "@/lib/on-file";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { Brand, CategoryId, SourcedItem, Uom } from "@/lib/types";
 import { PRICE_FIELD } from "./fields";
@@ -76,6 +77,15 @@ function complete(draft: Draft): SourcedItem | null {
     cost,
     leadDays,
   };
+}
+
+/** What our own file says about the part, where that has a say in the price. */
+function fromOurFile(found: OnFile | null, { cost, uom }: SourcedItem): string | null {
+  if (!found) return null;
+  if (found.cost === null) return `${needsOwnUnit(found)}.`;
+  if (found.cost <= cost) return null;
+  const { brand, mpn } = found.item;
+  return `Our file has ${brand} ${mpn} at ${unitMoney(found.cost)} by ${uom}. The price rests on that.`;
 }
 
 const STEPS = ["Ask a vendor", "Enter the answer"];
@@ -167,10 +177,14 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
   const [draft, setDraft] = useState<Draft>({ category: "", uom: "EA" });
 
   const item = complete(draft);
-  const sold = item ? whatIf(view, { sourced: item }) : null;
+  const known = item && onFile(ctx.book, item);
+  // The server refuses it as well, unless a manager says that the cost is right.
+  const refused = known?.cost === null && me.role !== "manager";
+  const sold = item && !refused ? whatIf(view, { sourced: item }) : null;
+  const note = item && fromOurFile(known, item);
 
   const add = () => {
-    if (!item) return;
+    if (!item || refused) return;
     useDesk.getState().decide(docId, line.id, { sourced: item });
     announce(`${item.mpn} added to line ${n}`);
     closeDialog();
@@ -196,7 +210,7 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
         ) : (
           <>
             <Button onClick={() => setStep(0)}>Back</Button>
-            <Button variant="primary" disabled={!item} onClick={add}>
+            <Button variant="primary" disabled={!item || refused} onClick={add}>
               Add to the order
             </Button>
           </>
@@ -229,9 +243,10 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
                   <Fact label={`Line total for ${quantity(line.qty)}`}>{money(sold.extended)}</Fact>
                   <Fact label="Printed as">Special order, {plural(item!.leadDays, "day")}</Fact>
                 </Facts>
-              ) : (
+              ) : item ? null : (
                 <p className="text-ink-2">Fill in the vendor&apos;s answer to see what it sells for.</p>
               )}
+              {note ? <p className={sold ? "mt-3 text-ink-2" : undefined}>{note}</p> : null}
             </div>
           </>
         )}

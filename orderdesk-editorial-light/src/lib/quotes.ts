@@ -20,10 +20,13 @@ export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
   expired: "Expired",
 };
 
+/** From here on the customer has the quote: it was sent, or they answered it. */
+export const reachesCustomer = ({ kind }: QuoteEvent): boolean => kind === "sent" || kind === "won" || kind === "lost";
+
 /** Has the customer got this quote as it is now? An earlier revision they were sent is not it. */
 export function seenByCustomer({ events }: Quote): boolean {
   const filed = events.findLastIndex(({ kind }) => kind === "approved" || kind === "revised");
-  return events.slice(filed + 1).some(({ kind }) => kind === "sent" || kind === "won" || kind === "lost");
+  return events.slice(filed + 1).some(reachesCustomer);
 }
 
 /** What to say where an ERP file is made for orders that already went that way, in this revision or an earlier one. */

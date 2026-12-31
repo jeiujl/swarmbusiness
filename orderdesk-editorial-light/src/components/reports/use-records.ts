@@ -6,7 +6,7 @@ import { askRecord, requestRecord } from "@/lib/export/report-gather";
 import type { Records } from "@/lib/export/report-records";
 import { useNow } from "@/lib/hooks";
 import { useInbox } from "@/lib/inbox";
-import { useBook, useQuotes } from "@/lib/store";
+import { useBook, useDesk, useQuotes } from "@/lib/store";
 
 const isKnown = <T>(record: T | null): record is T => record !== null;
 
@@ -14,12 +14,13 @@ const isKnown = <T>(record: T | null): record is T => record !== null;
 export function useRecords(): Records | null {
   const now = useNow();
   const quotes = useQuotes();
+  const inHand = useDesk((s) => s.inHand);
   const inbox = useInbox();
   const { asks, done } = useAsks();
   const { customers } = useBook();
   return useMemo(() => {
     const requests = inbox.map(requestRecord);
     if (!now || !done || !requests.every(isKnown)) return null;
-    return { quotes, requests, asks: asks.map(askRecord), accounts: customers };
-  }, [now, quotes, inbox, asks, done, customers]);
+    return { quotes, inHand, requests, asks: asks.map(askRecord), accounts: customers };
+  }, [now, quotes, inHand, inbox, asks, done, customers]);
 }

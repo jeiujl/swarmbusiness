@@ -65,7 +65,7 @@ export const postQuote = operation({
   tag: "Quotes",
   summary: "Store a quote approved in the browser",
   description:
-    "Keeps the number it was given there. Storing the same quote again changes nothing, and picks up what has happened to it since. A later revision is filed on top of the earlier ones. The sums are checked, and a quote that does not add up is refused. Cost, margin, floor and tier are worked out here again from what is on file, whatever the quote says, and a price under the floor needs a manager. Where someone else has the number, the answer has the next free one under nextId.",
+    "Keeps the number it was given there. Storing the same quote again changes nothing, and picks up what has happened to it since. A later revision is filed on top of the earlier ones. The sums are checked, and a quote that does not add up is refused. Cost, margin, floor and tier are worked out here again from what is on file, whatever the quote says, and a price under the floor needs a manager. A part that is bought in counts as one of yours when its number is, whoever is said to make it: then the higher of the two costs counts. When an earlier revision may be in the ERP without anybody knowing, warnings says so. Where someone else has the number, the answer has the next free one under nextId.",
   access: "write",
   body: json(Quote, { maxBytes: 2 * MB, example: QUOTE }),
   work: "whole",
@@ -246,7 +246,7 @@ export const postEvent = operation({
   tag: "Quotes",
   summary: "Note what happened to a quote",
   description:
-    "won and lost settle it. sent and released are for quotes that went out or into the ERP some other way than through this API. The same news twice is noted once.",
+    "won and lost settle it. A quote that is lost is not sent to the ERP any more, and when the ERP may have it already, warnings says so. sent and released are for quotes that went out or into the ERP some other way than through this API. The same news twice is noted once.",
   access: "write",
   params: QuotePath,
   body: json(
@@ -271,7 +271,7 @@ export const postSend = operation({
   tag: "Quotes",
   summary: "Email a quote",
   description:
-    "Sends it from your own address with the PDF attached, and notes that it was sent. Give an Idempotency-Key: repeating the call after a lost connection then never sends a second email.",
+    "Sends it from your own address with the PDF attached, and notes that it was sent. Give an Idempotency-Key: repeating the call after a lost connection then never sends a second email. When the email service gives no clear answer, the message is on file as unknown. Sending the same one again, to the same people, uses the same key, so within a day the service does not send it twice.",
   access: "write",
   cost: 10,
   needs: "outbound-email",
@@ -308,7 +308,7 @@ export const postRelease = operation({
   tag: "Quotes",
   summary: "Hand a quote to the ERP",
   description:
-    "Posts the quote to ERP_WEBHOOK_URL, signed. Each revision is handed over once, however often you ask. When the ERP does not answer, the quote stays on file and is tried again by itself: after 1, 5 and 30 minutes, then 2, 6, 12 and 24 hours.",
+    "Posts the quote to ERP_WEBHOOK_URL, signed. Each revision has one delivery id, however often you ask, and the ERP has to take each id once. When it gives no answer, or 408, 425, 429 or 5xx, the delivery is tried again by itself under the same id: after 1, 5 and 30 minutes, then 2, 6, 12 and 24 hours. Once the quote is lost or a revision has replaced it, nothing is sent any more. When the ERP may have it all the same, erp.lastError says so.",
   access: "write",
   cost: 5,
   needs: "erp",
@@ -322,7 +322,7 @@ export const postRelease = operation({
   reply: {
     ...onFile,
     description: "The ERP has it",
-    also: { status: 202, description: "The ERP did not answer. It is tried again by itself." },
+    also: { status: 202, description: "The ERP has not said yes so far. It is tried again by itself." },
   },
   problems: ["quote-revised", "quote-lost", "quote-expired", "service-refused"],
   run: async (context) => {

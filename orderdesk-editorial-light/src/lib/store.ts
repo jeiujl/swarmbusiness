@@ -12,6 +12,7 @@ import {
   freeQuoteId,
   newWork,
   nextQuoteId,
+  numberOf,
   rememberBook,
   rfqDoc,
   seedFor,
@@ -27,8 +28,9 @@ import {
 import { asFiled } from "@/lib/filed";
 import { useNow } from "@/lib/hooks";
 import { approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
+import { reachesCustomer, seenByCustomer } from "@/lib/quotes";
 import type { Repeated } from "@/lib/repeat";
-import { keepSame, sharedStorage } from "@/lib/saved";
+import { box, keepSame, sharedStorage } from "@/lib/saved";
 import { usableDesk } from "@/lib/saved-check";
 import { checkDay } from "@/lib/session";
 import type {
@@ -100,8 +102,12 @@ export interface Saved {
   quotes: Quote[];
   /** What happened to each quote after it was filed, keyed by quote id. */
   events: Record<string, QuoteEvent[]>;
+  /** The revision a customer still has, keyed by quote id, while the one that replaces it has not gone out. */
+  inHand: Record<string, Quote>;
   /** Numbers that turned out to be somebody else's, and what those quotes are called now. */
   renumbered: Record<string, string>;
+  /** The highest number a quote was ever given here. None is given twice, whatever became of the quote. */
+  lastNumber: number;
   floors: FloorOverrides;
   brand: Brand;
   /** Who is signed in. */
@@ -129,7 +135,10 @@ interface Actions {
   /** Clears the workbench. Work in progress is kept. */
   close: () => void;
   setActiveLine: (lineId: string | null) => void;
-  /** Forgets everything done with a document, including a quote filed from it here, and runs it again. */
+  /**
+   * Drops every choice made on a document and runs it again. A quote filed from
+   * it stays on file: a customer may have it. Filing again makes its next revision.
+   */
   restart: (docId: string) => void;
 
   /* Sorting the inbox. None of these count as work on an order. */
@@ -234,7 +243,9 @@ const EMPTY_SAVED: Saved = {
   work: {},
   quotes: [],
   events: {},
+  inHand: {},
   renumbered: {},
+  lastNumber: 0,
   floors: {},
   brand: DEFAULT_BRAND,
   personId: PEOPLE[0].id,
@@ -276,6 +287,10 @@ export function openOrder(state: OrderInputs, docId: string): OpenOrder | null {
   return work.approved ? asFiled(open, filedFrom(state, docId, work.quoteId)) : open;
 }
 
+/** What the next new quote will be called. */
+export const nextNumber = ({ quotes, renumbered, lastNumber }: Pick<Saved, "quotes" | "renumbered" | "lastNumber">): string =>
+  nextQuoteId(lastNumber, [...quotes.map(({ id }) => id), ...Object.keys(renumbered)]);
+
 /** The quote an order was filed as. Seeds nobody has touched have theirs on the side. */
 const filedFrom = ({ quotes }: Pick<Saved, "quotes">, docId: string, quoteId: string | null): Quote | null => {
   const seeded = seedFor(docId)?.quote;
@@ -288,12 +303,14 @@ const filedFrom = ({ quotes }: Pick<Saved, "quotes">, docId: string, quoteId: st
 
 const KEY = "orderdesk-pro";
 
-const savedPart = ({ docs, work, quotes, events, renumbered, floors, brand, personId, views }: Saved): Saved => ({
+const savedPart = ({ docs, work, quotes, events, inHand, renumbered, lastNumber, floors, brand, personId, views }: Saved): Saved => ({
   docs,
   work,
   quotes,
   events,
+  inHand,
   renumbered,
+  lastNumber,
   floors,
   brand,
   personId,
@@ -302,12 +319,21 @@ const savedPart = ({ docs, work, quotes, events, renumbered, floors, brand, pers
 
 const shared = sharedStorage<Saved>(KEY);
 
+/** Who is signed in is each tab's own, also after a reload: nobody turns into someone else mid-order. */
+const signedIn = box("sessionStorage", true);
+const PERSON_KEY = `${KEY}-person`;
+let isOpen = false;
+
 /**
  * Takes over what is saved. Whatever is the same stays the same object, and the
- * document this tab has open stays, also when another tab has dropped it.
+ * document this tab has open stays, also when another tab has dropped it. It
+ * writes nothing: by the time this tab knows of a change there may be a newer one.
  */
 function takeOver(saved: unknown, now: DeskState): DeskState {
-  const next = { ...now, ...keepSame(savedPart(now), usableDesk(saved)) };
+  const desk = usableDesk(saved);
+  const here = isOpen ? now.personId : signedIn.get(PERSON_KEY);
+  const personId = here && here in PERSON_BY_ID ? here : desk.personId;
+  const next = { ...now, ...keepSame(savedPart(now), { ...desk, personId }) };
   const open = next.docId && !next.docs.some(({ id }) => id === next.docId) ? now.docs.find(({ id }) => id === next.docId) : null;
   if (!open) return next;
   const work = now.work[open.id];
@@ -324,10 +350,7 @@ function takeOver(saved: unknown, now: DeskState): DeskState {
  */
 export function catchUp() {
   if (!shared.isBehind()) return;
-  const { personId } = useDesk.getState();
   void useDesk.persist.rehydrate();
-  // Who is signed in is each tab's own while it is open: nobody turns into someone else mid-order.
-  if (useDesk.getState().personId !== personId) useDesk.setState({ personId });
   shared.settle(savedPart(useDesk.getState()));
 }
 
@@ -410,22 +433,23 @@ export const useDesk = create<DeskState>()(
           return { decisions: { ...decisions, [lineId]: next } };
         });
 
-      /** share is this order's part of time spent on several at once. */
-      const file = (docId: string, share?: number): Quote | null => {
-        const state = get();
+      /**
+       * An order filed as a quote, and the desk with it on file. Saves nothing.
+       * share is this order's part of time spent on several at once.
+       */
+      const filing = (state: DeskState, docId: string, share?: number): { quote: Quote; state: DeskState } | null => {
         const open = openOrder(state, docId);
         if (!open || open.work.approved) return null;
         if (!canApprove(open.readiness)) return null;
 
         const { doc, result, work, ctx } = open;
         const signed = approveAll(result, work.decisions, ctx);
-        checkDay();
         const approvedAt = new Date();
         const earlier = quoteOnFile(state, work.quoteId);
         const clock = spend(work, approvedAt.getTime());
         const seconds = share === undefined ? clock.seconds : work.seconds + share;
         const built = buildQuote(result, signed, ctx, {
-          id: earlier?.id ?? nextQuoteId([...state.quotes.map((q) => q.id), ...Object.keys(state.renumbered)]),
+          id: earlier?.id ?? nextNumber(state),
           revision: (earlier?.revision ?? 0) + 1,
           doc,
           approvedAt,
@@ -437,25 +461,45 @@ export const useDesk = create<DeskState>()(
         const quote = earlier?.formerIds ? { ...built, formerIds: earlier.formerIds } : built;
         const events = { ...state.events };
         delete events[quote.id]; // Folded into the quote's own history above.
-        set({
-          quotes: [quote, ...state.quotes.filter((q) => q.id !== quote.id)],
-          events,
-          work: {
-            ...state.work,
-            [docId]: {
-              ...work,
-              decisions: signed,
-              seconds,
-              activeAt: clock.activeAt,
-              touches: work.touches + 1,
-              quoteId: quote.id,
-              approved: true,
-              floors: state.floors,
-              bookVersion: state.book.version,
+        return {
+          quote,
+          state: {
+            ...state,
+            quotes: [quote, ...state.quotes.filter((q) => q.id !== quote.id)],
+            events,
+            inHand: earlier && seenByCustomer(earlier) ? { ...state.inHand, [quote.id]: earlier } : state.inHand,
+            lastNumber: Math.max(state.lastNumber, numberOf(quote.id)),
+            work: {
+              ...state.work,
+              [docId]: {
+                ...work,
+                decisions: signed,
+                seconds,
+                activeAt: clock.activeAt,
+                touches: work.touches + 1,
+                quoteId: quote.id,
+                approved: true,
+                floors: state.floors,
+                bookVersion: state.book.version,
+              },
             },
           },
-        });
-        return quote;
+        };
+      };
+
+      /** Saved in one go, so another tab sees all of them or none. */
+      const file = (docIds: string[], share?: number): Quote[] => {
+        checkDay();
+        const quotes: Quote[] = [];
+        let state = get();
+        for (const docId of docIds) {
+          const filed = filing(state, docId, share);
+          if (!filed) continue;
+          quotes.push(filed.quote);
+          state = filed.state;
+        }
+        if (quotes.length > 0) set(savedPart(state));
+        return quotes;
       };
 
       return {
@@ -491,11 +535,11 @@ export const useDesk = create<DeskState>()(
         },
 
         restart: (docId) => {
-          const { work, quotes, book, docId: onBench } = get();
-          const filed = work[docId]?.quoteId;
+          const { work, book, docId: onBench } = get();
+          const { owner, quoteId = null, approved } = workOf({ work }, docId) ?? {};
+          if (approved) return;
           set({
-            work: { ...work, [docId]: newWork(book) },
-            quotes: quotes.filter((q) => q.id !== filed),
+            work: { ...work, [docId]: { ...newWork(book), owner, quoteId } },
             ...(onBench === docId ? { stage: 0, activeLineId: null } : {}),
           });
         },
@@ -586,10 +630,9 @@ export const useDesk = create<DeskState>()(
           });
         },
 
-        approveOrder: (docId) => file(docId),
+        approveOrder: (docId) => file([docId])[0] ?? null,
 
-        approveMany: (docIds, seconds) =>
-          docIds.flatMap((docId) => file(docId, seconds / docIds.length) ?? []),
+        approveMany: (docIds, seconds) => file(docIds, seconds / docIds.length),
 
         revise: (docId) => {
           const state = get();
@@ -641,7 +684,11 @@ export const useDesk = create<DeskState>()(
           const seeded = quote.rfqId ? seedFor(quote.rfqId)?.work : null;
           const work = seeded ? { [quote.rfqId!]: seeded, ...state.work } : state.work;
           const { [quoteId]: happened, ...events } = state.events;
+          const { [quoteId]: theirs, ...inHand } = state.inHand;
           set({
+            // What the customer has keeps the number that is printed on it.
+            inHand: theirs ? { ...inHand, [id]: theirs } : inHand,
+            lastNumber: Math.max(state.lastNumber, numberOf(id)),
             quotes: [
               { ...quote, id, formerIds: [...(quote.formerIds ?? []), quoteId] },
               ...state.quotes.filter((q) => q !== quote),
@@ -668,14 +715,18 @@ export const useDesk = create<DeskState>()(
         },
 
         logQuote: (quoteId, kind, note) => {
-          const { events } = get();
+          const { events, inHand } = get();
           const event: QuoteEvent = {
             kind,
             at: new Date().toISOString(),
             by: personOf(get()).name,
             note,
           };
-          set({ events: { ...events, [quoteId]: [...(events[quoteId] ?? []), event] } });
+          const { [quoteId]: replaced, ...others } = inHand;
+          set({
+            events: { ...events, [quoteId]: [...(events[quoteId] ?? []), event] },
+            ...(replaced && reachesCustomer(event) ? { inHand: others } : {}),
+          });
         },
 
         setFloor: (category, tier, floor) => {
@@ -736,7 +787,12 @@ function writeTerms() {
 }
 
 if (typeof window !== "undefined") {
+  isOpen = true;
   shared.settle(savedPart(useDesk.getState()));
+  signedIn.set(PERSON_KEY, useDesk.getState().personId);
+  useDesk.subscribe(({ personId }, before) => {
+    if (personId !== before.personId) signedIn.set(PERSON_KEY, personId);
+  });
   writeTerms();
   window.addEventListener("storage", ({ key }) => {
     if (key === KEY) catchUp();
@@ -778,7 +834,7 @@ const withEvents = (quote: Quote, events: Saved["events"]): Quote =>
 type OnFile = Pick<Saved, "quotes" | "events" | "renumbered">;
 
 /** Filed quotes win over seeds with the same number, because they are revisions of them. */
-function allQuotes(state: OnFile): Quote[] {
+export function allQuotes(state: OnFile): Quote[] {
   const filed = new Set([...state.quotes.map((q) => q.id), ...Object.keys(state.renumbered)]);
   return [...state.quotes, ...seedQuotes().filter((q) => !filed.has(q.id))]
     .map((q) => withEvents(q, state.events))
