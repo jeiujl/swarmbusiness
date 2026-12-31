@@ -117,7 +117,7 @@ describe("from a request to a released quote", () => {
     expect(quote).toMatchObject({
       status: "open",
       orderId: order.id,
-      revisions: 1,
+      revisions: [{ revision: 1 }],
       quote: {
         revision: 1,
         customer: { id: HARLAN.id },
@@ -187,7 +187,7 @@ describe("from a request to a released quote", () => {
 
     await api.patch(`/orders/${order.id}/lines/L2`, { removed: true });
     const answer = await api.post<QuoteBody>(`/orders/${order.id}/approve`);
-    expect(answer.body).toMatchObject({ status: "open", revisions: 2, quote: { id: "Q-5001", revision: 2 } });
+    expect(answer.body).toMatchObject({ status: "open", inHand: 1, quote: { id: "Q-5001", revision: 2 } });
     expect(answer.body.quote.lines.map((line) => line.skuId)).toEqual([BREAKER.id, WIRE.id]);
     expect(answer.body.quote.events.map((event) => event.kind)).toEqual(["approved", "sent", "lost", "revised"]);
 

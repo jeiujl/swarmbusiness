@@ -2,7 +2,10 @@ import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS } from "@/data/company";
 import { roundCents } from "@/lib/pricing";
 import type { Customer, OrderTotals, Quote } from "@/lib/types";
 
-/** What goes on top of the goods, and how long a quote stands. The browser and the server both ask here. */
+/** What goes on top of the goods, when it is paid, and how long a quote stands. The browser and the server both ask here. */
+
+/** What somebody without an account pays by, and where they buy. */
+export const WITHOUT_ACCOUNT = { terms: "Due on receipt", branch: "RFD" } as const satisfies Pick<Customer, "terms" | "branch">;
 
 type Charges = Pick<OrderTotals, "freight" | "freightLabel" | "tax">;
 
@@ -20,7 +23,7 @@ export function chargesOn(
   customer: Pick<Customer, "branch" | "taxExempt"> | null,
 ): Charges {
   const { freight, freightLabel } = freightFor(subtotal, way);
-  const { salesTax, taxesDelivery } = BRANCH_BY_ID[customer?.branch ?? "RFD"];
+  const { salesTax, taxesDelivery } = BRANCH_BY_ID[(customer ?? WITHOUT_ACCOUNT).branch];
   const taxed = roundCents(subtotal + (taxesDelivery ? freight : 0));
   return { freight, freightLabel, tax: customer?.taxExempt ? 0 : roundCents(taxed * salesTax) };
 }

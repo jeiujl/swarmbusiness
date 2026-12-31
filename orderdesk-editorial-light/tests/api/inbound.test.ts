@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkSvixSignature } from "@/server/http/svix";
 import { parseAddress, PATIENCE } from "@/server/services/inbound";
-import { HARLAN } from "./support/book";
+import { BREAKER, HARLAN } from "./support/book";
 import {
   expectProblem,
   nobody,
@@ -144,6 +144,7 @@ interface Order {
   id: string;
   customer: object;
   warnings: string[];
+  nextStep: string;
   lines: { qty: number; sku: { mpn: string } | null; issues: { message: string }[] }[];
 }
 const orderOf = async ({ body }: Answer<Receipt>) =>
@@ -429,6 +430,42 @@ describe("a message that is hard to take in", () => {
     ]);
     expect(await linesOf(answer)).toEqual(["4 QO120", "1 undefined", "8 QO230"]);
   });
+
+  it("is filed whole when it has more lines than one order takes, and says so where the order would be", async () => {
+    const list = (lines: number) => Array.from({ length: lines }, (_, i) => `${(i % 9) + 1} QO120`).join("\n");
+    const text = `${list(1_500)}\nRFID-9 readers, two of them`;
+    // Under the limit by itself. With what came along it is over.
+    const answer = await deliver(received(putIn({ text, attachments: [{ filename: "more.txt", content: list(3) }] })));
+    expect(answer.status).toBe(200);
+    const TOO_LONG = "One order takes up to 1,500. Keep the part they want to order, or read it in several goes.";
+    const { document, message } = await read(answer);
+    expect(document.text).toBe(`${text}\n\n[Attached: more.txt]\n${list(3)}`);
+    expect(message!.unread).toEqual([]);
+
+    const NOT_READ = { lines: 0, nextStep: "Too long to read at once" };
+    const inShort = ({ lines, nextStep }: Order) => ({ lines: lines.length, nextStep });
+    const order = await orderOf(answer);
+    expect(inShort(order)).toEqual(NOT_READ);
+    expect(order.warnings).toEqual([expect.stringMatching(/^This has 1,50\d lines\. /)]);
+    expect(order.warnings[0]).toContain(TOO_LONG);
+    const { data } = (await shop.api.get<PageBody<{ orderId: string; label: string; nextStep: string }>>("/documents")).body;
+    const label = NOT_READ.nextStep;
+    expect(data.find(({ orderId }) => orderId === order.id)).toMatchObject({ ...NOT_READ, label });
+    const refused = expectProblem(await shop.api.post(`/orders/${order.id}/approve`), 409, "order-not-ready");
+    expect(refused.detail).toBe("Too long to read at once.");
+
+    // Reading it again for another account, or with another catalog, does not make it shorter.
+    const moved = await shop.api.patch<Order>(`/orders/${order.id}`, { customerId: null });
+    expect(inShort(moved.body)).toEqual(NOT_READ);
+    const reader = { ...BREAKER, id: "SQD-RFID9", mpn: "RFID-9" };
+    expect((await shop.api.put("/items", { items: [reader] })).status).toBe(200);
+    expect(inShort(await orderOf(answer))).toEqual(NOT_READ);
+
+    const part = await shop.api.post<Order>("/documents", { text: document.text.slice(-12) });
+    expect(part.body.lines.length).toBeGreaterThan(0);
+    const closed = await shop.api.post<{ status: string }>(`/orders/${order.id}/close`, { reason: "Read in two goes" });
+    expect(closed.body.status).toBe("closed");
+  }, 60_000);
 
   it.each(["text", "html"] as const)("is cut where its own %s goes on for ever", async (kind) => {
     const long = `4 QO120\n${"This line says nothing about any part at all.\n".repeat(13_000)}`;

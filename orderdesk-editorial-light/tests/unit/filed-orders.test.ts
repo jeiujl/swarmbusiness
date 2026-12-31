@@ -96,7 +96,7 @@ describe("a manager's answer", () => {
     desk().decide(docId, lineId, { qty: 1000 });
     expect(lineOn(docId).ready).toBe(false);
     expect(lineOn(docId).issues.at(-1)!.message).toContain("Dale Brandt allowed $11.00 for 10. This is 1,000.");
-    expect(openOrder(desk(), docId)!.readiness).toEqual({ kind: "fixes", count: 1, waiting: [] });
+    expect(openOrder(desk(), docId)!.readiness).toEqual({ kind: "fixes", count: 1, waiting: [], without: [] });
   });
 
   it("stops the order when an imported price list makes the item dearer", () => {

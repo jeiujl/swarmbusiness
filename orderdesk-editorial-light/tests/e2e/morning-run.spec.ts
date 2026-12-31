@@ -126,9 +126,9 @@ test("everything that is new this morning goes through in one run", async ({ des
     await expect(dialog).toBeHidden();
   }
 
-  await expect(desk.main).toContainText(/\d+ orders can go out now/);
-  const canGo = (await desk.main.innerText()).match(/(\d+) orders can go out now/)![1];
-  await desk.main.getByRole("button", { name: /^(Go to approval|Approve the \d+)/ }).click();
+  const onwards = desk.main.getByRole("button", { name: /^Approve the \d+/ });
+  const canGo = (await onwards.innerText()).match(/\d+/)![0];
+  await onwards.click();
   const ready = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row");
   expect((await ready.count()) - 1).toBeGreaterThan(requests / 2);
   // One from somebody without an account waits for a tick by hand.
@@ -238,6 +238,147 @@ test("what an account writes without parts stays in the inbox, and is not swept 
   await expect(page.getByRole("button", { name: "Accept all in No parts in the message" })).toHaveCount(0);
   await desk.press("j");
   await expect(answers(desk).first()).toContainText("It is not a request");
+});
+
+/** Goes down the questions until the one on screen says this. */
+async function goTo(desk: Desk, words: string) {
+  const asked = desk.main.getByRole("article").filter({ has: desk.page.getByRole("group", ANSWERS) });
+  await expect(async () => {
+    if (!(await asked.innerText()).includes(words)) await desk.page.keyboard.press("j");
+    await expect(asked).toContainText(words, { timeout: 300 });
+  }).toPass();
+}
+
+const ownPrice = (desk: Desk) => desk.main.getByRole("group", ANSWERS).getByRole("spinbutton");
+
+test("a price of their own under the floor goes to the manager, and nothing says that it did not", async ({ desk, page }) => {
+  await runOf(desk, "RFQ-2049");
+  await goTo(desk, "12/2 romex");
+  const floor = (await desk.main.getByRole("article").last().innerText()).match(/Our floor is \$([\d.]+)/)![1];
+  const low = (Number(floor) - 2).toFixed(2);
+  await ownPrice(desk).fill(low);
+  await page.keyboard.press("Enter");
+  await expect(heading(desk, `Why sell at $${low}?`)).toBeFocused();
+  await expect(page.getByText("is not saved")).toHaveCount(0);
+
+  // It waits for a reason, so it does not go along by itself, and going back finds it again.
+  await page.keyboard.press("j");
+  await expect(page.getByText("Choose a reason first, or go back to the question.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ownPrice(desk)).toHaveValue(low);
+  await ownPrice(desk).press("Enter");
+  await page.keyboard.press("1");
+  await expect(desk.main).toContainText(`Asked for $${low}`);
+  await expect(page.getByText("is not saved")).toHaveCount(0);
+});
+
+test("a price that never got its reason is not saved, and that is said", async ({ desk, page }) => {
+  await desk.go("/inbox");
+  await page.getByRole("link", { name: "Run everything that is new" }).click();
+  await expect(desk.main.getByRole("heading", { level: 2, name: / read in / })).toBeVisible();
+  await desk.press("enter");
+  await goTo(desk, "12/2 romex");
+  await ownPrice(desk).fill("1");
+  await page.keyboard.press("Enter");
+  await expect(heading(desk, "Why sell at $1.00?")).toBeFocused();
+  await page.goBack();
+  await expect(desk.toast("$1.00 is not saved")).toBeVisible();
+});
+
+test("Enter takes the suggestion after a click on the question that is open already", async ({ desk }) => {
+  await startRun(desk);
+  await desk.press("enter");
+  await expect(question(desk)).toContainText(SHORT.mpn);
+  await desk.main.getByRole("navigation", { name: "Questions" }).locator("[aria-current]").click();
+  await expect(question(desk)).toBeFocused();
+  await desk.press("enter");
+  await expect(question(desk)).toContainText(CHEAP.mpn);
+});
+
+test("the bar offers Enter only where Enter answers", async ({ desk }) => {
+  const offered = (words: string) => desk.main.getByText(words, { exact: true });
+  await desk.go("/inbox");
+  await desk.switchTo("Dale Brandt");
+  await runOf(desk, "RFQ-2050");
+  await expect(offered("our suggestion")).toBeVisible();
+  await goTo(desk, "asks to sell");
+  await expect(offered("our suggestion")).toHaveCount(0);
+});
+
+test("the search for another item starts with their words picked, so the first letter takes their place", async ({ desk, page }) => {
+  await startRun(desk);
+  await desk.press("enter");
+  await expect(question(desk)).toContainText(SHORT.mpn);
+  await desk.press("s");
+  const field = page.getByRole("combobox", { name: "Item" });
+  await expect(field).not.toHaveValue("");
+  await page.keyboard.type("romex");
+  await expect(field).toHaveValue("romex");
+});
+
+test("a whole group goes through by keys, and the keyboard lands on the next question", async ({ desk, page }) => {
+  const [plain, , cheap] = THREE;
+  await startRun(desk, [plain, `2 ${SHORT.mpn}`, `3 ${SHORT.mpn}\n${cheap}`]);
+  await desk.press("enter");
+  await expect(question(desk)).toContainText(SHORT.mpn);
+  await desk.press("shift+a");
+  await expect(desk.dialog("Short or late").getByRole("checkbox").first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(question(desk)).toContainText(CHEAP.mpn);
+  await expect(question(desk)).toBeFocused();
+});
+
+test("going back up the list with Tab never puts the focus under its head", async ({ desk, page }) => {
+  await page.setViewportSize({ width: 1440, height: 560 });
+  await desk.go("/inbox");
+  await page.getByRole("link", { name: "Run everything that is new" }).click();
+  await expect(desk.main.getByRole("heading", { level: 2, name: / read in / })).toBeVisible();
+  await desk.press("enter");
+  const list = desk.main.getByRole("navigation", { name: "Questions" });
+  const entries = await list.getByRole("button").count();
+  await list.getByRole("button").last().focus();
+  for (let i = entries - 1; i > 0; i--) {
+    await page.keyboard.press("Shift+Tab");
+    const covered = await list.evaluate((nav) => {
+      const head = nav.querySelector("[role=status]")!.parentElement!.getBoundingClientRect();
+      const at = document.activeElement!;
+      return nav.contains(at) && at.getBoundingClientRect().top < head.bottom - 1 ? at.textContent : null;
+    });
+    expect(covered).toBeNull();
+  }
+});
+
+test("nothing on the way to an answer is cut off: a rival's table, and the button under a long list", async ({ desk, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await desk.go("/inbox");
+  await desk.switchTo("Dale Brandt");
+  await runOf(desk, "RFQ-2047");
+  const message = desk.main.getByRole("region", { name: "Their message" });
+  const table = message.locator(".table").first();
+  await expect(table).toBeVisible();
+  expect(await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBe(0);
+
+  await runOf(desk, "RFQ-2034");
+  await desk.press("enter");
+  const add = desk.main.getByRole("button", { name: startsWith("Add 6 lines") });
+  const inView = () => add.evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return [top + 1, bottom - 1].every((y) => el.contains(document.elementFromPoint((left + right) / 2, y)));
+  });
+  expect(await inView()).toBe(true);
+  // A count reached with Tab does not hide under the button that stays in view.
+  const counts = desk.main.getByRole("spinbutton");
+  await page.setViewportSize({ width: 1440, height: 640 });
+  await counts.first().focus();
+  for (let i = 1; i < (await counts.count()); i++) {
+    await page.keyboard.press("Tab");
+    expect(await counts.nth(i).evaluate((el) => {
+      const { left, top, bottom } = el.getBoundingClientRect();
+      return [top + 1, bottom - 1].every((y) => document.elementFromPoint(left + 20, y) === el);
+    })).toBe(true);
+    expect(await inView()).toBe(true);
+  }
 });
 
 for (const [way, go] of [

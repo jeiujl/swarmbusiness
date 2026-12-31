@@ -5,7 +5,7 @@ import { Button, Dialog, Field, Radio, Textarea, TextInput, toast, useThrowAway 
 import { closeDialog } from "@/components/workbench/bench";
 import { BRANCH_BY_ID } from "@/data/company";
 import { draftOf, headerAsRead } from "@/lib/desk";
-import { isoDay, money } from "@/lib/format";
+import { money } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import {
   changeTo,
@@ -14,6 +14,7 @@ import {
   WAY_LABEL,
   wayDetails,
   wayOf,
+  wrongDay,
   type Detail,
   type DetailsChange,
   type Way,
@@ -71,7 +72,7 @@ export function DetailsDialog({
   const theirs = draftFrom(read, doc);
   const [start] = useState(() => draftFrom(result.header, doc));
   const [draft, setDraft] = useState(start);
-  const [wrongDay, setWrongDay] = useState<string | null>(null);
+  const [dayError, setDayError] = useState<string | null>(null);
 
   const changes = changesIn(start, draft);
   const changed = Object.keys(changes).length > 0;
@@ -98,9 +99,8 @@ export function DetailsDialog({
 
   const save = () => {
     const day = form.current!.querySelector<HTMLInputElement>("input[type=date]")!;
-    const isOver = draft.needBy !== "" && draft.needBy !== start.needBy && draft.needBy < isoDay(now ?? new Date());
-    const wrong = day.validity.badInput ? "Finish the date, or clear it." : isOver ? "That day has passed. Pick a later one." : null;
-    setWrongDay(wrong);
+    const wrong = day.validity.badInput ? "Finish the date, or clear it." : wrongDay(draft.needBy, start.needBy, now ?? new Date());
+    setDayError(wrong);
     if (wrong) return day.focus();
     closeDialog();
     if (!changed) return;
@@ -191,7 +191,7 @@ export function DetailsDialog({
           </div>
         </fieldset>
         <div className="grid grid-cols-2 items-start gap-4 max-sm:grid-cols-1">
-          <Field label="Need by" aside={backTo("needBy", wordsAt(read.needBy?.span) ?? theirs.needBy)} error={wrongDay}>
+          <Field label="Need by" aside={backTo("needBy", wordsAt(read.needBy?.span) ?? theirs.needBy)} error={dayError}>
             {(fieldId, aria) => (
               <TextInput
                 id={fieldId}
@@ -201,7 +201,7 @@ export function DetailsDialog({
                 value={draft.needBy}
                 onChange={(event) => {
                   set({ needBy: event.target.value });
-                  setWrongDay(null);
+                  setDayError(null);
                 }}
               />
             )}

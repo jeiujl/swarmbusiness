@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { LineDecision } from "@/lib/types";
 import { exceptionRow, orderAnswer, quoteAnswer } from "@/server/api/answers";
-import { ACCOUNT_CHOICE, CLOSING, LINE_CHANGE, PRICE_ANSWER, PRICE_ASK } from "@/server/api/examples";
+import { CLOSING, LINE_CHANGE, ORDER_CHANGE, PRICE_ANSWER, PRICE_ASK } from "@/server/api/examples";
 import {
   block,
+  Day,
   ExceptionInQueue,
   id,
   line,
@@ -13,7 +14,7 @@ import {
   SourcedItem,
   UnitPrice,
 } from "@/server/api/schemas";
-import { EXCEPTION_STATUSES } from "@/server/domain";
+import { DELIVERY_METHODS, EXCEPTION_STATUSES } from "@/server/domain";
 import { json } from "@/server/http/body";
 import { pageFrom, pageOf, pageQuery, readCursor } from "@/server/http/cursor";
 import { operation } from "@/server/http/operation";
@@ -24,6 +25,7 @@ import {
   approveOrder,
   askForPrice,
   changeAccount,
+  changeDetails,
   closeOrder,
   decideLine,
   readOrder,
@@ -54,13 +56,29 @@ export const getOrder = operation({
   run: async (context) => ({ body: orderAnswer(await readOrder(context, context.params.orderId)) }),
 });
 
+const OrderDetails = z
+  .strictObject({
+    delivery: z.enum(DELIVERY_METHODS),
+    rush: z.boolean().meta({ description: "It goes by rush courier. It only costs something when it is delivered" }),
+    needBy: Day.nullable().meta({ description: "Not a day that has passed" }),
+    shipTo: block(400).nullable().meta({ description: "null means the address on the account" }),
+    po: line(120).nullable(),
+    job: line(200).nullable(),
+    contact: line(200).nullable(),
+    company: line(160).nullable().meta({ description: "Who a quote is for that goes to no account. An account always goes by its own name" }),
+  })
+  .partial()
+  .refine((change) => Object.keys(change).length > 0, { error: "Change at least one field" })
+  .meta({ id: "OrderDetails", description: "What you leave out stays as it is, and null takes it off the order" });
+
 export const patchOrder = operation({
-  id: "changeOrderAccount",
+  id: "changeOrder",
   method: "PATCH",
   path: "/orders/{orderId}",
   tag: "Orders",
-  summary: "Set the account",
-  description: "Prices, floors and substitutes are worked out again for the account. Decisions made on the lines stay.",
+  summary: "Set the account, or what the customer said afterwards",
+  description:
+    "For another account, prices, floors and substitutes are worked out again. details is what they told you and did not write: how and when it goes, where to, and the PO. The freight, the tax and the days follow. Decisions made on the lines stay.",
   access: "write",
   params: OrderPath,
   body: json(
@@ -68,25 +86,34 @@ export const patchOrder = operation({
       .strictObject({
         customerId: id.nullable().optional().meta({ description: "One of your accounts, or null for nobody's" }),
         detect: z.literal(true).optional().meta({ description: "Go back to what the sender's address says" }),
+        details: OrderDetails.nullable().optional().meta({ description: "null goes back to what the customer wrote" }),
       })
-      .refine((change) => (change.customerId === undefined) === (change.detect === true), {
+      .refine((change) => Object.keys(change).length > 0, { error: "Send customerId, detect or details" })
+      .refine((change) => change.customerId === undefined || !change.detect, {
+        path: ["detect"],
         error: "Send either customerId or detect",
       })
-      .meta({ id: "AccountChoice" }),
-    { example: ACCOUNT_CHOICE },
+      .meta({ id: "OrderChange" }),
+    { example: ORDER_CHANGE },
   ),
   work: "whole",
   reply: asItStands,
   problems: ["order-approved", "order-closed"],
-  run: async (context) => ({
-    body: orderAnswer(await changeAccount(context, context.params.orderId, context.body.customerId)),
-  }),
+  run: async (context) => {
+    const { params, body } = context;
+    const moved = body.detect || body.customerId !== undefined ? await changeAccount(context, params.orderId, body.customerId) : null;
+    const told = body.details === undefined ? null : await changeDetails(context, params.orderId, body.details);
+    return { body: orderAnswer((told ?? moved)!) };
+  },
 });
 
 const LineChange = z
   .strictObject({
     skuId: id.nullable().meta({ description: "The item it means. Drops the price agreed for another item." }),
     sourced: SourcedItem.nullable().meta({ description: "A part you do not carry, bought in for this order" }),
+    notCarried: z.boolean().nullable().meta({
+      description: "true says that you do not carry what the line asks for, whatever it was read as. The line has no item then, and the quote says so under notQuoted",
+    }),
     qty: Quantity.nullable().meta({ description: "In the item's own unit" }),
     price: UnitPrice.nullable().meta({
       description:
@@ -106,6 +133,10 @@ const LineChange = z
   .refine((change) => !(change.skuId && change.sourced), {
     path: ["sourced"],
     error: "A line is either an item of yours or a part that is bought in. Send one of the two",
+  })
+  .refine((change) => !(change.notCarried && (change.skuId || change.sourced)), {
+    path: ["notCarried"],
+    error: "A line that you do not carry has no item. Send notCarried by itself",
   })
   .meta({
     id: "LineChange",

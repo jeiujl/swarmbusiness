@@ -1,14 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { Check, PencilLine, Search, Truck } from "lucide-react";
+import { Check, PencilLine, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
-import { editLine, editText, findSource } from "@/components/workbench/bench";
+import { editLine, editText } from "@/components/workbench/bench";
 import { unreadRowsIn } from "@/lib/attached";
 import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
-import { isUnclear, noMatchOf } from "@/lib/no-match";
+import { isUnclear, noMatchOf, saidBeside } from "@/lib/no-match";
 import { doubtsOn } from "@/lib/order";
 import { pastOrders } from "@/lib/repeat";
 import { useDesk, useOrder, useQuotes } from "@/lib/store";
@@ -21,6 +21,7 @@ import { qtyField } from "./fields";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { whatIf, type LineView, type Matter } from "./line-view";
+import { NotOursOn } from "./not-ours";
 import { PastOrders } from "./past-orders";
 import { useMovedOn } from "./use-moved-on";
 
@@ -103,6 +104,7 @@ export function MatchQuestion({ view, issue }: { view: LineView; issue: Matter }
           >
             {candidates.length > 1 ? "None of these, search the catalog" : "Something else, search the catalog"}
           </Button>
+          <NotOursOn view={view} quiet />
           <AskWriter n={view.n} />
         </>
       }
@@ -119,6 +121,7 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }
   const { line, n } = view;
   const codes = doubtsOn(line).map(({ code }) => code);
   const isAgain = codes.includes("look-again");
+  const isAboutItem = isAgain || codes.includes("low-confidence");
   return (
     <IssueFrame
       tone="ask"
@@ -135,7 +138,7 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }
             Yes, that is right
             <KeyHint keys="a" />
           </Button>
-          {isAgain || codes.includes("low-confidence") ? (
+          {isAboutItem ? (
             <Button size="sm" variant="quiet" aria-label={`Another item on line ${n}`} onClick={() => editLine(line.id, "item")}>
               Another item
             </Button>
@@ -145,6 +148,7 @@ export function CheckQuestion({ view, issue }: { view: LineView; issue: Matter }
               Another quantity
             </Button>
           ) : null}
+          {isAboutItem ? <NotOursOn view={view} quiet /> : null}
           <AskWriter n={n} />
           {isAgain ? <LeaveOff view={view} /> : null}
         </>
@@ -210,22 +214,21 @@ function WithoutItem({ view, issue }: { view: LineView; issue: Matter }) {
   return (
     <IssueFrame
       tone="ask"
-      title={past.length > 0 ? "They mean an order from before. Which one?" : issue.message}
+      title={past.length > 0 ? "They mean an order from before. Which one?" : saidBeside(issue.message, closest.length)}
       actions={
         <>
           {unclear ? <AskWriter n={n} first /> : null}
           <Button size="sm" icon={<Search className="size-3.5" />} onClick={() => editLine(line.id, "item")}>
             Search the catalog
           </Button>
-          {unclear ? null : (
+          {unclear ? (
+            <LeaveOff view={view} />
+          ) : (
             <>
-              <Button size="sm" icon={<Truck className="size-3.5" />} onClick={() => findSource(line.id)}>
-                Find a source
-              </Button>
+              <NotOursOn view={view} />
               <AskWriter n={n} />
             </>
           )}
-          <LeaveOff view={view} />
         </>
       }
     >

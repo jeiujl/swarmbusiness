@@ -79,6 +79,8 @@ export function SearchList<T>({
           spellCheck={false}
           placeholder={placeholder}
           value={query}
+          // Words that stand there already are a first guess: the first letter takes their place.
+          onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => {
             setPicked(0);
             onQuery(event.target.value);

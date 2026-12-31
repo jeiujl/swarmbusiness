@@ -86,7 +86,7 @@ describe("an order with nothing left to settle on its lines", () => {
 
   it("still wants attention on a credit hold, and without an account", () => {
     expect([standingLabel(held), standingDetail(held)]).toEqual(["On credit hold", "Cash until the balance is paid down."]);
-    expect([standingLabel(stranger), standingDetail(stranger)]).toEqual(["No account on file", "Standard pricing, no terms agreed"]);
+    expect([standingLabel(stranger), standingDetail(stranger)]).toEqual(["No account on file", "Counter pricing, due on receipt"]);
     expect(attentionOn(rows[0].open!)).toBeNull();
   });
 

@@ -47,6 +47,7 @@ export function draftQuote(id: string, { line, ...more }: Draft = {}): Quote {
   const sold = { ...LINE, ...line };
   sold.extended = Math.round(sold.qty * sold.unitPrice * 100) / 100;
   const approved = at(nextMinute());
+  const account = more.customer ? CUSTOMERS.find((customer) => customer.id === more.customer?.id) : HARLAN;
   const quote = {
     id,
     revision: 1,
@@ -63,7 +64,7 @@ export function draftQuote(id: string, { line, ...more }: Draft = {}): Quote {
     needBy: null,
     rush: false,
     delivery: "will-call",
-    branch: "RFD",
+    branch: account?.branch ?? "RFD",
     lines: [sold],
     notQuoted: [],
     notices: [],

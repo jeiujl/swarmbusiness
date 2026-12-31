@@ -60,12 +60,19 @@ export const firstWords = ({ text }: Pick<SourceDoc, "text">): string => {
   return (words || start.replace(/\s+/g, " ").trim()).slice(0, 240);
 };
 
+/** What we call a paste that came without a subject. */
+const PASTED = "Pasted request";
+
+/** The title is the sender's own subject line. If not it is a file's name, or the one we gave it. */
+export const isTheirTitle = ({ origin, title, from }: Pick<SourceDoc, "origin" | "title" | "from">): boolean =>
+  origin === "rfq" || (origin === "paste" ? title !== PASTED : from !== null && title !== "No subject");
+
 export function pastedDoc(text: string, now: Date): SourceDoc {
   return {
     id: `paste-${now.getTime()}`,
     origin: "paste",
     channel: "text",
-    title: "Pasted request",
+    title: PASTED,
     from: null,
     receivedAt: now.toISOString(),
     text,

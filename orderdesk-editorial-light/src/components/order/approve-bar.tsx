@@ -6,11 +6,12 @@ import { Button, KeyHint, LinkButton, Skeleton } from "@/components/ui";
 import { PEOPLE } from "@/data/company";
 import { money, percent } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
-import { acceptFixes, approveAll, quotable, workingOrder } from "@/lib/order";
+import { isUnclear } from "@/lib/no-match";
+import { acceptFixes, approveAll, canApprove, quotable, withoutItem, workingOrder } from "@/lib/order";
 import { useSettling } from "@/lib/settling";
 import { useMe, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
-import type { OrderTotals, Readiness } from "@/lib/types";
+import type { OrderTotals, WorkingOrder } from "@/lib/types";
 import { nextStep } from "./actions";
 import { GUTTER } from "./issue-frame";
 import { atLines } from "./line-view";
@@ -63,11 +64,13 @@ function Consequence({ children }: { children: ReactNode }) {
   );
 }
 
-/** What the quote says about the lines that have no item. */
-function saidOf({ lineIds: { length }, toAsk }: Extract<Readiness, { kind: "partial" }>): string {
-  const them = length === 1 ? "it" : "them";
-  if (toAsk === 0) return `The quote says we do not stock ${them}`;
-  return toAsk === length ? `The quote asks about ${them}` : "The quote says where they stand";
+/** What the quote says about the lines that have no item. Null when they all have one. */
+function saidOf(order: WorkingOrder): string | null {
+  const without = withoutItem(order);
+  if (without.length === 0) return null;
+  const them = without.length === 1 ? "it" : "them";
+  if (!without.some(isUnclear)) return `The quote says we do not stock ${them}`;
+  return without.every(isUnclear) ? `The quote asks about ${them}` : "The quote says where they stand";
 }
 
 function NextStep({ open }: { open: OpenOrder }) {
@@ -81,6 +84,7 @@ function NextStep({ open }: { open: OpenOrder }) {
   const mine = waiting && me.role === "manager";
   const theirs = waiting && !mine;
   const idle = readiness.kind === "empty" || theirs;
+  const said = saidOf(order);
 
   return (
     <>
@@ -107,8 +111,8 @@ function NextStep({ open }: { open: OpenOrder }) {
           </Consequence>
         ) : theirs ? (
           <Consequence>{withManager}</Consequence>
-        ) : readiness.kind === "partial" ? (
-          <Consequence>{saidOf(readiness)}</Consequence>
+        ) : canApprove(readiness) && said ? (
+          <Consequence>{said}</Consequence>
         ) : null}
       </div>
       {readiness.kind === "fixes" && asked.length > 0 ? (

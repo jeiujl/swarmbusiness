@@ -14,11 +14,12 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { Skeleton } from "@/components/ui";
+import { Quoted, Skeleton } from "@/components/ui";
+import { isTheirTitle } from "@/lib/documents";
 import { weekdayDate } from "@/lib/format";
 import { attentionIn, daysLeft, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
 import type { OpenOrder } from "@/lib/store";
-import type { Channel } from "@/lib/types";
+import type { Channel, SourceDoc } from "@/lib/types";
 
 /** How a request's channel, date and state are written, the same in the list, the run and the palette. */
 
@@ -39,6 +40,10 @@ const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
   approved: { icon: ReceiptText, tone: "text-ink-3" },
   aside: { icon: MailX, tone: "text-ink-3" },
 };
+
+/** Their subject line, in the typeface of everything they wrote. A name we gave it, or a file's, is not theirs. */
+export const Subject = ({ doc, className }: { doc: SourceDoc; className?: string }) =>
+  isTheirTitle(doc) ? <Quoted className={className}>{doc.title}</Quoted> : <span className={clsx("text-ink-2", className)}>{doc.title}</span>;
 
 /** Where it stands, as an icon and a word, with what is behind it on a second line. */
 export function StandingMark({ row }: { row: InboxRow }) {

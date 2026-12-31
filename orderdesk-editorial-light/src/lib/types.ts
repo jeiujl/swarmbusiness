@@ -433,6 +433,8 @@ export interface PriceCheck {
   basis: PriceBasis;
   /** Unit price that would go out if nobody stepped in. */
   offered: number;
+  /** What this account pays when it names no price: the last one, or today's where that no longer clears the floor. */
+  own: number;
   cost: number;
   tierPrice: number;
   /** Lowest unit price that still clears the floor. */
@@ -468,6 +470,8 @@ export type IssueCode =
   | "below-cost"
   | "awaiting-approval"
   | "near-floor"
+  /** The price they wrote is far above ours. */
+  | "above-price"
   | "cross-referenced"
   | "unit-converted"
   | "duplicate"
@@ -633,6 +637,8 @@ export interface PriceException {
   /** Unit price asked for. */
   price: number;
   reason: string;
+  /** What the line was priced at before, when that needed nobody. */
+  was?: number;
   /** Names, not ids: this is printed in the audit trail. */
   askedBy: string;
   askedAt: string;
@@ -659,7 +665,6 @@ export interface SourcedItem {
   leadDays: number;
 }
 
-/** Only what a person changed. Anything absent means the engine's answer stands. */
 /** What a decision was made about: the words of the customer, and what they were read as then. */
 export interface DecidedAt extends Span {
   /** Null when no item was matched. */
@@ -671,6 +676,7 @@ export interface DecidedAt extends Span {
   customerId: string | null;
 }
 
+/** Only what a person changed. Anything absent means the engine's answer stands. */
 export interface LineDecision {
   /** Kept with every decision, because a line can have another number the next time the text is read: see decisions.ts. */
   at?: DecidedAt;
@@ -752,8 +758,12 @@ export type Readiness =
   | { kind: "ready" }
   /** The rest is settled, and these lines have no item: to source, or to ask about. The quote can go out and says so. */
   | { kind: "partial"; lineIds: string[]; toAsk: number }
-  /** Every open item has a recommended fix: accept them all and approve. While a manager has lines, the approval waits for those. */
-  | { kind: "fixes"; count: number; waiting: string[] }
+  /**
+   * Every open item has a recommended fix: accept them all and approve. While a
+   * manager has lines, the approval waits for those. without are the lines that
+   * have no item, which the quote goes out without.
+   */
+  | { kind: "fixes"; count: number; waiting: string[]; without: string[] }
   /** A person has to look at these lines first: which item or how many is not certain. */
   | { kind: "look"; lineIds: string[] }
   /** Nothing left for the rep: a manager has to answer these price exceptions. */

@@ -6,6 +6,9 @@ import { writeReply } from "@/components/order/reply";
 import { calledOffIn } from "@/lib/called-off";
 import { runEngine } from "@/lib/engine";
 import { standingDetail, standingLabel } from "@/lib/inbox";
+import { answersIn } from "@/lib/named-quote";
+import { quoteStatus } from "@/lib/quotes";
+import { at, event, filed, NOW } from "./export-fixtures";
 import { makeRow, RENEE } from "./make-orders";
 
 /** A message with no parts in it that calls off something they ordered before. */
@@ -48,10 +51,14 @@ describe("an earlier order they call off", () => {
 });
 
 describe("such a message on the way through", () => {
-  it("has those words marked in it, and no others", () => {
+  it("has those words marked in it, and what else they say", () => {
+    const marked = (text: string) => remarksOf(read(text)).map(({ start, end }) => text.slice(start, end));
     const text = "Please cancel the order.\nDo you deliver on Saturdays?";
-    expect(remarksOf(read(text)).map(({ start, end }) => text.slice(start, end))).toEqual([off(text)!.words]);
-    expect(remarksOf(read("Do you deliver on Saturdays?"))).toEqual([]);
+    expect(marked(text)).toEqual([off(text)!.words, "Do you deliver on Saturdays?"]);
+    expect(marked("Do you deliver on Saturdays?")).toEqual(["Do you deliver on Saturdays?"]);
+    expect(marked("Hi Renee, go ahead with Q-10432. PO 5512")).toEqual(["go ahead with Q-10432. PO 5512"]);
+    // Nobody asked us anything, so nothing stands out in it.
+    expect(marked("Thanks, got it.")).toEqual([]);
   });
 
   it("is for a person to answer, and never set aside with the rest", () => {
@@ -90,5 +97,23 @@ describe("the message back", () => {
 
   it("does not ask when they said so", () => {
     expect(answer("please cancel Q-10414")).toContain("I will see how far that order is and tell you what can still be stopped.");
+  });
+
+  it("gives their words back without the greeting, and ends the sentence once", () => {
+    expect(answer("Hi Renee,\nPlease cancel PO 4471.\nThanks,\nMike Dorsey")).toContain("You wrote “Please cancel PO 4471”.");
+    expect(answer("Renee, please cancel Q-10425.")).toContain("You wrote “please cancel Q-10425”.");
+  });
+
+  it("speaks of no order where nobody ordered anything", () => {
+    const text = "Please cancel Q-10432, we went another way.";
+    const reply = (...events: Parameters<typeof filed>[3][]) => {
+      const quote = filed("Q-10432", at(1, 12), {}, ...events);
+      const open = read(text);
+      const about = answersIn(open, [quote])[0];
+      return writeReply({ doc: open.doc, writer: "Sam", lines: [], me: "Renee Kowalczyk", brand, off: calledOffIn(open), about: { answer: about, status: quoteStatus(quote, NOW), po: null } }).body;
+    };
+    expect(reply(event("sent", at(1, 12)))).toContain("Thank you for telling me. Nothing was ordered on quote Q-10432, so there is nothing to stop. I will close it.");
+    expect(reply(event("sent", at(1, 12)))).not.toContain("can still be stopped");
+    expect(reply(event("sent", at(1, 12)), event("won", at(1, 13)))).toContain("I will see how far that order is and tell you what can still be stopped.");
   });
 });

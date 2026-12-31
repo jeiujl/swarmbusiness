@@ -10,7 +10,7 @@ import { duration, money, percent, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { isUnclear } from "@/lib/no-match";
-import { withoutItem } from "@/lib/order";
+import { isNotOurs, withoutItem } from "@/lib/order";
 import { erpFileReplaced, quoteStatus } from "@/lib/quotes";
 import { useSettling } from "@/lib/settling";
 import { useDesk, useMe, useQuote, type OpenOrder } from "@/lib/store";
@@ -38,7 +38,7 @@ function keptOn({ lines, totals }: Quote): string | null {
 
 /** "8 lines, 1 to source, 1 question": what is priced, and what the quote leaves open. */
 function countsOf({ lines }: Quote, { order }: OpenOrder): string[] {
-  const without = withoutItem(order);
+  const without = withoutItem(order).filter((line) => !isNotOurs(line));
   const unclear = without.filter(isUnclear).length;
   const toSource = without.length - unclear;
   return [

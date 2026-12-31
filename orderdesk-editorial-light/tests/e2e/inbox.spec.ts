@@ -1,6 +1,6 @@
 import { RFQS } from "@/data/rfqs";
 import { expect, startsWith, test, type Desk } from "./support/app";
-import { item } from "./support/world";
+import { item, PLENTY } from "./support/world";
 
 /** The day's requests: finding them, handing them on, setting them aside. */
 
@@ -127,4 +127,20 @@ test("something that is not a request is set aside, and brought back", async ({ 
   await expect(rowOf(desk, subject)).toHaveCount(0);
   await desk.toast(/./).getByRole("button", { name: "Undo" }).first().click();
   await expect(rowOf(desk, subject)).toBeVisible();
+});
+
+test("what somebody without an account pays has one name in the inbox, the run and on the order", async ({ desk, page }) => {
+  const words = /counter pricing, due on receipt/i;
+  await desk.go("/");
+  await desk.paste(`4 ${PLENTY[0].mpn}\n6 ${PLENTY[1].mpn}`);
+  await expect(desk.main).toContainText(words);
+  await desk.go("/inbox");
+  const row = desk.main.getByRole("row").filter({ hasText: "Unknown sender" });
+  await expect(row).toContainText(words);
+  await row.getByRole("checkbox").check();
+  await page.getByRole("group", { name: "Selected requests" }).getByRole("button", { name: startsWith("Run") }).click();
+  await expect(desk.main.getByRole("heading", { level: 2, name: startsWith("1 request read in") })).toBeVisible();
+  await desk.press("enter");
+  await expect(desk.main.getByRole("heading", { level: 2, name: "No order is ticked" })).toBeVisible();
+  await expect(desk.main).toContainText(words);
 });

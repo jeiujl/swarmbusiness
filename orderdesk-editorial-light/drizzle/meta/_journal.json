@@ -43,6 +43,13 @@
       "when": 1798753830096,
       "tag": "0005_order_details",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798755622956,
+      "tag": "0006_exception_was",
+      "breakpoints": true
     }
   ]
 }

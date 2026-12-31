@@ -1,3 +1,4 @@
+import { isoDay } from "@/lib/format";
 import type { OrderHeader, SourceDoc, WorkingOrder } from "@/lib/types";
 
 /**
@@ -48,6 +49,10 @@ export function changeTo(read: OrderHeader, wanted: DetailsChange): DetailsChang
     .filter(([field, value]) => value !== undefined && (value !== tidy(theirs[field]) || isNobody(field, value)));
   return differs.length > 0 ? Object.fromEntries(differs) : undefined;
 }
+
+/** Why they cannot need it by then. The day that stood there may have passed since, and may stay. */
+export const wrongDay = (needBy: string | null | undefined, stood: string | null, now: Date): string | null =>
+  needBy && needBy !== stood && needBy < isoDay(now) ? "That day has passed. Pick a later one." : null;
 
 /** Nothing in the document says it, so there are no words to light up. */
 const said = (value: string | null) => (value === null ? null : { value, span: null });

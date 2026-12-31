@@ -6,7 +6,13 @@ import { Button, buttonClass, Dialog, Field, Textarea } from "@/components/ui";
 import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
 import { calledOffIn } from "@/lib/called-off";
+import { useNow } from "@/lib/hooks";
+import { answerHeading, type NamedAnswer } from "@/lib/named-quote";
+import { leftOver } from "@/lib/no-parts";
+import { contactOf } from "@/lib/order-details";
+import { quoteStatus } from "@/lib/quotes";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
+import { useAnswers } from "./answer";
 import type { LineView } from "./line-view";
 import { writeReply, writerOf } from "./reply";
 
@@ -23,12 +29,29 @@ export function ReplyDialog({
   asked?: string;
   answer?: string | null;
 }) {
-  const { doc } = open;
+  const { doc, result } = open;
   const me = useMe();
   const brand = useDesk((s) => s.brand);
+  const now = useNow();
+  const answers = useAnswers(open);
   const off = calledOffIn(open);
+  // What a message with parts in it says about a quote is not answered here, its lines are.
+  const named: NamedAnswer | null = lines.length > 0 ? null : (answers.find(({ kind }) => kind !== "asks") ?? answers[0] ?? null);
+  const left = lines.length > 0 ? null : leftOver(open);
+  const po = result.header.po?.value ?? null;
   const [{ subject, body, at }] = useState(() =>
-    writeReply({ doc, writer: writerOf(open), lines, me: me.name, brand, asked, answer, off }),
+    writeReply({
+      doc,
+      writer: writerOf(open),
+      lines,
+      me: me.name,
+      brand,
+      asked,
+      answer,
+      off,
+      about: named && now && { answer: named, status: quoteStatus(named.quote, now), po },
+      left,
+    }),
   );
   const [message, setMessage] = useState(body);
   // The keyboard starts where the answer goes.
@@ -40,6 +63,7 @@ export function ReplyDialog({
   );
   const texted = doc.channel === "text";
   const address = texted ? null : doc.from?.email;
+  const contact = contactOf(result.header, doc);
 
   const copy = async () => {
     if (await copyText(message)) closeDialog();
@@ -50,17 +74,21 @@ export function ReplyDialog({
       open
       onClose={closeDialog}
       width="md"
-      title={doc.from ? `Write to ${doc.from.name}` : "Write back"}
+      title={contact ? `Write to ${contact}` : "Write back"}
       description={
-        asked
+        asked || (!named && left?.kind === "question")
           ? answer
             ? "Their question, with what their account shows."
             : "Write your answer under their question."
           : lines.length > 0
             ? "Every open question on this order, in one message."
-            : off
-              ? "They call an order off. Look it up before you promise anything."
-              : "We could not tell which part they want, so this asks."
+            : named
+              ? `${answerHeading(named, po)}.`
+              : off
+                ? "They call an order off. Look it up before you promise anything."
+                : left?.kind === "waiting"
+                  ? "They wait to hear from you. Look into it before you promise anything."
+                  : "We could not tell which part they want, so this asks."
       }
       footer={
         <>

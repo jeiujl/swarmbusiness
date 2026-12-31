@@ -24,7 +24,26 @@ export const versionHref = (quote: Pick<Quote, "id" | "revision">, { revision }:
   `/quotes/${quote.id}${revision === quote.revision ? "" : `?revision=${revision}`}`;
 
 /** The newest version that reached the customer. Null when nothing has gone out. */
-export const inHandOf = (versions: Quote[]): Quote | null => versions.findLast(seenByCustomer) ?? null;
+export const inHandOf = <T extends Pick<Quote, "events">>(versions: T[]): T | null => versions.findLast(seenByCustomer) ?? null;
+
+/** What there is, for whoever asks for a version that was never filed. */
+export const whichThereAre = (revisions: number[]): string =>
+  revisions.length === 1
+    ? `There is only revision ${revisions[0]}.`
+    : `There are revisions ${revisions.slice(0, -1).join(", ")} and ${revisions.at(-1)}.`;
+
+/**
+ * What one version had gone through when the next one replaced it, read from the
+ * whole history. News that came later and is about this version belongs to it as well.
+ */
+export function eventsOf({ revision: newest, events }: Pick<Quote, "revision" | "events">, revision: number): QuoteEvent[] {
+  if (revision >= newest) return events;
+  const filings = events.flatMap((event, i) => (isFiling(event) ? [i] : []));
+  const replaced = filings.at(revision - newest);
+  if (replaced === undefined) return [];
+  const late = events.slice(replaced).flatMap(({ revision: about, ...event }) => (about === revision ? [event] : []));
+  return [...events.slice(0, replaced), ...late];
+}
 
 /** What a customer goes by while the newest version has not gone out. Null when that is what they have, or when they have none. */
 export function stillHave(versions: Quote[]): string | null {

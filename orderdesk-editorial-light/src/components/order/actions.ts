@@ -2,6 +2,7 @@ import { announce, toast } from "@/components/ui";
 import {
   clearBench,
   closeDialog,
+  findSource,
   focusSoon,
   keepInView,
   onRow,
@@ -16,12 +17,13 @@ import { isDecided } from "@/lib/decisions";
 import { plural, unitMoney } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
 import { noMatchOf } from "@/lib/no-match";
-import { confirmation, doubtsOn, insteadOf, picked } from "@/lib/order";
+import { confirmation, doubtsOn, insteadOf, isPricedAbove, picked } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { openOrder, undoable, useDesk, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import { saveTyped } from "@/lib/typed";
 import type { Candidate, LineDecision, Quote, Span } from "@/lib/types";
+import { firstAnswerNow, pressAnswer } from "./answer";
 import { atLines, cannotAccept, linesOf, questionsOn, takenBackOn, type LineView, type TakenBack } from "./line-view";
 
 /** What a person can do to a line. Buttons and shortcuts call the same functions. */
@@ -41,7 +43,8 @@ export function acceptLine(view: LineView) {
   if (!line || cannotAccept(line)) return;
   if (line.line.leftOff) return agreeTakenBack(line);
   if (questionsOn(line).length > questionsOn(view).length) return selectLine(view.line.id, { focus: true });
-  if (doubtsOn(line.line).length > 0 && !line.line.ready) return confirmLine(line);
+  // What a yes to the item leaves open is a question of its own, and comes next.
+  if (doubtsOn(line.line).length > 0 && (!line.line.ready || isPricedAbove(line.line))) return confirmLine(line);
   onRow(view.line.id, () => useDesk.getState().approveLine(view.docId, view.line.id));
   announce(`Line ${view.n} accepted`);
 }
@@ -145,6 +148,14 @@ export function holdPrice(view: LineView) {
   decide(view, pricedAt(view, price.recommended), `Line ${view.n} held at ${unitMoney(price.recommended)}`);
 }
 
+/** They wrote a price far above ours: ours it is. */
+export const takeOurPrice = (view: LineView) =>
+  decide(view, pricedAt(view, view.line.price!.own), `Line ${view.n} is at our price`);
+
+/** Or theirs, because they meant it. */
+export const keepTheirPrice = (view: LineView) =>
+  decide(view, pricedAt(view, view.line.price!.offered), `Line ${view.n} is at the price they wrote`);
+
 export const withdrawAsk = (view: LineView) =>
   decide(view, { price: undefined, exception: undefined }, `The ask on line ${view.n} is withdrawn`);
 
@@ -153,17 +164,32 @@ export const pickItem = (view: LineView, skuId: string) => {
   decide(view, picked(view.line, skuId), `Line ${view.n} is ${mpn}`);
 };
 
-/** Puts an item on the order that was not read from the document. span is the words it answers, if they wrote any. */
-export function addItem(docId: string, skuId: string, qty: number, span?: Span) {
-  const lineId = useDesk.getState().addLine(docId, { skuId, qty, span });
+/** Nothing we sell, whatever it was read as. The quote says so, and nobody looks for it any more. */
+export const notCarried = (view: LineView) => decide(view, { notCarried: true }, `Line ${view.n} is nothing we carry`);
+
+/** Goes to a line that was just put on the order. */
+function showNew(lineId: string) {
   stopLine();
-  if (!lineId) return;
   // Its row is drawn by then, and what it asks is about to open under it.
   requestAnimationFrame(() => {
     selectLine(lineId, { focus: true });
     const row = rowOf(lineId);
     if (row) keepInView(row);
   });
+}
+
+/** Puts an item on the order that was not read from the document. span is the words it answers, if they wrote any. */
+export function addItem(docId: string, skuId: string, qty: number, span?: Span) {
+  const lineId = useDesk.getState().addLine(docId, { skuId, qty, span });
+  if (lineId) showNew(lineId);
+}
+
+/** The same for goods that are nothing we have, in their words or in ours. Somebody goes looking for them, or the quote says so. */
+export function addWanted(docId: string, wanted: { qty: number; span?: Span; words?: string }, then: "source" | "not-carried") {
+  const lineId = useDesk.getState().addLine(docId, wanted, then === "not-carried" ? { notCarried: true } : undefined);
+  if (!lineId) return;
+  showNew(lineId);
+  if (then === "source") findSource(lineId);
 }
 
 /** Answers "same as last time": those items take the place of the words. */
@@ -221,6 +247,7 @@ function checkLine(lineId: string) {
 export function nextStep(before: OpenOrder) {
   const now = withTyped(before.doc.id);
   if (!now) return;
+  if (firstAnswerNow(now)) return pressAnswer();
   const { doc, order, readiness } = now;
   // A figure that was still being typed can ask for more than the button said when it was pressed.
   if (readiness.kind !== "ready" && nextStepLabel(readiness, order) !== nextStepLabel(before.readiness, before.order)) {

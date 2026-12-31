@@ -1,14 +1,24 @@
+import { TIER_LABEL } from "@/data/categories";
 import type {
   Channel,
+  Customer,
   PriceException,
   Readiness,
   StockCheck,
   SubstituteGrade,
   WorkingOrder,
 } from "@/lib/types";
+import { WITHOUT_ACCOUNT } from "@/lib/charges";
 import { plural, quantity, unitMoney } from "@/lib/format";
+import { withoutItem } from "@/lib/order";
 
 /** One name per thing, so every screen, report and message uses the same words. */
+
+/** "Contract pricing, Net 30". Without an account it is what the counter asks, in the same words on every screen. */
+export function pricingLabel(customer: Pick<Customer, "tier" | "terms"> | null): string {
+  const { tier, terms } = customer ?? { tier: "counter" as const, terms: WITHOUT_ACCOUNT.terms };
+  return `${TIER_LABEL[tier]} pricing, ${terms.replace(/^Due/, "due")}`;
+}
 
 /** Where an order stands, for lists: "Ready", "3 fixes", "2 lines to check", "1 to source". */
 export function readinessLabel(readiness: Readiness): string {
@@ -31,18 +41,21 @@ export function readinessLabel(readiness: Readiness): string {
   }
 }
 
+/** What the quote goes out without: " without line 3", " without 2 lines". Null when every line has an item. */
+function without(order: WorkingOrder): string | null {
+  const [first, ...more] = withoutItem(order);
+  if (!first) return null;
+  return ` without ${more.length > 0 ? `${more.length + 1} lines` : `line ${order.lines.indexOf(first) + 1}`}`;
+}
+
 /** The one button that moves an order forward. */
 export function nextStepLabel(readiness: Readiness, order: WorkingOrder): string {
   switch (readiness.kind) {
     case "ready":
-      return "Approve order";
-    case "partial": {
-      const [first, ...more] = readiness.lineIds;
-      const at = order.lines.findIndex((l) => l.id === first);
-      return `Approve without ${more.length > 0 ? `${more.length + 1} lines` : `line ${at + 1}`}`;
-    }
+    case "partial":
+      return `Approve${without(order) ?? " order"}`;
     case "fixes":
-      return `Accept ${plural(readiness.count, "fix", "fixes")}${readiness.waiting.length > 0 ? "" : " and approve"}`;
+      return `Accept ${plural(readiness.count, "fix", "fixes")}${readiness.waiting.length > 0 ? "" : ` and approve${without(order) ?? ""}`}`;
     case "look": {
       const at = order.lines.findIndex((l) => l.id === readiness.lineIds[0]);
       return `Check line ${at + 1}`;

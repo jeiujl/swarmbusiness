@@ -368,6 +368,9 @@ function customerAsStored(organizationId: string, customer: Customer, today: Dat
   );
 }
 
+/** What the prices, the tax and the terms of a quote come from. The log says what stood there before. */
+const ON_RECORD = ["tier", "taxExempt", "branch", "terms"] as const satisfies (keyof Customer)[];
+
 export async function changeCustomers(
   desk: Desk,
   changes: AccountChange[],
@@ -389,7 +392,11 @@ export async function changeCustomers(
         ),
       ),
     );
-    forManagers(desk, wanted.flatMap((account, i) => movesOfAccount(book.customer(account.id), account, `customers[${i}]`)));
+    forManagers(
+      desk,
+      wanted.flatMap((account, i) => movesOfAccount(book.customer(account.id), account, `customers[${i}]`)),
+      "What an account pays, and when, rests on this.",
+    );
     const rounded = wanted.map((account) => customerAsStored(organizationId, account, desk.now));
     const before = book.customer;
     const added = rounded.filter((account) => !before(account.id));
@@ -405,7 +412,12 @@ export async function changeCustomers(
           targetId: account.id,
           detail: {
             fields: keys.filter((key) => !same(old[key], account[key])),
-            ...(old.tier !== account.tier && { tier: { from: old.tier, to: account.tier } }),
+            ...Object.fromEntries(
+              ON_RECORD.filter((field) => old[field] !== account[field]).map((field) => [
+                field,
+                { from: old[field], to: account[field] },
+              ]),
+            ),
           },
         };
       }),

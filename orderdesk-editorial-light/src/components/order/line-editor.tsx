@@ -9,6 +9,7 @@ import {
   closeEditor,
   editLine,
   editSoon,
+  findSource,
   keepInView,
   rowOf,
   useBench,
@@ -20,13 +21,14 @@ import { money, percent, quantity, unitMoney } from "@/lib/format";
 import { docOf, useDesk, useMe } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
 import type { LineDecision } from "@/lib/types";
-import { leaveOff, moveOrderOn, pickItem, resetLine } from "./actions";
+import { leaveOff, moveOrderOn, notCarried, pickItem, resetLine } from "./actions";
 import { PRICE_FIELD, qtyField } from "./fields";
 import { GUTTER, Unfold } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { ItemSearch } from "./item-search";
-import { itemWords, whatIf, type LineView } from "./line-view";
+import { hasWords, itemWords, whatIf, type LineView } from "./line-view";
 import { MarginScale } from "./margin-scale";
+import { NotOurs } from "./not-ours";
 import { useMovedOn } from "./use-moved-on";
 
 /** Quantity, price and item of one line, changed in place under the line itself. */
@@ -75,9 +77,25 @@ export function LineEditor({ view, field }: { view: LineView; field: EditField }
                 done();
               }}
             />
-            <Button size="sm" variant="quiet" className="mt-2 -ml-2.5" onClick={done}>
-              Cancel
-            </Button>
+            <div className="mt-2 -ml-2.5 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="quiet" onClick={done}>
+                Cancel
+              </Button>
+              {hasWords(view) ? (
+                <NotOurs
+                  n={view.n}
+                  quiet
+                  onSource={() => {
+                    closeEditor();
+                    findSource(view.line.id);
+                  }}
+                  onNotCarried={() => {
+                    notCarried(view);
+                    done();
+                  }}
+                />
+              ) : null}
+            </div>
           </div>
         ) : (
           <Figures view={view} field={field} onDone={done} />

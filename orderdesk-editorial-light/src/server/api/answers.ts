@@ -2,8 +2,10 @@ import { and, desc, eq } from "drizzle-orm";
 import type { z } from "zod";
 import { nextStepLabel, readinessLabel } from "@/lib/labels";
 import { readiness } from "@/lib/order";
-import { quoteStatus } from "@/lib/quotes";
+import { quoteStatus, stepsNow } from "@/lib/quotes";
+import { NOT_IN_ONE } from "@/lib/too-long";
 import type { EngineResult, SourceDoc, WorkingOrder } from "@/lib/types";
+import { inHandOf } from "@/lib/versions";
 import type {
   ApiKey,
   DocumentSummary,
@@ -20,14 +22,16 @@ import { statusOf } from "@/server/services/email";
 import type { KeyRow } from "@/server/services/keys";
 import type { ListedException, QuoteListRow } from "@/server/services/lists";
 import { ENDED, warningsOn, type StoredOrder } from "@/server/services/orders";
-import { readQuote } from "@/server/services/quotes";
+import { readQuote, versionsOnFile } from "@/server/services/quotes";
 
 /** What the services work with, in the shapes the API answers with. */
 
 const iso = (at: Date | null): string | null => at?.toISOString() ?? null;
 
-const labelOf = ({ row, readiness }: StoredOrder): string =>
-  row.status === "open" ? readinessLabel(readiness) : ENDED[row.status];
+const labelOf = ({ row, read, readiness }: StoredOrder): string => {
+  if (row.status !== "open") return ENDED[row.status];
+  return read.tooLong ? NOT_IN_ONE : readinessLabel(readiness);
+};
 
 /** The customer's whole record stays out: it holds every price they have been invoiced at. */
 const standing = ({ customer, tier, branch, lines, totals, notices }: WorkingOrder, chosen: boolean) => ({
@@ -35,8 +39,11 @@ const standing = ({ customer, tier, branch, lines, totals, notices }: WorkingOrd
   ...{ tier, branch, lines, totals, notices },
 });
 
+/** How many lines it was too many is said in the warnings. */
+const whatWasRead = ({ tooLong: _, ...result }: StoredOrder["read"]): EngineResult => result;
+
 export const orderAnswer = (stored: StoredOrder): z.input<typeof Order> => {
-  const { row, doc, result, decisions, order, exceptions, readiness, nextStep, quoteId } = stored;
+  const { row, doc, decisions, order, exceptions, readiness, nextStep, quoteId } = stored;
   return {
     id: row.id,
     status: row.status,
@@ -46,7 +53,7 @@ export const orderAnswer = (stored: StoredOrder): z.input<typeof Order> => {
     readiness,
     label: labelOf(stored),
     nextStep,
-    result,
+    result: whatWasRead(stored.result),
     decisions,
     exceptions: exceptions.map(({ id, lineId, exception }) => ({ id, lineId, ...exception })),
     quoteId,
@@ -135,7 +142,9 @@ export async function quoteAnswer(
   revision?: number,
 ): Promise<z.input<typeof QuoteOnFile>> {
   const organizationId = caller.organization.id;
-  const { quote, orderId, revisions } = await readQuote(db, organizationId, quoteId, revision);
+  const { quote, newest, orderId } = await readQuote(db, organizationId, quoteId, revision);
+  const versions = await versionsOnFile(db, organizationId, newest);
+  const replacedBy = versions.find((version) => version.revision > quote.revision);
   const deliveries = await deliveriesOf(db, organizationId, quoteId);
   const delivery = deliveries.find((row) => row.revision === quote.revision);
   const mail = await db
@@ -145,11 +154,15 @@ export async function quoteAnswer(
     .orderBy(desc(outboundMessages.createdAt), desc(outboundMessages.id))
     .limit(50);
   return {
-    status: quoteStatus(quote, now),
+    status: quoteStatus(quote, replacedBy ? new Date(replacedBy.approvedAt) : now),
     orderId,
-    revisions,
+    revisions: versions.map(({ events, ...version }) => ({
+      ...version,
+      sentAt: stepsNow({ events }).findLast(({ kind }) => kind === "sent")?.at ?? null,
+    })),
+    inHand: inHandOf(versions)?.revision ?? null,
     quote,
-    warnings: warningsOf(deliveries, { ...quote, revision: revisions }, now),
+    warnings: warningsOf(deliveries, newest, now),
     erp: delivery
       ? {
           id: delivery.id,

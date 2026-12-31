@@ -139,6 +139,7 @@ const FULL_DOCUMENT: Full<SourceDoc> = {
 const FULL_EXCEPTION: Full<PriceException> = {
   price: 7.1234,
   reason: "Matching a quote.",
+  was: 8.25,
   askedBy: "Ana Ruiz",
   askedAt: "2026-12-01T10:00:00.001Z",
   status: "approved",

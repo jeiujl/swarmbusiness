@@ -238,7 +238,7 @@ describe("one request, from the price to the quote", () => {
     expect(stopsOn(lineOf(swap!.docId, swap!.lineId), STOCK_STOPS)).toBe(true);
     next();
     expect(lineOf(swap!.docId, swap!.lineId).sku!.id).toBe(swap!.instead.id);
-    expect(orderOf(final!.docId).readiness).toEqual({ kind: "fixes", count: final!.fixes, waiting: [] });
+    expect(orderOf(final!.docId).readiness).toEqual({ kind: "fixes", count: final!.fixes, waiting: [], without: [] });
     expect(desk().quotes).toEqual([]);
     next();
     expect(desk().quotes[0].rfqId).toBe(final!.docId);

@@ -45,6 +45,8 @@ export type RunKind =
   /** They sent a file that nobody could read. */
   | "unread"
   | "quantity"
+  /** They wrote a price far above ours. */
+  | "above"
   | "stock"
   | "price"
   /** A rep asked for a price under the floor, and the person here can allow it. */
@@ -55,7 +57,7 @@ export type RunKind =
 
 export type RunGroup = "items" | "stock" | "price" | "sourcing" | "no-parts";
 
-const KINDS: RunKind[] = ["taken-back", "match", "unsaid", "earlier", "unread", "quantity", "stock", "price", "allow", "no-match", "empty"];
+const KINDS: RunKind[] = ["taken-back", "match", "unsaid", "earlier", "unread", "quantity", "above", "stock", "price", "allow", "no-match", "empty"];
 
 const GROUP_OF: Record<RunKind, RunGroup> = {
   "taken-back": "items",
@@ -64,6 +66,7 @@ const GROUP_OF: Record<RunKind, RunGroup> = {
   earlier: "items",
   unread: "items",
   quantity: "items",
+  above: "items",
   stock: "stock",
   price: "price",
   allow: "price",
@@ -134,6 +137,7 @@ const KIND_OF: Record<Exclude<Question, "check">, RunKind> = {
 /** A line without an item is one of five things, and each is asked about in its own way. */
 function kindOf({ read, line }: LineView, { kind: question, issue }: OpenQuestion): RunKind {
   const isAgain = issue.code === "look-again";
+  if (issue.code === "above-price") return "above";
   // Not certain: of the item, or of how many.
   if (question === "check" && (line.sku || !isAgain)) return isAgain || issue.code === "low-confidence" ? "match" : "quantity";
   if (question !== "no-match" && question !== "check") return KIND_OF[question];
@@ -300,6 +304,8 @@ export function wordingOf({ kind, view, issue, open, taken }: RunQuestion, quote
       return { title: "What does it say?", detail: issue?.message ?? null };
     case "quantity":
       return { title: "How many do they want?", detail: issue?.message ?? null };
+    case "above":
+      return { title: "Which price is it?", detail: issue?.message ?? null };
     case "stock": {
       const { short, network, etaDays, taken } = line!.stock!;
       const { mpn } = line!.sku!;
@@ -360,6 +366,8 @@ export function briefOf({ kind, view, open, taken }: RunQuestion): string {
       return "Not read";
     case "quantity":
       return "How many";
+    case "above":
+      return `${unitMoney(line!.price!.offered)}, ours ${unitMoney(line!.price!.own)}`;
     case "stock":
       return line!.stock!.short > 0 ? `${line!.sku!.mpn}, ${quantity(line!.stock!.short)} short` : `${line!.sku!.mpn} is late`;
     case "price":
@@ -461,6 +469,23 @@ export const leaveItOff: Choice = {
   label: "Leave it off",
   act: { do: "decide", change: LEFT_OFF },
   said: "Left off",
+};
+
+/** Nothing we have, whatever it was read as. */
+const notCarried: Choice = {
+  id: "open",
+  label: "We don't carry it",
+  why: "The quote goes out for the rest, and offers to find a source for this one.",
+  act: { do: "decide", change: { notCarried: true } },
+  said: "Not carried",
+};
+
+const orderItIn: Choice = {
+  id: "source",
+  label: "Find a source",
+  why: "Ask a vendor for a price, then sell it as a special order.",
+  act: { do: "source" },
+  said: "Special order",
 };
 
 const setAside: Choice = {
@@ -651,6 +676,19 @@ function priceChoices(view: LineView, me: Pick<Person, "role">): Choice[] {
   ];
 }
 
+function aboveChoices(view: LineView): Choice[] {
+  const { own, offered } = view.line.price!;
+  const at = (price: number, id: string, label: string, why: string, said: string): Choice => {
+    const change = pricedAt(view, price);
+    return { id, label, why, after: whatIf(view, change), act: { do: "decide", change }, said };
+  };
+  return [
+    at(own, "usual", `Use our price, ${unitMoney(own)}`, "What this account pays for it.", `At our price, ${unitMoney(own)}`),
+    at(offered, "theirs", `Keep ${unitMoney(offered)}`, "They mean what they wrote.", `Kept at ${unitMoney(offered)}`),
+    { id: "type", label: "Another price", act: { do: "type", what: "price" }, said: "" },
+  ];
+}
+
 function allowChoices(view: LineView): Choice[] {
   const { line } = view;
   const { recommended } = line.price!;
@@ -682,7 +720,8 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
     case "taken-back":
       return takenBackChoices(open, taken!);
     case "match":
-      return itemChoices(view!);
+      // Where several items fit we do carry it, so only which one is open.
+      return [...itemChoices(view!), ...(fitsSeveral(view!.read) ? [] : [orderItIn, notCarried])];
     case "unsaid":
     case "unread":
       return unclearChoices(question);
@@ -692,28 +731,14 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
       return quantityChoices(view!);
     case "stock":
       return stockChoices(view!);
+    case "above":
+      return aboveChoices(view!);
     case "price":
       return priceChoices(view!, me);
     case "allow":
       return allowChoices(view!);
     case "no-match":
-      return [
-        {
-          id: "open",
-          label: "Say we do not stock it",
-          why: "The quote goes out for the rest, and offers to find a source for this one.",
-          act: { do: "decide", change: { approved: true } },
-          said: "Not stocked",
-        },
-        ...itemChoices(view!, CLOSEST),
-        {
-          id: "source",
-          label: "Order it in",
-          why: "Ask a vendor for a price, then sell it as a special order.",
-          act: { do: "source" },
-          said: "Special order",
-        },
-      ];
+      return [notCarried, ...itemChoices(view!, CLOSEST), orderItIn];
     case "empty": {
       const off = calledOffIn(open);
       if (off) return [writeBack(open, "Write back", off.isNamed ? "that says you will look into it" : "that asks which order they mean"), keepIt, setAside];
@@ -779,6 +804,7 @@ export function needsALook({ kind, view, issue, taken }: RunQuestion): string | 
   if (issue?.code === "look-again") return "It read differently when it was decided on";
   if (kind === "unsaid" || kind === "earlier") return "Only they can say";
   if (kind === "unread") return "Somebody has to open it";
+  if (kind === "above") return "They may mean the price they wrote";
   if (kind === "quantity" && view!.line.qty <= 0) return "No quantity to go on";
   if (kind !== "match") return null;
   const [first, second] = candidatesOn(view!);
@@ -873,6 +899,14 @@ export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>, list: R
 export const goingOut = (ready: OpenOrder[], ticks: Record<string, boolean>, list: RunQuestion[], quotes: Quote[] = []): OpenOrder[] =>
   ready.filter((open) => isGoing(open, ticks, list, quotes));
 
+/** While no order is ready: what they wait for, and who has the next move. */
+export function beforeAnyIsReady({ open, waiting }: Sorted, me: Person): string {
+  if (open.length > 0 || (waiting.length > 0 && me.role === "manager")) return "Answer what is open below, and it comes here.";
+  if (waiting.length === 0) return "There is nothing in them to quote.";
+  const [wait, come] = waiting.length === 1 ? ["It waits", "comes"] : ["They wait", "come"];
+  return `${wait} for a manager's answer, and ${come} here after that.`;
+}
+
 /** Why there is nothing to quote on an order. */
 export function whyNothing(open: OpenOrder): string {
   if (!hasParts(open)) return whatItIs(open);
@@ -885,7 +919,7 @@ export function whyNothing(open: OpenOrder): string {
 
 const FOUND: { kinds: RunKind[]; words: string }[] = [
   { kinds: ["taken-back"], words: "taken back" },
-  { kinds: ["match", "unsaid", "earlier", "unread", "quantity"], words: "to check" },
+  { kinds: ["match", "unsaid", "earlier", "unread", "quantity", "above"], words: "to check" },
   { kinds: ["stock"], words: "short" },
   { kinds: ["price", "allow"], words: "under the floor" },
   { kinds: ["no-match"], words: "not in our catalog" },

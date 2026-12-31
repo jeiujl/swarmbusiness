@@ -69,6 +69,8 @@ export interface Work {
   quoteId: string | null;
   /** Filed, and read-only until revised. */
   approved: boolean;
+  /** What they wrote about the quote that is being revised, and in which messages. Gone once the next version is filed. */
+  answers?: { docId: string; words: string }[];
   /** Floors in force when it was filed, so later edits do not reopen old orders. */
   floors?: FloorOverrides;
   /** The catalog it was filed from. Until it is filed, an order follows the one in use. */

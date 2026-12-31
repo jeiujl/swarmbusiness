@@ -166,7 +166,7 @@ describe("the console, on a server without any settings", () => {
   /** An order that uses every other call, each just as the page fills it in. */
   const STORY = [
     ["getQuote", "getQuoteHtml", "addQuoteEvent", "listQuotes", "getOrder", "reviseOrder", "storeQuote"],
-    ["createDocument", "changeOrderAccount", "decideLine", "askForPrice", "listExceptions", "answerPrice"],
+    ["createDocument", "changeOrder", "decideLine", "askForPrice", "listExceptions", "answerPrice"],
     ["listDocuments", "getDocument"],
     ["createDocument", "closeOrder"],
     ["listItems", "getItem", "saveItems", "removeItem", "listCustomers", "getCustomer", "saveCustomers"],

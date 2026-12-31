@@ -198,19 +198,30 @@ function lead(wants: Want[], rows: Wanted[]): string {
     .join(" ");
 }
 
+/** Nothing to show does not mean that nobody asked: a request counts once it is quoted. */
+function nothingFound({ quotes, requests }: Scope): NonNullable<Report["empty"]> {
+  const open = requests.filter(({ standing }) => standing === "todo" || standing === "waiting").length;
+  const toCome =
+    open === 0
+      ? "Try a longer period."
+      : open === 1
+        ? "One request from these days is still to be quoted. What it asks for counts after that."
+        : `${plural(open, "request")} from these days are still to be quoted. What they ask for counts after that.`;
+  if (quotes.length === 0) {
+    return { title: "Nothing was quoted in these days", body: `This counts what was asked for once its quote is approved. ${toCome}` };
+  }
+  const approved =
+    quotes.length === 1 ? "One quote was approved in these days, with nothing on it" : `${plural(quotes.length, "quote")} were approved in these days, with nothing on them`;
+  return { title: "Everything quoted is in the catalog", body: `${approved} that we do not carry. ${toCome}` };
+}
+
 export function notCarried(scope: Scope): Pick<Report, "lead" | "figures" | "sections" | "notes" | "empty"> {
   const wants = wantsIn(scope.quotes);
   const rows = wantedMost(wants);
   const bought = wants.filter(({ special }) => special);
   const missed = wants.length - bought.length;
   return {
-    empty:
-      wants.length === 0
-        ? {
-            title: "Everything they asked for is in the catalog",
-            body: "Nobody asked for anything else in these days with these filters. Try a longer period.",
-          }
-        : null,
+    empty: wants.length === 0 ? nothingFound(scope) : null,
     lead: lead(wants, rows),
     figures: [
       { label: "Asked for", value: plural(rows.length, "thing"), note: `${plural(wants.length, "time")}, by ${plural(new Set(wants.map(({ account }) => accountKey(account))).size, "account")}` },

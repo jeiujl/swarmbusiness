@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { linesOf } from "@/components/order/line-view";
 import { somethingToAsk, whatToAsk, writeReply, writerOf } from "@/components/order/reply";
 import type { BookIndex } from "@/lib/book";
-import type { Issue, Sku } from "@/lib/types";
+import { runEngine } from "@/lib/engine";
+import { answersIn } from "@/lib/named-quote";
+import { leftOver } from "@/lib/no-parts";
+import { quoteStatus } from "@/lib/quotes";
+import type { Issue, Quote, Sku } from "@/lib/types";
+import { at, event, filed, NOW } from "./export-fixtures";
 import { item, makeOrder, type OrderSpec } from "./make-orders";
 
 const brand = { name: "Pecatonica Supply Co.", phone: "815-555-0140" };
@@ -163,6 +168,53 @@ describe("an answer to a question of theirs", () => {
   });
 });
 
+describe("an answer to a message without a part", () => {
+  const sent = filed("Q-10432", at(1, 12), {}, event("sent", at(1, 12)));
+  const back = (text: string, more: { quote?: Quote; po?: string; asked?: string } = {}) => {
+    const open = { ...makeOrder("P-1", { text }), result: runEngine({ text, receivedAt: "2027-01-12T10:30:00" }) };
+    const [about] = more.quote ? answersIn(open, [more.quote]) : [];
+    return writeReply({
+      doc: open.doc,
+      writer: "Mike",
+      lines: [],
+      me: "Renee Kowalczyk",
+      brand,
+      asked: more.asked,
+      about: about && { answer: about, status: quoteStatus(more.quote!, NOW), po: more.po ?? null },
+      left: leftOver(open),
+    }).body;
+  };
+
+  it("thanks them for a yes, and names the quote and their PO", () => {
+    expect(back("Go ahead with Q-10432, PO 5512", { quote: sent, po: "5512" })).toContain("Thank you. I have your order on quote Q-10432, PO 5512.");
+    expect(back("Go ahead with Q-10432", { quote: sent })).toContain("Thank you. I have your order on quote Q-10432.");
+  });
+
+  it("promises the next version where they want a change, and asks where they say nothing", () => {
+    expect(back("Q-10432 is fine but make it 12 of the breakers.", { quote: sent })).toContain(
+      "You wrote “Q-10432 is fine but make it 12 of the breakers”.\n\nI will change quote Q-10432 and send you the new one.",
+    );
+    expect(back("Q-10432", { quote: sent })).toContain("You mention quote Q-10432. What can I do for you on it?");
+  });
+
+  it("answers a question, whoever pressed the button, and leaves the greeting out of it", () => {
+    expect(back("Hi Renee, are you open on Friday?")).toContain("You asked: “are you open on Friday?”\n");
+    expect(back("Hi Renee, are you open on Friday?", { asked: "Hi Renee, are you open on Friday?" })).toContain("You asked: “are you open on Friday?”\n");
+    expect(back("Hi Renee, are you open on Friday?")).not.toContain("part number");
+  });
+
+  it("does not ask for a part number where they have trouble with an order", () => {
+    const body = back("The switch you sent is cracked.");
+    expect(body).toContain("You wrote “The switch you sent is cracked”.\n\nI will look into it and get back to you.");
+    expect(body).not.toContain("part number");
+  });
+
+  it("says that what they point at did not come through", () => {
+    expect(back("See tab 2 for the parts")).toContain("You wrote “See tab 2 for the parts”, but I could not find a part number or a description in what came with it.");
+    expect(back("Need two of these\n\n[Picture in the message: IMG_1.jpg]")).toContain("I could not read the picture in your message.");
+  });
+});
+
 describe("who it goes to", () => {
   const writer = (name: string | null) => writerOf(makeOrder("RFQ-1", { from: name ? { name } : null }));
 
@@ -170,6 +222,13 @@ describe("who it goes to", () => {
     expect(writer("Mike Dorsey")).toBe("Mike");
     expect(writer("W. Hagemann")).toBe("W. Hagemann");
     expect(writer(null)).toBeNull();
+  });
+
+  it("goes to whoever a person put down as the contact", () => {
+    const open = makeOrder("RFQ-1", { from: { name: "Kathy Ross" } });
+    const header = { ...open.result.header, contact: "Jim Dale", byHand: ["contact" as const] };
+    expect(writerOf({ doc: open.doc, result: { ...open.result, header } })).toBe("Jim");
+    expect(writerOf({ doc: open.doc, result: { ...open.result, header: { ...header, contact: null } } })).toBeNull();
   });
 
   it("greets nobody by name when nobody signed", () => {

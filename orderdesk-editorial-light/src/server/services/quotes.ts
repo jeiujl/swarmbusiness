@@ -1,6 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote, QuoteEvent } from "@/lib/types";
+import { eventsOf, whichThereAre } from "@/lib/versions";
 import type { Db } from "@/server/db/client";
 import { eventToRow, quoteFromRows, quoteToRows } from "@/server/db/map";
 import { TO_CHANGE } from "@/server/db/locks";
@@ -134,17 +135,43 @@ export async function readQuotes(
   });
 }
 
-/** One quote: the revision that counts, or an earlier one. */
+export interface Version {
+  revision: number;
+  approvedAt: string;
+  approvedBy: string;
+  lines: number;
+  total: number;
+  /** What had happened to it when the next one replaced it. */
+  events: QuoteEvent[];
+}
+
+/** Every revision that is on file, the oldest first. One that was approved in a browser can start later than the first. */
+export async function versionsOnFile(db: Db, organizationId: string, newest: Quote): Promise<Version[]> {
+  const rows = await db
+    .select({
+      revision: quoteRevisions.revision,
+      approvedAt: quoteRevisions.createdAt,
+      approvedBy: quoteRevisions.approvedBy,
+      lines: quoteRevisions.lineCount,
+      total: quoteRevisions.total,
+    })
+    .from(quoteRevisions)
+    .where(and(eq(quoteRevisions.organizationId, organizationId), eq(quoteRevisions.quoteId, newest.id)))
+    .orderBy(asc(quoteRevisions.revision));
+  return rows.map((row) => ({ ...row, approvedAt: row.approvedAt.toISOString(), events: eventsOf(newest, row.revision) }));
+}
+
+/** One quote: the revision that counts, or an earlier one as it was when it was replaced. */
 export async function readQuote(
   db: Db,
   organizationId: string,
   quoteId: string,
   revision?: number,
-): Promise<{ quote: Quote; orderId: string | null; revisions: number }> {
+): Promise<{ quote: Quote; newest: Quote; orderId: string | null }> {
   const [current] = await readQuotes(db, organizationId, [quoteId]);
   if (!current) throw notFound("quote");
-  const revisions = current.quote.revision;
-  if (revision === undefined || revision === revisions) return { ...current, revisions };
+  const { quote: newest, orderId } = current;
+  if (revision === undefined || revision === newest.revision) return { quote: newest, newest, orderId };
 
   const of = <T extends typeof quoteRevisions | typeof quoteLines>(table: T) =>
     and(
@@ -154,11 +181,14 @@ export async function readQuote(
     );
   const [row] = await db.select().from(quoteRevisions).where(of(quoteRevisions));
   if (!row) {
-    throw new ApiProblem("not-found", `${quoteId} has no revision ${revision}. The latest is ${revisions}.`);
+    const versions = await versionsOnFile(db, organizationId, newest);
+    throw new ApiProblem(
+      "not-found",
+      `${quoteId} has no revision ${revision}. ${whichThereAre(versions.map((version) => version.revision))}`,
+    );
   }
   const lines = await db.select().from(quoteLines).where(of(quoteLines));
-  // What happened to the quote belongs to the quote, not to one version of it.
-  return { ...current, quote: { ...quoteFromRows(row, lines, []), events: current.quote.events }, revisions };
+  return { quote: { ...quoteFromRows(row, lines, []), events: eventsOf(newest, revision) }, newest, orderId };
 }
 
 /** Holds a quote that may be on file, and reads it. */

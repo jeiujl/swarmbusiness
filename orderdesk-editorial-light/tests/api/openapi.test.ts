@@ -224,8 +224,9 @@ describe("the examples", () => {
       expect(won.body).toMatchObject({ status: "won" });
 
       const other = await send<OrderBody>("createDocument");
-      const moved = await send<OrderBody>("changeOrderAccount", { orderId: other.body.id });
+      const moved = await send<OrderBody>("changeOrder", { orderId: other.body.id });
       expect(moved.body.customer).toMatchObject({ id: "C-1057", chosen: true });
+      expect(moved.body.result.header).toMatchObject({ delivery: "will-call", po: { value: "88341", span: null } });
       expect((await send<OrderBody>("closeOrder", { orderId: other.body.id })).body.status).toBe("closed");
     });
 

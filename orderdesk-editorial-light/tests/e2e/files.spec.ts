@@ -13,9 +13,9 @@ const TYPES: Record<string, string> = {
 };
 
 /** Drops a file on the page the way a person drags one in from the desktop. */
-async function drop(desk: Desk, name: string) {
-  const data = (await readFile(fixture(name))).toString("base64");
-  const type = TYPES[name.split(".").pop()!];
+async function drop(desk: Desk, name: string, content?: string) {
+  const data = (content === undefined ? await readFile(fixture(name)) : Buffer.from(content)).toString("base64");
+  const type = TYPES[name.split(".").pop()!] ?? "text/plain";
   const transfer = await desk.page.evaluateHandle(
     ({ data, name, type }) => {
       const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -109,3 +109,44 @@ for (const name of ["list-on-a-pad.jpg", "list-on-a-pad.pdf"]) {
     await expect(desk.pasteBox).toHaveValue("the guys said 12 of the 20 amp ones");
   });
 }
+
+for (const at of ["/inbox", "/quotes", "/approvals", "/reports"]) {
+  test(`a request dropped on ${at} opens as a new one, and the app stays where it is`, async ({ desk, page }) => {
+    await desk.go(at);
+    await drop(desk, "harlem-rd.eml");
+    await expect(page).toHaveURL("/");
+    await desk.reviewed();
+    await expect(desk.row(1)).toContainText("QO120");
+    await desk.go("/inbox");
+    await expect(desk.main).toContainText("9 requests on your desk");
+  });
+}
+
+test("a file dropped in the middle of a run waits in the inbox, and the run goes on", async ({ desk, page }) => {
+  await desk.go("/inbox/run?ids=RFQ-2034,RFQ-2041");
+  await expect(desk.main.getByRole("heading", { level: 2, name: startsWith("2 requests read in") })).toBeVisible();
+  await desk.press("enter");
+  const question = desk.main.getByRole("article").getByRole("heading", { level: 2 }).first();
+  const asked = await question.innerText();
+  await drop(desk, "harlem-rd.eml");
+  const note = desk.toast("In the inbox as a new request");
+  await expect(note).toBeVisible();
+  await expect(question).toHaveText(asked);
+  await note.getByRole("button", { name: "Open it" }).click();
+  await desk.reviewed();
+  await expect(desk.row(1)).toContainText("QO120");
+});
+
+test("what cannot be read is said on the page it was dropped on", async ({ desk, page }) => {
+  await desk.go("/inbox");
+  await drop(desk, "list-on-a-pad.jpg");
+  await expect(desk.toast(/./)).toContainText(/paste|type/i);
+  await expect(page).toHaveURL("/inbox");
+});
+
+test("a price list dropped on the catalog goes to the import", async ({ desk, page }) => {
+  await desk.go("/catalog");
+  await drop(desk, "vendor-prices.csv", "Catalog No,Description,Net\nQO120,1P 20A plug-on breaker,7.10\nQO115,1P 15A plug-on breaker,7.10\n");
+  await expect(page).toHaveURL("/catalog/import");
+  await expect(desk.main).toContainText("vendor-prices.csv");
+});

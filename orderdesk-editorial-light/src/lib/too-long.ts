@@ -6,6 +6,9 @@ export const isPriceList = (text: string): boolean => text.split("\n").filter((r
 /** Why a file like that is left out, for the row that stands in for it. */
 export const MORE_ROWS = `more than ${MOST_LINES.toLocaleString("en-US")} rows`;
 
+/** Where the next step of an order would stand. */
+export const NOT_IN_ONE = "Too long to read at once";
+
 export interface TooLong {
   title: string;
   help: string;
@@ -19,4 +22,10 @@ export function tooLong(lines: number): TooLong | null {
     title: `This has ${has} lines. One order takes up to ${most}.`,
     help: "Keep the part they want to order, or read it in several goes.",
   };
+}
+
+/** The same in one piece. */
+export function sayTooLong(lines: number): string | null {
+  const refused = tooLong(lines);
+  return refused && `${refused.title} ${refused.help}`;
 }

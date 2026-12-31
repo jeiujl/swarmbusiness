@@ -24,7 +24,7 @@ export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
 export const reachesCustomer = ({ kind }: QuoteEvent): boolean => kind === "sent" || kind === "won" || kind === "lost";
 
 /** Has the customer got this quote as it is now? An earlier revision they were sent is not it. */
-export function seenByCustomer({ events }: Quote): boolean {
+export function seenByCustomer({ events }: Pick<Quote, "events">): boolean {
   const filed = events.findLastIndex(({ kind }) => kind === "approved" || kind === "revised");
   return events.slice(filed + 1).some(reachesCustomer);
 }

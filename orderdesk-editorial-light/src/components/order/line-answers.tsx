@@ -39,7 +39,7 @@ const UNDO: Record<Settled["id"], string> = {
 
 /** Who put the line on the order, and the way to take it off again. */
 function AddedBy({ view, locked }: { view: LineView; locked: boolean }) {
-  const { read, n } = view;
+  const { read, added, n } = view;
   return (
     <QuietLine
       kind="settled"
@@ -51,7 +51,7 @@ function AddedBy({ view, locked }: { view: LineView; locked: boolean }) {
         )
       }
     >
-      {read.match?.evidence[0] ?? "Added by hand"}.
+      {read.match?.evidence[0] ?? `Added by ${added!.by}`}.
     </QuietLine>
   );
 }

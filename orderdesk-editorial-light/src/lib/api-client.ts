@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { tryAgain } from "@/lib/offline";
-import { useDesk } from "@/lib/store";
+import { useDesk, versionsOnFile } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 import type { ServerStatus } from "@/server/api/schemas";
 
@@ -233,6 +233,35 @@ const unsent = new Map<string, string>();
 
 const pathOf = ({ id }: Quote) => `/quotes/${encodeURIComponent(id)}`;
 
+/** The part of a stored quote that the screens act on. */
+interface OnFile {
+  revisions: { revision: number }[];
+  /** Orders that may be in the ERP and should not be, in sentences for the person who has to look there. */
+  warnings?: string[];
+  /** Null once a newer revision is on file. */
+  erp?: { status: string; lastError: string | null } | null;
+}
+
+/**
+ * Puts a quote on file, and before it every earlier version that the server does
+ * not have, so that what a customer holds can be looked up there as well. One of
+ * those that is refused is left out, because this one does not wait for it.
+ */
+async function handIn(quote: Quote, options: Pick<Call, "timeoutMs"> = {}): Promise<OnFile> {
+  if (quote.revision > 1) {
+    const there = await send<OnFile>(pathOf(quote), options).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    });
+    const newest = there?.revisions.at(-1)?.revision ?? 0;
+    for (const version of versionsOnFile(useDesk.getState(), quote)) {
+      if (version.revision <= newest || version.revision >= quote.revision) continue;
+      await send("/quotes", { json: version, ...options }).catch(() => {});
+    }
+  }
+  return send<OnFile>("/quotes", { json: quote, ...options });
+}
+
 /** Emails a quote from the company's address. The server keeps a copy of the quote first. */
 export async function sendQuote(
   quote: Quote,
@@ -247,7 +276,7 @@ export async function sendQuote(
   const same = JSON.stringify([quote.id, mail]);
   const key = unsent.get(same) ?? newRepeatKey();
   unsent.set(same, key);
-  await send("/quotes", { json: quote });
+  await handIn(quote);
   await send(`${pathOf(quote)}/send`, { json: mail, headers: { "Idempotency-Key": key } });
   unsent.delete(same);
 }
@@ -260,21 +289,13 @@ export async function transcribe(file: File): Promise<string> {
   return text;
 }
 
-/** The part of a stored quote that the screens act on. */
-interface OnFile {
-  /** Orders that may be in the ERP and should not be, in sentences for the person who has to look there. */
-  warnings?: string[];
-  /** Null once a newer revision is on file. */
-  erp?: { status: string; lastError: string | null } | null;
-}
-
 /**
  * Hands a quote to the ERP. Each revision goes over once, however often this is
  * called, so after a failure it is safe to try again. warn hears what somebody
  * has to look up in the ERP, whether the quote got there or not.
  */
 export async function releaseToErp(quote: Quote, warn: (warnings: string[]) => void): Promise<void> {
-  let { warnings = [] } = await send<OnFile>("/quotes", { json: quote });
+  let { warnings = [] } = await handIn(quote);
   try {
     const after = await send<OnFile>(`${pathOf(quote)}/release`, { json: { revision: quote.revision } });
     warnings = after.warnings ?? [];
@@ -298,7 +319,7 @@ export async function reportLost(quote: Quote): Promise<string[] | null> {
   const soon = { timeoutMs: 10_000 };
   try {
     await send(pathOf(quote), soon);
-    const { warnings = [] } = await send<OnFile>("/quotes", { json: quote, ...soon });
+    const { warnings = [] } = await handIn(quote, soon);
     return warnings;
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.code === "quote-number-taken")) return null;

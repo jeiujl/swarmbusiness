@@ -1,16 +1,22 @@
 import { isAdded } from "@/lib/added-lines";
 import type { CalledOff } from "@/lib/called-off";
+import { poWords } from "@/lib/export/acceptance";
 import { listed } from "@/lib/export/quote-sheet";
+import type { NamedAnswer } from "@/lib/named-quote";
 import { fitsSeveral, noMatchOf, type NoMatch } from "@/lib/no-match";
+import type { LeftOver } from "@/lib/no-parts";
+import { contactOf } from "@/lib/order-details";
+import { helloIn } from "@/lib/quote-answer";
+import { saidAtTheEnd } from "@/lib/sentences";
 import type { OpenOrder } from "@/lib/store";
-import type { Brand, SourceDoc } from "@/lib/types";
+import type { Brand, QuoteStatus, SourceDoc } from "@/lib/types";
 import { candidatesOn } from "./actions";
 import { differences } from "./attributes";
 import { asWritten, questionsOn, takenBackOn, type LineView, type TakenBack } from "./line-view";
 
 /** First name of whoever wrote. A name that starts with an initial is used whole. */
 export function writerOf({ doc, result }: Pick<OpenOrder, "doc" | "result">): string | null {
-  const name = (doc.from?.name ?? result.header.contact)?.trim();
+  const name = contactOf(result.header, doc)?.trim();
   if (!name) return null;
   const [first] = name.split(/\s+/);
   return first.length === 1 || first.endsWith(".") ? name : first;
@@ -30,6 +36,10 @@ export interface ReplyFacts {
   answer?: string | null;
   /** They call an earlier order off, and that is all they write. */
   off?: CalledOff | null;
+  /** What they say about a quote of ours in a message without a part, how that quote stands, and the PO they give. */
+  about?: { answer: NamedAnswer; status: QuoteStatus; po: string | null } | null;
+  /** What else a message without a part is about. */
+  left?: LeftOver | null;
 }
 
 const either = (choices: string[]) => `${choices.slice(0, -1).join(", ")} or ${choices.at(-1)}`;
@@ -104,6 +114,47 @@ function questionsIn(asks: string[], lines: LineView[], first: string | null): s
   ];
 }
 
+/** Nobody can say yet what of it is still on the shelf, so this promises to look and no more. */
+const WILL_LOOK = "I will see how far that order is and tell you what can still be stopped.";
+
+/** What goes back about a quote of ours. */
+function aboutTheirQuote({ answer: { kind, words, quote }, status, po }: NonNullable<ReplyFacts["about"]>): string[] {
+  const { id } = quote;
+  switch (kind) {
+    case "yes":
+      return [`Thank you. I have your order on quote ${id}${po ? `, ${poWords(po)}` : ""}.`];
+    case "no":
+      return status === "won"
+        ? [`You wrote ${saidAtTheEnd(words)}`, "", WILL_LOOK]
+        : [`Thank you for telling me. Nothing was ordered on quote ${id}, so there is nothing to stop. I will close it.`];
+    case "changes":
+      return [`You wrote ${saidAtTheEnd(words)}`, "", `I will change quote ${id} and send you the new one.`];
+    case "asks":
+      return [`You mention quote ${id}. What can I do for you on it?`];
+  }
+}
+
+/** What goes back where no part was found: an answer to what they do say, or a question for the part. */
+function withoutPart({ doc, off, about, left }: ReplyFacts): string[] {
+  if (about) return aboutTheirQuote(about);
+  if (off) {
+    const which = "Which order do you mean? A quote number, your PO number or the date is enough. I will tell you what can still be stopped.";
+    return [`You wrote ${saidAtTheEnd(off.words)}`, "", off.isNamed ? WILL_LOOK : which];
+  }
+  if (left?.kind === "waiting") return [`You wrote ${saidAtTheEnd(left.words)}`, "", "I will look into it and get back to you."];
+  const nothing =
+    left?.kind === "elsewhere"
+      ? `You wrote “${left.words.replace(/[.\s]+$/, "")}”, but I could not find a part number or a description in what came with it.`
+      : left?.kind === "picture"
+        ? "I could not read the picture in your message."
+        : "I could not find a part number or a description in your message.";
+  return [
+    together(nothing, left?.kind === "picture" ? null : missing(doc)),
+    "",
+    "Can you send me the part number, or a photo of the label on the old one? Then I can give you a price and tell you when you can have it.",
+  ];
+}
+
 export const somethingToAsk = (lines: LineView[]): boolean =>
   lines.length === 0 || lines.some((view) => whatToAsk(view, lines) !== null);
 
@@ -112,28 +163,14 @@ export const somethingToAsk = (lines: LineView[]): boolean =>
  * none was named. When it answers a question of theirs, that comes first, and at
  * is where the answer goes.
  */
-export function writeReply({ doc, writer, lines, me, brand, asked, answer, off }: ReplyFacts): { subject: string; body: string; at: number | null } {
+export function writeReply(facts: ReplyFacts): { subject: string; body: string; at: number | null } {
+  const { doc, writer, lines, me, brand, answer, about, left } = facts;
+  // A question that is all there is to answer leads the message, whichever button opened it.
+  const asked = facts.asked ?? (lines.length === 0 && !about && left?.kind === "question" ? left.words : undefined);
   const asks = lines.flatMap((view) => whatToAsk(view, lines) ?? []);
   const pointing = lines.some(({ line }) => noMatchOf(line) === "unsaid");
-  const theirs = asked ? [`You asked: “${asked}”`, answer ?? ""] : [];
-  const ours =
-    asks.length > 0
-      ? questionsIn(asks, lines, pointing ? missing(doc) : null)
-      : asked
-        ? []
-        : off
-          ? [
-            `You wrote “${off.words}”.`,
-            "",
-            off.isNamed
-              ? "I will see how far that order is and tell you what can still be stopped."
-              : "Which order do you mean? A quote number, your PO number or the date is enough. I will tell you what can still be stopped.",
-          ]
-        : [
-          together("I could not find a part number or a description in your message.", missing(doc)),
-          "",
-          "Can you send me the part number, or a photo of the label on the old one? Then I can give you a price and tell you when you can have it.",
-        ];
+  const theirs = asked ? [`You asked: “${asked.slice(helloIn(asked))}”`, answer ?? ""] : [];
+  const ours = asks.length > 0 ? questionsIn(asks, lines, pointing ? missing(doc) : null) : asked ? [] : withoutPart(facts);
   const questions = [...theirs, ...(theirs.length > 0 && ours.length > 0 ? [""] : []), ...ours];
   const texted = doc.channel === "text";
   const hello = writer ? `Hi ${writer},` : "Hello,";

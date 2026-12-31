@@ -1,5 +1,5 @@
 import { readDocument } from "@/lib/intake";
-import { tooLong } from "@/lib/too-long";
+import { sayTooLong } from "@/lib/too-long";
 import type { SourceDoc } from "@/lib/types";
 import { oneLine, storable } from "@/server/api/schemas";
 import { missingFor } from "@/server/env";
@@ -42,10 +42,10 @@ export function filed(doc: SourceDoc, change: Partial<SourceDoc> = {}): SourceDo
   };
 }
 
-/** Turns away what nobody could go through as one order. Mail is taken in all the same, see inbound.ts. */
+/** Turns away what nobody could go through as one order. Mail is taken in all the same, see fileDocument. */
 export function checkLength(lines: number) {
-  const refused = tooLong(lines);
-  if (refused) throw new ApiProblem("too-large", `${refused.title} ${refused.help}`);
+  const refused = sayTooLong(lines);
+  if (refused) throw new ApiProblem("too-large", refused);
 }
 
 export type ReadFile =

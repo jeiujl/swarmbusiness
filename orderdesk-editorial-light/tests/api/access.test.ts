@@ -155,7 +155,7 @@ describe("two organizations on one server", () => {
 
   /** Bodies that would work for their owner. */
   const BODIES: Record<string, unknown> = {
-    changeOrderAccount: { customerId: null },
+    changeOrder: { customerId: null },
     decideLine: { qty: 999 },
     askForPrice: { lineId: "L1", price: 6.5, reason: "Match" },
     answerPrice: { approved: true },

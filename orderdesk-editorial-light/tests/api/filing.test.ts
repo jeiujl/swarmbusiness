@@ -112,7 +112,7 @@ describe("a price under the floor", () => {
     expectProblem(await store(ana, { ...draftQuote("Q-6004", { line: CHEAP }), createdAt: first.createdAt, events: first.events }), 409, "quote-number-taken");
     expect((await store(lou, second)).status).toBe(201);
     const { body } = await ana.get<QuoteBody>("/quotes/Q-6004");
-    expect(body).toMatchObject({ revisions: 2, quote: { lines: [{ unitPrice: 7, exception: { approvedBy: MANAGER.name } }] } });
+    expect(body).toMatchObject({ quote: { revision: 2, lines: [{ unitPrice: 7, exception: { approvedBy: MANAGER.name } }] } });
   });
 
   it("stays allowed on the next revision, for what was allowed and nothing more", async () => {
@@ -237,7 +237,7 @@ describe("the figures on a quote", () => {
 
   it("follow the counter's rules when there is no account", async () => {
     const walkIn = draftQuote("Q-6106");
-    walkIn.customer = { ...walkIn.customer, id: null, name: "Counter sale", tier: "key" };
+    walkIn.customer = { ...walkIn.customer, id: null, name: "Counter sale", terms: "Due on receipt", tier: "key" };
     expect((await store(ana, walkIn)).body.quote.customer.tier).toBe("counter");
   });
 });
@@ -388,6 +388,68 @@ describe("what comes on top of the goods, and how long the price stands", () => 
   });
 });
 
+describe("who pays, when, and which branch serves them", () => {
+  const { id, name, address, terms, tier } = OXBOW;
+  const OURS = { id: HARLAN.id, name: HARLAN.name, address: HARLAN.address, terms: HARLAN.terms, tier: HARLAN.tier };
+
+  it("comes from the account on file, and a rep files nothing else", async () => {
+    const attempts: [Draft, string, { path: string; message: string }][] = [
+      [
+        { customer: { ...OURS, terms: "Net 120" } },
+        "Harlan Mechanical pays Net 30, not Net 120. Ana Ruiz is not a manager.",
+        { path: "customer.terms", message: "Has to be “Net 30”" },
+      ],
+      [
+        { customer: { ...OURS, address: ["Somebody Else", "1 Other Street"] } },
+        "Our file has another address for Harlan Mechanical. Ana Ruiz is not a manager.",
+        { path: "customer.address", message: `Has to be ${JSON.stringify(HARLAN.address)}` },
+      ],
+      [
+        { branch: "MSN" },
+        "Harlan Mechanical buys from Rockford, not from Madison. Ana Ruiz is not a manager.",
+        { path: "branch", message: "Has to be RFD" },
+      ],
+      [
+        { customer: { id: null, name: "Walk-in", address: [], terms: "Net 60", tier: "counter" }, line: { unitPrice: 10 } },
+        "Without an account a quote is due on receipt, not Net 60. Ana Ruiz is not a manager.",
+        { path: "customer.terms", message: "Has to be “Due on receipt”" },
+      ],
+    ];
+    for (const client of [ana, shop.api.for(REP.id)]) {
+      for (const [change, detail, error] of attempts) {
+        const refused = expectProblem(await store(client, draftQuote("Q-6411", change)), 403, "manager-required");
+        expect(refused.detail).toBe(detail);
+        expect(refused.errors).toEqual([error]);
+      }
+    }
+    // Spaces are no other address.
+    const spaced = { ...OURS, address: ["Harlan  Mechanical", "410 Kishwaukee St", "Rockford, IL 61104"] };
+    expect((await store(ana, draftQuote("Q-6411", { customer: spaced }))).status).toBe(201);
+  });
+
+  it("may be another for a manager or a program, and ours is on record beside it", async () => {
+    const change: Draft = { customer: { ...OURS, terms: "Net 120", address: ["Site office"] }, branch: "MSN" };
+    for (const [client, number] of [[lou, "Q-6412"], [shop.api, "Q-6413"]] as const) {
+      const { status, body } = await store(client, draftQuote(number, change));
+      expect(status).toBe(201);
+      expect(body.quote).toMatchObject(change);
+      expect((await auditOf(number))[0].detail).toMatchObject({
+        ownTerms: { terms: HARLAN.terms, address: HARLAN.address, branch: HARLAN.branch },
+      });
+    }
+  });
+
+  it("keeps a hold on the account on its quotes, whatever a browser knew of it", async () => {
+    const hold = { kind: "credit-hold" as const, note: "Past due since October." };
+    expect((await lou.put("/customers", { customers: [{ id, flags: [hold] }] })).status).toBe(200);
+    const quote = draftQuote("Q-6414", { customer: { id, name, address, terms, tier }, notices: [] });
+    expect((await store(ana, quote)).body.quote.notices).toEqual([hold]);
+    // The same quote again is still the same quote.
+    expect((await store(ana, quote)).status).toBe(200);
+    expect((await lou.put("/customers", { customers: [{ id, flags: [] }] })).status).toBe(200);
+  });
+});
+
 describe("whose name is on it", () => {
   it("is the key's own person, for approvals and for everything that happened", async () => {
     const given = draftQuote("Q-6201", { approval: { by: MANAGER.name, seconds: 3, touches: 1 } });
@@ -456,7 +518,34 @@ describe("what a floor rests on", () => {
     const answer = refused(await ana.put("/customers", { customers: [{ id: OXBOW.id, tier: "contract" }] }));
     expect(answer.errors).toEqual([{ path: "customers[0].tier", message: "Can only be set to contract by a manager" }]);
     refused(await ana.put("/customers", { customers: [NEW_ACCOUNT] }));
-    expect((await ana.put("/customers", { customers: [{ ...NEW_ACCOUNT, tier: "counter" }, { id: HARLAN.id, terms: "Net 45" }] })).status).toBe(200);
+    expect((await ana.put("/customers", { customers: [{ ...NEW_ACCOUNT, tier: "counter" }, { id: HARLAN.id, trade: HARLAN.trade }] })).status).toBe(200);
+  });
+
+  it("nor what the tax and the terms of an account rest on, and what changed is on record", async () => {
+    const changes = { taxExempt: true, branch: "MSN", terms: "Net 120", flags: [{ kind: "credit-hold", note: "Paid up" }] };
+    for (const rep of [ana, shop.api.for(REP.id)]) {
+      for (const [field, value] of Object.entries(changes)) {
+        const answer = refused(await rep.put("/customers", { customers: [{ id: HARLAN.id, [field]: value }] }));
+        expect(answer.detail).toBe("What an account pays, and when, rests on this. Ana Ruiz is not a manager.");
+        expect(answer.errors).toEqual([{ path: `customers[0].${field}`, message: "Can only be changed by a manager" }]);
+      }
+      const exempt = { ...NEW_ACCOUNT, id: "C-901", tier: "counter", taxExempt: true };
+      expect(refused(await rep.put("/customers", { customers: [exempt] })).errors).toEqual([
+        { path: "customers[0].taxExempt", message: "Can only be changed by a manager" },
+      ]);
+    }
+    // The two flags that are the customer's own wish are anybody's to note.
+    const wish = [...HARLAN.flags!, { kind: "ship-complete", note: "All of it or nothing." }];
+    expect((await ana.put("/customers", { customers: [{ id: HARLAN.id, flags: wish, trade: "HVAC" }] })).status).toBe(200);
+
+    const changed = { taxExempt: true, branch: "MSN", terms: "Net 45" };
+    expect((await lou.put("/customers", { customers: [{ id: HARLAN.id, ...changed }] })).status).toBe(200);
+    const [entry] = await auditOf(HARLAN.id);
+    expect(entry.detail).toMatchObject({
+      taxExempt: { from: false, to: true }, branch: { from: "RFD", to: "MSN" }, terms: { from: "Net 30", to: "Net 45" },
+    });
+    const back = { taxExempt: false, branch: HARLAN.branch, terms: HARLAN.terms, flags: HARLAN.flags, trade: HARLAN.trade };
+    expect((await lou.put("/customers", { customers: [{ id: HARLAN.id, ...back }] })).status).toBe(200);
   });
 
   it("is for a manager, or for a program that names nobody", async () => {

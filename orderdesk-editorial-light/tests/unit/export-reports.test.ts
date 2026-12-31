@@ -336,6 +336,23 @@ describe("asked for, not carried", () => {
     expect(first[0]).toEqual({ text: "Trane CNT05165" });
   });
 
+  it("with nothing to show says what was counted, and that what is still to be quoted is not in it", () => {
+    const plain = [filed("Q-10506", at(1, 13), { lines: [line(1)] })];
+    const open = [request("RFQ-1", at(1, 13, 9), { standing: "todo" }), request("RFQ-2", at(1, 13, 10), { standing: "waiting" }), request("RFQ-3", at(1, 13, 11))];
+    const emptyOf = (records: Parameters<typeof reportOf>[0]) => reportOf(records, { report: "not-carried" }).empty;
+    expect(emptyOf({ quotes: plain, requests: open })).toEqual({
+      title: "Everything quoted is in the catalog",
+      body: "One quote was approved in these days, with nothing on it that we do not carry. 2 requests from these days are still to be quoted. What they ask for counts after that.",
+    });
+    expect(emptyOf({ quotes: plain })?.body).toBe(
+      "One quote was approved in these days, with nothing on it that we do not carry. Try a longer period.",
+    );
+    expect(emptyOf({ requests: open.slice(0, 1) })).toEqual({
+      title: "Nothing was quoted in these days",
+      body: "This counts what was asked for once its quote is approved. One request from these days is still to be quoted. What it asks for counts after that.",
+    });
+  });
+
   it("shows what a special order sold for and who had it", () => {
     expect(texts(tableIn(report, "Special orders"))).toEqual([
       [`Trane CNT05165 / ${special.description}`, "1", "1", "$412.00", "27.2%", "Somewhere Supply", "Q-10504"],

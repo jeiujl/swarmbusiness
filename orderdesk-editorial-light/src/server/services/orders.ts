@@ -24,6 +24,7 @@ import {
   canApprove,
   decided,
   picked,
+  priceBefore,
   readiness,
   readWith,
   recommendedFor,
@@ -32,6 +33,8 @@ import {
   type Decisions,
   type OrderContext,
 } from "@/lib/order";
+import { changeTo, detailsIn, wrongDay, type Detail, type DetailsChange } from "@/lib/order-details";
+import { NOT_IN_ONE, sayTooLong, tooLong } from "@/lib/too-long";
 import type {
   EngineResult,
   LineDecision,
@@ -59,6 +62,7 @@ import { newId } from "@/server/ids";
 import type { DeskBook } from "@/server/services/book";
 import type { Desk } from "@/server/services/desk";
 import { noCostToCompare, ownCost } from "@/server/services/filing";
+import { checkLength } from "@/server/services/intake";
 import { fileQuote, holdQuote, nextQuoteId } from "@/server/services/quotes";
 
 /**
@@ -100,7 +104,7 @@ export interface StoredOrder {
   message: MessageRow | null;
   quoteId: string | null;
   /** What was read, before anybody touched it. This is what is stored. */
-  read: EngineResult;
+  read: OrderRow["result"];
   /** The same with what a person set about the whole order, and a question on every line to look at again. */
   result: EngineResult;
   /** By the numbers the lines have now. */
@@ -121,6 +125,19 @@ export interface StoredOrder {
 /* ------------------------------------------------------------------ */
 /* Reading                                                             */
 /* ------------------------------------------------------------------ */
+
+/**
+ * The reading an order is made of. What is more than one order takes has none of its
+ * lines, so nobody approves a part of it for the whole. Its text is on file as it came.
+ */
+const asOrder = (read: EngineResult): OrderRow["result"] =>
+  tooLong(read.lines.length) ? { ...read, lines: [], tooLong: read.lines.length } : read;
+
+/** Read once more. An order that has its lines keeps them, however many another catalog finds. */
+function readAgain({ row, doc }: Pick<StoredOrder, "row" | "doc">, customerId: string | null | undefined, book: DeskBook) {
+  const read = readDoc(doc, customerId, book);
+  return row.result.tooLong ? asOrder(read) : read;
+}
 
 /** Where an order stands once nobody has to do anything about it any more. */
 export const ENDED = { approved: "Approved", closed: "Closed" } as const;
@@ -174,7 +191,7 @@ async function assemble(
   const isOpen = row.status === "open";
   const chosen = row.customerChosen ? row.customerId : undefined;
   const isCurrent = isFiled || row.deskVersion === caller.organization.deskVersion;
-  const read = isCurrent ? row.result : readDoc(doc, chosen, { book, rules });
+  const read: OrderRow["result"] = isCurrent ? row.result : readAgain({ row, doc }, chosen, { book, rules });
   const customerId = chosen === undefined ? read.header.customerId : chosen;
   const { result: told, ctx } = readWith(read, row.details ?? undefined, { receivedAt: doc.receivedAt, rules, customerId, book });
 
@@ -198,7 +215,7 @@ async function assemble(
     ...{ row, doc, message, quoteId, read, result, decisions, behind, asked, exceptions, ctx, order },
     again: isOpen ? sayAgain(again, result.lines) : undefined,
     readiness: state,
-    nextStep: row.status === "open" ? nextStepLabel(state, order) : ENDED[row.status],
+    nextStep: row.status !== "open" ? ENDED[row.status] : read.tooLong ? NOT_IN_ONE : nextStepLabel(state, order),
   };
 }
 
@@ -265,10 +282,8 @@ export async function readOrder(
 }
 
 /** What a person should know before answering a request, in whole sentences. */
-export const warningsOn = (order: Pick<StoredOrder, "row" | "message" | "again">): string[] => [
-  ...aboutMail(order),
-  ...(order.again ? [order.again] : []),
-];
+export const warningsOn = (order: Pick<StoredOrder, "row" | "message" | "read" | "again">): string[] =>
+  [...aboutMail(order), sayTooLong(order.read.tooLong ?? 0), order.again].filter((said) => said != null);
 
 function aboutMail({ row, message }: Pick<StoredOrder, "row" | "message">): string[] {
   if (!message) return [];
@@ -333,7 +348,10 @@ export async function fileDocument(
   { messageId = null, customerId }: { messageId?: string | null; customerId?: string | null } = {},
 ): Promise<StoredOrder> {
   const organizationId = desk.caller.organization.id;
-  const result = readDoc(doc, customerId, await desk.desk());
+  const read = readDoc(doc, customerId, await desk.desk());
+  // Whoever hands it in is told right away. Nobody waits for the answer to a mail, so there the order says it.
+  if (!messageId) checkLength(read.lines.length);
+  const result = asOrder(read);
   await desk.db.insert(documents).values(documentToRow(organizationId, doc, messageId));
   const orderId = newId("ord");
   await desk.db.insert(orders).values({
@@ -350,7 +368,7 @@ export async function fileDocument(
   await desk.audit("document.received", doc.id, {
     orderId,
     channel: doc.channel,
-    lines: result.lines.length,
+    lines: read.lines.length,
   });
   return readOrder(desk, orderId);
 }
@@ -377,6 +395,8 @@ async function moveAsks(desk: Desk, { row, asked }: Pick<StoredOrder, "row" | "a
 interface Saved {
   decisions?: Decisions;
   customer?: { id: string | null; chosen: boolean };
+  /** What a person set about the whole order, null for nothing. */
+  details?: DetailsChange | null;
   /** Waiting for a manager is not time anyone spent on the order. */
   countTime?: boolean;
 }
@@ -385,9 +405,9 @@ interface Saved {
 async function saveOrder(
   desk: Desk,
   before: StoredOrder,
-  { decisions = before.decisions, customer, countTime = true }: Saved,
+  { decisions = before.decisions, customer, details = before.row.details, countTime = true }: Saved,
 ): Promise<StoredOrder> {
-  const { row, doc } = before;
+  const { row } = before;
   await keepTerms(desk, before);
   const stored = kept({ decisions, behind: before.behind }, readingOf(before));
   const own = and(
@@ -402,7 +422,7 @@ async function saveOrder(
   };
   // Another account can mean other prices and other substitutes, so it is read again.
   const result = customer
-    ? readDoc(doc, chosen ? customerId : undefined, await desk.desk())
+    ? readAgain(before, chosen ? customerId : undefined, await desk.desk())
     : before.read;
 
   await desk.db
@@ -411,6 +431,7 @@ async function saveOrder(
       decisions: withoutExceptions(stored),
       customerId: chosen ? customerId : result.header.customerId,
       customerChosen: chosen,
+      details,
       result,
       deskVersion: desk.caller.organization.deskVersion,
       seconds: spent.seconds,
@@ -473,6 +494,22 @@ export async function changeAccount(
   return after;
 }
 
+/** What was said about the order as a whole. A field that is absent stays, and null for all of it goes back to what was read. */
+export async function changeDetails(desk: Desk, orderId: string, given: DetailsChange | null): Promise<StoredOrder> {
+  const before = await holdOpenOrder(desk, orderId);
+  const stood = detailsIn(before.result.header);
+  const wrong = wrongDay(given?.needBy, stood.needBy, desk.now);
+  if (wrong) throw invalid("body", [{ path: "details.needBy", message: wrong }]);
+
+  const details = given && changeTo(before.read.header, { ...before.row.details, ...given });
+  const after = await saveOrder(desk, before, { details: details ?? null });
+  const stands = detailsIn(after.result.header);
+  const changed = (Object.keys(stands) as Detail[]).filter((field) => stands[field] !== stood[field]);
+  const only = (all: DetailsChange) => Object.fromEntries(changed.map((field) => [field, all[field]]));
+  await desk.audit("order.details-changed", orderId, { from: only(stood), to: only(stands) });
+  return after;
+}
+
 /** A change to one line. A field that is there but undefined takes that decision back. */
 export async function decideLine(
   desk: Desk,
@@ -527,7 +564,7 @@ export async function decideLine(
 /** Takes the recommended fix for whatever is open on the line and signs it off. */
 export async function acceptLine(desk: Desk, orderId: string, lineId: string): Promise<StoredOrder> {
   const before = await holdOpenOrder(desk, orderId);
-  const line = lineOf(before, lineId);
+  lineOf(before, lineId);
   const { sku, leftOff } = before.order.lines.find((l) => l.id === lineId)!;
   if (leftOff) {
     throw new ApiProblem("validation-failed", `They took this line back: “${leftOff.text}”.`, {
@@ -574,7 +611,8 @@ export async function askForPrice(
   }
 
   const by = { name: desk.caller.by, role: desk.caller.person?.role ?? ("rep" as const) };
-  const exception = askedException(by, ask, desk.now.toISOString(), termsOf(line, before.ctx));
+  const was = priceBefore(line, before.decisions[lineId]?.exception);
+  const exception = askedException(by, ask, desk.now.toISOString(), termsOf(line, before.ctx), was);
   const id = newId("exc");
   // Under its own number until the decision is stored, and has a key.
   await desk.db
@@ -777,7 +815,7 @@ export async function reviseOrder(desk: Desk, orderId: string): Promise<StoredOr
       closedBy: null,
       closedAt: null,
       closedReason: null,
-      result: readDoc(before.doc, chosen, await desk.desk()),
+      result: readAgain(before, chosen, await desk.desk()),
       deskVersion: desk.caller.organization.deskVersion,
       activeAt: desk.now,
       updatedAt: desk.now,

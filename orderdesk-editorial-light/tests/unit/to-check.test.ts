@@ -88,7 +88,7 @@ describe("saying yes on the workbench", () => {
     expect(desk().approveOrder(id)).toBeNull();
 
     sayYes(id);
-    expect(openOf(id).readiness).toEqual({ kind: "fixes", count: 1, waiting: [] });
+    expect(openOf(id).readiness).toEqual({ kind: "fixes", count: 1, waiting: [], without: [] });
     expect(questionsOn(linesOf(openOf(id))[0]).map(({ kind }) => kind)).toEqual(["stock"]);
     expect(openOf(id).order.lines[0]).toMatchObject({ qty: 600, approved: false });
   });
@@ -124,7 +124,7 @@ describe("fixes beside a line that waits for a manager", () => {
 
   it("can be accepted meanwhile, and the order is filed after the answer", () => {
     const { result, ctx, work, order, readiness: state } = after(spec, { L1: waiting });
-    expect(state).toEqual({ kind: "fixes", count: 1, waiting: ["L1"] });
+    expect(state).toEqual({ kind: "fixes", count: 1, waiting: ["L1"], without: [] });
     expect(canApprove(state)).toBe(false);
     expect(nextStepLabel(state, order)).toBe("Accept 1 fix");
 

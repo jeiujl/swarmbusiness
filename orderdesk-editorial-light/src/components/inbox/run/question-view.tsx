@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { Search, X } from "lucide-react";
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { PRICE_FIELD, qtyField } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
@@ -86,7 +86,7 @@ function Evidence({ question: { kind, view, taken } }: { question: RunQuestion }
   if (!view) return null;
   if (kind === "stock") return <WhereItIs view={view} />;
   // How many of what: their words may not say it the way we do.
-  if ((kind === "quantity" || taken?.at.length === 1) && view.line.sku) {
+  if ((kind === "quantity" || kind === "above" || taken?.at.length === 1) && view.line.sku) {
     return (
       <p className="border-y border-line py-3">
         <ItemName item={view.line.sku} wrap />
@@ -101,57 +101,94 @@ function Evidence({ question: { kind, view, taken } }: { question: RunQuestion }
   return <PriceLadder price={line.price!} asked={line.unitPrice} askedLabel={label} lastPaid={paid} />;
 }
 
+const FIGURE = "run-figure";
+const REASON = "run-reason";
+const goToField = (id: string) => document.getElementById(id)?.focus();
+
+/**
+ * What was typed on a question and not sent yet: a figure of their own, and a reason
+ * in their own words. It belongs to the question and not to the fields, because the
+ * reason takes the place of the figure on the screen.
+ */
+function useUnsent(question: RunQuestion, asking: Choice | null) {
+  const me = useMe();
+  const [value, setValue] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
+  const [stuck, setStuck] = useState(false);
+  /** What stands in the field for the figure, letter by letter. */
+  const letters = useRef("");
+  const isDone = useRef(false);
+  const typed = typedChoice(question, value, me);
+  const isTyped = () => value !== null || letters.current.trim() !== "" || reason.trim() !== "";
+  /** A price under the floor needs a reason, so it cannot be taken on the way out without one. */
+  const take = () => {
+    isDone.current = asking
+      ? reason.trim() !== "" && answer(question, asking, reason.trim())
+      : typed !== null && typed.act.do !== "ask" && answer(question, typed);
+    return isDone.current;
+  };
+  useTyped({
+    save: () => {
+      if (!isTyped() || take()) return true;
+      setStuck(true);
+      goToField(FIGURE);
+      return false;
+    },
+    keep: () => {
+      const { docId, open, kind, view } = question;
+      // Another answer was given, or the order went on without this one.
+      if (!isTyped() || isDone.current || !isUntouched(open)) return;
+      if (take()) return;
+      isDone.current = true;
+      const figure = value === null ? `“${letters.current.trim()}”` : kind === "quantity" ? quantity(value) : unitMoney(value);
+      toast({ title: `${figure} is not saved`, body: `Line ${view!.n} of ${docId} is still open.`, tone: "check" });
+    },
+  });
+  return {
+    value,
+    setValue,
+    typed,
+    reason,
+    setReason,
+    /** Somebody wanted to go on, and this has to be settled first. */
+    stuck,
+    write: useCallback((text: string) => {
+      letters.current = text;
+      setStuck(false);
+    }, []),
+    clear: useCallback(() => {
+      letters.current = "";
+      setValue(null);
+      setStuck(false);
+    }, []),
+    dropReason: useCallback(() => {
+      setReason("");
+      setStuck(false);
+    }, []),
+  };
+}
+type Unsent = ReturnType<typeof useUnsent>;
+
 /** A figure of their own, and what it would mean before it is taken. */
 function TypedChoice({
   question,
   choice,
   keys,
-  fieldId,
+  unsent: { value, setValue, typed, stuck, write, clear },
   onTake,
 }: {
   question: RunQuestion;
   choice: Choice;
   keys: string;
-  fieldId: string;
+  unsent: Unsent;
   onTake: (choice: Choice) => void;
 }) {
   const me = useMe();
   const { view, kind, answer: given } = question;
   const isPrice = kind !== "quantity";
-  const [value, setValue] = useState<number | null>(null);
-  const typed = typedChoice(question, value, me);
   const { after, act } = typed ?? {};
-  const [stuck, setStuck] = useState(false);
-  const box = useRef<HTMLInputElement>(null);
-  const isDone = useRef(false);
-  /** What stands in the field, letter by letter. */
-  const letters = useRef("");
-  /** A price under the floor needs a reason, so it cannot be taken on the way out. */
-  const take = () => {
-    isDone.current = typed !== null && act?.do !== "ask" && answer(question, typed);
-    return isDone.current;
-  };
-  useTyped({
-    save: () => {
-      const field = box.current!;
-      if (!typed && !field.value.trim()) return true;
-      if (take()) return true;
-      setStuck(true);
-      field.focus();
-      return false;
-    },
-    keep: () => {
-      const { docId, open } = question;
-      // Another answer was given, or the order went on without this one.
-      if ((value === null && !letters.current.trim()) || isDone.current || !isUntouched(open)) return;
-      if (take()) return;
-      isDone.current = true;
-      const figure = value === null ? `“${letters.current.trim()}”` : isPrice ? unitMoney(value) : quantity(value);
-      toast({ title: `${figure} is not saved`, body: `Line ${view!.n} of ${docId} is still open.`, tone: "check" });
-    },
-  });
   return (
-    <ChoiceForm keys={keys} given={given?.choiceId === "type"} label={<label htmlFor={fieldId}>{choice.label}</label>}>
+    <ChoiceForm keys={keys} given={given?.choiceId === "type"} label={<label htmlFor={FIGURE}>{choice.label}</label>}>
       <form
         className="flex flex-wrap items-center gap-x-3 gap-y-2"
         onSubmit={(event) => {
@@ -160,22 +197,16 @@ function TypedChoice({
         }}
       >
         <NumberInput
-          ref={box}
-          id={fieldId}
+          id={FIGURE}
           value={value}
           onChange={setValue}
-          onInput={(event) => {
-            letters.current = event.currentTarget.value;
-            setStuck(false);
-          }}
+          onInput={(event) => write(event.currentTarget.value)}
           keepWrong
           {...(isPrice ? PRICE_FIELD : qtyField(view!.line.sku?.uom))}
           after={isPrice ? undefined : view!.line.sku?.uom}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
-            letters.current = "";
-            setValue(null);
-            setStuck(false);
+            clear();
             event.currentTarget.blur();
           }}
           className="w-36!"
@@ -199,9 +230,17 @@ function TypedChoice({
 }
 
 /** Selling under the floor needs a reason on the record. The usual ones are one key away. */
-function Reasons({ choice, onPick, onBack }: { choice: Choice; onPick: (reason: string) => void; onBack: () => void }) {
-  const id = useId();
-  const [words, setWords] = useState("");
+function Reasons({
+  choice,
+  unsent: { reason: words, setReason: setWords, stuck },
+  onPick,
+  onBack,
+}: {
+  choice: Choice;
+  unsent: Unsent;
+  onPick: (reason: string) => void;
+  onBack: () => void;
+}) {
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -221,7 +260,7 @@ function Reasons({ choice, onPick, onBack }: { choice: Choice; onPick: (reason: 
             {reason}
           </button>
         ))}
-        <ChoiceForm keys={String(ASK_REASONS.length + 1)} given={false} label={<label htmlFor={id}>Something else</label>}>
+        <ChoiceForm keys={String(ASK_REASONS.length + 1)} given={false} label={<label htmlFor={REASON}>Something else</label>}>
           <form
             className="flex items-center gap-3"
             onSubmit={(event) => {
@@ -231,8 +270,7 @@ function Reasons({ choice, onPick, onBack }: { choice: Choice; onPick: (reason: 
           >
             <div className="min-w-0 max-w-md flex-1">
               <TextInput
-                id={id}
-                data-run-reason
+                id={REASON}
                 value={words}
                 onChange={(event) => setWords(event.target.value)}
                 onKeyDown={(event) => {
@@ -246,11 +284,16 @@ function Reasons({ choice, onPick, onBack }: { choice: Choice; onPick: (reason: 
           </form>
         </ChoiceForm>
       </div>
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">
         <Button variant="quiet" size="sm" className="-ml-2.5" onClick={onBack}>
           Back to the question
           <KeyHint keys="escape" />
         </Button>
+        {stuck ? (
+          <p role="alert" className="text-small font-medium text-stop">
+            Choose a reason first, or go back to the question.
+          </p>
+        ) : null}
       </div>
     </>
   );
@@ -270,8 +313,9 @@ export function QuestionView({ question }: { question: RunQuestion }) {
   /** Enter was pressed on a question it does not answer. */
   const [nudged, setNudged] = useState(false);
   const [searching, setSearching] = useState(false);
-  const fieldId = useId();
   const settling = useSettling(asking ?? past);
+  const unsent = useUnsent(question, asking);
+  const { clear, dropReason } = unsent;
 
   const commit = useCallback(
     (choice: Choice, reason?: string) => {
@@ -283,10 +327,12 @@ export function QuestionView({ question }: { question: RunQuestion }) {
     (choice: Choice) => {
       switch (choice.act.do) {
         case "type":
-          return document.getElementById(fieldId)?.focus();
+          return goToField(FIGURE);
         case "source":
           return orderIn(question, choice);
         case "ask":
+          // Asking for their price is instead of a price of one's own.
+          if (choice.id !== "type") clear();
           return setAsking(choice);
         case "look-back":
           return setPast(choice.act.past);
@@ -296,8 +342,12 @@ export function QuestionView({ question }: { question: RunQuestion }) {
           commit(choice);
       }
     },
-    [question, commit, fieldId],
+    [question, commit, clear],
   );
+  const backFromReason = useCallback(() => {
+    dropReason();
+    setAsking(null);
+  }, [dropReason]);
 
   // Someone else's ask is worth a look, so Enter does not answer it.
   const suggested = kind !== "allow";
@@ -314,16 +364,18 @@ export function QuestionView({ question }: { question: RunQuestion }) {
       if (asking) {
         return [
           ...ASK_REASONS.map((reason, i) => key(`reason.${i + 1}`, String(i + 1), reason, () => commit(asking, reason))),
-          key("reason.other", String(ASK_REASONS.length + 1), "Another reason", () =>
-            document.querySelector<HTMLElement>("[data-run-reason]")?.focus(),
-          ),
-          key("reason.back", "escape", "Back to the question", () => setAsking(null)),
+          key("reason.other", String(ASK_REASONS.length + 1), "Another reason", () => goToField(REASON)),
+          key("reason.back", "escape", "Back to the question", backFromReason),
         ];
       }
       if (past) return [key("repeat.back", "escape", "Back to the question", () => setPast(null))];
       return [
         ...choices.map((choice, i) => key(`choice.${i + 1}`, String(i + 1), choice.label, () => take(choice))),
-        key("accept", "enter", "Take our suggestion", () => (suggested ? take(choices[0]) : setNudged(true))),
+        !suggested
+          ? key("which", "enter", "Show which keys answer", () => setNudged(true))
+          : choices[0].act.do === "type"
+            ? key("type", "enter", choices[0].label, () => take(choices[0]))
+            : key("accept", "enter", "Take our suggestion", () => take(choices[0])),
         ...(view && !taken
           ? [
               key("another-item", "s", "Another item", () => setSearching(true)),
@@ -331,11 +383,11 @@ export function QuestionView({ question }: { question: RunQuestion }) {
             ]
           : []),
       ];
-    }, [asking, choices, commit, past, suggested, take, taken, view]),
+    }, [asking, backFromReason, choices, commit, past, suggested, take, taken, view]),
   );
 
   return (
-    <article className="@container w-full max-w-[46rem]" {...settling}>
+    <article className="@container w-full max-w-[46rem] pb-12" {...settling}>
       <About question={question} />
       {view ? (
         <p className="mt-6 text-heading text-pretty">
@@ -363,7 +415,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
 
       <div className="mt-5">
         {asking ? (
-          <Reasons choice={asking} onPick={(reason) => commit(asking, reason)} onBack={() => setAsking(null)} />
+          <Reasons choice={asking} unsent={unsent} onPick={(reason) => commit(asking, reason)} onBack={backFromReason} />
         ) : past ? (
           <RepeatForm
             view={view!}
@@ -384,7 +436,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
                     question={question}
                     choice={choice}
                     keys={keys}
-                    fieldId={fieldId}
+                    unsent={unsent}
                     onTake={take}
                   />
                 ) : (
@@ -394,7 +446,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
                     keys={keys}
                     first={i === 0 && suggested}
                     given={given?.choiceId === choice.id}
-                    showStock={kind !== "price" && kind !== "allow"}
+                    showStock={kind !== "price" && kind !== "allow" && kind !== "above"}
                     onTake={() => take(choice)}
                   />
                 );

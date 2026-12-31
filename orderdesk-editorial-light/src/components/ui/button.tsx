@@ -12,7 +12,8 @@ export type ButtonSize = "sm" | "md";
 const VARIANT: Record<ButtonVariant, string> = {
   primary: "bg-ink text-paper hover:bg-ink/88 active:bg-ink forced-colors:border",
   secondary: "border border-line-2 bg-paper text-ink hover:border-edge hover:bg-desk active:bg-well",
-  quiet: "text-ink-2 hover:bg-well hover:text-ink active:bg-line",
+  // is-quiet: rows of answers move these together, because nothing is drawn around them.
+  quiet: "is-quiet text-ink-2 hover:bg-well hover:text-ink active:bg-line",
   danger: "border border-stop-line bg-paper text-stop hover:bg-stop-wash active:bg-stop-line/60",
 };
 

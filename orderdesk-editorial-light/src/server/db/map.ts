@@ -363,6 +363,7 @@ export const exceptionToRow = (
   lineId,
   price: dollars(exception.price),
   reason: exception.reason,
+  was: exception.was === undefined ? null : dollars(exception.was),
   askedBy: exception.askedBy,
   askedAt: new Date(exception.askedAt),
   status: exception.status,
@@ -381,6 +382,7 @@ export const exceptionFromRow = (row: ExceptionRow): PriceException => ({
   askedAt: iso(row.askedAt),
   status: row.status,
   ...present({
+    was: row.was,
     decidedBy: row.decidedBy,
     decidedAt: row.decidedAt && iso(row.decidedAt),
     granted: row.granted,

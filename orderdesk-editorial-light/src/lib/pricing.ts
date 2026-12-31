@@ -4,6 +4,12 @@ import type { MarginRules, MarginStatus, PriceBasis, PriceCheck, Sku, Tier } fro
 /** Within this many points above the floor, a price is flagged as thin. */
 export const NEAR_FLOOR_POINTS = 0.02;
 
+/**
+ * From this many times our own price on, a price they wrote is a slip more often
+ * than an offer: a point that moved, or what the whole row comes to.
+ */
+export const FAR_ABOVE = 1.5;
+
 /** Guards against 0.1 + 0.2 style noise before rounding to cents. */
 const EPSILON = 1e-9;
 
@@ -50,6 +56,12 @@ export function marginStatus(margin: number, floor: number): MarginStatus {
   return "healthy";
 }
 
+const isShort = (status: MarginStatus): boolean => status === "below-floor" || status === "below-cost";
+
+/** They named this price, and it is too far above ours to go out without a word. */
+export const isFarAbove = ({ basis, offered, own }: PriceCheck): boolean =>
+  basis === "requested" && offered >= own * FAR_ABOVE - EPSILON;
+
 export interface PriceInput {
   sku: Sku;
   qty: number;
@@ -83,12 +95,14 @@ export function checkPrice({ sku, qty, tier, rules, requested, lastPaid }: Price
 
   const offeredMargin = marginPct(offered, sku.cost);
   const status = marginStatus(offeredMargin, floorPct);
-  const short = status === "below-floor" || status === "below-cost";
+  const short = isShort(status);
   const recommended = short ? (basis === "last-paid" ? tierPrice : floorPrice) : offered;
+  const isPaid = lastPaid != null && !isShort(marginStatus(marginPct(lastPaid, sku.cost), floorPct));
 
   return {
     basis,
     offered,
+    own: isPaid ? roundPrice(lastPaid) : tierPrice,
     cost: sku.cost,
     tierPrice,
     floorPrice,

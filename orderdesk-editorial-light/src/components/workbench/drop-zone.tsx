@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import { FileDown } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { toast } from "@/components/ui";
@@ -19,10 +20,13 @@ export function DropZone({
   onFile,
   title = "Let go to read it",
   hint = "PDF, email, spreadsheet, Word or plain text",
+  reading = null,
 }: {
   onFile: (file: File) => void;
   title?: string;
   hint?: string;
+  /** The name of the file being read, on a page that has no other place to say so. */
+  reading?: string | null;
 }) {
   const [over, setOver] = useState(false);
 
@@ -52,13 +56,13 @@ export function DropZone({
     };
   }, []);
 
-  if (!over) return null;
+  if (!over && !reading) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-50 bg-desk/95 p-4">
       <div className="flex h-full flex-col items-center justify-center rounded-panel border-2 border-dashed border-carbon px-6 text-center">
         <FileDown aria-hidden="true" className="size-6 text-carbon" />
-        <p className="mt-4 text-title font-semibold">{title}</p>
-        <p className="mt-1.5 text-body text-ink-2">{hint}</p>
+        <p className="mt-4 text-title font-semibold">{reading ? `Reading ${reading}` : title}</p>
+        <p className={clsx("mt-1.5 text-body text-ink-2", reading && "invisible")}>{hint}</p>
       </div>
     </div>
   );

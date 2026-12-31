@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acceptableGroups,
   choicesFor,
+  beforeAnyIsReady,
   goingOut,
   heldBack,
   isGoing,
@@ -23,6 +24,7 @@ import {
 } from "@/components/inbox/run/questions";
 import { pastOrders } from "@/lib/repeat";
 import type { OpenOrder } from "@/lib/store";
+import type { Person } from "@/lib/types";
 import { DALE, makeOrder, RENEE, type LineSpec, type OrderSpec } from "./make-orders";
 
 const WAITING = {
@@ -220,6 +222,16 @@ describe("where the orders of a run stand", () => {
     const off = { decisions: { L1: { removed: true } } };
     const all = orders({ text: "Two cartons came crushed yesterday" }, { lines: [{}], work: off }, { lines: [{ mpn: null, text: "2 widgets" }] });
     expect(all.map((order) => whyNothing(order))).toEqual(["No parts in it", "Every line is left off", "Nothing in it that we carry"]);
+  });
+
+  it("says what an order that is not ready waits for: an answer, a manager, or nothing at all", () => {
+    const asked = { lines: [{ asked: 11 }], work: { decisions: { L1: WAITING } } };
+    const said = (me: Person, ...specs: OrderSpec[]) => beforeAnyIsReady(sortOut(orders(...specs)), me);
+    expect(said(RENEE, { lines: [{ asked: 11 }] }, asked)).toBe("Answer what is open below, and it comes here.");
+    expect(said(RENEE, asked)).toBe("It waits for a manager's answer, and comes here after that.");
+    expect(said(RENEE, asked, asked)).toBe("They wait for a manager's answer, and come here after that.");
+    expect(said(DALE, asked)).toBe("Answer what is open below, and it comes here.");
+    expect(said(RENEE, { text: "Thanks for the help" })).toBe("There is nothing in them to quote.");
   });
 
   it("says in the first step already what keeps an order from going out", () => {

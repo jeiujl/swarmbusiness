@@ -1,0 +1,116 @@
+import { fileNoteIn } from "@/lib/attached";
+import type { OpenOrder } from "@/lib/desk";
+import { runEngine } from "@/lib/engine";
+import { splitMessages } from "@/lib/engine/messages";
+import { sentencesOf } from "@/lib/engine/remarks";
+import { textRows, type TextRow } from "@/lib/engine/rows";
+import { atomize, plain } from "@/lib/engine/text";
+import { helloIn } from "@/lib/quote-answer";
+import type { EngineResult, SourceDoc, Span } from "@/lib/types";
+
+/**
+ * What is left to do about a message in which nothing can be quoted. Only where
+ * nobody asks for anything may it be taken for chatter: a picture, a subject or a
+ * question may be a real order that we could not read.
+ */
+export type LeftKind =
+  /** Somebody wants to sell to us. */
+  | "sales"
+  /** Thanks, an automatic answer, a receipt. */
+  | "nothing"
+  /** The goods stand in the subject. */
+  | "subject"
+  | "picture"
+  /** A tab, a page or a list that is not in the text. */
+  | "elsewhere"
+  | "question"
+  /** They had trouble with an order, or want to be called. */
+  | "waiting"
+  /** Words about goods that name nothing we know. */
+  | "goods"
+  | "unclear";
+
+export interface LeftOver extends Span {
+  kind: LeftKind;
+  /** Their words it goes by. Without a place in the text where they come from the subject, or where there are none. */
+  words: string;
+}
+
+const PLACE = "tab|sheet|page|list|attach(?:ed|ment)|pics?|pictures?|photos?|images?|files?|drawings?|prints?|spreadsheet|pdf|screenshot|scan";
+const POINTS = new RegExp(
+  String.raw`\b(?:see|check|look (?:at|in|on)|open|refer to|quote|price|per|as per|on|in)\b[^.?!]{0,24}\b(?:${PLACE})\b|\b(?:${PLACE}|po|order|quote|rfq)s? (?:is |are )?(?:attached|enclosed|below)\b|\battached (?:is|are|please|you)\b`,
+);
+/** "get these ready for Jim": something is meant that the words do not name. */
+const POINTS_AT_IT = /\b(?:these|those|this one|this|the following|as shown|circled|marked)\b/;
+const SEE_SUBJECT = /\b(?:see|per|in|on|read) (?:the |my )?(?:subject|title|header)\b/;
+const CALL_US = /\b(?:call|ring|phone|text) (?:me|us|him|her)\b|\b(?:me|us) a (?:call|ring|shout)\b|\bget back to (?:me|us)\b|\blet (?:me|us) know\b|\bwaiting (?:on|for) (?:you|your|an answer)\b/;
+const TROUBLE =
+  /\b(?:crushed|damaged|broken|cracked|dented|defective|leak(?:s|ing)|shorted|missing|wrong|never (?:came|arrived|showed|got)|did ?n[o']?t (?:come|arrive|show|get)|not happy|credit(?:ing|ed)?|return(?:ed|ing)?|rma|warranty|refund|complain)\b/;
+/** Whoever writes one of these wants something, however nicely the rest of it reads. */
+const WANTS = /\?|\b(?:need|needs|want|wants|quote|price|pricing|order|ship|deliver|send|looking for|please|pls|plz|can you|could you|pick(?:ed|ing)? up|hold)\b/;
+const NICE =
+  /\b(?:thanks|thank you|thx|got it|received|sounds good|no worries|no problem|you'?re welcome|perfect|great|awesome|appreciate|congrat(?:s|ulations)|happy (?:holidays|new year|birthday|friday)|merry christmas|have a (?:good|great|nice|safe)|see you)\b/;
+const AUTOMATIC =
+  /\b(?:out of (?:the )?office|on (?:vacation|leave|pto)|automatic(?:ally)? (?:reply|generated)|auto-?reply|do not reply|no-?reply|verification code|one[- ]time (?:code|password)|(?:received|processed) your payment|payment (?:was |has been )?(?:received|processed)|unsubscribe|undeliverable|delivery (?:status notification|has failed))\b/;
+const SALES = /\bsales message\b/i;
+
+/** "[cid:image001.png@01DC]", "[image: logo]": what a mail program leaves where a picture stood. */
+const PICTURE_ROW = /^\[(?:cid:|image[:\]])/i;
+const isPicture = ({ text }: TextRow): boolean => PICTURE_ROW.test(text) || fileNoteIn(text)?.kind === "picture";
+
+const FORWARDED = /^(?:(?:fwd?|wg)\s*:\s*)+/i;
+const REPLIED = /^(?:re|aw|sv)\s*:/i;
+
+/** Goods in a subject count when the message is the first one under it. Below an answer they have been talked about. */
+function namesGoods(subject: string, receivedAt: string): boolean {
+  return !REPLIED.test(subject) && runEngine({ text: subject, receivedAt }).lines.length > 0;
+}
+
+function find({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
+  const without = (kind: LeftKind, words = ""): LeftOver => ({ kind, words, start: 0, end: 0 });
+  const at = (kind: LeftKind, span: Span | undefined): LeftOver => {
+    if (!span) return without(kind);
+    const start = span.start + helloIn(doc.text.slice(span.start, span.end));
+    return { kind, start, end: span.end, words: doc.text.slice(start, span.end).replace(/\s+/g, " ").trim() };
+  };
+  if (result.ignored.some(({ reason }) => SALES.test(reason))) return without("sales");
+
+  const text = plain(doc.text);
+  const [newest] = splitMessages(doc.text, textRows(text, atomize(text)));
+  const rows = newest?.body ?? [];
+  const sentences = sentencesOf(text, rows.filter((row) => !isPicture(row) && fileNoteIn(row.text) === null));
+  const said = (pattern: RegExp) => sentences.find((one) => pattern.test(one.text));
+
+  const subject = doc.title.replace(FORWARDED, "").trim();
+  const isGiven = doc.origin !== "paste" || doc.title !== "Pasted request";
+  if (isGiven && subject && (said(SEE_SUBJECT) || namesGoods(subject, doc.receivedAt))) return without("subject", subject);
+
+  const meant = said(POINTS) ?? said(POINTS_AT_IT);
+  const hasPicture = rows.some(isPicture);
+  if (hasPicture && meant) return at("picture", meant);
+  if (said(POINTS)) return at("elsewhere", said(POINTS));
+  const isIn = ({ start, end }: Span) => newest !== undefined && rows.length > 0 && start >= rows[0].start && end <= rows.at(-1)!.end;
+  const remark = (topic: string) => result.remarks.find((one) => one.topic === topic && isIn(one) && fileNoteIn(`[${doc.text.slice(one.start, one.end)}]`) === null);
+  const question = remark("question") ?? said(/\?$/);
+  if (question) return at("question", question);
+  if (hasPicture) return without("picture");
+  const waiting = said(CALL_US) ?? remark("earlier-order") ?? said(TROUBLE);
+  if (waiting) return at("waiting", waiting);
+  if (remark("goods")) return at("goods", remark("goods"));
+  const isNice = said(NICE) || said(AUTOMATIC);
+  return without(isNice && !sentences.some((one) => WANTS.test(one.text) && !AUTOMATIC.test(one.text)) ? "nothing" : "unclear");
+}
+
+const known = new WeakMap<EngineResult, { doc: SourceDoc; left: LeftOver }>();
+
+/** The rule, worked out once for each reading: the page, the list and the run all ask for it. */
+export function leftOver({ doc, result }: Pick<OpenOrder, "doc" | "result">): LeftOver {
+  const last = known.get(result);
+  if (last?.doc === doc) return last.left;
+  const left = find({ doc, result });
+  known.set(result, { doc, left });
+  return left;
+}
+
+/** Whether nobody wants anything, so that the message may leave the queue with one press. */
+export const asksForNothing = (left: LeftOver): boolean => left.kind === "sales" || left.kind === "nothing";

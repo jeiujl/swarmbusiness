@@ -77,6 +77,7 @@ export function RepeatDialog({ view, order, quoteId }: { view: LineView; order: 
           onAdd={(items) => repeatOrder(view, past, items)}
           onBack={close}
           isCancelled={() => isClosed.current}
+          footAt="-bottom-5"
         />
       </div>
     </Dialog>

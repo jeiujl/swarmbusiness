@@ -1,3 +1,4 @@
+import { isPricedAbove } from "@/lib/order";
 import { needsStandIn } from "@/lib/stock";
 import type { EngineResult, StageId, StageReport, WorkingLine, WorkingOrder } from "@/lib/types";
 
@@ -16,6 +17,7 @@ export function stagesNow({ stages }: Pick<EngineResult, "stages">, { lines }: P
   const wanting = ours.filter(({ substituted, stock }) => !substituted && needsStandIn(stock!));
   const under = live.flatMap((line) => underFloor(line) ?? []);
   const allowed = under.filter(({ severity }) => severity === "info").length;
+  const above = live.filter(isPricedAbove).length;
 
   const some = (parts: [WorkingLine[], string][]) =>
     parts.filter(([found]) => found.length > 0).map(([found, words]) => `${found.length} ${words}`).join(", ");
@@ -36,11 +38,12 @@ export function stagesNow({ stages }: Pick<EngineResult, "stages">, { lines }: P
             [wanting.filter(({ offer }) => !offer), "without one"],
           ]) || "None needed",
         margin:
-          under.length === 0
-            ? live.length === 1
-              ? "It clears the floor"
-              : `${everyOne} clear the floor`
-            : `${under.length} under the floor${allowed === 0 ? "" : allowed === under.length ? ", approved" : `, ${allowed} approved`}`,
+          [
+            under.length > 0 && `${under.length} under the floor${allowed === 0 ? "" : allowed === under.length ? ", approved" : `, ${allowed} approved`}`,
+            above > 0 && `${above} priced far above ours`,
+          ]
+            .filter(Boolean)
+            .join(", ") || (live.length === 1 ? "It clears the floor" : `${everyOne} clear the floor`),
       };
   return stages.map((stage) => ({ ...stage, summary: now[stage.id] ?? stage.summary }));
 }

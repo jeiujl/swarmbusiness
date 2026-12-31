@@ -71,8 +71,10 @@ const painted = () => new Promise<void>((done) => requestAnimationFrame(() => se
 /**
  * Turns whatever someone brings into a document on the bench. Only the last
  * thing they brought counts, so a slow file never opens over a newer one.
+ * stay: they are in the middle of something. It waits in the inbox, and what
+ * is on screen stays there.
  */
-export function useIntake() {
+export function useIntake({ stay = false }: { stay?: boolean } = {}) {
   const [state, setState] = useState<IntakeState>(IDLE);
   const router = useRouter();
   const atHome = usePathname() === "/";
@@ -96,13 +98,27 @@ export function useIntake() {
 
     /** False when it is too long for one order. */
     const open = (doc: SourceDoc): boolean => {
-      const refused = useDesk.getState().open(doc);
+      const desk = useDesk.getState();
+      const refused = stay ? desk.receive(doc) : desk.open(doc);
       if (refused) {
         refuse(refused.title, refused.help);
         return false;
       }
       setState(IDLE);
-      if (!atHome) router.push("/");
+      const show = () => router.push("/");
+      if (stay) {
+        toast({
+          title: "In the inbox as a new request",
+          body: doc.title,
+          action: {
+            label: "Open it",
+            run: () => {
+              useDesk.getState().open(doc);
+              show();
+            },
+          },
+        });
+      } else if (!atHome) show();
       return true;
     };
 
@@ -155,7 +171,7 @@ export function useIntake() {
         }
       },
     };
-  }, [atHome, router]);
+  }, [atHome, router, stay]);
 
   return { state, ...actions };
 }

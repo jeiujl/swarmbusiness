@@ -6,6 +6,7 @@ import Link from "next/link";
 import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button, IconButton, Quoted, Skeleton } from "@/components/ui";
 import { editLine, selectLine, show, turnTo, useBench } from "@/components/workbench/bench";
+import { isInOurWords } from "@/lib/added-lines";
 import { money, quantity, unitMoney } from "@/lib/format";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { useDesk } from "@/lib/store";
@@ -105,6 +106,21 @@ function NoItem({ view: { read, repeats } }: { view: LineView }) {
 function Written({ view }: { view: LineView }) {
   const words = asWritten(view.read);
   if (!words) return <p className="min-w-0 text-small text-ink-3 [grid-area:words]">Not in the request</p>;
+  // Yellow is only for words of theirs.
+  if (isInOurWords(view.read)) {
+    return (
+      <p
+        title={words.length > FITS ? words : undefined}
+        className={clsx(
+          "min-w-0 truncate text-small text-ink [grid-area:words]",
+          "@max-[42rem]/order:line-clamp-2 @max-[42rem]/order:whitespace-normal",
+          view.line.removed && "line-through decoration-ink-2",
+        )}
+      >
+        {words}
+      </p>
+    );
+  }
   return (
     <div className="flex min-w-0 [grid-area:words]">
       <Quoted

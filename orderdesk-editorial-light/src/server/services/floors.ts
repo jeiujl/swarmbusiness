@@ -1,4 +1,4 @@
-import type { Customer, Person, Sku, Tier } from "@/lib/types";
+import type { AccountFlag, Customer, Person, Sku, Tier } from "@/lib/types";
 import { requireManager } from "@/server/http/auth";
 import type { FieldError } from "@/server/http/problem";
 import { same } from "@/server/same";
@@ -9,10 +9,12 @@ import type { Desk } from "@/server/services/desk";
  *
  * A floor is what an item costs, its category and a tier. Whoever could move one of
  * them, or say that the floor of one item belongs to another, would need no manager.
+ * The sales tax and the terms of a quote come from its account in the same way.
  * So a call made for a rep cannot
  *
  * - add an item, take one out, or change one of the fields below
- * - set an account's tier
+ * - set an account's tier, or make it tax exempt
+ * - give an account another branch or other terms, or touch a hold on it
  * - change the margin rules
  * - make somebody a manager, or make a key that could speak for one
  * - change somebody else, remove a manager, or take a name another person has:
@@ -49,8 +51,24 @@ export function movesOfItem(before: Sku | null, after: Sku, path: string): Field
   );
 }
 
-export const movesOfAccount = (before: Customer | null, { tier }: Customer, path: string): FieldError[] =>
-  tier === (before?.tier ?? FIRST_TIER) ? [] : [byManager(`${path}.tier`, `set to ${tier}`)];
+/** What the goods cost an account, the tax on them, and when it pays. A new one says for itself where and how it buys. */
+export function movesOfAccount(before: Customer | null, after: Customer, path: string): FieldError[] {
+  const { tier, taxExempt, branch, terms } = after;
+  const isMoved = {
+    taxExempt: taxExempt !== (before?.taxExempt ?? false),
+    branch: before !== null && branch !== before.branch,
+    terms: before !== null && terms !== before.terms,
+    flags: before !== null && !same(holdsOn(before), holdsOn(after)),
+  };
+  return [
+    ...(tier === (before?.tier ?? FIRST_TIER) ? [] : [byManager(`${path}.tier`, `set to ${tier}`)]),
+    ...Object.entries(isMoved).flatMap(([field, moved]) => (moved ? [byManager(`${path}.${field}`, "changed")] : [])),
+  ];
+}
+
+/** Why goods do not leave for an account until something is paid. */
+export const holdsOn = (account: Customer | null): AccountFlag[] =>
+  (account?.flags ?? []).filter(({ kind }) => kind === "credit-hold");
 
 const asSpoken = (name: string) => name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -74,9 +92,9 @@ export const movesOfRemoval = ({ role }: Person): FieldError[] =>
   role === "manager" ? [byManager("personId", "removed")] : [];
 
 /** Refuses a call made for a rep that would move any floor. moves says where it would. */
-export function forManagers({ caller }: Shift, moves: FieldError[]): void {
+export function forManagers({ caller }: Shift, moves: FieldError[], why = "Floors rest on this."): void {
   if (!caller.person || moves.length === 0) return;
-  requireManager(caller, { why: "Floors rest on this.", errors: moves.slice(0, 50) });
+  requireManager(caller, { why, errors: moves.slice(0, 50) });
 }
 
 /** A key of nobody's own can name any manager, and a manager's key is one. A rep makes keys for themselves. */

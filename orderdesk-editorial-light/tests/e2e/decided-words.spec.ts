@@ -57,6 +57,7 @@ test("what was decided stays on its words when the catalog gets an item that add
   await test.step("and after a reload", async () => {
     await page.reload();
     await desk.ready();
+    await page.getByRole("region", { name: "Read earlier in this browser" }).getByRole("button").first().click();
     await expect(on(desk, THIRD.mpn)).toContainText("Quantity changed from 12 to 24.");
     await expect(on(desk, SECOND.mpn)).not.toContainText("Quantity changed");
   });
@@ -73,13 +74,13 @@ test("a price a manager was asked for stays with its line, on the order and on t
 
   await importNewItem(desk);
   await expect(desk.row(2)).toContainText(FIRST.mpn);
-  await expect(desk.main).toContainText("Dale Brandt has the price on line 2");
+  await expect(desk.row(2)).toContainText(`You asked a manager to allow ${money(under)}`);
+  await expect(desk.row(1)).not.toContainText("You asked a manager");
   await desk.press("g a");
   const ask = desk.main.getByRole("listitem").filter({ hasText: ASK_REASONS[0] });
   await expect(ask).toContainText(FIRST.mpn);
   await expect(ask).toContainText(money(under));
   await expect(ask).not.toContainText(NEW_ITEM);
-  await page.waitForTimeout(HUMAN_PACE);
 });
 
 test("a line that means another item now asks to be looked at, and one press will not approve it", async ({ desk, page }) => {

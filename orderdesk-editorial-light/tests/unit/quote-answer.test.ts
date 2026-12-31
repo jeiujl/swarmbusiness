@@ -5,14 +5,16 @@ import { answerIn, reasonFor, type AnswerKind } from "@/lib/quote-answer";
 import type { SourceDoc } from "@/lib/types";
 import { BRAND, line, quoteOf } from "./export-fixtures";
 import { makeOrder } from "./make-orders";
+import { ourPage } from "./our-page";
+import { ABOVE_IT, NAMING_IT } from "./quote-answer-said";
 
 /** What a customer says about a quote of ours: yes, no, yes with a change in it, or something we cannot tell. */
 
 const receivedAt = "2027-01-12T10:30:00";
 const QUOTE = quoteOf([line(1), line(2, { mpn: "QOB120GFI", description: "BREAKER 1P 20A GFCI", qty: 4 })], { id: "Q-10428" });
 
-const read = (text: string, from: SourceDoc["from"] = null) => {
-  const doc: SourceDoc = { ...makeOrder("P-1", { text }).doc, from, receivedAt };
+const read = (text: string, title = "need a price") => {
+  const doc: SourceDoc = { ...makeOrder("P-1", { text, title }).doc, from: null, receivedAt };
   return { doc, result: runEngine({ text, receivedAt }) };
 };
 const answer = (text: string, quote = QUOTE) => {
@@ -204,6 +206,62 @@ describe("an answer above our own quote", () => {
   });
 });
 
+describe("the subject is part of the message", () => {
+  const under = (title: string, text: string) => answerIn(read(text, title), QUOTE);
+
+  it("so a PO number under our own subject is a yes", () => {
+    expect(under("Re: Quote Q-10428 from Pecatonica Supply Co.", "PO 5512\n\nThanks,\nMike")).toMatchObject({ kind: "yes", words: "PO 5512" });
+  });
+
+  it.each<[title: string, text: string, kind: AnswerKind, words: string]>([
+    ["Approved: Quote Q-10428", "Thanks,\nMike", "yes", "Approved: Quote Q-10428"],
+    ["RE: Quote Q-10428 is a go, PO 5512", "Sent from my iPhone", "yes", "Quote Q-10428 is a go, PO 5512"],
+    ["Fwd: Please cancel Q-10428", "", "no", "Please cancel Q-10428"],
+    ["Q-10428 ok but skip the GFIs", "thx", "changes", "Q-10428 ok but skip the GFIs"],
+  ])("and is read where the rest says nothing: %j", (title, text, kind, words) => {
+    // No place in the text belongs to these words, so there is nothing to mark.
+    expect(under(title, text)).toEqual({ kind, words, start: 0, end: 0 });
+  });
+
+  it.each([
+    ["Re: 10 QO120, approved by Bob (quote Q-10428)", "Thanks"],
+    ["RE: Quote Q-10428", "See attached"],
+    ["Quote Q-10428, revision 2", "thanks"],
+    ["Q-10428 approved.pdf", "thanks"],
+  ])("but not where the words are ours, or the name of a file: %j", (title, text) => expect(under(title, text).kind).toBe("asks"));
+
+  it("and the message itself has the last word", () => {
+    expect(under("Approved: Quote Q-10428", "Sorry, we went with somebody else.").kind).toBe("no");
+  });
+});
+
+describe("our own page sent back", () => {
+  it.each<[say: string, kind: AnswerKind, words: string]>([
+    ["Renee,\n\nGo ahead please, PO 5512.", "yes", "Go ahead please, PO 5512."],
+    ["Signed copy attached.", "yes", "Signed copy attached."],
+    ["Here is the signed quote", "yes", "Here is the signed quote"],
+    ["Signed and attached, thanks", "yes", "Signed and attached, thanks"],
+    ["We signed it, see attached.", "yes", "We signed it, see attached."],
+    ["Go ahead, but make line 1 20 instead of 10 and leave out the GFIs.", "changes", "Go ahead, but make line 1 20 instead of 10 and leave out the GFIs."],
+    ["Can you send me a signed copy?", "asks", "Can you send me a signed copy?"],
+    ["Signed copy to follow tomorrow", "asks", "Signed copy to follow tomorrow"],
+    ["Still needs to be signed by the owner", "asks", "Still needs to be signed by the owner"],
+  ])("goes by what they wrote above it: %j", (say, kind, words) => {
+    expect(answer(`${say}\n\nThanks,\nMike\n\n${ourPage("Q-10428")}`)).toMatchObject({ kind, words });
+  });
+
+  it("says nothing by itself, and none of our words pass for theirs", () => {
+    expect(answer(ourPage("Q-10428"))).toEqual({ kind: "asks", start: 0, end: 0, words: "" });
+    expect(answer(ourPage("Q-10428").split("\n").slice(1).join("\n"))).toEqual({ kind: "asks", start: 0, end: 0, words: "" });
+  });
+
+  it("while an order of their own is read when the mail around it says nothing", () => {
+    expect(answer("See attached.\n\nMike\n\n[Attached: PO 5512.pdf]\nPURCHASE ORDER 5512\nPlease process per quote Q-10428")).toMatchObject({ kind: "yes" });
+    // What a form threatens in small type is nobody's goodbye.
+    expect(answer("See attached.\n\nMike\n\n[Attached: PO 5512.pdf]\nPURCHASE ORDER 5512\nWe cancel this order if goods are late").kind).not.toBe("no");
+  });
+});
+
 describe("goods in the answer", () => {
   it("make a yes a change, unless they are the goods of the quote", () => {
     const same = quoteOf([line(1, { qty: 10 })], { id: "Q-10428" });
@@ -222,6 +280,15 @@ describe("two quotes in one message", () => {
   it("and a quote goes by its earlier number too", () => {
     expect(answer("Cancel Q-10421", { ...QUOTE, formerIds: ["Q-10421"] }).kind).toBe("no");
   });
+});
+
+describe("sentences the patterns were not made from", () => {
+  const belts = quoteOf([line(1), line(2, { mpn: "QOB120GFI", description: "BREAKER 1P 20A GFCI", qty: 4 }), line(3, { mpn: "B68", description: "V-BELT", qty: 6 })], { id: "Q-10428" });
+  const under = `\n\nBeth Rasmussen\nCalder Mill\n\nFrom: Renee Kowalczyk <renee@pecatonicasupply.example>\nSent: Tuesday, January 12, 2027 9:55 AM\nTo: Beth Rasmussen\nSubject: Quote Q-10428\n\n${quoteText(belts, BRAND)}`;
+  const wrong = (kind: string, said: string[], rest = "") => said.filter((one) => answerIn(read(one + rest), belts).kind !== kind);
+
+  it.each(Object.entries(NAMING_IT))("that name the quote are a %s", (kind, said) => expect(wrong(kind, said)).toEqual([]));
+  it.each(Object.entries(ABOVE_IT))("that stand above it are a %s", (kind, said) => expect(wrong(kind, said, under)).toEqual([]));
 });
 
 describe("why a quote is lost", () => {

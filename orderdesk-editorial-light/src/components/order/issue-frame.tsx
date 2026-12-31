@@ -27,6 +27,9 @@ export const GUTTER = "px-6 max-sm:px-4";
 /** Lines words up with the item in the row above. */
 const INDENT = clsx("line-indent", GUTTER);
 
+/** Quiet answers stand closer, and one that wraps starts under the words above it. */
+export const ACTIONS = "col-start-2 flex flex-wrap items-center gap-2 [&>.is-quiet+.is-quiet]:-ml-2.5";
+
 /** Grows into place when it opens under a line, and simply is there when the page loads. */
 export function Unfold({ children }: { children: ReactNode }) {
   return (
@@ -75,7 +78,7 @@ export function IssueFrame({
         ) : null}
         {actions ? (
           <div className={INDENT}>
-            <div className="col-start-2 flex flex-wrap items-center gap-2">{actions}</div>
+            <div className={ACTIONS}>{actions}</div>
           </div>
         ) : null}
       </section>

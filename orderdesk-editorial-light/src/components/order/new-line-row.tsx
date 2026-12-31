@@ -15,10 +15,11 @@ import {
 import { contextsOf, workingLine } from "@/lib/order";
 import { useDesk, type OpenOrder } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
-import { addItem } from "./actions";
+import { addItem, addWanted } from "./actions";
 import { GUTTER, Unfold } from "./issue-frame";
 import { ItemSearch } from "./item-search";
 import { blankLine, type Picked } from "./new-line";
+import { NotOurs } from "./not-ours";
 
 const BLANK = blankLine();
 
@@ -45,13 +46,15 @@ export function NewLineRow({ open, picked }: { open: OpenOrder; picked: Picked |
   const ctx = contextsOf(result, work.decisions, open.ctx)(result.lines.length + 1);
   const row = useRef<HTMLLIElement>(null);
   const [qty, setQty] = useState<number | null>(picked?.qty ?? 1);
-  const [stuck, setStuck] = useState(false);
+  /** What keeps the line from being put on the order. */
+  const [stuck, setStuck] = useState<string | null>(null);
+  const search = () => row.current!.querySelector<HTMLInputElement>("[role=combobox]")!;
+  const count = () => row.current!.querySelector<HTMLInputElement>("[role=spinbutton]")!;
   useTyped({
     save: () => {
-      const item = row.current!.querySelector<HTMLInputElement>("[role=combobox]")!;
-      if (!picked && qty === 1 && !item.value.trim()) return true;
-      setStuck(true);
-      item.focus();
+      if (!picked && qty === 1 && !search().value.trim()) return true;
+      setStuck("Pick an item or cancel this line, then approve the order.");
+      search().focus();
       return false;
     },
   });
@@ -61,14 +64,24 @@ export function NewLineRow({ open, picked }: { open: OpenOrder; picked: Picked |
     stopLine();
     requestAnimationFrame(focusAddLine);
   };
-  const focusOn = (input: HTMLInputElement | null) => {
-    input?.focus({ preventScroll: true });
-    input?.select();
+  const focusOn = (input: HTMLInputElement) => {
+    input.focus({ preventScroll: true });
+    input.select();
+  };
+  /** Nothing in the catalog is it, so it goes on by the words they wrote, or by what was typed to look for it. */
+  const addAs = (then: "source" | "not-carried") => {
+    const words = search().value.trim();
+    if (qty === null) return focusOn(count());
+    if (!picked && !words) {
+      setStuck("Say in a few words what they asked for.");
+      return search().focus();
+    }
+    addWanted(doc.id, picked ? { qty, span: picked.span } : { qty, words }, then);
   };
 
   useEffect(() => {
     // Their words say how many, so the item is next. Otherwise it starts with how many.
-    focusOn(row.current!.querySelector(picked ? "[role=combobox]" : "[role=spinbutton]"));
+    focusOn(row.current!.querySelector(picked ? "[role=combobox]" : "[role=spinbutton]")!);
     return keepInView(row.current!);
   }, [picked]);
 
@@ -81,7 +94,7 @@ export function NewLineRow({ open, picked }: { open: OpenOrder; picked: Picked |
         if (event.movementX || event.movementY) useDesk.getState().setActiveLine(NEW_LINE);
       }}
       onFocus={() => useDesk.getState().setActiveLine(NEW_LINE)}
-      onInput={() => setStuck(false)}
+      onInput={() => setStuck(null)}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -115,19 +128,20 @@ export function NewLineRow({ open, picked }: { open: OpenOrder; picked: Picked |
                   likely={picked?.likely}
                   asLine={(skuId) => workingLine(BLANK, { skuId, qty: qty ?? 1 }, ctx)}
                   onPick={(sku) => {
-                    if (qty === null) focusOn(row.current!.querySelector("[role=spinbutton]"));
+                    if (qty === null) focusOn(count());
                     else addItem(doc.id, sku.id, qty, picked?.span);
                   }}
                 />
               </div>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button size="sm" variant="quiet" className="-ml-2.5" onClick={cancel}>
+            <div className="mt-2 -ml-2.5 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="quiet" onClick={cancel}>
                 Cancel
               </Button>
+              <NotOurs quiet onSource={() => addAs("source")} onNotCarried={() => addAs("not-carried")} />
               {stuck ? (
-                <p role="alert" className="text-small font-medium text-stop">
-                  Pick an item or cancel this line, then approve the order.
+                <p role="alert" className="ml-2.5 text-small font-medium text-stop">
+                  {stuck}
                 </p>
               ) : null}
             </div>

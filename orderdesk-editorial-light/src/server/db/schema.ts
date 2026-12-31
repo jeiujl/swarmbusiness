@@ -533,7 +533,8 @@ export const orders = pgTable(
     customerId: text("customer_id"),
     /** A person picked the account, or said there is none. Otherwise it is the engine's answer. */
     customerChosen: boolean("customer_chosen").notNull().default(false),
-    result: jsonb("result").$type<EngineResult>().notNull(),
+    /** With how many lines it was when that is more than one order takes. Then none of them is in it. */
+    result: jsonb("result").$type<EngineResult & { tooLong?: number }>().notNull(),
     /** The organization's desk_version the result was read against. */
     deskVersion: integer("desk_version").notNull().default(1),
     /**
@@ -589,6 +590,8 @@ export const priceExceptions = pgTable(
     lineId: text("line_id").notNull(),
     price: money("price").notNull(),
     reason: text("reason").notNull(),
+    /** What the line was priced at before, when that needed nobody. */
+    was: money("was"),
     askedBy: text("asked_by").notNull(),
     askedAt: moment("asked_at").notNull(),
     status: text("status").$type<PriceException["status"]>().notNull(),

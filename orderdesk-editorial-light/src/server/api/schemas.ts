@@ -24,6 +24,7 @@ import {
   TIER_IDS,
   UOMS,
 } from "@/server/domain";
+import { MOST_LINES } from "@/lib/too-long";
 import type * as T from "@/lib/types";
 import { CONNECTIONS } from "@/server/env";
 
@@ -71,7 +72,7 @@ const Share = z.number();
 export const Moment = z.iso.datetime({ offset: true }).meta({
   description: "ISO 8601 with a time zone: 2027-01-12T07:42:00-06:00",
 });
-const Day = z.iso.date();
+export const Day = z.iso.date();
 const Count = z.number().int().min(0);
 
 /* ------------------------------------------------------------------ */
@@ -355,6 +356,7 @@ const Issue = z
       "below-cost",
       "awaiting-approval",
       "near-floor",
+      "above-price",
       "cross-referenced",
       "unit-converted",
       "duplicate",
@@ -463,6 +465,7 @@ export const PriceException = z
   .strictObject({
     price: Amount.positive(),
     reason: z.string(),
+    was: Amount.positive().optional().meta({ description: "What the line was priced at before, when that cleared the floor" }),
     askedBy: z.string(),
     askedAt: Moment,
     status: z.enum(EXCEPTION_STATUSES),
@@ -547,6 +550,7 @@ const PriceCheck = z
   .strictObject({
     basis: z.enum(PRICE_BASES),
     offered: z.number(),
+    own: z.number().meta({ description: "What this account pays when it names no price. From one and a half times that on, the price they wrote is asked about (above-price)" }),
     cost: z.number(),
     tierPrice: z.number(),
     floorPrice: z.number(),
@@ -606,7 +610,7 @@ export const Readiness = z
   .discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("ready") }),
     z.strictObject({ kind: z.literal("partial"), lineIds: z.array(z.string()), toAsk: Count }),
-    z.strictObject({ kind: z.literal("fixes"), count: Count, waiting: z.array(z.string()) }),
+    z.strictObject({ kind: z.literal("fixes"), count: Count, waiting: z.array(z.string()), without: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("look"), lineIds: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("waiting"), lineIds: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("empty") }),
@@ -614,7 +618,7 @@ export const Readiness = z
   .meta({
     id: "Readiness",
     description:
-      "ready, partial and fixes can be approved: approving accepts the open fixes. Only when fixes names lines under waiting does a manager have to answer those first. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means that which item or how many is not certain on those lines, so a person has to say yes to them (approved: true on the line) or change them. It also names the lines that the customer's own words took off (leftOff on the line): agree with removed: true, or put the line back with removed: false. waiting means that a manager has to answer, empty that there is nothing to sell.",
+      "ready, partial and fixes can be approved: approving accepts the open fixes. Only when fixes names lines under waiting does a manager have to answer those first, and without names the lines that have no item, which the quote goes out without. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means that which item or how many is not certain on those lines, or that the price they wrote is far above yours, so a person has to say yes to them (approved: true on the line) or change them. It also names the lines that the customer's own words took off (leftOff on the line): agree with removed: true, or put the line back with removed: false. waiting means that a manager has to answer, empty that there is nothing to sell.",
   });
 
 /** What was read and what people decided, at today's stock and prices. */
@@ -718,8 +722,8 @@ export const Quote = z
     delivery: z.enum(DELIVERY_METHODS),
     shipTo: block(400).optional(),
     branch: Branch,
-    lines: z.array(QuoteLine).min(1).max(500),
-    notQuoted: z.array(z.strictObject({ text: block(2000), reason: line(200) })).max(500),
+    lines: z.array(QuoteLine).min(1).max(MOST_LINES),
+    notQuoted: z.array(z.strictObject({ text: block(2000), reason: line(200) })).max(MOST_LINES),
     notices: z.array(AccountFlag).max(FLAG_KINDS.length),
     totals: z.strictObject({
       lines: Count,
@@ -900,11 +904,27 @@ const SentEmail = z
   })
   .meta({ id: "SentEmail" });
 
+const QuoteRevision = z
+  .strictObject({
+    revision: Count,
+    approvedAt: Moment,
+    approvedBy: z.string(),
+    lines: Count,
+    total: z.number(),
+    sentAt: Moment.nullable().meta({ description: "When this revision last went to the customer. null when it never did" }),
+  })
+  .meta({ id: "QuoteRevision" });
+
 export const QuoteOnFile = z
   .strictObject({
-    status: QuoteStatus.meta({ description: "Where it stands today" }),
+    status: QuoteStatus.meta({
+      description: "Where it stands today. For an earlier revision, where that one stood when the next replaced it",
+    }),
     orderId: z.string().nullable().meta({ description: "null for a quote approved in a browser" }),
-    revisions: Count.meta({ description: "How many revisions there are. They can be read with ?revision=" }),
+    revisions: z.array(QuoteRevision).meta({ description: "Every revision on file, the oldest first. ?revision= reads one" }),
+    inHand: Count.nullable().meta({
+      description: "The revision the customer has: the newest that was sent, won or lost. null when none went out",
+    }),
     quote: Quote,
     warnings: z.array(z.string()).meta({
       description:

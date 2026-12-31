@@ -104,6 +104,26 @@ describe("revising a quote", () => {
     expect(inHandOf(kept(id))!.revision).toBe(1);
   });
 
+  it("takes along what they want changed, until the next version is filed", () => {
+    const docId = paste("10 PLAIN1");
+    desk().approveOrder(docId);
+    const first = { docId: "paste-2", words: "Go ahead, but make it 12" };
+    desk().revise(docId, first);
+    expect(desk().work[docId]).toMatchObject({ approved: false, answers: [first] });
+    // The next message joins it while the order is open. The same one again says nothing new.
+    const second = { docId: "paste-3", words: "and skip the gfis" };
+    desk().revise(docId, second);
+    desk().revise(docId, first);
+    expect(desk().work[docId].answers).toEqual([second, first]);
+    desk().restart(docId);
+    const saved = usableDesk(JSON.parse(JSON.stringify(desk())));
+    expect(saved.work[docId].answers).toEqual([second, first]);
+    desk().approveOrder(docId);
+    expect(desk().work[docId].answers).toBeUndefined();
+    desk().revise(docId);
+    expect(desk().work[docId].answers).toBeUndefined();
+  });
+
   it("goes along under another number, and the paper they have keeps its own", () => {
     const docId = paste("10 PLAIN1");
     const { id } = desk().approveOrder(docId)!;

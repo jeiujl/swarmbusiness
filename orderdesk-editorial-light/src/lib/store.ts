@@ -41,7 +41,7 @@ import {
 } from "@/lib/desk";
 import { asFiled } from "@/lib/filed";
 import { useNow } from "@/lib/hooks";
-import { acceptFixes, approveAll, buildQuote, canApprove, decided, recommendedFor, termsOf } from "@/lib/order";
+import { acceptFixes, approveAll, buildQuote, canApprove, decided, priceBefore, recommendedFor, termsOf } from "@/lib/order";
 import { changeTo, type DetailsChange } from "@/lib/order-details";
 import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
@@ -149,6 +149,8 @@ interface Actions {
    * once it is open. A new one that is too long for one order is not opened, and nothing changes.
    */
   open: (doc: SourceDoc) => TooLong | null;
+  /** Puts a document in the inbox and leaves the bench as it is. Says why when it is too long for one order. */
+  receive: (doc: SourceDoc) => TooLong | null;
   /** Reveals the next stage; the last one hands over to review. */
   advance: () => void;
   /** Jumps to review. */
@@ -181,9 +183,10 @@ interface Actions {
   /**
    * Puts a line on the order that we did not read: words we passed over (give
    * their span), or something they asked for on the phone. Returns its id, and
-   * from then on it is a line like any other.
+   * from then on it is a line like any other. decision is what is said about it
+   * in the same breath.
    */
-  addLine: (docId: string, line: Pick<AddedLine, "skuId" | "qty" | "span">) => string | null;
+  addLine: (docId: string, line: Pick<AddedLine, "skuId" | "qty" | "words" | "span">, decision?: LineDecision) => string | null;
   /**
    * Puts items from an earlier quote on the order, for words like "same as last
    * time". lineId is the line read from those words: the new ones take its place.
@@ -229,8 +232,9 @@ interface Actions {
   /**
    * Opens an approved order for changes. The filed quote stays as it is until
    * the order is approved again, which replaces it under the same number.
+   * answer is the message that asks for it. One more joins an order that is open.
    */
-  revise: (docId: string) => void;
+  revise: (docId: string, answer?: { docId: string; words: string }) => void;
   /**
    * Gives a quote another number, wherever it shows: wanted, or the first one
    * after it that this browser has not used. Returns the quote as it is now.
@@ -556,6 +560,7 @@ export const useDesk = create<DeskState>()(
                 touches: work.touches + 1,
                 quoteId: quote.id,
                 approved: true,
+                answers: undefined,
                 floors: state.floors,
                 bookVersion: state.book.version,
               },
@@ -606,6 +611,16 @@ export const useDesk = create<DeskState>()(
           return null;
         },
 
+        receive: (doc) => {
+          checkDay();
+          const { book, ...state } = get();
+          const refused = tooLong(resultFor(doc, undefined, book, withFloors(state.floors)).lines.length);
+          if (refused) return refused;
+          const { docs, work } = withDoc(state, doc);
+          set({ docs, work: { ...work, [doc.id]: { ...newWork(book, 0), owner: state.personId } } });
+          return null;
+        },
+
         advance: () => write({ stage: Math.min(STAGES.length, read().stage + 1) }),
         skip: () => write({ stage: STAGES.length }),
         close: () => write(EMPTY_BENCH),
@@ -616,10 +631,10 @@ export const useDesk = create<DeskState>()(
 
         restart: (docId) => {
           const { work, book, docId: onBench } = get();
-          const { owner, quoteId = null, approved } = workOf({ work }, docId) ?? {};
+          const { owner, quoteId = null, approved, answers } = workOf({ work }, docId) ?? {};
           if (approved) return;
           set({
-            work: { ...work, [docId]: { ...newWork(book), owner, quoteId } },
+            work: { ...work, [docId]: { ...newWork(book), owner, quoteId, ...(answers && { answers }) } },
             ...(onBench === docId ? { stage: 0, activeLineId: null } : {}),
           });
         },
@@ -630,14 +645,17 @@ export const useDesk = create<DeskState>()(
         decide: decideLine,
         decideAll,
 
-        addLine: (docId, line) => {
+        addLine: (docId, line, decision) => {
           let id: string | null = null;
           const { name } = personOf(get());
-          change(docId, ({ result, work: { added = [] } }) => {
+          change(docId, ({ result, work: { added = [], decisions } }) => {
             id = nextAddedId(added);
             const { span } = line;
             const wasUnread = span && !result.lines.some((read) => !isAdded(read) && overlaps(read.source, span));
-            return { added: [...added, { ...line, id, by: name, ...(wasUnread && { wasUnread }) }] };
+            return {
+              added: [...added, { ...line, id, by: name, ...(wasUnread && { wasUnread }) }],
+              ...(decision && { decisions: { ...decisions, [id]: decision } }),
+            };
           });
           return id;
         },
@@ -700,8 +718,10 @@ export const useDesk = create<DeskState>()(
 
         askException: (docId, lineId, ask) => {
           const state = get();
-          const terms = termsOn(openOrder(state, docId), lineId);
-          const exception = askedException(personOf(state), ask, new Date().toISOString(), terms);
+          const open = openOrder(state, docId);
+          const line = open?.order.lines.find(({ id }) => id === lineId);
+          const was = line && priceBefore(line, open!.work.decisions[lineId]?.exception);
+          const exception = askedException(personOf(state), ask, new Date().toISOString(), termsOn(open, lineId), was);
           decideLine(docId, lineId, { price: ask.price, exception });
         },
 
@@ -729,16 +749,13 @@ export const useDesk = create<DeskState>()(
 
         approveMany: (docIds, seconds) => file(docIds, seconds / docIds.length),
 
-        revise: (docId) => {
+        revise: (docId, answer) => {
           const state = get();
           const work = workOf(state, docId);
-          if (!work?.approved) return;
-          set({
-            work: {
-              ...state.work,
-              [docId]: { ...work, approved: false, floors: undefined, activeAt: Date.now() },
-            },
-          });
+          if (!work || (!work.approved && !answer)) return;
+          const answers = answer && [...(work.answers ?? []).filter((one) => one.docId !== answer.docId), answer];
+          const opened = work.approved ? { approved: false, floors: undefined, activeAt: Date.now() } : {};
+          set({ work: { ...state.work, [docId]: { ...work, ...opened, ...(answers && { answers }) } } });
         },
 
         startRun: (docIds) => {

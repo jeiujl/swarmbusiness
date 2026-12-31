@@ -1,0 +1,1 @@
+ALTER TABLE "price_exceptions" ADD COLUMN "was" numeric(14, 4);

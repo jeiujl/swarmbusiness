@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import {
   announce,
   Button,
-  Change,
   Checkbox,
   Dialog,
   Fact,
@@ -19,11 +18,12 @@ import { PEOPLE } from "@/data/company";
 import { money, percent, unitMoney } from "@/lib/format";
 import { unasked } from "@/lib/asks";
 import { ASK_REASONS } from "@/lib/labels";
-import { orderTotals } from "@/lib/order";
+import { orderTotals, priceBefore } from "@/lib/order";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
 import { PRICE_FIELD } from "./fields";
 import { asWritten, atLines, whatIf, type LineView } from "./line-view";
+import { MarginMoved } from "./margin-moved";
 import { MarginScale } from "./margin-scale";
 
 const OTHER = "Something else";
@@ -37,16 +37,22 @@ const orderMarginWith = ({ order, result }: OpenOrder, changed: WorkingLine): nu
     order.customer,
   ).marginPct;
 
-function Effect({ order, before, after }: { order: OpenOrder; before: WorkingLine; after: WorkingLine }) {
+/** before is the line at the price it had. Null when it never stood at one that clears the floor. */
+function Effect({ order, before, atFloor, after }: Record<"atFloor" | "after", WorkingLine> & { order: OpenOrder; before: WorkingLine | null }) {
+  const margins = (marginOf: (line: WorkingLine) => number) => ({
+    was: before && marginOf(before),
+    now: marginOf(after),
+    atFloor: marginOf(atFloor),
+  });
   return (
     <Facts layout="list" className="border-y border-line">
       <Fact label="Margin on this line">
-        <Change from={percent(before.marginPct)} to={percent(after.marginPct)} />
+        <MarginMoved {...margins((line) => line.marginPct)} />
       </Fact>
       <Fact label="Margin on the order">
-        <Change from={percent(orderMarginWith(order, before))} to={percent(orderMarginWith(order, after))} />
+        <MarginMoved {...margins((line) => orderMarginWith(order, line))} />
       </Fact>
-      <Fact label="Given up against the floor">{money(Math.max(0, before.extended - after.extended))}</Fact>
+      <Fact label="Given up against the floor">{money(Math.max(0, atFloor.extended - after.extended))}</Fact>
     </Facts>
   );
 }
@@ -105,8 +111,9 @@ export function AskDialog({
   const firstReason = useRef<HTMLInputElement>(null);
 
   const clears = price !== null && price >= floorPrice;
-  const atFloor = whatIf(view, { price: floorPrice, exception: undefined });
-  const asked = whatIf(view, { price: price ?? floorPrice, exception: undefined });
+  const at = (price: number) => whatIf(view, { price, exception: undefined });
+  const atFloor = at(floorPrice);
+  const was = priceBefore(line, view.decision.exception);
   const missing = reason === OTHER && detail.trim() === "";
   const others = unasked(order).filter(({ id }) => id !== line.id);
   const more = together ? others : [];
@@ -175,7 +182,7 @@ export function AskDialog({
           </Field>
           <MarginScale price={line.price!} at={price ?? floorPrice} className="mx-4 mt-6 min-w-56 flex-1" />
         </div>
-        <Effect order={order} before={atFloor} after={asked} />
+        <Effect order={order} before={was === undefined ? null : at(was)} atFloor={atFloor} after={price === null ? atFloor : at(price)} />
         {clears ? (
           <p className="text-ink-2">This clears the {percent(floorPct)} floor, so nobody has to allow it.</p>
         ) : (

@@ -10,7 +10,7 @@ import { money, plural, receivedLabel } from "@/lib/format";
 import { groupLabel, groupOf, type Group, type InboxRow } from "@/lib/inbox";
 import { accountName, type InboxFilters } from "@/lib/inbox-filters";
 import type { ListKeys } from "@/lib/list";
-import { CHANNEL_ICON, needLabel, StandingMark } from "./words";
+import { CHANNEL_ICON, needLabel, StandingMark, Subject } from "./words";
 
 /*
  * The list measures itself, not the window: beside the presenter's notes or on a
@@ -25,7 +25,7 @@ const ROW = clsx(
   // The link inside has the focus; the whole row shows it.
   "has-[a:focus-visible,button:focus-visible]:outline-2 has-[a:focus-visible,button:focus-visible]:-outline-offset-2 has-[a:focus-visible,button:focus-visible]:outline-carbon",
 );
-const CELL = "h-14 border-b border-line px-3 align-middle @max-[60rem]:block @max-[60rem]:h-auto @max-[60rem]:border-0 @max-[60rem]:p-0";
+const CELL = "h-14 border-b border-line px-3 align-middle @max-[68rem]:px-2 @max-[60rem]:block @max-[60rem]:h-auto @max-[60rem]:border-0 @max-[60rem]:p-0";
 /** Where each cell goes when the row folds: into two lines, then into three. */
 const AT = {
   check: "@max-[60rem]:row-span-2 @max-[38rem]:row-span-3",
@@ -100,16 +100,17 @@ export function RequestTable({
   return (
     <table role="table" aria-label="Requests" className="w-full table-fixed border-separate border-spacing-0 @max-[60rem]:block">
       <thead role="rowgroup" className="@max-[60rem]:block">
-        <tr role="row" className="@max-[60rem]:hidden [&>th]:sticky [&>th]:top-0 [&>th]:z-1 [&>th]:bg-paper">
+        {/* Who it is from and where it stands are read whole. A subject may be cut, its message goes on below it. */}
+        <tr role="row" className="@max-[60rem]:hidden [&>th]:sticky [&>th]:top-0 [&>th]:z-1 [&>th]:bg-paper @max-[68rem]:[&>th]:px-2">
           <th role="columnheader" scope="col" className="h-9 w-11 border-b border-line pl-2 text-left">
             <Checkbox {...selectAll} hideLabel className="align-middle" />
           </th>
-          <Th role="columnheader" sort={by("account", "")} className="w-44">From</Th>
+          <Th role="columnheader" sort={by("account", "")} className="w-[21.9%] @max-[68rem]:w-[20.9%]">From</Th>
           <Th role="columnheader">Request</Th>
-          <Th role="columnheader" sort={by("need", "")} className="w-28">Needed</Th>
-          <Th role="columnheader" align="right" sort={by("value", "-")} className="w-26">Value</Th>
-          <Th role="columnheader" className="w-48">Where it stands</Th>
-          <Th role="columnheader" align="right" sort={by("received", "-")} className="w-24">Arrived</Th>
+          <Th role="columnheader" sort={by("need", "")} className="w-[11.8%] @max-[68rem]:w-[11%]">Needed</Th>
+          <Th role="columnheader" align="right" sort={by("value", "-")} className="w-26 @max-[68rem]:w-24">Value</Th>
+          <Th role="columnheader" className="w-[20.4%] @max-[68rem]:w-[19.4%]">Where it stands</Th>
+          <Th role="columnheader" align="right" sort={by("received", "-")} className="w-23 @max-[68rem]:w-21">Arrived</Th>
         </tr>
         {/* Folded, the columns are gone and sorting is in the menu above. */}
         <tr role="row" className="hidden border-b border-line px-2 py-1.5 @max-[60rem]:block">
@@ -198,7 +199,7 @@ const Request = memo(function Request({
         />
       </td>
       <td role="cell" className={clsx(CELL, AT.from)}>
-        <span className={clsx("block truncate", account && "font-medium")}>{accountName(row)}</span>
+        <span title={accountName(row)} className={clsx("block truncate", account && "font-medium")}>{accountName(row)}</span>
         <span className="flex items-center gap-1.5 text-small text-ink-3 @max-[60rem]:hidden">
           <Channel aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="truncate">
@@ -207,14 +208,13 @@ const Request = memo(function Request({
         </span>
       </td>
       <td role="cell" className={clsx(CELL, AT.request, "@max-[60rem]:truncate")}>
-        <span className="block truncate @max-[60rem]:inline">
+        <span title={doc.title} className="block truncate @max-[60rem]:inline">
           <OrderLink
             doc={doc}
             {...itemProps(id)}
             className="font-medium text-ink outline-none after:absolute after:inset-0 after:content-['']"
           >
-            {/* OrderDesk names what was pasted; everything else is the sender's own subject line. */}
-            {doc.origin === "rfq" ? <Quoted className="text-ink!">{doc.title}</Quoted> : doc.title}
+            <Subject doc={doc} className="text-ink!" />
           </OrderLink>
         </span>{" "}
         <span className="block truncate @max-[60rem]:inline">

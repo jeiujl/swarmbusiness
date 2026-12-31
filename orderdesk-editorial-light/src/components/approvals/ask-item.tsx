@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { needLabel } from "@/components/inbox/words";
 import { PRICE_FIELD } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
+import { MarginMoved } from "@/components/order/margin-moved";
 import { OrderLink } from "@/components/shell/order-link";
 import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover, toast } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
@@ -12,6 +13,7 @@ import { accountFor, allowedPrice, askAt, askedBefore, type Ask } from "@/lib/as
 import { money, percent, plural, quantity, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
+import { priceBefore } from "@/lib/order";
 import { roundCents, roundPrice } from "@/lib/pricing";
 import { useMe } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
@@ -153,6 +155,8 @@ function Figures({ ask, asks }: { ask: Ask; asks: Ask[] }) {
   const { cost, floorPrice, floorPct } = line.price!;
   const asked = askAt(ask, exception.price);
   const held = askAt(ask, floorPrice);
+  const was = priceBefore(line, exception);
+  const before = was === undefined ? null : askAt(ask, was);
   const need = now ? needLabel(open, now) : null;
   const { customer, tier } = open.order;
   return (
@@ -173,11 +177,11 @@ function Figures({ ask, asks }: { ask: Ask; asks: Ask[] }) {
         </Fact>
       ) : null}
       <Fact label="Margin on the line">
-        {percent(asked.line.marginPct)}
+        {before ? <Change from={percent(before.line.marginPct)} to={percent(asked.line.marginPct)} /> : percent(asked.line.marginPct)}
         <span className="text-ink-2">, floor {percent(floorPct)}</span>
       </Fact>
       <Fact label="Margin on the order">
-        <Change from={percent(held.orderMarginPct)} to={percent(asked.orderMarginPct)} />
+        <MarginMoved was={before && before.orderMarginPct} now={asked.orderMarginPct} atFloor={held.orderMarginPct} />
       </Fact>
       {need ? (
         <Fact label="They need it">

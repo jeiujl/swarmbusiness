@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { announce, Popover, SearchList } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
+import { pricingLabel } from "@/lib/labels";
 import { searchAccounts } from "@/lib/search";
 import { useBook, useDesk } from "@/lib/store";
 import type { Customer } from "@/lib/types";
@@ -28,7 +29,7 @@ function Picker({ docId, current, onDone }: { docId: string; current: Choice; on
       isCurrent={(choice) => choice?.id === current?.id}
       onPick={(choice) => {
         useDesk.getState().setCustomer(docId, choice?.id ?? null);
-        announce(choice ? `Priced for ${choice.name}` : "Priced at the counter rate");
+        announce(choice ? `Priced for ${choice.name}` : `No account. ${pricingLabel(null)}`);
         onDone();
       }}
       empty="No account by that name. Try the town or the contact."
@@ -44,7 +45,7 @@ function Picker({ docId, current, onDone }: { docId: string; current: Choice; on
         ) : (
           <>
             <span className="block font-medium">No account</span>
-            <span className="block text-small text-ink-2">Counter price, due on receipt</span>
+            <span className="block text-small text-ink-2">{pricingLabel(null)}</span>
           </>
         )
       }

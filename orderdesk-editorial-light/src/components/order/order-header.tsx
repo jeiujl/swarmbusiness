@@ -7,15 +7,17 @@ import { Button, Fact, Facts, KeyHint, Menu, toast } from "@/components/ui";
 import { editDetails, selectFact, turnTo, useBench, writeBack } from "@/components/workbench/bench";
 import type { FactId } from "@/components/workbench/marks";
 import { BRANCH_BY_ID } from "@/data/company";
-import { TIER_LABEL } from "@/data/categories";
 import { daysBetween, plural, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
+import { pricingLabel } from "@/lib/labels";
+import { outcomeOf } from "@/lib/named-quote";
 import { contactOf, isByHand, lacksAddress, WAY_LABEL, wayOf, type Detail } from "@/lib/order-details";
-import { undoable, useDesk, useMe, useQuote, workOf, type OpenOrder } from "@/lib/store";
+import { allQuotes, openOrder, undoable, useDesk, useMe, useQuote, workOf, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
+import { useOutcome } from "./answer";
 import { GUTTER, TextButton } from "./issue-frame";
 import { linesOf } from "./line-view";
-import { NamedQuote, useNamedQuote } from "./named-quote";
+import { NamedQuote, useNamedQuotes } from "./named-quote";
 import { somethingToAsk } from "./reply";
 
 const VALUE = clsx(
@@ -121,9 +123,11 @@ function Notice({ icon: Icon = TriangleAlert, tone = "text-check", children }: {
 }
 
 export function setAsideWithUndo(docId: string) {
-  const undo = undoable([docId], () => useDesk.getState().setAside([docId], true));
+  const state = useDesk.getState();
+  const open = openOrder(state, docId);
+  const undo = undoable([docId], () => state.setAside([docId], true));
   toast({
-    title: "Set aside as not a request",
+    title: (open && outcomeOf(open, allQuotes(state), new Date())) ?? "Set aside as not a request",
     body: "It is out of the queue. You can still find it in the inbox.",
     action: { label: "Undo", run: undo },
   });
@@ -161,10 +165,11 @@ export function OrderHeader({
   locked: boolean;
 }) {
   const { doc, result, order, work } = open;
-  const { customer, tier, branch, notices } = order;
+  const { customer, branch, notices } = order;
   const { header } = result;
   const can = !revealing && !locked;
-  const named = useNamedQuote(open);
+  const named = useNamedQuotes(open);
+  const outcome = useOutcome(open);
   const quote = useQuote(work.quoteId);
   const nowhere = !revealing && lacksAddress(header, order);
   const city = BRANCH_BY_ID[branch].city;
@@ -185,10 +190,8 @@ export function OrderHeader({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 max-sm:grid-cols-1">
         <h2 className="text-heading font-semibold text-balance">{customer?.name ?? header.company ?? "No account"}</h2>
         <p className="col-span-full row-start-2 text-pretty text-ink-2">
-          {customer
-            ? `${TIER_LABEL[tier]} pricing, ${customer.terms}`
-            : `${header.company ? "No account, counter price" : "Counter price"}, due on receipt`}
-          , from {city}.{customer && how ? <span className="text-ink-3"> {how}.</span> : null}
+          {/* Their company heads the page, so the line below has to say that it has no account. */}
+          {!customer && header.company ? `No account. ${pricingLabel(null)}` : pricingLabel(customer)}, from {city}.{customer && how ? <span className="text-ink-3"> {how}.</span> : null}
         </p>
         {revealing ? (
           <div className={CONTROLS}>
@@ -233,18 +236,20 @@ export function OrderHeader({
         )}
       </div>
       <HeaderFacts open={open} can={can} />
-      {notices.length > 0 || work.setAside || named || nowhere || isRevision ? (
+      {notices.length > 0 || work.setAside || named.length > 0 || nowhere || isRevision ? (
         <ul className="mt-4 flex flex-col gap-1.5">
           {work.setAside ? (
             <li className="flex gap-2 text-ink-2">
               <EyeOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               <span>
-                Set aside as not a request.{" "}
+                {outcome ?? "Set aside as not a request"}.{" "}
                 <TextButton onClick={() => useDesk.getState().setAside([doc.id], false)}>Put it back</TextButton>
               </span>
             </li>
           ) : null}
-          {named ? <NamedQuote quote={named} open={open} /> : null}
+          {named.map((answer) => (
+            <NamedQuote key={answer.quote.id} answer={answer} open={open} />
+          ))}
           {isRevision ? (
             <Notice icon={History} tone="text-ink-2">
               {locked

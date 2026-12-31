@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { useEffect, useRef, type CSSProperties } from "react";
-import { ApproveBar } from "@/components/order/approve-bar";
+import { NextBar } from "@/components/order/answer-bar";
 import { Filed } from "@/components/order/filed";
 import { OrderPane } from "@/components/order/order-pane";
 import { Segmented, Skeleton } from "@/components/ui";
@@ -101,7 +101,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
       {/* A filed order has a taller one, so nothing holds its place until that is known. */}
       {open ? (
         <div className="page-foot min-w-0 [grid-area:bar]">
-          {open.work.approved ? <Filed open={open} /> : <ApproveBar open={revealing ? null : open} />}
+          {open.work.approved ? <Filed open={open} /> : <NextBar open={revealing ? null : open} />}
         </div>
       ) : null}
       {open ? <Thread frame={frame} /> : null}

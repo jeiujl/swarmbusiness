@@ -6,6 +6,7 @@ import {
   EyeOff,
   FastForward,
   FileCheck2,
+  PackageX,
   PencilLine,
   Plus,
   Repeat2,
@@ -23,20 +24,21 @@ import {
   canSubstitute,
   leaveOff,
   nextStep,
+  notCarried,
   picksOn,
   putBack,
   resetLine,
   reviseOrder,
   takeSubstitute,
 } from "@/components/order/actions";
-import { cannotAccept, linesOf, type LineView } from "@/components/order/line-view";
+import { cannotAccept, hasWords, linesOf, type LineView } from "@/components/order/line-view";
 import { setAsideWithUndo, startOverWithUndo } from "@/components/order/order-header";
 import { somethingToAsk } from "@/components/order/reply";
 import { useCommands, type Command } from "@/lib/commands";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { nextStepLabel } from "@/lib/labels";
 import { STAGES, useDesk, useQuotes, type OpenOrder } from "@/lib/store";
-import { editDetails, editLine, selectLine, startLine, writeBack } from "./bench";
+import { editDetails, editLine, findSource, selectLine, startLine, writeBack } from "./bench";
 import { copyText } from "./copy";
 
 const ORDER = "This order";
@@ -51,6 +53,10 @@ function whyLocked(open: OpenOrder, stage: number): string | undefined {
 
 /** A line that only their words took off is not off yet. */
 const isOff = ({ line }: LineView) => line.removed && !line.leftOff;
+
+/** Why there is nothing to say about who has the goods on a line. */
+const whyOurs = (view: LineView): string | undefined =>
+  view.line.removed ? "This line is left off" : hasWords(view) ? undefined : "It was put on as an item of ours";
 
 function lineCommands(
   lines: LineView[],
@@ -119,6 +125,24 @@ function lineCommands(
       keywords: ["quantity", "price", "item", "change"],
       disabled: why ?? (active!.line.removed ? "This line is left off" : undefined),
       run: on(({ line }) => editLine(line.id, line.sku ? "qty" : "item")),
+    },
+    {
+      id: "line.source",
+      label: active ? `Find a source for line ${active.n}` : "Find a source",
+      group: LINE,
+      icon: Truck,
+      keywords: ["vendor", "special order", "buy", "order in"],
+      disabled: why ?? whyOurs(active!),
+      run: on(({ line }) => findSource(line.id)),
+    },
+    {
+      id: "line.notCarried",
+      label: active ? `Say we don't carry line ${active.n}` : "Say we don't carry it",
+      group: LINE,
+      icon: PackageX,
+      keywords: ["not stocked", "not ours", "no item", "unknown"],
+      disabled: why ?? whyOurs(active!) ?? (active!.decision.notCarried ? "The quote says so already" : undefined),
+      run: on(notCarried),
     },
     {
       id: "line.leaveOff",

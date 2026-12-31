@@ -7,6 +7,7 @@ import { CommandCenter } from "@/components/command/command-center";
 import { PitchMode, usePresenterDocked } from "@/components/pitch/pitch-mode";
 import { Toaster } from "@/components/ui";
 import { primeDesk } from "@/lib/reading";
+import { DropAnywhere } from "./drop-anywhere";
 import { FetchAhead } from "./fetch-ahead";
 import { MemoryNotice } from "./memory-notice";
 import { Rail } from "./rail";
@@ -65,6 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className="page-foot pointer-events-none fixed inset-x-0 bottom-0 hidden h-16 max-sm:h-29 [main:has([data-floating-bar])+&]:block"
       />
       <PitchMode />
+      <DropAnywhere busy={alone} />
       <CommandCenter />
       <SmallScreenMenu />
       <ResetDialog />

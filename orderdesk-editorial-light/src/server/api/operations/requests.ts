@@ -135,9 +135,7 @@ export const postDocument = operation({
     }
     const order = await context.inOne(async (desk) => {
       if (customerId && !(await desk.desk()).book.customer(customerId)) throw noSuchAccount(customerId);
-      const stored = await fileDocument(desk, doc, { customerId });
-      checkLength(stored.result.lines.length);
-      return stored;
+      return fileDocument(desk, doc, { customerId });
     });
     return { body: orderAnswer(order), headers: { Location: `/api/v1/orders/${order.row.id}` } };
   },

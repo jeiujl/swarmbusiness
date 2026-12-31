@@ -14,7 +14,7 @@ export const REQUEST = {
   text: "Need pricing asap, will call friday am\n\n12 QO120\n6 ea TRCFD455 round caps\n4 ek163s driers\n2 rolls 12 thhn blk stranded\n\nThx, Mike",
 };
 
-export const ACCOUNT_CHOICE = { customerId: "C-1057" };
+export const ORDER_CHANGE = { customerId: "C-1057", details: { delivery: "will-call" as const, po: "88341" } };
 
 export const LINE_CHANGE = { qty: 24 };
 

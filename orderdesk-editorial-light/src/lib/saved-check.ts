@@ -82,6 +82,7 @@ const isDoc = shaped<SourceDoc>({
 const isException = shaped<PriceException>({
   price: isNumber,
   reason: isText,
+  was: maybe(isNumber),
   askedBy: isText,
   askedAt: isDate,
   status: oneOf("waiting", "approved", "declined"),
@@ -145,16 +146,23 @@ function detailsIn(value: unknown): DetailsChange | null {
   return usable.length > 0 ? Object.fromEntries(usable.map(([field]) => [field, said[field]])) : null;
 }
 
-const isAddedLine = shaped<AddedLine>({
+const isShapedLine = shaped<AddedLine>({
   id: (id) => typeof id === "string" && /^A\d+$/.test(id),
-  skuId: isText,
+  skuId: maybe(isText),
   qty: isNumber,
+  words: maybe(isText),
   span: maybe(shaped<NonNullable<AddedLine["span"]>>({ start: isNumber, end: isNumber })),
   requestedPrice: maybe(isNumber),
   from: maybe(isText),
   wasUnread: maybe(isFlag),
   by: isText,
 });
+
+/** One that says neither which item nor what they call it is no line. */
+const isAddedLine = (value: unknown): value is AddedLine =>
+  isShapedLine(value) && (value.skuId ?? value.words ?? value.span) !== undefined;
+
+const isAnswer = shaped<NonNullable<Work["answers"]>[number]>({ docId: isText, words: isText });
 
 const isEvent = shaped<QuoteEvent>({
   kind: oneOf("approved", "revised", "sent", "won", "lost", "released"),
@@ -274,6 +282,7 @@ function workIn(value: unknown, docId: string, isOnFile: (quoteId: string) => bo
   const owner = textIn(value.owner);
   const details = detailsIn(value.details);
   const detailsBy = textIn(value.detailsBy);
+  const answers = listOf(value.answers, isAnswer);
   return {
     decisions: recordOf(value.decisions, (decision) => (isDecision(decision) ? decision : null)),
     ...(added.length > 0 ? { added } : {}),
@@ -286,6 +295,7 @@ function workIn(value: unknown, docId: string, isOnFile: (quoteId: string) => bo
     touches: numberIn(value.touches),
     quoteId,
     approved: value.approved === true && quoteId !== null,
+    ...(answers.length > 0 && quoteId !== null ? { answers } : {}),
     ...(isRecord(value.floors) ? { floors: floorsIn(value.floors) } : {}),
     bookVersion: textIn(value.bookVersion) ?? DEMO_BOOK.version,
   };

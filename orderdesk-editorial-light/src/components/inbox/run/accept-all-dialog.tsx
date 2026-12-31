@@ -3,7 +3,7 @@
 import { Eye } from "lucide-react";
 import { useState } from "react";
 import { ItemName } from "@/components/order/item-name";
-import { announce, Button, Checkbox, Dialog } from "@/components/ui";
+import { announce, Button, Checkbox, Dialog, KeyHint } from "@/components/ui";
 import { money, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
 import { useMe, useQuotes } from "@/lib/store";
@@ -34,10 +34,13 @@ export function AcceptAllDialog({
   group,
   list,
   onClose,
+  onAccepted,
 }: {
   group: RunGroup | null;
   list: RunQuestion[];
   onClose: () => void;
+  /** After it has closed on a yes. */
+  onAccepted: () => void;
 }) {
   return (
     <Dialog
@@ -47,12 +50,14 @@ export function AcceptAllDialog({
       title={group ? GROUP_LABEL[group] : ""}
       description="Our suggestion for each. Untick the ones you want to look at yourself."
     >
-      {group ? <Picks list={unanswered(list).filter((question) => question.group === group)} onClose={onClose} /> : null}
+      {group ? (
+        <Picks list={unanswered(list).filter((question) => question.group === group)} onClose={onClose} onAccepted={onAccepted} />
+      ) : null}
     </Dialog>
   );
 }
 
-function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) {
+function Picks({ list, onClose, onAccepted }: { list: RunQuestion[]; onClose: () => void; onAccepted: () => void }) {
   const me = useMe();
   const quotes = useQuotes();
   const [picks] = useState(() =>
@@ -73,7 +78,16 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
   };
 
   return (
-    <>
+    // A form, so Enter is a yes from any of its ticks, as it is everywhere else in the run.
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        acceptAll(taken);
+        onClose();
+        announce(`${plural(taken.length, "question")} answered`);
+        onAccepted();
+      }}
+    >
       <ul className="-mt-1 divide-y divide-line border-y border-line">
         {picks.map(({ question, choice, doubt }) => {
           const { open, id } = question;
@@ -128,18 +142,11 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
       <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
         {keeps > 0 ? <p className="mr-auto font-medium text-good">Keeps {money(keeps)} of margin</p> : null}
         <Button onClick={onClose}>Cancel</Button>
-        <Button
-          variant="primary"
-          disabled={taken.length === 0}
-          onClick={() => {
-            acceptAll(taken);
-            onClose();
-            announce(`${plural(taken.length, "question")} answered`);
-          }}
-        >
+        <Button type="submit" variant="primary" disabled={taken.length === 0}>
           Accept {taken.length}
+          <KeyHint keys="enter" onInk />
         </Button>
       </div>
-    </>
+    </form>
   );
 }

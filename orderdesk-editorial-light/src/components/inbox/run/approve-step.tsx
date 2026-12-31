@@ -11,10 +11,11 @@ import { money, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { useGoTo, type Attention } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
-import { withoutItem } from "@/lib/order";
+import { isNotOurs, withoutItem } from "@/lib/order";
 import { useMe, useQuotes, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
-import { heldBack, whyNothing, type RunQuestion, type Sorted } from "./questions";
+import { Subject } from "../words";
+import { beforeAnyIsReady, heldBack, whyNothing, type RunQuestion, type Sorted } from "./questions";
 import { approve, showOpen, tick } from "./session";
 
 const idOf = (open: OpenOrder) => open.doc.id;
@@ -34,9 +35,12 @@ function noteOn(line: WorkingLine): string | null {
 function unpriced(open: OpenOrder): string | null {
   const lines = withoutItem(open.order);
   const unclear = lines.filter(isUnclear).length;
+  const notOurs = lines.filter(isNotOurs).length;
+  const toSource = lines.length - unclear - notOurs;
   const words = [
-    lines.length > unclear && `${lines.length - unclear} to source`,
+    toSource > 0 && `${toSource} to source`,
     unclear > 0 && `${unclear} to ask about`,
+    notOurs > 0 && `${notOurs} we do not carry`,
   ].filter(Boolean);
   return words.length > 0 ? words.join(", ") : null;
 }
@@ -155,11 +159,10 @@ function Ready({ open, out, attention }: { open: OpenOrder; out: boolean; attent
             <ChevronRight aria-hidden="true" className={clsx("size-4 shrink-0 text-ink-3 transition-transform", shown && "rotate-90")} />
             <span className="min-w-0 truncate @max-[40rem]:whitespace-normal" title={open.doc.title}>
               <span className={clsx("font-medium", out && "text-ink-3")}>{nameOf(open)}</span>{" "}
-              <Quoted
+              <Subject
+                doc={open.doc}
                 className={clsx("ml-1.5 @max-[40rem]:ml-0 @max-[40rem]:line-clamp-2", out && "text-ink-3!")}
-              >
-                {open.doc.title}
-              </Quoted>
+              />
               <span className="hidden text-small text-ink-2 @max-[52rem]:block">
                 {plural(totals.lines, "line")}, {percent(totals.marginPct)} margin{missing ? `, ${missing}` : null}
               </span>
@@ -207,7 +210,7 @@ function Rest({ title, orders, detail, action }: { title: string; orders: OpenOr
         {orders.map((open) => (
           <li key={idOf(open)} className="flex min-h-12 items-center gap-4 border-b border-line px-4 py-1.5">
             <p title={open.doc.title} className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{nameOf(open)}</span> <Quoted className="ml-1">{open.doc.title}</Quoted>
+              <span className="font-medium">{nameOf(open)}</span> <Subject doc={open.doc} className="ml-1" />
             </p>
             <p className="text-ink-2 @max-[52rem]:hidden">{detail(open)}</p>
             {action(open)}
@@ -281,7 +284,7 @@ export function ApproveStep({ list, sorted, going }: { list: RunQuestion[]; sort
         </Landing>
         <p className="mt-1.5 max-w-[68ch] text-pretty text-ink-2">
           {ready.length === 0
-            ? "Answer what is open below, and they come here."
+            ? beforeAnyIsReady(sorted, me)
             : kept > 0
               ? `Approving files a quote for each. Together they keep ${money(kept)} that their asking prices would have given away.`
               : "Approving files a quote for each. Nothing is sent to a customer yet."}

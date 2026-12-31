@@ -58,6 +58,7 @@ export function RepeatForm({
   onAdd,
   onBack,
   isCancelled = () => false,
+  footAt = "bottom-0",
 }: {
   /** The line that says "same as last time". */
   view: LineView;
@@ -67,6 +68,8 @@ export function RepeatForm({
   onBack: () => void;
   /** It goes away because somebody closed it, not because they went elsewhere. */
   isCancelled?: () => boolean;
+  /** Where the buttons stay while a long list scrolls: the edge of the pane, below whatever room it leaves there. */
+  footAt?: string;
 }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -166,6 +169,8 @@ export function RepeatForm({
   return (
     <form
       ref={form}
+      // A field that takes the focus stops above the buttons that stay in view.
+      className="[&_input]:scroll-mt-4 [&_input]:scroll-mb-24"
       onInput={() => setStuck(null)}
       // Held down, Enter would run past the row it has just gone to.
       onKeyDown={(event) => {
@@ -204,7 +209,7 @@ export function RepeatForm({
             <tr
               key={`${sku.id}:${i}`}
               onPointerDown={() => look(i)}
-              className="[&>td]:border-b [&>td]:border-line [&>td]:py-2 [&>td]:align-top"
+              className="not-last:[&>td]:border-b [&>td]:border-line [&>td]:py-2 [&>td]:align-top"
             >
               <td className="pt-3.5! pr-4 text-right text-ink-2">{quantity(had)}</td>
               <td>
@@ -267,7 +272,10 @@ export function RepeatForm({
           {stuck}
         </p>
       ) : null}
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2" {...settling}>
+      <div
+        className={clsx("sticky mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line bg-paper py-3", footAt)}
+        {...settling}
+      >
         <Button
           type="submit"
           variant="primary"

@@ -1,18 +1,21 @@
-import { BRANCHES, QUOTE_VALID_DAYS } from "@/data/company";
+import { BRANCH_BY_ID, BRANCHES, QUOTE_VALID_DAYS } from "@/data/company";
 import { beyond, type Offer } from "@/lib/allowance";
 import type { BookIndex } from "@/lib/book";
-import { chargesOn, goodThrough } from "@/lib/charges";
+import { chargesOn, goodThrough, WITHOUT_ACCOUNT } from "@/lib/charges";
 import { bare } from "@/lib/engine/text";
 import { longDate, money, unitMoney } from "@/lib/format";
 import { allOnFile, isSamePart, leftToManager, onFile, partOf, saysOtherwise, withoutCost, type Part } from "@/lib/on-file";
 import { marginPct, marginStatus, priceForMargin } from "@/lib/pricing";
-import type { Customer, MarginRules, Quote, QuoteLine, Sku, Tier, Uom } from "@/lib/types";
+import type { BranchId, Customer, MarginRules, Quote, QuoteLine, Sku, Tier, Uom } from "@/lib/types";
+import { oneLine } from "@/server/api/schemas";
 import { CATEGORY_IDS } from "@/server/domain";
 import { invalid } from "@/server/http/body";
 import { requireManager } from "@/server/http/auth";
 import { ApiProblem, type FieldError } from "@/server/http/problem";
+import { same } from "@/server/same";
 import type { DeskBook } from "@/server/services/book";
 import type { Desk } from "@/server/services/desk";
+import { holdsOn } from "@/server/services/floors";
 
 /**
  * What the server makes of a quote that was approved in a browser.
@@ -48,7 +51,9 @@ interface OwnCost {
   alsoOnFile?: { item: string; cost: number; uom: Uom }[];
 }
 
-type OwnTerms = Partial<Pick<Quote["totals"], "freight" | "freightLabel" | "tax">> & { validUntil?: string };
+type OwnTerms = Partial<
+  Pick<Quote["totals"], "freight" | "freightLabel" | "tax"> & Pick<Customer, "terms" | "address" | "branch"> & { validUntil: string }
+>;
 
 type Caller = Desk["caller"];
 
@@ -281,17 +286,42 @@ function withExceptions(
 /** A clock may be a little fast, and a month with a change to daylight time is an hour longer. */
 const AN_HOUR = 3_600_000;
 
+/** What a quote says about its account, against what our file does. */
+function checkAccount({ customer, branch }: Quote, account: Customer | null): { terms: OwnTerms; whys: string[]; errors: FieldError[] } {
+  const own = account ?? WITHOUT_ACCOUNT;
+  const terms: OwnTerms = {};
+  const whys: string[] = [];
+  const errors: FieldError[] = [];
+  if (oneLine(customer.terms) !== oneLine(own.terms)) {
+    terms.terms = own.terms;
+    whys.push(account ? `${account.name} pays ${own.terms}, not ${customer.terms}.` : `Without an account a quote is due on receipt, not ${customer.terms}.`);
+    errors.push({ path: "customer.terms", message: `Has to be “${own.terms}”` });
+  }
+  // Nobody has written down where somebody without an account is.
+  if (account && !same(customer.address.map(oneLine), account.address.map(oneLine))) {
+    terms.address = account.address;
+    whys.push(`Our file has another address for ${account.name}.`);
+    errors.push({ path: "customer.address", message: `Has to be ${JSON.stringify(account.address)}` });
+  }
+  if (branch !== own.branch) {
+    terms.branch = own.branch;
+    const cityOf = (id: BranchId) => BRANCH_BY_ID[id].city;
+    whys.push(`${account?.name ?? "Whoever has no account"} buys from ${cityOf(own.branch)}, not from ${cityOf(branch)}.`);
+    errors.push({ path: "branch", message: `Has to be ${own.branch}` });
+  }
+  return { terms, whys, errors };
+}
+
 /**
- * Freight, sales tax and how long the price stands, the way the screens work them out.
- * A rep's quote has to agree. Whoever else files other ones has them on record beside ours.
+ * Who pays and when, freight, sales tax and how long the price stands, the way the screens
+ * work them out. A rep's quote has to agree. Whoever else files other ones has them on
+ * record beside ours.
  */
 function checkTerms(quote: Quote, account: Customer | null, caller: Caller, now: Date): OwnTerms {
   const { totals, createdAt, validUntil } = quote;
   const own = chargesOn(totals.subtotal, quote, account);
   const latest = new Date(goodThrough(new Date(createdAt)).getTime() + AN_HOUR);
-  const terms: OwnTerms = {};
-  const errors: FieldError[] = [];
-  const whys: string[] = [];
+  const { terms, whys, errors } = checkAccount(quote, account);
   const isOff = (field: "freight" | "tax", name: string) => {
     if (Math.round(totals[field] * 100) === Math.round(own[field] * 100)) return;
     terms[field] = own[field];
@@ -341,6 +371,8 @@ export function checkFigures(
     quote: {
       ...given,
       customer,
+      // The person who has to hold the goods back reads it here, also when the browser had not heard of it.
+      notices: [...holdsOn(account), ...given.notices.filter(({ kind }) => kind !== "credit-hold")],
       lines,
       totals: { ...given.totals, cost, marginPct: marginPct(given.totals.subtotal, cost) },
     },
@@ -372,7 +404,7 @@ const lineAsTold = ({
  * The part of a revision the browser has the say in. Two copies that agree on it
  * are the same revision, whatever the catalog says by now.
  */
-export function asTold({ customer, lines, totals, approval, events: _events, formerIds: _numbers, ...quote }: Quote) {
+export function asTold({ customer, lines, totals, approval, events: _events, formerIds: _numbers, notices: _notices, ...quote }: Quote) {
   return {
     ...quote,
     customer: { ...customer, name: "", tier: "" },

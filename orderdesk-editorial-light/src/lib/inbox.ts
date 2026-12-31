@@ -8,7 +8,7 @@ import { calledOffIn } from "@/lib/called-off";
 import { findRfq } from "@/lib/documents";
 import { daysBetween, percent, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { readinessLabel } from "@/lib/labels";
+import { pricingLabel, readinessLabel } from "@/lib/labels";
 import { quotable } from "@/lib/order";
 import { useOpenOrders } from "@/lib/reading";
 import {
@@ -65,7 +65,7 @@ export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "rea
   if (readiness.kind !== "ready" && readiness.kind !== "partial") return null;
   const hold = order.notices.find(({ kind }) => kind === "credit-hold");
   if (hold) return { label: "On credit hold", detail: hold.note };
-  return order.customer ? null : { label: "No account on file", detail: "Standard pricing, no terms agreed" };
+  return order.customer ? null : { label: "No account on file", detail: pricingLabel(null) };
 }
 
 /** The same for a row of the list, where a part to source or to ask about has the first word. */

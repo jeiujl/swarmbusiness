@@ -1,5 +1,6 @@
 import { unitWord } from "@/lib/engine/units";
 import { substituteFor } from "@/lib/engine/substitutes";
+import { quantity } from "@/lib/format";
 import type { OrderContext } from "@/lib/order";
 import type { EngineResult, OrderLine, Span } from "@/lib/types";
 
@@ -7,8 +8,11 @@ import type { EngineResult, OrderLine, Span } from "@/lib/types";
 export interface AddedLine {
   /** "A1", "A2" ... so it can never be taken for a line we read. */
   id: string;
-  skuId: string;
+  /** Absent for goods that nothing in the catalog is. */
+  skuId?: string;
   qty: number;
+  /** What such goods are called, where nobody wrote it down. */
+  words?: string;
   /** The words in the document it answers. Absent when they never wrote it down. */
   span?: Span;
   /** Price they named. */
@@ -23,21 +27,27 @@ export interface AddedLine {
 
 export const isAdded = (line: Pick<OrderLine, "id">): boolean => line.id.startsWith("A");
 
+/** The words on it are ours, typed for goods they asked for on the phone. */
+export const isInOurWords = ({ id, source }: Pick<OrderLine, "id" | "source">): boolean =>
+  isAdded({ id }) && source.end === source.start && source.text !== "";
+
 export const nextAddedId = (added: AddedLine[] = []): string =>
   `A${Math.max(0, ...added.map(({ id }) => Number(id.slice(1)))) + 1}`;
 
 function toOrderLine(added: AddedLine, text: string, noSubs: boolean, ctx: OrderContext): OrderLine {
-  const { id, skuId, qty, span, requestedPrice = null, from, by } = added;
+  const { id, skuId, qty, words = "", span, requestedPrice = null, from, by } = added;
   const { start, end } = span ?? { start: text.length, end: text.length };
   const sku = ctx.book.sku(skuId);
+  // The quote lists what it has no price for by its words alone, so they say how many.
+  const typed = words && qty !== 1 ? `${quantity(qty)} ${words}` : words;
   return {
     id,
-    source: { start, end, text: text.slice(start, end), parts: span ? [{ ...span, kind: "item" }] : [] },
+    source: { start, end, text: span ? text.slice(start, end) : typed, parts: span ? [{ ...span, kind: "item" }] : [] },
     qty,
     written: { qty, unit: sku ? unitWord(sku.uom, qty) : null },
     conversion: null,
     requestedPrice,
-    match: sku ? { skuId, confidence: 100, method: "part-number", evidence: [from ? `On ${from}, added by ${by}` : `Added by ${by}`] } : null,
+    match: sku ? { skuId: sku.id, confidence: 100, method: "part-number", evidence: [from ? `On ${from}, added by ${by}` : `Added by ${by}`] } : null,
     crossedFrom: null,
     alternatives: [],
     band: sku ? "high" : "none",
@@ -47,7 +57,7 @@ function toOrderLine(added: AddedLine, text: string, noSubs: boolean, ctx: Order
       : null,
     issues: sku
       ? []
-      : [{ code: "no-match", severity: "stop", message: "This item is not in the catalog in use now." }],
+      : [{ code: "no-match", severity: "stop", message: skuId ? "This item is not in the catalog in use now." : "Nothing in the catalog fits this." }],
   };
 }
 

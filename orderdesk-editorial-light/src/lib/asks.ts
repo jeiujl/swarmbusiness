@@ -58,12 +58,12 @@ export function asksOn(open: OpenOrder): Ask[] {
   });
 }
 
-/** Lines under the floor that nobody has asked about, held or left off yet. A price a manager declined has been answered. */
+/** Lines under the floor that nobody has asked about, held or left off yet. What a manager granted or declined has been answered. */
 export const unasked = ({ order, work }: Pick<OpenOrder, "order" | "work">): WorkingLine[] =>
   order.lines.filter(
     ({ id, removed, issues }) =>
       !removed &&
-      issues.some(({ code }) => code === "below-floor" || code === "below-cost") &&
+      issues.some(({ code, severity }) => severity === "stop" && (code === "below-floor" || code === "below-cost")) &&
       work.decisions[id]?.exception?.status !== "declined",
   );
 
@@ -178,11 +178,11 @@ export const answerAsk = ({ docId, lineId }: Ask, answer: Answer, hold?: number)
 /** Puts an answered ask back in the queue, for a manager who thinks again. Only while the order is open. */
 export const askAgain = ({ docId, lineId, open, exception }: Ask): (() => void) =>
   undoable([docId], () => {
-    const { price, reason, askedBy, askedAt } = exception;
+    const { price, reason, was, askedBy, askedAt } = exception;
     useDesk.getState().resetLine(docId, lineId, {
       ...open.work.decisions[lineId],
       price,
-      exception: { price, reason, askedBy, askedAt, status: "waiting" },
+      exception: { price, reason, was, askedBy, askedAt, status: "waiting" },
     });
   });
 

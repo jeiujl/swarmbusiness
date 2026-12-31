@@ -3,6 +3,7 @@ import { listed } from "@/lib/export/quote-sheet";
 import { money, plural, quantity, unitMoney } from "@/lib/format";
 import { declinedWords } from "@/lib/labels";
 import { availabilityLabel, contextsOf, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
+import { isFarAbove } from "@/lib/pricing";
 import type { OpenOrder } from "@/lib/store";
 import type { Issue, IssueCode, LeftOff, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
 
@@ -182,18 +183,20 @@ export function questionsOn({ n, line }: LineView): OpenQuestion[] {
   const [doubt, ...more] = doubtsOn(line);
   // Until somebody has looked at what it is now, there is no point in asking where else to get it.
   const isAgain = [doubt, ...more].some((one) => one?.code === "look-again");
+  const above = line.issues.find(({ code }) => code === "above-price");
   const open: OpenQuestion[] = [
     ...line.issues
       .filter((issue) => issue.severity === "stop" && QUESTION[issue.code] && !(isAgain && issue.code === "no-match"))
       .map((issue) => ({ kind: QUESTION[issue.code]!, issue })),
     // One yes answers all of them, so they are one question.
     ...(doubt ? [{ kind: "check" as const, issue: { ...doubt, message: [doubt, ...more].map(({ message }) => message).join(" ") } }] : []),
+    ...(above ? [{ kind: "price" as const, issue: above }] : []),
   ].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
   return open.some(({ kind }) => FIRST.includes(kind)) ? open.filter(({ kind }) => kind !== "stock" && kind !== "price") : open;
 }
 
 /** Codes with a place of their own in the row or in the settled lines. */
-const SHOWN_ELSEWHERE: IssueCode[] = ["near-floor", "short-stock", "late", "below-floor", "below-cost"];
+const SHOWN_ELSEWHERE: IssueCode[] = ["near-floor", "short-stock", "late", "below-floor", "below-cost", "no-match"];
 
 /** Worth knowing, nothing to answer: "200 ft is 20 sticks of 10 ft". */
 export function notesOn({ line, read, exact }: LineView): string[] {
@@ -243,6 +246,10 @@ function priceSettled({ line, decision, ctx }: LineView): string | null {
     return `${exception.decidedBy} approved ${unitMoney(unitPrice)}: ${exception.reason}`;
   }
   if (unitPrice < price.floorPrice) return null;
+  if (isFarAbove(price)) {
+    if (unitPrice === price.own) return `At our price. They wrote ${unitMoney(price.offered)}.`;
+    if (unitPrice === price.offered) return `Kept at ${unitMoney(unitPrice)}, as they wrote. Our price is ${unitMoney(price.own)}.`;
+  }
   if (exception?.status === "declined") {
     return `${declinedWords(exception)} Held at ${unitMoney(unitPrice)}.${recovered > 0 ? ` Keeps ${money(recovered)}.` : ""}`;
   }
@@ -272,6 +279,10 @@ export function settledOn(view: LineView): Settled[] {
     );
   }
   if (line.removed) return settled;
+  if (decision.notCarried) {
+    const undo = { notCarried: undefined, approved: undefined };
+    return [...settled, { id: "item", text: "We do not carry this. The quote says so.", undo }];
+  }
 
   const item = itemSettled(view);
   if (item) {
@@ -297,11 +308,14 @@ export function settledOn(view: LineView): Settled[] {
   return settled;
 }
 
+/** Whether the line has words of its own, so that the quote can say what we do not carry. */
+export const hasWords = ({ read }: LineView): boolean => read.source.text.trim() !== "";
+
 /** Why a line cannot be accepted as it stands. Null when one click will do it. */
-export function cannotAccept({ line }: LineView): string | null {
+export function cannotAccept({ line, decision }: LineView): string | null {
   if (line.leftOff) return null;
   if (line.removed) return "This line is left off";
-  if (!line.sku) return "Pick an item first";
+  if (!line.sku) return decision.notCarried ? "We do not carry this" : "Pick an item first";
   if (line.issues.some((i) => i.code === "awaiting-approval")) return "Waiting on a manager";
   return null;
 }

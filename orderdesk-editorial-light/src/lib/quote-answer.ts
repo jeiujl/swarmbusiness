@@ -1,10 +1,11 @@
+import { fileNoteIn } from "@/lib/attached";
 import type { OpenOrder } from "@/lib/desk";
 import { splitMessages } from "@/lib/engine/messages";
 import { sentencesOf } from "@/lib/engine/remarks";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { atomize, plain } from "@/lib/engine/text";
 import { lostBecause, OTHER_REASON } from "@/lib/export/lost";
-import type { Quote, Span } from "@/lib/types";
+import type { Quote, SourceDoc, Span } from "@/lib/types";
 
 /**
  * What a customer says about a quote we sent. The button that closes a quote goes
@@ -35,9 +36,9 @@ const any = (list: string, flags = "") => new RegExp(String.raw`(?<![a-z\d-])(?:
 /* Their own words                                                     */
 /* ------------------------------------------------------------------ */
 
-/** How our own paper and the mail around it begin when they come back with no mark in front. */
-const OUR_TITLE = /^quote q-?\d{4,9}(?:, revision \d{1,3})?$/;
-const OUR_ROWS = /^good through\b|^to order, reply with\b/;
+/** How our own paper and the mail around it begin when they come back with no mark in front. Out of a PDF it stands in columns. */
+const OUR_TITLE = /(?:^|\s{2,})quote q-?\d{4,9}(?:, revision \d{1,3})?$/;
+const OUR_ROWS = /(?:^|\s{2,})good through\b|^to order, reply with\b/;
 const OUR_MAIL = /^your quote is attached: \d|^to order, reply with (?:a go-ahead|your po number)\b/;
 const SMALL_PRINT = /\bintended (?:only |solely )?(?:for|recipients?)\b|\bconfidential(?:ity)?\b|\bprivileged\b/;
 
@@ -48,6 +49,14 @@ function ownRows(rows: TextRow[]): TextRow[] {
       OUR_MAIL.test(text) || SMALL_PRINT.test(text) || (OUR_TITLE.test(text) && rows.slice(i + 1, i + 14).some((row) => OUR_ROWS.test(row.text))),
   );
   return end < 0 ? rows : rows.slice(0, end);
+}
+
+/** A message, and the files that came with it. The rows that name them are ours. */
+function withFiles(rows: TextRow[]): { message: TextRow[]; files: TextRow[] } {
+  const noteOf = ({ text }: TextRow) => (text.startsWith("[") ? fileNoteIn(text) : null);
+  const at = rows.findIndex((row) => ["file", "unread"].includes(noteOf(row)?.kind ?? ""));
+  const isTheirs = (row: TextRow) => noteOf(row) === null;
+  return at < 0 ? { message: rows.filter(isTheirs), files: [] } : { message: rows.slice(0, at).filter(isTheirs), files: rows.slice(at).filter(isTheirs) };
 }
 
 /** "Hi Renee,", "Good morning all -" */
@@ -72,13 +81,18 @@ const CALLED = /(?<=\b(?:go ahead|go for it|good to go|proceed|yes|yep|ok|okay|i
 const withoutName = (written: string, said: string): string =>
   written.length !== said.length ? said : [...written.matchAll(CALLED)].reduce((rest, { 0: name, index }) => (/^\p{Lu}/u.test(name) ? rest.slice(0, index) + " ".repeat(name.length) + rest.slice(index + name.length) : rest), said);
 
+/** How much of a sentence is its greeting: "Hi all, are you open on Friday?" */
+export function helloIn(raw: string, text = plain(raw)): number {
+  const hello = (HELLO.exec(text) ?? HELLO_NAME.exec(raw))?.[0].length ?? 0;
+  const name = NO_NAME.test(raw.slice(hello)) ? 0 : (A_NAME.exec(raw.slice(hello))?.[0].length ?? 0);
+  const all = hello + name;
+  return all + /^\s*/.exec(text.slice(all))![0].length;
+}
+
 /** Their sentences, each without a greeting in front of it. */
 function saidIn(raw: string, text: string, rows: TextRow[]): Said[] {
   return sentencesOf(text, rows).flatMap(({ start, end }): Said[] => {
-    const hello = (HELLO.exec(text.slice(start, end)) ?? HELLO_NAME.exec(raw.slice(start, end)))?.[0].length ?? 0;
-    const name = NO_NAME.test(raw.slice(start + hello, end)) ? 0 : (A_NAME.exec(raw.slice(start + hello, end))?.[0].length ?? 0);
-    let from = start + hello + name;
-    while (from < end && /\s/.test(text[from])) from++;
+    const from = start + helloIn(raw.slice(start, end), text.slice(start, end));
     return from < end ? [{ start: from, end, text: withoutName(spaced(raw.slice(from, end)), spaced(text.slice(from, end))) }] : [];
   });
 }
@@ -242,7 +256,7 @@ const TAKES = any(
   good to go(?: (?:with|on))?
   green light(?: (?:on|for))?
   let'?s (?:do|go with|roll with|roll|run with|order|book|get)
-  approved?(?! ?:| by\b)(?: (?:for|on))?
+  approved?(?! ?:(?! ?(?:(?:your|our|the) )?(?:quote|q-?\d))| by\b)(?: (?:for|on))?
   (?:my|our) (?:approval|authorization|go[- ]ahead|ok|okay)(?: (?:for|of|on))?
   (?:said|says|gave (?:us |me )?|got) (?:yes|ok|okay|the (?:ok|okay|go[- ]ahead|green light))(?: (?:for|to|on))?
   accept(?:ed|ing)?
@@ -261,12 +275,22 @@ const TAKES = any(
 /** The same with a verb that says nothing without what stands behind it: "order it", "we'll take Q-10428". */
 const ORDERS = any(
   String.raw`
-  (?<!(?:the|my|our|your|this|that|an|whole|last|in|on|of|for|each|any) |(?<!\b(?:ok|okay|good|fine|like|want|ready|going|need|free|clear) )to )order(?! (?:was|is|has|number|#|no|from|status|for|confirm\w*)\b)
+  (?<!(?:the|my|our|your|this|that|an|whole|last|in|on|of|for|each|any|purchase|work|sales|change) |(?<!\b(?:ok|okay|good|fine|like|want|ready|going|need|free|clear) )to )order(?! (?:was|is|has|number|#|no|from|status|for|confirm\w*)\b)
   ship(?! (?:to|via|date|when|method)\b)
   (?:book|place|process|enter|release|run)
   (?:we'?ll|i'?ll|we will|i will|will|we'?d like to|i'?d like to|like to|want to|going to|gonna|we|i) (?:take|have|do|buy)(?! (?:a look|care|time|some time|until|\d|not)\b)
   take (?:it|them) all
   send (?:it|them|everything|the (?:order|material|parts|rest|stuff|lot))(?= all\b| over\b| out\b| please| pls| now| asap| today| tomorrow| with\b| on\b|[^\w ]|\s*$)
+`,
+  "g",
+);
+/** "Signed copy attached": the paper itself asks for it. A signed tax form is another matter. */
+const SIGNED = any(
+  String.raw`
+  (?:here'?s|here is|attached is|see|find|returning|sending(?: back)?|attached)(?: (?:the|our|your|my|a|attached|back))* signed(?= (?:copy|quote|quotation|proposal|page|version|one|pdf|order|p\.?o)\b| ?[.,;!]| ?$)
+  signed (?:copy|quote|quotation|proposal|page|version|one|pdf|order)(?: q-?\d+)?(?: is)? (?:attached|enclosed|below|back)
+  signed (?:and|&) (?:attached|returned|scanned|sent|dated|approved)
+  (?:we|i|he|she|boss|owner|customer)(?:'ve| have| has)? signed (?:it|this|the quote|your quote|q-?\d+)
 `,
   "g",
 );
@@ -491,6 +515,9 @@ function readOne({ text: said }: Said, mine: Set<string>): Reading {
     if (isAsking && /^ship|^send/.test(hit[0])) return;
     sayYes(/^take|^send/.test(hit[0]) ? "all" : aboutWhat(after, mine), hit.index);
   });
+  each(SIGNED, (hit) => {
+    if (!isNegated(hit.index)) sayYes("all", hit.index);
+  });
   const yes = YES_FIRST.exec(said);
   if (yes && !YES_BUT_WHAT.test(said)) sayYes(/^,? (?:please )?(?:to|for|on) /.test(said.slice(yes[0].length)) ? aboutWhat(said.slice(yes[0].length).replace(/^,/, ""), mine) : "all", 0);
   if (YES_LAST.test(said)) sayYes("all", said.length);
@@ -526,11 +553,11 @@ function spoken(raw: string, start: number, end: number): Omit<QuoteAnswer, "kin
   return { start, end: to, words: spaced(raw.slice(start, to)) };
 }
 
-/** Whether goods they name are the goods of the quote, all of them and as many. */
-function sameGoods(named: OpenOrder["result"]["lines"], quote: Quote): boolean {
+/** Whether these are the goods of the quote, all of them and as many. */
+export function sameGoods(goods: { skuId?: string; qty: number }[], quote: Quote): boolean {
   const left = [...quote.lines];
-  for (const { match, qty } of named) {
-    const at = left.findIndex((line) => line.skuId === match?.skuId && line.qty === qty);
+  for (const { skuId, qty } of goods) {
+    const at = left.findIndex((line) => line.skuId === skuId && line.qty === qty);
     if (at < 0) return false;
     left.splice(at, 1);
   }
@@ -539,32 +566,57 @@ function sameGoods(named: OpenOrder["result"]["lines"], quote: Quote): boolean {
 
 const SAYS_NOTHING = /^(?:(?:thanks?|thank you|thx|ty|cheers|regards|best(?: regards)?|fyi|see below|gracias|sent from my [a-z ]+)[ ,.!]*)+$/;
 
-/** What some rows of theirs say, or null when they say nothing about it. */
-function answerFrom({ doc, result }: Pick<OpenOrder, "doc" | "result">, text: string, rows: TextRow[], quote: Quote | null): QuoteAnswer | null {
-  const said = saidIn(doc.text, text, rows);
-  if (said.length === 0) return null;
-  const mine = new Set((quote ? [quote.id, ...(quote.formerIds ?? [])] : numbersIn(doc.text)).map((id) => id.replace(/\D/g, "")));
-  const parts = saidOf(said, mine).map((one) => ({ ...one, ...readOne(one, mine) }));
+/** isIdle: they wrote something, and it is neither an answer nor a question. */
+type Found = QuoteAnswer & { isIdle?: boolean };
 
+/** The numbers an answer has to be about. Without a quote it is whatever they name. */
+const numbersOf = ({ title, text }: Pick<SourceDoc, "title" | "text">, quote: Quote | null): Set<string> =>
+  new Set((quote ? [quote.id, ...(quote.formerIds ?? [])] : numbersIn(`${title}\n${text}`)).map((id) => id.replace(/\D/g, "")));
+
+/** What some rows of theirs say, or null when they say nothing about it. */
+function answerFrom({ doc, result }: Pick<OpenOrder, "doc" | "result">, text: string, rows: TextRow[], quote: Quote | null): Found | null {
+  if (rows.length === 0) return null;
   const [from, to] = [rows[0].start, rows.at(-1)!.end];
   const isTheirs = ({ start }: Span) => start >= from && start < to;
   // Without a count it may be any word: a "green light" is a lamp to whoever looks for goods.
   const named = result.lines.filter(({ source, written }) => isTheirs(source) && written.qty !== null);
-  const isChanged = quote !== null && named.length > 0 && !sameGoods(named, quote);
+  const isChanged = quote !== null && named.length > 0 && !sameGoods(named.map(({ match, qty }) => ({ skuId: match?.skuId, qty })), quote);
   const goods = isChanged ? named.map(({ source }) => source) : [];
   const off = result.lines.flatMap(({ leftOff }) => (leftOff && isTheirs(leftOff) ? [leftOff] : []));
+  return weigh(doc.text, saidIn(doc.text, text, rows), numbersOf(doc, quote), goods, off);
+}
 
+const PREFIXES = /^(?:(?:re|fwd?|aw|wg|sv)\s*:\s*)+/i;
+/** "Quote Q-10432", "need a price (quote Q-10432)": the subject of our own mail, back again. And a file goes by its name. */
+const NOT_THEIRS = /\(quote q-?\d+\)$|^quote q-?\d+(?:, revision \d+)?(?: from .+)?$|\.(?:pdf|eml|txt|csv|tsv|xlsx?|docx?|html?|png|jpe?g)$/i;
+
+/** What the subject says where the message under it says nothing. No place in the text belongs to it. */
+function answerInSubject({ doc }: Pick<OpenOrder, "doc">, quote: Quote | null): Found | null {
+  const title = doc.title.replace(PREFIXES, "").trim();
+  if (!title || NOT_THEIRS.test(title) || (quote?.job && title.endsWith(quote.job))) return null;
+  const found = weigh(title, [{ start: 0, end: title.length, text: spaced(plain(title)) }], numbersOf(doc, quote), [], []);
+  return found && found.kind !== "asks" ? { ...found, start: 0, end: 0 } : null;
+}
+
+/** Puts what they said together. goods are what they name besides the quote, off the words that take something off it. */
+function weigh(raw: string, said: Said[], mine: Set<string>, goods: Span[], off: Span[]): Found | null {
+  if (said.length === 0) return null;
+  const parts = saidOf(said, mine).map((one) => ({ ...one, ...readOne(one, mine) }));
   const last = <T>(list: T[], test: (one: T) => boolean) => list.findLastIndex(test);
   const lastNo = last(parts, ({ no }) => no !== "none");
   const lastYes = last(parts, ({ yes }) => yes !== "none");
   const isNo = lastNo >= 0 && (lastNo > lastYes || (lastNo === lastYes && parts[lastNo].noAt > parts[lastNo].yesAt));
   const touches = (one: Span, spans: Span[]) => spans.some((span) => span.start < one.end && one.start < span.end);
-  const changing = parts.filter((one) => one.changes || touches(one, off) || (!isNo && (one.wishes || !one.asks) && touches(one, goods)));
-  if (changing.length > 0) return { kind: "changes", ...spoken(doc.text, changing[0].start, changing.at(-1)!.end) };
+  // "5 of those. And is Q-10428 still good?" asks about one thing and orders another. Under our own mail it is all about the quote.
+  const namesIt = ({ text }: Said) => numbersIn(text).some((id) => mine.has(id.slice(2)));
+  const isApart = lastYes < 0 && parts.some(namesIt);
+  const isAddedTo = (one: (typeof parts)[number]) => (one.wishes || !one.asks) && (!isApart || namesIt(one)) && touches(one, goods);
+  const changing = parts.filter((one) => one.changes || touches(one, off) || (!isNo && isAddedTo(one)));
+  if (changing.length > 0) return { kind: "changes", ...spoken(raw, changing[0].start, changing.at(-1)!.end) };
 
   const asking = parts.find(({ asks }) => asks);
   const waiting = parts.find(({ later }) => later);
-  const by = (one: Span) => spoken(doc.text, one.start, one.end);
+  const by = (one: Span) => spoken(raw, one.start, one.end);
   if (isNo) {
     // "Too high, can you do better?" is no goodbye.
     const isHaggling = parts.every(({ no }) => no !== "no") && (asking ?? waiting);
@@ -577,7 +629,7 @@ function answerFrom({ doc, result }: Pick<OpenOrder, "doc" | "result">, text: st
   }
   const tells = parts.filter(({ text: one }) => !SAYS_NOTHING.test(one));
   const best = asking ?? waiting ?? tells.find(({ text: one }) => numbersIn(one).length > 0) ?? tells[0];
-  return best ? { kind: "asks", ...by(best) } : null;
+  return best ? { kind: "asks", ...by(best), isIdle: !asking && !waiting } : null;
 }
 
 /** Where a message speaks of several quotes, whatever follows a number is about that one. The words about another are left out. */
@@ -622,12 +674,19 @@ const read = new WeakMap<object, { text: string; id?: string; lines?: Quote["lin
 function readAnswer(open: Pick<OpenOrder, "doc" | "result">, quote: Quote | null): QuoteAnswer {
   const text = plain(open.doc.text);
   const [newest, below] = splitMessages(open.doc.text, textRows(text, atomize(text)));
-  const said = (rows: TextRow[]) => (rows.length > 0 ? answerFrom(open, text, rows, quote) : null);
-  const top = newest ? said(ownRows(newest.body)) : null;
+  const said = (rows: TextRow[]) => answerFrom(open, text, ownRows(rows), quote);
+  const { message, files } = withFiles(newest?.body ?? []);
+  const top = said(message);
+  if (top && !top.isIdle) return plainly(top);
   // "FYI" above a message somebody handed on: what they handed on is the answer.
-  if (below?.kind === "forwarded" && (!top || (top.kind === "asks" && !/\?/.test(top.words)))) return said(ownRows(below.body)) ?? top ?? NOTHING;
-  return top ?? NOTHING;
+  const handedOn = below?.kind === "forwarded" ? said(withFiles(below.body).message) : null;
+  // An order form that came along says yes as well as they do. What it threatens in small type is no goodbye.
+  const enclosed = said(files);
+  const isOrder = enclosed?.kind === "yes" || enclosed?.kind === "changes";
+  return plainly(handedOn ?? (isOrder ? enclosed : null) ?? answerInSubject(open, quote) ?? top ?? NOTHING);
 }
+
+const plainly = ({ kind, start, end, words }: Found): QuoteAnswer => ({ kind, start, end, words });
 
 const NOTHING: QuoteAnswer = { kind: "asks", start: 0, end: 0, words: "" };
 

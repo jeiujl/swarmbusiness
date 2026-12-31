@@ -1,8 +1,8 @@
 import { BRANCH_BY_ID, BRANCHES } from "@/data/company";
-import { isAdded, isAnswered } from "@/lib/added-lines";
+import { isAdded, isAnswered, isInOurWords } from "@/lib/added-lines";
 import { beyond, type Offer } from "@/lib/allowance";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
-import { chargesOn, goodThrough } from "@/lib/charges";
+import { chargesOn, goodThrough, WITHOUT_ACCOUNT } from "@/lib/charges";
 import { applyChange, isDecided, linesAt } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
 import { substituteFor } from "@/lib/engine/substitutes";
@@ -12,7 +12,7 @@ import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format"
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { onFile } from "@/lib/on-file";
 import { contactOf, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
-import { checkPrice, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
+import { checkPrice, isFarAbove, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { emptyShelf, leftOf, type Shelf } from "@/lib/shelf";
 import { checkStock, needsStandIn, networkStock } from "@/lib/stock";
 import { soldAlike, soldQty } from "@/lib/units-sold";
@@ -77,7 +77,7 @@ export function orderContext(
     book,
     customer,
     tier: customer?.tier ?? "counter",
-    branch: customer?.branch ?? "RFD",
+    branch: (customer ?? WITHOUT_ACCOUNT).branch,
     needByDays: needBy ? daysBetween(receivedAt, needBy) : null,
     rules,
   };
@@ -196,6 +196,15 @@ export function termsOf({ sku, qty, price }: WorkingLine, { customer }: Pick<Ord
   return { skuId: sku.id, uom: sku.uom, qty, cost: price.cost, floorPrice: price.floorPrice, customerId: customer?.id ?? null };
 }
 
+/**
+ * What a line was priced at before a price that a manager has to allow: what it stands at, what is
+ * on file with the ask, or what it would have gone out at untouched. Undefined where none of them
+ * clears the floor, because then it never had another price.
+ */
+export function priceBefore({ price, unitPrice }: Pick<WorkingLine, "price" | "unitPrice">, exception?: PriceException): number | undefined {
+  return price ? [unitPrice, exception?.was, price.offered].find((at) => at !== undefined && at >= price.floorPrice) : undefined;
+}
+
 const beyondYes = ({ terms, decidedBy, granted, price }: PriceException, now: Offer): string | null =>
   beyond({ by: decidedBy!, price: granted ?? price, seen: terms }, now);
 
@@ -248,6 +257,15 @@ function marginIssue(
         ? ` ${why}`
         : "";
   return { code: status, severity: "stop", message: `${gap}${answer}` };
+}
+
+/** A price of theirs that is far above ours, until somebody says which of the two it is. */
+function aboveIssue(price: PriceCheck, qty: number, decision: LineDecision): Issue | null {
+  if (decision.price != null || decision.approved === true || !isFarAbove(price)) return null;
+  const { offered, own } = price;
+  const isRow = qty > 1 && Math.abs(offered - own * qty) <= own * qty * 0.01;
+  const why = isRow ? ` That is what ${quantity(qty)} come to.` : "";
+  return { code: "above-price", severity: "check", message: `They wrote ${unitMoney(offered)}, our price is ${unitMoney(own)}.${why}` };
 }
 
 /* ------------------------------------------------------------------ */
@@ -326,7 +344,8 @@ function itemOn(line: OrderLine, { skuId, sourced, notCarried }: LineDecision, b
 /** Which item it is and how many, before anybody asks whether we have them. */
 function goodsOn(line: OrderLine, decision: LineDecision, book: BookIndex): { sku: Sku | null; qty: number; asked: Asked } {
   const sku = itemOn(line, decision, book);
-  const asked = sku ? askedOf(line, book.sku(line.match?.skuId), sku) : { qty: line.qty, requested: null, issues: line.issues };
+  // Without an item there is no unit of ours to count in, so it is as many as they wrote.
+  const asked = sku ? askedOf(line, book.sku(line.match?.skuId), sku) : { qty: line.written.qty ?? line.qty, requested: null, issues: line.issues };
   const wanted = decision.qty ?? asked.qty;
   return { sku, qty: sku ? soldQty(sku.uom, wanted) : wanted, asked };
 }
@@ -378,8 +397,8 @@ function offerFor(sku: Sku, qty: number, { noSubs }: OrderLine, { book, branch, 
   return substituteFor({ sku: own, qty, branch, needByDays, noSubs }, freeOf);
 }
 
-/** As the engine says it of a line that nothing fits, so that the quote says the same of both. */
-const NOT_CARRIED: Issue = { code: "no-match", severity: "stop", message: "We do not carry this." };
+/** The code of a line that nothing fits, so that the quote says the same of both. It asks nothing, because somebody said so. */
+const NOT_CARRIED: Issue = { code: "no-match", severity: "info", message: "We do not carry this." };
 
 /**
  * Adds a person's choice to what was decided on a line. A count typed for one
@@ -458,6 +477,8 @@ export function workingLine(
   const offer = { skuId: sku.id, uom: sku.uom, qty, cost: sku.cost, floorPrice: price.floorPrice, customerId: ctx.customer?.id ?? null, unitPrice };
   const thin = marginIssue(unitPrice, margin, price, decision.exception, offer);
   if (thin) issues.push(thin);
+  const above = aboveIssue(price, qty, decision);
+  if (above) issues.push(above);
 
   const wasShort = price.status === "below-floor" || price.status === "below-cost";
   const ready = !issues.some((issue) => issue.severity === "stop");
@@ -571,6 +592,7 @@ function recommendedDecision(line: OrderLine, decision: LineDecision, ctx: Order
     (i) => i.severity === "stop" && (i.code === "below-floor" || i.code === "below-cost"),
   );
   if (underFloor && current.price) next.price = current.price.recommended;
+  if (isPricedAbove(current)) next.price = current.price!.own;
   return next;
 }
 
@@ -585,28 +607,36 @@ const stops = (line: WorkingLine, ...codes: Issue["code"][]) =>
 
 /** What was read on a line and is not certain. A person says yes to it, or changes it. */
 export const doubtsOn = ({ issues }: Pick<WorkingLine, "issues">): Issue[] =>
-  issues.filter(({ severity }) => severity === "check");
+  issues.filter(({ code, severity }) => severity === "check" && code !== "above-price");
 
-/** "Yes, that is right": settles everything on a line that was read and is not certain. */
+/** Their price is far above ours, and nobody has said which it is. */
+export const isPricedAbove = ({ issues }: Pick<WorkingLine, "issues">): boolean => issues.some(({ code }) => code === "above-price");
+
+/** "Yes, that is right": settles which item and how many. A price that is asked about as well is no part of that yes. */
 export const confirmation = (line: WorkingLine): LineDecision => ({
-  approved: true,
+  ...(isPricedAbove(line) ? { skuId: line.sku!.id } : { approved: true }),
   ...(doubtsOn(line).some(({ code }) => code !== "low-confidence" && code !== "look-again") ? { qty: line.qty } : null),
 });
 
-/** Lines that have no item and still want an answer: to source, or to ask about. */
+/** Lines the quote goes out without, because there is no item on them. */
 export function withoutItem({ lines }: Pick<WorkingOrder, "lines">): WorkingLine[] {
   const sold = quotable(lines);
   return lines.filter((l) => !l.sku && !l.removed && !isAnswered(l, sold));
 }
 
+/** Somebody said that we do not carry it, so there is nothing left to source or to ask. */
+export const isNotOurs = ({ sku, issues }: Pick<WorkingLine, "sku" | "issues">): boolean =>
+  !sku && issues.some(({ code, severity }) => code === "no-match" && severity === "info");
+
 const isWaiting = (line: WorkingLine) => stops(line, "awaiting-approval");
 const hasFix = (line: WorkingLine) => !line.ready && !isWaiting(line);
 const isAskedAgain = ({ issues }: WorkingLine) => issues.some(({ code }) => code === "look-again");
-const isDoubtful = (line: WorkingLine) => stops(line, "low-confidence", "qty-unclear") || doubtsOn(line).length > 0;
+const isDoubtful = (line: WorkingLine) => stops(line, "low-confidence", "qty-unclear") || doubtsOn(line).length > 0 || isPricedAbove(line);
 
 export function readiness(order: WorkingOrder): Readiness {
   const lines = quotable(order.lines);
-  const bare = withoutItem(order);
+  const without = withoutItem(order);
+  const bare = without.filter((line) => !isNotOurs(line));
   const unclear = bare.filter(isUnclear);
   // "2 of these, see pic" is an order as soon as somebody finds out what it is.
   const open = lines.length > 0 ? lines.filter(isDoubtful) : unclear;
@@ -616,7 +646,7 @@ export function readiness(order: WorkingOrder): Readiness {
   if (lines.length === 0) return { kind: "empty" };
   const waiting = lines.filter(isWaiting).map((l) => l.id);
   const fixes = lines.filter(hasFix);
-  if (fixes.length > 0) return { kind: "fixes", count: fixes.length, waiting };
+  if (fixes.length > 0) return { kind: "fixes", count: fixes.length, waiting, without: without.map((l) => l.id) };
   if (waiting.length > 0) return { kind: "waiting", lineIds: waiting };
   if (bare.length === 0) return { kind: "ready" };
   return { kind: "partial", lineIds: bare.map((l) => l.id), toAsk: unclear.length };
@@ -777,7 +807,7 @@ export function buildQuote(
       id: ctx.customer?.id ?? null,
       name: ctx.customer?.name ?? result.header.company ?? "Counter sale",
       address: ctx.customer?.address ?? [],
-      terms: ctx.customer?.terms ?? "Due on receipt",
+      terms: (ctx.customer ?? WITHOUT_ACCOUNT).terms,
       tier: ctx.tier,
     },
     contact: contactOf(result.header, doc),
@@ -792,8 +822,8 @@ export function buildQuote(
       toQuoteLine(line, sourceById.get(line.id)!, decisions[line.id] ?? {}, ctx, i + 1),
     ),
     notQuoted: order.lines
-      // A line added by hand and taken off again was never in their words.
-      .filter((l) => (!l.sku || l.removed) && l.source.text !== "" && !isAnswered(l, sold))
+      // What was added in our own words and taken off again, they never asked for.
+      .filter((l) => (!l.sku || l.removed) && l.source.text !== "" && !(l.removed && isInOurWords(l)) && !isAnswered(l, sold))
       .map((l) => ({
         text: l.source.text.trim(),
         reason: whyNotQuoted(l, sourceById.get(l.id)!),

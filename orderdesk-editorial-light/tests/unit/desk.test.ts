@@ -87,7 +87,7 @@ describe("prices under the floor", () => {
     expect(o.lines[0].unitPrice).toBe(11);
     expect(o.lines[0].issues).toMatchObject([{ code: "below-floor", severity: "stop" }]);
     expect(o.lines[0].price?.recommended).toBe(13.52); // 10 / (1 - 0.26), rounded up
-    expect(readiness).toEqual({ kind: "fixes", count: 1, waiting: [] });
+    expect(readiness).toEqual({ kind: "fixes", count: 1, waiting: [], without: [] });
   });
 
   it("files at the recommended price in one click and counts what it recovered", () => {

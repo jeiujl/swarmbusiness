@@ -4,12 +4,12 @@ import clsx from "clsx";
 import { Check } from "lucide-react";
 import { useMemo } from "react";
 import { Landing, Step } from "@/components/shell/task";
-import { Button, KeyHint, Progress, Quoted, Skeleton } from "@/components/ui";
+import { Button, KeyHint, Progress, Skeleton } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { count, decimal, plural } from "@/lib/format";
 import { accountName } from "@/lib/inbox-filters";
 import { docOf, useDesk, useQuotes, type OpenOrder } from "@/lib/store";
-import { CHANNEL_ICON, Unread } from "../words";
+import { CHANNEL_ICON, Subject, Unread } from "../words";
 import { resultOf, unanswered, type RunQuestion } from "./questions";
 import { APPROVE, DECIDE, go } from "./session";
 
@@ -123,7 +123,7 @@ export function ReadStep({
                 {Channel ? <Channel aria-hidden="true" className="size-4 text-ink-3" /> : <span />}
                 <p title={doc?.title} className="truncate @max-[30rem]:line-clamp-2 @max-[30rem]:whitespace-normal">
                   <span className="mr-1.5 font-medium">{open ? accountName({ doc: open.doc, open }) : (doc?.from?.name ?? "")}</span>{" "}
-                  <Quoted>{doc?.title}</Quoted>
+                  {doc ? <Subject doc={doc} /> : null}
                 </p>
                 <p className="text-right whitespace-nowrap text-ink-2">
                   {open ? linesIn(open) : <Skeleton className="ml-auto h-4 w-12" />}

@@ -1,14 +1,15 @@
 import type { OpenOrder } from "@/lib/desk";
+import { poWords } from "@/lib/export/acceptance";
 import { money, shortDate } from "@/lib/format";
-import { answerIn, numbersIn, type AnswerKind, type QuoteAnswer } from "@/lib/quote-answer";
+import { answerIn, numbersIn, sameGoods, type AnswerKind, type QuoteAnswer } from "@/lib/quote-answer";
 import { isReleased, quoteStatus, stepsNow } from "@/lib/quotes";
-import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
+import type { Quote, QuoteStatus, SourceDoc, WorkingOrder } from "@/lib/types";
 
 const numbers = new WeakMap<SourceDoc, string[]>();
 
-/** Every number of a quote in a message, read once: the inbox asks for it on every row. */
+/** Every number of a quote in a message and its subject, read once: the inbox asks for it on every row. */
 function numbersOn(doc: SourceDoc): string[] {
-  const known = numbers.get(doc) ?? numbersIn(doc.text);
+  const known = numbers.get(doc) ?? numbersIn(`${doc.title}\n${doc.text}`);
   numbers.set(doc, known);
   return known;
 }
@@ -76,6 +77,78 @@ export interface NamedAnswer extends QuoteAnswer {
 /** What a message says about each quote on file that it names. */
 export const answersIn = (open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[]): NamedAnswer[] =>
   quotesNamed(open, quotes).map((quote) => ({ ...answerIn(open, quote), quote }));
+
+/** The message in a few words: "They said yes to Q-10432, PO 5512". */
+export function answerHeading({ kind, words, quote: { id } }: NamedAnswer, po?: string | null): string {
+  switch (kind) {
+    case "yes":
+      return `They said yes to ${id}${po ? `, ${poWords(po)}` : ""}`;
+    case "no":
+      return `They said no to ${id}`;
+    case "changes":
+      return `They want changes to ${id}`;
+    case "asks":
+      return words.includes("?") ? `They ask about ${id}` : `They name ${id}`;
+  }
+}
+
+const plainly = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+const onIt = ({ lines }: WorkingOrder) => lines.filter(({ removed }) => !removed);
+
+/** The goods of an order are the ones we quoted: filing them would make a second order of the first. */
+function isTheSame(order: WorkingOrder, quote: Quote): boolean {
+  // Our paper names what it leaves out, so that comes back with it.
+  const skipped = new Set(quote.notQuoted.map(({ text }) => plainly(text)));
+  const goods = onIt(order).filter(({ sku, source }) => sku !== null || !skipped.has(plainly(source.text)));
+  return goods.length > 0 && sameGoods(goods.map(({ sku, qty }) => ({ skuId: sku?.id, qty })), quote);
+}
+
+type Answering = Pick<OpenOrder, "doc" | "result" | "work" | "order">;
+
+export interface FirstAnswer {
+  answer: NamedAnswer;
+  /** What is still to be put on file, the likeliest first. Empty when all of it is. */
+  steps: AnswerStep[];
+  /** The goods on the order are the ones that were quoted. */
+  isSame: boolean;
+}
+
+/**
+ * What has to be said about a quote before the message is anything else: they took
+ * it, turned it down or want it changed, or they sent its own goods back. Null when
+ * the message is a request like any other.
+ */
+export function answerFirst(open: Answering, quotes: Quote[], now: Date): FirstAnswer | null {
+  if (open.work.approved) return null;
+  const answers = answersIn(open, quotes).map((answer): FirstAnswer => ({
+    answer,
+    steps: open.work.setAside ? [] : stepsAfter(answer.kind, answer.quote, now),
+    // Goods of a quote we lost are nobody's order yet.
+    isSame: quoteStatus(answer.quote, now) !== "lost" && isTheSame(open.order, answer.quote),
+  }));
+  return answers.find(({ answer, steps }) => answer.kind !== "asks" && steps.length > 0) ?? answers.find(({ isSame }) => isSame) ?? null;
+}
+
+/** Whether a message has done its work once this is on file for a quote it names. */
+export function leavesQueue(open: Answering, quotes: Quote[], now: Date, quoteId: string, step: AnswerStep): boolean {
+  const answers = answersIn(open, quotes);
+  if (answers.some(({ kind, quote }) => quote.id !== quoteId && kind !== "asks" && stepsAfter(kind, quote, now).length > 0)) return false;
+  const about = answers.find(({ quote }) => quote.id === quoteId);
+  if (!about) return false;
+  if (step === "revise" || about.kind === "yes") return true;
+  return about.kind !== "changes" && (onIt(open.order).length === 0 || isTheSame(open.order, about.quote));
+}
+
+/** What a message out of the queue was, when it was no request but an answer: "Order for Q-10432". */
+export function outcomeOf(open: Pick<OpenOrder, "doc" | "result" | "work">, quotes: Quote[], now: Date): string | null {
+  for (const { kind, quote } of answersIn(open, quotes)) {
+    const status = quoteStatus(quote, now);
+    if (status === "won" && kind !== "no") return `Order for ${quote.id}`;
+    if (status === "lost" && kind !== "yes") return `Called off ${quote.id}`;
+    if (kind === "changes") return `Changes to ${quote.id}`;
+  }
+  return null;
+}
 
 const IN_THE_LIST: Record<AnswerKind, string> = {
   yes: "Said yes",

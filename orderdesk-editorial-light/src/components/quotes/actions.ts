@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { toast } from "@/components/ui";
 import { reportLost, sendsToErp } from "@/lib/api-client";
-import { acceptedNote } from "@/lib/export/acceptance";
+import { acceptedNote, orderPo } from "@/lib/export/acceptance";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { allQuotes, docOf, undoable, useDesk } from "@/lib/store";
+import { leavesQueue, type AnswerStep, type NamedAnswer } from "@/lib/named-quote";
+import { allQuotes, docOf, openOrder, undoable, useDesk } from "@/lib/store";
 import type { Quote, QuoteEventKind, SourceDoc } from "@/lib/types";
 
 /** Writes the same thing on several quotes, and returns how to take it back. */
@@ -68,23 +69,60 @@ export function recordEmail(quote: Quote, to: string[]) {
   toast({ title: `Quote ${quote.id} sent`, body: note });
 }
 
-export function markWon(quote: Quote, po: string) {
-  const undo = record([quote], "won", acceptedNote(po));
-  toast({ title: `Quote ${quote.id} marked as won`, action: { label: "Undo", run: undo } });
+/** The message that said so has done its work then, and leaves the queue, unless something else is in it. */
+function putAway(answer: NamedAnswer, docId: string, step: AnswerStep): { body: string; undo: () => void } {
+  const state = useDesk.getState();
+  const open = openOrder(state, docId);
+  if (open && leavesQueue(open, allQuotes(state), new Date(), answer.quote.id, step)) {
+    return { body: "Their message is out of the queue.", undo: undoable([docId], () => state.setAside([docId], true)) };
+  }
+  const left = answer.kind === "changes" ? "What they want changed" : "The rest of their message";
+  return { body: `${left} is still to do.`, undo: () => {} };
 }
 
-/** The same when a request turns out to be their answer. It has done its work then, and leaves the queue. */
-export function markWonBy(quote: Quote, po: string, docId: string) {
+/** by is the message they said it in, where it came as one. */
+export interface SaidIn {
+  answer: NamedAnswer;
+  docId: string;
+}
+
+export function markWon(quote: Quote, po: string, by?: SaidIn) {
   const takeBack = record([quote], "won", acceptedNote(po));
-  const putBack = undoable([docId], () => useDesk.getState().setAside([docId], true));
+  const put = by && putAway(by.answer, by.docId, "won");
   toast({
     title: `Quote ${quote.id} marked as won`,
-    body: "Their answer is out of the queue.",
+    body: put?.body,
     action: {
       label: "Undo",
       run: () => {
         takeBack();
-        putBack();
+        put?.undo();
+      },
+    },
+  });
+}
+
+/**
+ * Opens the request of a quote again, with what they want changed beside it. What
+ * was filed stands until the next revision is approved.
+ */
+export function reviseBy(answer: NamedAnswer, request: SourceDoc, docId: string, po: string | null) {
+  const { quote, words } = answer;
+  let put: ReturnType<typeof putAway>;
+  const undo = undoable([request.id], () => {
+    const { revise, setDetails } = useDesk.getState();
+    revise(request.id, { docId, words });
+    if (po && po !== orderPo(quote)) setDetails(request.id, { po });
+    put = putAway(answer, docId, "revise");
+  });
+  toast({
+    title: `Revising quote ${quote.id}`,
+    body: put!.body,
+    action: {
+      label: "Undo",
+      run: () => {
+        undo();
+        put.undo();
       },
     },
   });
@@ -105,14 +143,19 @@ export function lookInErp(warnings: Map<string, string[]>) {
  * A server that has the quote is told as well, or it might go on handing it to
  * the ERP. That cannot be taken back, so there is no undo then. Revise opens it again.
  */
-export async function markLost(quote: Quote, reason: string) {
-  const undo = record([quote], "lost", reason);
+export async function markLost(quote: Quote, reason: string, by?: SaidIn) {
+  const takeBack = record([quote], "lost", reason);
+  const put = by && putAway(by.answer, by.docId, "lost");
+  const undo = () => {
+    takeBack();
+    put?.undo();
+  };
   const title = `Quote ${quote.id} marked as lost`;
   try {
     const filed = allQuotes(useDesk.getState()).find(({ id }) => id === quote.id);
     const warnings = filed && sendsToErp() ? await reportLost(filed) : null;
     if (warnings) {
-      toast({ title, tone: "neutral" });
+      toast({ title, body: put?.body, tone: "neutral" });
       return lookInErp(new Map(warnings.length > 0 ? [[quote.id, warnings]] : []));
     }
   } catch (error) {
@@ -124,19 +167,19 @@ export async function markLost(quote: Quote, reason: string) {
       action: { label: "Undo", run: undo },
     });
   }
-  toast({ title, tone: "neutral", action: { label: "Undo", run: undo } });
+  toast({ title, body: put?.body, tone: "neutral", action: { label: "Undo", run: undo } });
 }
 
 /** The request a quote came from, if this browser still has it. */
-export function useRequest(quote: Quote): SourceDoc | null {
+export function useRequest(quote: Quote | null): SourceDoc | null {
   const docs = useDesk((s) => s.docs);
   const work = useDesk((s) => s.work);
   const now = useNow();
   return useMemo(() => {
-    if (!now) return null;
+    if (!now || !quote) return null;
     const docId = quote.rfqId ?? Object.keys(work).find((id) => work[id].quoteId === quote.id);
     return docId ? docOf({ docs }, docId) : null;
-  }, [now, docs, work, quote.rfqId, quote.id]);
+  }, [now, docs, work, quote]);
 }
 
 /** Where a request opens on the workbench. One that was pasted has no address of its own: open it on the desk first. */

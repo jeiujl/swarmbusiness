@@ -5,19 +5,23 @@ import { Button, Dialog, Field, Reasons, TextInput } from "@/components/ui";
 import { orderPo } from "@/lib/export/acceptance";
 import { LOST_REASONS, OTHER_REASON } from "@/lib/export/lost";
 import { money } from "@/lib/format";
+import { reasonFor } from "@/lib/quote-answer";
 import type { Quote } from "@/lib/types";
-import { markLost, markWon } from "./actions";
+import { markLost, markWon, type SaidIn } from "./actions";
 
 interface OutcomeProps {
   quote: Quote;
   open: boolean;
   onClose: () => void;
+  /** The message that says so, where there is one. */
+  by?: SaidIn;
+  /** Runs once it is on file. */
+  onDone?: () => void;
 }
 
 interface WonProps extends OutcomeProps {
   /** The number they gave with their yes, if we have read it already. */
   po?: string;
-  onWon?: (po: string) => void;
 }
 
 /** Asks for the one thing the ERP needs and the request often left out: the PO number. */
@@ -34,15 +38,16 @@ export function WonDialog({ quote, open, onClose, ...given }: WonProps) {
   );
 }
 
-function WonForm({ quote, onClose, po: given, onWon = (po) => markWon(quote, po) }: Omit<WonProps, "open">) {
+function WonForm({ quote, onClose, by, onDone, po: given }: Omit<WonProps, "open">) {
   const [po, setPo] = useState(given ?? orderPo(quote) ?? "");
   const insists = quote.notices.some((notice) => notice.kind === "po-required");
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onWon(po);
+        markWon(quote, po, by);
         onClose();
+        onDone?.();
       }}
     >
       <Field
@@ -69,8 +74,7 @@ function WonForm({ quote, onClose, po: given, onWon = (po) => markWon(quote, po)
 
 const REASONS = [...LOST_REASONS, { value: OTHER_REASON }];
 
-/** said is what they wrote about it, where that is known. */
-export function LostDialog({ quote, open, onClose, said }: OutcomeProps & { said?: string }) {
+export function LostDialog({ quote, open, onClose, ...given }: OutcomeProps) {
   return (
     <Dialog
       open={open}
@@ -78,13 +82,20 @@ export function LostDialog({ quote, open, onClose, said }: OutcomeProps & { said
       title={`Why did we lose ${quote.id}?`}
       description="The reasons add up in the desk summary."
     >
-      <LostForm quote={quote} onClose={onClose} said={said} />
+      <LostForm quote={quote} onClose={onClose} {...given} />
     </Dialog>
   );
 }
 
-function LostForm({ quote, onClose, said = "" }: Omit<OutcomeProps, "open"> & { said?: string }) {
-  const [reason, setReason] = useState<string | null>(null);
+/** What their own words say about it. Nothing is chosen for anybody where they do not say why. */
+function reasonIn(said: string): string | null {
+  const reason = said && reasonFor(said);
+  return reason && reason !== OTHER_REASON ? reason : null;
+}
+
+function LostForm({ quote, onClose, by, onDone }: Omit<OutcomeProps, "open">) {
+  const said = by && by.answer.kind === "no" ? by.answer.words : "";
+  const [reason, setReason] = useState(() => reasonIn(said));
   const [detail, setDetail] = useState(said);
   const [tried, setTried] = useState(false);
   const firstReason = useRef<HTMLInputElement>(null);
@@ -94,8 +105,9 @@ function LostForm({ quote, onClose, said = "" }: Omit<OutcomeProps, "open"> & { 
         event.preventDefault();
         setTried(true);
         if (reason === null) return firstReason.current!.focus();
-        markLost(quote, [reason, detail.trim()].filter(Boolean).join(": "));
+        markLost(quote, [reason, detail.trim()].filter(Boolean).join(": "), by);
         onClose();
+        onDone?.();
       }}
     >
       <Reasons

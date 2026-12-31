@@ -36,14 +36,18 @@ export interface Ask {
   reason: string;
 }
 
-/** Asks a manager to allow a price under the floor. A manager's own ask is granted at once, on the terms it has now. */
+/**
+ * Asks a manager to allow a price under the floor. A manager's own ask is granted at once,
+ * on the terms it has now. was is the price the line had before.
+ */
 export function askedException(
   person: Pick<Person, "name" | "role">,
   { price, reason }: Ask,
   at: string,
   terms?: ExceptionTerms,
+  was?: number,
 ): PriceException {
-  const ask = { price, reason, askedBy: person.name, askedAt: at };
+  const ask = { price, reason, ...(was !== undefined && { was }), askedBy: person.name, askedAt: at };
   return person.role === "manager"
     ? { ...ask, status: "approved", decidedBy: person.name, decidedAt: at, terms }
     : { ...ask, status: "waiting" };

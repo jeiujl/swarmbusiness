@@ -31,7 +31,8 @@ export function Outline({
 
   return (
     // Inherited twice, so the head hides what scrolls under it on either ground it is shown on.
-    <nav aria-label="Questions" className="bg-inherit pb-6">
+    // What takes the focus stops below that head, in the pane and in the drawer.
+    <nav aria-label="Questions" className="bg-inherit pb-6 [&_button]:scroll-mt-16">
       <div className="sticky top-0 z-1 bg-inherit px-4 pt-4 pb-3">
         <p role="status" className="flex items-baseline justify-between gap-3">
           <span className="font-semibold">{left === 0 ? "All answered" : `${count(left)} left`}</span>

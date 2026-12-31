@@ -108,7 +108,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("calls that cross", () => {
       slowest = Math.max(slowest, performance.now() - started);
       wrong.push(...trouble(answers));
       const { body } = await ana.get<QuoteBody>(`/quotes/${quote.id}`);
-      expect(body.revisions).toBe(2);
+      expect(body.revisions.map(({ revision }) => revision)).toEqual([1, 2]);
       const [row] = (await server.db.execute(
         sql`select status from quotes where organization_id = ${shop.id} and id = ${quote.id}`,
       )) as unknown as { status: string }[];

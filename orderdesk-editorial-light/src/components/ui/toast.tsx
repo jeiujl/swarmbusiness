@@ -3,6 +3,7 @@
 import { CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { sentences } from "@/lib/sentences";
 import { IconButton } from "./button";
 
 export interface Toast {
@@ -46,7 +47,7 @@ export const toast = (message: Toast): (() => void) => {
     const kept = toasts.filter((t) => (t.stays ? t.body !== message.body || t.title !== message.title : passing.includes(t)));
     return { toasts: [...kept, { ...message, key }] };
   });
-  announce([message.title, message.body].filter(Boolean).join(". "));
+  announce(sentences(message.title, message.body));
   return () => dismiss(key);
 };
 

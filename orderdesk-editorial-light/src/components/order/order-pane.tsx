@@ -5,6 +5,7 @@ import { useBench } from "@/components/workbench/bench";
 import { lastingKey } from "@/lib/decisions";
 import { STAGES, type OpenOrder } from "@/lib/store";
 import { AlsoSaid } from "./also-said";
+import { Answered } from "./answered";
 import { AskDialog } from "./ask-dialog";
 import { DetailsDialog } from "./details-dialog";
 import { LineList } from "./line-list";
@@ -63,6 +64,7 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
       <OrderHeader open={open} revealing={revealing} locked={locked} />
       <StageStrip result={open.result} order={open.order} stage={stage} />
       {open.again && !revealing ? <LookAgain>{open.again}</LookAgain> : null}
+      {revealing ? null : <Answered open={open} />}
       {isEmpty ? null : <LineList open={open} lines={lines} stage={stage} revealing={revealing} locked={locked} />}
       {revealing ? null : isEmpty ? <NoLines open={open} /> : <AlsoSaid open={open} />}
       {about && dialog?.kind === "ask" ? (
