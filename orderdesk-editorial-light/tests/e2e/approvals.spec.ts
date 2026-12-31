@@ -119,6 +119,23 @@ test("a no comes with a note and a price to sell at, and the rep reads both on t
   await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
 });
 
+test("a no with a price to sell at reaches the rep as well: who said it, why, and what it is held at", async ({ desk, page }) => {
+  await ask(desk);
+  await desk.switchTo("Dale Brandt");
+  await ours(desk).getByRole("button", { name: startsWith("Decline") }).click();
+  const dialog = desk.dialog(`Decline ${money(ASKED)} for ${ITEM.mpn}`);
+  await dialog.getByRole("textbox", { name: "Note to Renee" }).fill("Not this quarter, stay at the floor");
+  await dialog.getByRole("button", { name: "Decline" }).click();
+
+  await desk.switchTo("Renee Kowalczyk");
+  await backToTheOrder(desk);
+  await expect(desk.row(1)).toContainText(`Dale Brandt declined ${money(ASKED)}: Not this quarter, stay at the floor. Held at ${money(FLOOR)}.`);
+  await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
+  await desk.press("g a");
+  await desk.tab("State", "Answered").click();
+  await expect(page.getByRole("table", { name: "Answered asks" }).getByRole("row").filter({ hasText: ITEM.mpn }).filter({ hasText: "Declined" })).not.toHaveCount(0);
+});
+
 test("the queue is worked from the keyboard", async ({ desk }) => {
   await ask(desk);
   await desk.switchTo("Dale Brandt");

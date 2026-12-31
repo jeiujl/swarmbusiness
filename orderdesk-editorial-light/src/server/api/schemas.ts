@@ -349,6 +349,7 @@ const Issue = z
       "unit-converted",
       "duplicate",
       "compliance",
+      "look-again",
     ]),
     severity: z.enum(["stop", "check", "info"]).meta({
       description: "stop needs a decision, check is worth a look, info is for the record",
@@ -414,6 +415,11 @@ export const EngineResult = z
       shipTo: extracted.nullable(),
       delivery: z.enum(DELIVERY_METHODS),
       noSubs: z.boolean(),
+      company: z.string().nullable().optional().meta({ description: "Who a quote is for that goes to no account. Only a person sets it" }),
+      byHand: z
+        .array(z.enum(["delivery", "rush", "needBy", "shipTo", "po", "job", "contact", "company"]))
+        .optional()
+        .meta({ description: "What a person set. These have no words in the document" }),
     }),
     lines: z.array(ReadLine),
     ignored: z
@@ -485,6 +491,18 @@ export const UnitPrice = Amount.positive();
 
 export const LineDecision = z
   .strictObject({
+    at: z
+      .strictObject({
+        ...{ start: z.number(), end: z.number() },
+        skuId: z.string().nullable(),
+        qty: z.number(),
+        uom: UnitOfMeasure.optional(),
+        customerId: z.string().nullable(),
+      })
+      .meta({
+        description:
+          "What it was decided on: where the words stand in the text, the item and the count they were read as, and the account they were read for. A decision follows its words when the lines get other numbers",
+      }),
     skuId: id,
     sourced: SourcedItem,
     qty: Quantity,

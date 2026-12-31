@@ -3,9 +3,11 @@ import { BRANCHES, DEFAULT_BRAND, PERSON_BY_ID } from "@/data/company";
 import type { AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK } from "@/lib/book";
 import { numberOf, seedFor, type FloorOverrides, type Work } from "@/lib/desk";
+import type { DetailsChange } from "@/lib/order-details";
 import type { Saved, SavedView } from "@/lib/store";
 import type {
   Brand,
+  DecidedAt,
   ExceptionTerms,
   LineDecision,
   OrderTotals,
@@ -111,6 +113,9 @@ const isSourced = shaped<SourcedItem>({
 });
 
 const isDecision = shaped<LineDecision>({
+  at: maybe(
+    shaped<DecidedAt>({ start: isNumber, end: isNumber, skuId: orNull(isText), qty: isNumber, uom: maybe(isUom), customerId: orNull(isText) }),
+  ),
   skuId: maybe(isText),
   sourced: maybe(isSourced),
   qty: maybe(isNumber),
@@ -121,6 +126,23 @@ const isDecision = shaped<LineDecision>({
   removed: maybe(isFlag),
 });
 
+const DETAILS: { [Field in keyof DetailsChange]-?: Test } = {
+  delivery: oneOf("delivery", "will-call"),
+  rush: isFlag,
+  needBy: orNull(isDate),
+  shipTo: orNull(isText),
+  po: orNull(isText),
+  job: orNull(isText),
+  contact: orNull(isText),
+  company: orNull(isText),
+};
+
+function detailsIn(value: unknown): DetailsChange | null {
+  const said = isRecord(value) ? value : {};
+  const usable = Object.entries(DETAILS).filter(([field, test]) => field in said && test(said[field]));
+  return usable.length > 0 ? Object.fromEntries(usable.map(([field]) => [field, said[field]])) : null;
+}
+
 const isAddedLine = shaped<AddedLine>({
   id: (id) => typeof id === "string" && /^A\d+$/.test(id),
   skuId: isText,
@@ -128,6 +150,7 @@ const isAddedLine = shaped<AddedLine>({
   span: maybe(shaped<NonNullable<AddedLine["span"]>>({ start: isNumber, end: isNumber })),
   requestedPrice: maybe(isNumber),
   from: maybe(isText),
+  wasUnread: maybe(isFlag),
   by: isText,
 });
 
@@ -247,10 +270,13 @@ function workIn(value: unknown, docId: string, isOnFile: (quoteId: string) => bo
   const { customerId } = value;
   const added = listOf(value.added, isAddedLine);
   const owner = textIn(value.owner);
+  const details = detailsIn(value.details);
+  const detailsBy = textIn(value.detailsBy);
   return {
     decisions: recordOf(value.decisions, (decision) => (isDecision(decision) ? decision : null)),
     ...(added.length > 0 ? { added } : {}),
     ...(customerId === null || isText(customerId) ? { customerId: customerId as string | null } : {}),
+    ...(details ? { details, ...(detailsBy && { detailsBy }) } : {}),
     ...(owner ? { owner } : {}),
     ...(isFlag(value.setAside) ? { setAside: value.setAside as boolean } : {}),
     seconds: numberIn(value.seconds),
@@ -288,10 +314,17 @@ export function usableDesk(value: unknown): Saved {
   const given = [...(Array.isArray(saved.quotes) ? saved.quotes : []), ...Object.keys(renumbered).map((id) => ({ id }))];
   const numbers = given.map((quote) => numberOf(textIn(isRecord(quote) ? quote.id : null) ?? "")).filter(Number.isFinite);
   const onFile = new Set([...quotes.map(({ id }) => id), ...Object.keys(renumbered)]);
-  const personId = textIn(saved.personId) ?? "";
+  const saidWho = textIn(saved.personId) ?? "";
+  const personId = saidWho in PERSON_BY_ID ? saidWho : Object.keys(PERSON_BY_ID)[0];
+  const docs = listOf(saved.docs, isDoc);
+  const pasted = new Set(docs.map(({ id }) => id));
   return {
-    docs: listOf(saved.docs, isDoc),
-    work: recordOf(saved.work, (work, docId) => workIn(work, docId, (id) => onFile.has(id))),
+    docs,
+    work: recordOf(saved.work, (value, docId) => {
+      const work = workIn(value, docId, (id) => onFile.has(id));
+      // From before a pasted request kept its owner: it was whoever was signed in.
+      return work && pasted.has(docId) && !work.owner ? { ...work, owner: personId } : work;
+    }),
     quotes,
     events: recordOf(saved.events, (events) => (Array.isArray(events) ? listOf(events, isEvent) : null)),
     inHand: recordOf(saved.inHand, (quote) => (isQuote(quote) ? quote : null)),
@@ -299,7 +332,7 @@ export function usableDesk(value: unknown): Saved {
     lastNumber: Math.max(...[saved.lastNumber, ...numbers].filter(isNumber) as number[], 0),
     floors: floorsIn(saved.floors),
     brand: brandIn(saved.brand),
-    personId: personId in PERSON_BY_ID ? personId : Object.keys(PERSON_BY_ID)[0],
+    personId,
     views: listOf(saved.views, shaped<SavedView>({ id: isText, name: isText, query: isText })),
   };
 }

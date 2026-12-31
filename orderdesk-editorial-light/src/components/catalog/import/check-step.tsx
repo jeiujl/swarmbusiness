@@ -4,20 +4,22 @@ import clsx from "clsx";
 import { FileDown } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Landing, Step, StepBody } from "@/components/shell/task";
-import { Button, Checkbox, EmptyState, Select, Tabs, Th } from "@/components/ui";
+import { Button, Checkbox, EmptyState, KeyHint, Notice, Select, Tabs, Th } from "@/components/ui";
 import { CATEGORIES, CATEGORY_BY_ID } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
 import { toCsv, UTF8_BOM, type Column } from "@/lib/csv";
 import { download } from "@/lib/download";
-import { count, percent, plural, unitMoney } from "@/lib/format";
+import { count, isoDay, longDate, percent, plural, unitMoney } from "@/lib/format";
+import { useNow } from "@/lib/hooks";
 import { useListKeys } from "@/lib/list";
-import { BIG_MOVE, type PriceChange, type PriceRow, type PriceTable } from "@/lib/price-file";
+import { BIG_MOVE, costsHoldFrom, type PriceChange, type PriceRow, type PriceTable } from "@/lib/price-file";
 import { useMe } from "@/lib/store";
 import type { CategoryId } from "@/lib/types";
 import { LONG_CELL, LONG_HEAD, LONG_HEAD_HEIGHT, LONG_ROW, LongTable } from "../long-table";
 import { ManagersButton } from "../managers-button";
 import { useVisibleRows } from "../use-visible-rows";
-import { asksCategory, canGoIn, chooseCategory, COLUMNS, go, goesIn, mayPutToUse, putToUse, tick, useImport } from "./session";
+import { asksCategory, canGoIn, chooseCategory, COLUMNS, FILE, go, goesIn, mayPutToUse, putToUse, tick, useImport } from "./session";
+import { holdWords } from "./words";
 
 type View = "look" | "changed" | "new" | "same" | "rejected";
 
@@ -163,7 +165,12 @@ function CheckRow({
         {before ? unitMoney(before.cost) : null}
       </td>
       <td role="cell" className={clsx(FIGURE, "@max-[60rem]:col-start-3 @max-[60rem]:row-start-1")}>
-        {after && after.cost !== before?.cost ? <span className="font-medium">{unitMoney(after.cost)}</span> : null}
+        {after && after.cost !== before?.cost ? (
+          <span className="font-medium">{unitMoney(after.cost)}</span>
+        ) : before ? (
+          // The column with today's cost has no room here.
+          <span className="hidden text-ink-2 @max-[60rem]:inline">{unitMoney(before.cost)}</span>
+        ) : null}
         {move === null ? null : (
           <span className="ml-1.5 hidden text-small text-ink-2 @max-[60rem]:inline">{signed(move)}</span>
         )}
@@ -266,6 +273,28 @@ function costWords(going: PriceRow[]): string {
   return `${plural(moves.length, "cost")} ${moves.length === 1 ? "changes" : "change"}, ${way} on average.`;
 }
 
+/** For a file in which no row can change anything: what became of its rows. */
+function sameWords(same: number, leftOut: number): string {
+  const said = [
+    same > 0 ? `The catalog already has ${same === 1 ? "the one item" : `these ${count(same)} items`} the way the file gives ${same === 1 ? "it" : "them"}.` : null,
+    leftOut > 0 ? `${plural(leftOut, "row")} could not be used, for the reason beside ${leftOut === 1 ? "it" : "each"}.` : null,
+  ];
+  return said.filter(Boolean).join(" ");
+}
+
+/** The vendor's new costs often hold from a later day, and here they count at once. */
+function NotYet({ file: { table } }: { file: { table: PriceTable } }) {
+  const now = useNow();
+  const columns = useImport((s) => s.columns);
+  const holds = useMemo(() => costsHoldFrom(table, columns), [table, columns]);
+  if (!holds || !now || holds.last <= isoDay(now)) return null;
+  return (
+    <Notice tone="check" className="mt-5 max-w-[48rem]" title={`The file says its costs hold ${holdWords(holds)}`}>
+      Here they count as soon as you put them to use. To wait, bring the file back on {longDate(holds.last)}.
+    </Notice>
+  );
+}
+
 /** Every row and what it would do, the odd ones first. */
 export function CheckStep({ file, rows }: { file: { name: string; table: PriceTable }; rows: PriceRow[] }) {
   const flipped = useImport((s) => s.flipped);
@@ -281,7 +310,8 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
     };
   }, [rows]);
   const [chosen, setView] = useState<View | null>(null);
-  const view = chosen ?? (views.look.length > 0 ? "look" : views.changed.length > 0 ? "changed" : views.new.length > 0 ? "new" : "rejected");
+  const view = chosen ?? (Object.keys(VIEW_LABEL) as View[]).find((each) => views[each].length > 0) ?? "rejected";
+  const usable = views.changed.length + views.new.length > 0 || views.look.some(asksCategory);
 
   const going = useMemo(() => rows.filter((row) => goesIn(row, flipped)), [rows, flipped]);
   const added = going.filter(({ kind }) => kind === "new").length;
@@ -289,12 +319,17 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
   const heldBack = views.look.filter((row) => row.hold && !goesIn(row, flipped)).length;
   const unplaced = views.look.filter(({ category }) => category === "guessed" || category === "unknown").length;
   const allowed = mayPutToUse(going, me);
-  const label =
-    changed > 0 && added > 0
+  const label = !usable
+    ? "Another file"
+    : changed > 0 && added > 0
       ? `Update ${count(changed)} and add ${count(added)}`
       : added > 0
         ? `Add ${plural(added, "item")}`
-        : `Update ${plural(changed, "item")}`;
+        : changed > 0
+          ? `Update ${plural(changed, "item")}`
+          : "Update";
+  const problem = going.length === 0 ? "No row is ticked" : allowed ? undefined : "Only a manager can change costs";
+  const next = useMemo(() => (usable ? () => putToUse(rows) : () => go(FILE)), [usable, rows]);
 
   useCommands(
     useMemo(
@@ -304,11 +339,11 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
           label,
           group: "Price file",
           keys: "mod+enter",
-          disabled: going.length === 0 ? "No row is ticked" : allowed ? undefined : "Only a manager can change costs",
-          run: () => putToUse(rows),
+          disabled: usable ? problem : undefined,
+          run: next,
         },
       ],
-      [label, going.length, allowed, rows],
+      [label, usable, problem, next],
     ),
   );
 
@@ -316,11 +351,13 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
     <Step
       status={
         <p className="text-pretty max-sm:text-small">
-          {going.length === 0
-            ? "Nothing goes in yet."
-            : allowed
-              ? "The new costs stay in this browser. You can undo the import afterwards."
-              : "Only a manager can change costs, because the margin floors move with them."}
+          {!usable
+            ? "The catalog stays as it is."
+            : going.length === 0
+              ? "Nothing goes in yet."
+              : allowed
+                ? "The new costs stay in this browser. You can undo the import afterwards."
+                : "Only a manager can change costs, because the margin floors move with them."}
         </p>
       }
       actions={
@@ -328,16 +365,23 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
           <Button variant="quiet" onClick={() => go(COLUMNS)} className="max-sm:hidden">
             Back
           </Button>
-          <ManagersButton allowed={allowed} disabled={going.length === 0} onClick={() => putToUse(rows)}>
-            {label}
-          </ManagersButton>
+          {usable ? (
+            <ManagersButton allowed={allowed} disabled={going.length === 0} onClick={next}>
+              {label}
+            </ManagersButton>
+          ) : (
+            <Button variant="primary" onClick={next}>
+              {label}
+              <KeyHint keys="mod+enter" onInk />
+            </Button>
+          )}
         </>
       }
     >
       <StepBody wide>
-        <Landing>See what changes</Landing>
+        <Landing>{usable ? "See what changes" : "This file changes nothing"}</Landing>
         <p role="status" className="mt-1.5 max-w-[72ch] text-pretty text-ink-2">
-          {costWords(going)}{" "}
+          {usable ? costWords(going) : sameWords(views.same.length, views.rejected.length)}{" "}
           {heldBack > 0
             ? `${heldBack === 1 ? "One is" : `${count(heldBack)} are`} so far off that ${heldBack === 1 ? "it is" : "they are"} not ticked. `
             : null}
@@ -345,6 +389,7 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
             ? `${plural(unplaced, "new item")} ${unplaced === 1 ? "waits" : "wait"} for you to say the category, which sets the floor.`
             : null}
         </p>
+        {going.some(({ changes }) => changes.includes("cost")) ? <NotYet file={file} /> : null}
         <Tabs
           label="Rows"
           className="mt-6"

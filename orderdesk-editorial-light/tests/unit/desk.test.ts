@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { indexBook } from "@/lib/book";
-import type { OpenOrder } from "@/lib/desk";
+import { draftOf, headerAsRead, type OpenOrder } from "@/lib/desk";
 import { pastedDoc } from "@/lib/documents";
 import { nextStepLabel, readinessLabel } from "@/lib/labels";
+import { contactOf } from "@/lib/order-details";
 import { isReleased, quoteStatus } from "@/lib/quotes";
-import { openOrder, useDesk } from "@/lib/store";
+import { openOrder, undoable, useDesk } from "@/lib/store";
 import type { Customer, LineDecision, Sku } from "@/lib/types";
 
 /**
@@ -281,6 +282,73 @@ describe("lines without an item", () => {
     expect(order(put("need 2 of these")).readiness).toEqual({ kind: "look", lineIds: ["L1"] });
     expect(order(put("2 PLAIN1 and nothing else")).readiness.kind).toBe("ready");
     expect(order(put("5 unicorn saddles, size 14")).readiness).toEqual({ kind: "empty" });
+  });
+});
+
+describe("details of the order set by hand", () => {
+  const ASAP = "4 PLAIN1\nneed these ASAP, PO 88341";
+
+  it("change the freight, the total and the quote, and one step takes them back", () => {
+    const id = put(ASAP);
+    const sent = order(id).order.totals;
+    expect(sent).toMatchObject({ freight: 65, freightLabel: "Rush courier" });
+    const undo = undoable([id], () => desk().setDetails(id, { delivery: "will-call", po: "88999", contact: "Sam Pike" }));
+    const picked = order(id);
+    expect(picked.order.totals).toMatchObject({ freight: 0, freightLabel: "Will call", total: sent.subtotal });
+    expect(picked.result.header).toMatchObject({ byHand: ["delivery", "po", "contact"], po: { value: "88999", span: null } });
+    expect(picked.work).toMatchObject({ detailsBy: "Renee Kowalczyk", touches: 2 }); // the account, then this
+    expect(headerAsRead(picked).po).toMatchObject({ value: "88341" });
+
+    undo();
+    expect(order(id).order.totals).toEqual(sent);
+    desk().setDetails(id, { delivery: "will-call", po: "88999" });
+    expect(desk().approveOrder(id)).toMatchObject({ delivery: "will-call", po: "88999", totals: { freight: 0 } });
+  });
+
+  it("add up, and go when they are back to what was written or the order is started over", () => {
+    const id = put(ASAP);
+    desk().setDetails(id, { po: null });
+    desk().setDetails(id, { job: "Unit 4" });
+    expect(order(id).work.details).toEqual({ po: null, job: "Unit 4" });
+    desk().setDetails(id, { po: "88341", job: null });
+    expect(order(id).work.details).toBeUndefined();
+    expect(order(id).work.detailsBy).toBeUndefined();
+    desk().setDetails(id, { po: null });
+    desk().restart(id);
+    expect(order(id).result.header.po).toMatchObject({ value: "88341" });
+  });
+
+  it("take the sender off as the contact, and give him back when his name is typed again", () => {
+    const from = { name: "Wes Hagemann", email: "wes@kpgrain.example" };
+    const doc = { ...pastedDoc(ASAP, new Date()), id: `paste-from-${desk().docs.length}`, from };
+    desk().open(doc);
+    const read = headerAsRead(order(doc.id));
+    desk().setDetails(doc.id, { contact: null });
+    expect(contactOf(order(doc.id).result.header, doc)).toBeNull();
+    desk().setDetails(doc.id, { contact: "Wes Hagemann" });
+    expect(order(doc.id).work.details).toBeUndefined();
+    expect(contactOf(order(doc.id).result.header, doc)).toBe("Wes Hagemann");
+    expect(contactOf(read, doc)).toBe("Wes Hagemann");
+  });
+
+  it("can be tried out first, with every choice on the lines, and nothing is kept of it", () => {
+    const id = put(ASAP);
+    desk().decide(id, "L1", { qty: 7 });
+    const before = order(id);
+    const draft = draftOf(before, { delivery: "will-call" });
+    expect(draft.order.totals).toMatchObject({ freight: 0, subtotal: before.order.totals.subtotal });
+    expect(draft.order.lines[0].qty).toBe(7);
+    expect(order(id)).toBe(before);
+    expect(draftOf(before, before.work.details).order.totals).toEqual(before.order.totals);
+  });
+
+  it("stay what a person set when the account is changed, and cannot be touched once it is filed", () => {
+    const id = put(ASAP);
+    desk().setDetails(id, { delivery: "will-call", company: "Pike & Sons" });
+    desk().setCustomer(id, null);
+    expect(desk().approveOrder(id)).toMatchObject({ delivery: "will-call", customer: { id: null, name: "Pike & Sons" } });
+    desk().setDetails(id, { delivery: "delivery" });
+    expect(order(id).result.header.delivery).toBe("will-call");
   });
 });
 

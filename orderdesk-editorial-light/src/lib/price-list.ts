@@ -121,7 +121,12 @@ export function startUsing(list: PriceList): { undo: () => void; kept: boolean }
   return { kept: change(list), undo: () => change(last?.book === list.before ? last : null) };
 }
 
-export const backToDemoCatalog = () => void change(null);
+/** Drops every import. Returns how to have the prices back that were in use. */
+export function backToDemoCatalog(): () => void {
+  const { last } = usePriceLists.getState();
+  change(null);
+  return () => void change(last);
+}
 
 /** Whether going back to an earlier catalog moves a cost, and a floor with it. */
 export const costsDiffer = (now: BookIndex, earlier: BookIndex): boolean =>

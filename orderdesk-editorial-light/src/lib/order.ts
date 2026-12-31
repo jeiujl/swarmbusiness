@@ -3,13 +3,15 @@ import { isAdded, isAnswered } from "@/lib/added-lines";
 import { beyond, type Offer } from "@/lib/allowance";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { chargesOn, goodThrough } from "@/lib/charges";
-import { applyChange } from "@/lib/decisions";
+import { applyChange, isDecided } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
+import { substituteFor } from "@/lib/engine/substitutes";
 import { ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
 import { holds as holdsOf, volumeIn } from "@/lib/engine/volumes";
 import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { onFile } from "@/lib/on-file";
+import { contactOf, isByHand, withDetails, type DetailsChange } from "@/lib/order-details";
 import { checkPrice, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
 import { soldAlike, soldQty } from "@/lib/units-sold";
@@ -77,6 +79,30 @@ export function orderContext(
   };
 }
 
+/** Another day needed can call for a substitute, or make one needless. */
+function withSubstitutes(result: EngineResult, { branch, needByDays, book }: OrderContext): EngineResult {
+  const skuOf = (id: string) => book.sku(id) ?? undefined;
+  return {
+    ...result,
+    lines: result.lines.map((line) => {
+      const sku = book.sku(line.match?.skuId);
+      return sku ? { ...line, substitute: substituteFor({ sku, qty: line.qty, branch, needByDays, noSubs: line.noSubs }, skuOf) } : line;
+    }),
+  };
+}
+
+/** What was read, with what a person set about the whole order, and the terms that follow from both. */
+export function readWith(
+  read: EngineResult,
+  details: DetailsChange | undefined,
+  { receivedAt, rules, customerId, book }: { receivedAt: string; rules: MarginRules; customerId: string | null; book: BookIndex },
+): { result: EngineResult; ctx: OrderContext } {
+  const header = withDetails(read.header, details);
+  const told = header === read.header ? read : { ...read, header };
+  const ctx = orderContext(told, receivedAt, rules, customerId, book);
+  return { result: isByHand(header, "needBy") ? withSubstitutes(told, ctx) : told, ctx };
+}
+
 /**
  * Gives a sourced part the shape of a catalog item, so pricing and quoting treat it alike.
  * One that is in our catalog after all goes by the higher of the two costs and by our category:
@@ -117,6 +143,8 @@ function settled(issue: Issue, decision: LineDecision): boolean {
       return picked || decision.qty != null || decision.approved === true;
     case "cross-referenced":
       return picked;
+    case "look-again":
+      return isDecided(decision);
     default:
       return false;
   }
@@ -481,7 +509,7 @@ export const doubtsOn = ({ issues }: Pick<WorkingLine, "issues">): Issue[] =>
 /** "Yes, that is right": settles everything on a line that was read and is not certain. */
 export const confirmation = (line: WorkingLine): LineDecision => ({
   approved: true,
-  ...(doubtsOn(line).some(({ code }) => code !== "low-confidence") ? { qty: line.qty } : null),
+  ...(doubtsOn(line).some(({ code }) => code !== "low-confidence" && code !== "look-again") ? { qty: line.qty } : null),
 });
 
 /** Lines that have no item and still want an answer: to source, or to ask about. */
@@ -492,6 +520,7 @@ export function withoutItem({ lines }: Pick<WorkingOrder, "lines">): WorkingLine
 
 const isWaiting = (line: WorkingLine) => stops(line, "awaiting-approval");
 const hasFix = (line: WorkingLine) => !line.ready && !isWaiting(line);
+const isAskedAgain = ({ issues }: WorkingLine) => issues.some(({ code }) => code === "look-again");
 const isDoubtful = (line: WorkingLine) => stops(line, "low-confidence", "qty-unclear") || doubtsOn(line).length > 0;
 
 export function readiness(order: WorkingOrder): Readiness {
@@ -500,8 +529,8 @@ export function readiness(order: WorkingOrder): Readiness {
   const unclear = bare.filter(isUnclear);
   // "2 of these, see pic" is an order as soon as somebody finds out what it is.
   const open = lines.length > 0 ? lines.filter(isDoubtful) : unclear;
-  // A line they took back waits for somebody who agrees or puts it back.
-  const look = order.lines.filter((line) => line.leftOff !== null || open.includes(line));
+  // A line they took back waits for somebody who agrees or puts it back, and one that was decided on for whoever looks at it as it is now.
+  const look = order.lines.filter((line) => line.leftOff !== null || open.includes(line) || (bare.includes(line) && isAskedAgain(line)));
   if (look.length > 0) return { kind: "look", lineIds: look.map((l) => l.id) };
   if (lines.length === 0) return { kind: "empty" };
   const waiting = lines.filter(isWaiting).map((l) => l.id);
@@ -662,12 +691,12 @@ export function buildQuote(
     validUntil: goodThrough(approvedAt).toISOString(),
     customer: {
       id: ctx.customer?.id ?? null,
-      name: ctx.customer?.name ?? "Counter sale",
+      name: ctx.customer?.name ?? result.header.company ?? "Counter sale",
       address: ctx.customer?.address ?? [],
       terms: ctx.customer?.terms ?? "Due on receipt",
       tier: ctx.tier,
     },
-    contact: result.header.contact ?? doc.from?.name ?? null,
+    contact: contactOf(result.header, doc),
     po: result.header.po?.value ?? null,
     job: result.header.job?.value ?? null,
     needBy: result.header.needBy?.value ?? null,

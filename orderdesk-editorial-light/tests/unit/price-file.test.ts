@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { indexBook, type BookIndex } from "@/lib/book";
+import { DEMO_BOOK, indexBook, type BookIndex } from "@/lib/book";
 import { toCsv } from "@/lib/csv";
 import {
   applyPriceFile,
   checkPriceFile,
+  costColumns,
+  costsHoldFrom,
   guessCategory,
   guessColumns,
   movesCosts,
@@ -13,6 +15,7 @@ import {
   readPriceTable,
   samplePriceFile,
   usualBrand,
+  usualMove,
 } from "@/lib/price-file";
 import type { Sku } from "@/lib/types";
 
@@ -68,9 +71,129 @@ describe("finding the table and its columns", () => {
     expect(guessColumns(table, book)).toEqual({ brand: 0, part: 1, list: 2, cost: 3 });
   });
 
+  it("knows a list price that only a few rows have", () => {
+    const table = readPriceTable("Part,List,Net\nQO120,20,10\nQO230,,24\n0342,,4\n6205-2RS,,8\nTHHN12BK500,,90\n");
+    expect(guessColumns(table, book)).toEqual({ part: 0, list: 1, cost: 2 });
+  });
+
   it("names the maker most rows come from", () => {
     const table = readPriceTable("Part,Cost\nQO120,10\nQO230,24\nX1,3\n");
     expect(usualBrand(table, guessColumns(table, book), book)).toBe("Square D");
+  });
+});
+
+describe("a file with an old and a new price", () => {
+  /** What vendors write over the two columns, the one that is replaced first. */
+  const PAIRS = [
+    ["Current Into Stock", "New Into Stock 02/01/27"],
+    ["Current Price", "New Price"],
+    ["Old Price", "New Price"],
+    ["Old Net", "New Net"],
+    ["Present Net", "Proposed Net"],
+    ["Net 1/1/26", "Net 2/1/27"],
+    ["Current Net", "Net eff 2/1/27"],
+    ["Current Cost", "New Cost"],
+    ["Cost", "New Cost"],
+    ["Price", "New Price"],
+    ["Net Price", "Net Price 2/1/27"],
+    ["Your Current Price", "Your New Price"],
+    ["Existing", "New"],
+    ["2026 Price", "2027 Price"],
+    ["Old Cost", "New Cost Eff 02/01/2027"],
+    ["Current Dealer Net", "New Dealer Net"],
+    ["Prior Net", "Net"],
+    ["Previous Net", "Net"],
+    ["Old", "New"],
+    ["Current Trade", "New Trade"],
+    // The same story in other words.
+    ["Current Cost", "New Price"],
+    ["Last Cost", "Revised Net"],
+    ["Current Cost", "Eff 2/1/27"],
+    ["Price now", "Future price"],
+    ["Net 12/26", "Net 2/27"],
+    ["Net Dec 1, 2026", "Net Feb 1, 2027"],
+    ["Q4 2026 Net", "Q1 2027 Net"],
+    ["OldCost", "NewCost"],
+    ["Cost thru 1/31/27", "Cost 2/1/27"],
+  ];
+  const ROWS = [["QO120", 6.12, 6.61], ["QO220", 14.19, 15.33], ["HOM120", 4.22, 4.56], ["HOM220", 8.83, 9.54]] as const;
+  const file = (first: string, second: string, turned: boolean) =>
+    readPriceTable(
+      [`Cat #,Desc,${JSON.stringify(first)},${JSON.stringify(second)}`, ...ROWS.map(([part, was, is]) => `${part},BKR,${turned ? `${is},${was}` : `${was},${is}`}`)].join("\n"),
+    );
+
+  it.each(PAIRS)("%s and %s: the new one counts, whichever stands first", (was, is) => {
+    const [oldFirst, newFirst] = [file(was, is, false), file(is, was, true)];
+    expect(guessColumns(oldFirst, DEMO_BOOK)).toEqual({ part: 0, description: 1, cost: 3 });
+    expect(guessColumns(newFirst, DEMO_BOOK)).toEqual({ part: 0, description: 1, cost: 2 });
+    // Both are put before a person, in the order of the file.
+    expect(costColumns(oldFirst, DEMO_BOOK)).toEqual([2, 3]);
+    expect(costColumns(newFirst, DEMO_BOOK)).toEqual([2, 3]);
+  });
+
+  it("does the same for list prices, and takes none of them for a cost", () => {
+    const table = readPriceTable("Part,Current List,Current Net,New List,New Net\nQO120,20,10,22,10.80\nQO230,49,24,52,25.10\n");
+    expect(guessColumns(table, book)).toEqual({ part: 0, list: 3, cost: 4 });
+    expect(costColumns(table, book)).toEqual([2, 4]);
+    const lists = readPriceTable("Part,Current List Price,New List Price\nQO120,20,22\nQO230,49,52\n");
+    expect(guessColumns(lists, book)).toEqual({ part: 0, list: 2 });
+  });
+
+  it("keeps the only cost there is, also when it is called the current one", () => {
+    expect(guessColumns(readPriceTable("Part,Current Cost,List\nQO120,10.80,20\n"), book)).toEqual({ part: 0, cost: 1, list: 2 });
+    expect(guessColumns(readPriceTable("Part,Current Cost,Price\nQO120,10.80,20\n"), book)).toMatchObject({ cost: 1 });
+  });
+
+  it("asks nothing when one column can be the cost, and does not offer one that is far from what we pay", () => {
+    expect(costColumns(readPriceTable("Part,Net,List\nQO120,10.80,20\nQO230,25,49\n"), book)).toEqual([1]);
+    expect(costColumns(readPriceTable("Part,Net,Price Code\nQO120,10.80,3\nQO230,25.10,4\n"), book)).toEqual([1]);
+  });
+
+  it("says how each choice stands to what we pay now, price unit included", () => {
+    const table = readPriceTable("Part,Old Net,New Net,Per\nQO120,1000,1080,C\nQO230,2400,2592,C\nNEW1,5,6,E\n");
+    const columns = guessColumns(table, book);
+    expect(costColumns(table, book)).toEqual([1, 2]);
+    expect(usualMove(table, { ...columns, cost: 1 }, book)).toBe(0);
+    expect(usualMove(table, { ...columns, cost: 2 }, book)).toBeCloseTo(0.08);
+    expect(usualMove(readPriceTable("Part,Net\nNEW1,5\n"), { part: 0, cost: 1 }, book)).toBeNull();
+  });
+
+  it("does not take amounts for a unit or a maker", () => {
+    expect(guessColumns(readPriceTable("Part,Price/Unit\nQO120,10.80\nQO230,25.10\n"), book)).toEqual({ part: 0, cost: 1 });
+    expect(guessColumns(readPriceTable("Part,Vendor Price\nQO120,10.80\nQO230,25.10\n"), book)).toEqual({ part: 0, cost: 1 });
+  });
+});
+
+describe("the day a file's costs start to hold", () => {
+  const day = (text: string) => {
+    const table = readPriceTable(text);
+    return costsHoldFrom(table, guessColumns(table, book));
+  };
+
+  it("reads it from the heading of the cost, a column of its own or the title above", () => {
+    const feb = (column: number | null) => ({ first: "2027-02-01", last: "2027-02-01", column });
+    expect(day("Part,Current Net,New Net 02/01/27\nQO120,10,10.80\nQO230,24,25\n")).toEqual(feb(null));
+    expect(day("Part,Net,Eff\nQO120,10.80,2/1/27\nQO230,25,2/1/2027\n")).toEqual(feb(2));
+    expect(day("Part,Net,Effective Date\nQO120,10.80,2027-02-01\nQO230,25,\n")).toEqual(feb(2));
+    expect(day("Part,Net,Eff 2/1/27\nQO120,10.80,x\nQO230,25,x\n")).toEqual(feb(2));
+    expect(day("Part,Net,Eff 2/1/27\nQO120,10.80,\nQO230,25,\n")).toEqual(feb(2));
+    expect(day('"Price adjustment effective February 1, 2027",,\nPart,Net,List\nQO120,10.80,20\n')).toEqual(feb(null));
+  });
+
+  it("gives the first and the last day when the rows differ", () => {
+    expect(day("Part,Net,Eff\nQO120,10.80,3/1/27\nQO230,25,2/1/27\n")).toEqual({ first: "2027-02-01", last: "2027-03-01", column: 2 });
+  });
+
+  it("says nothing about a file that says nothing, or only names a year", () => {
+    expect(day("Part,Net\nQO120,10.80\n")).toBeNull();
+    expect(day("Part,2026 Net,2027 Net\nQO120,10,10.80\n")).toBeNull();
+    // Sent on a day is not in force from it.
+    expect(day('"Sheet of 12/20/2026",\nPart,Net\nQO120,10.80\n')).toBeNull();
+  });
+
+  it("does not put the day of the new cost on the old one, once somebody chose that", () => {
+    const table = readPriceTable("Part,Current Net,Net eff 2/1/27\nQO120,10,10.80\nQO230,24,25\n");
+    expect(costsHoldFrom(table, { ...guessColumns(table, book), cost: 1 })).toBeNull();
   });
 });
 

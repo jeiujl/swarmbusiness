@@ -168,6 +168,27 @@ describe("what was decided on a line", () => {
     expect(kinds(line)).toEqual([]);
   });
 
+  it("names the manager who said no, with the note, also once a price is held", () => {
+    const no = exception({ status: "declined", decidedBy: "Dale Brandt", note: "Not this quarter, stay at the floor" });
+    const held = view({ mpn: "PLAIN1", qty: 10, asked: 11 }, { price: 12.35, exception: no });
+    expect(texts(held)).toEqual(["Dale Brandt declined $11.00: Not this quarter, stay at the floor. Held at $12.35. Keeps $13.50."]);
+    expect(kinds(held)).toEqual([]);
+    const bare = view({ mpn: "PLAIN1", qty: 10, asked: 11 }, { price: 12.35, exception: { ...no, note: undefined } });
+    expect(texts(bare)).toEqual(["Dale Brandt declined $11.00. Held at $12.35. Keeps $13.50."]);
+    const closed = view({ mpn: "PLAIN1", qty: 10, asked: 11 }, { price: 12.35, exception: { ...no, note: "Never again!" } });
+    expect(texts(closed)[0], "no full stop after a mark of their own").toMatch(/Never again! Held at/);
+  });
+
+  it("keeps a manager's no on file when the price that was held is taken back", () => {
+    const no = exception({ status: "declined", decidedBy: "Dale Brandt", note: "Not this quarter" });
+    const held = view({ mpn: "PLAIN1", qty: 10, asked: 11 }, { price: 12.35, exception: no });
+    const { undo } = settledOn(held)[0];
+    expect(undo).not.toHaveProperty("exception");
+    const yes = exception({ status: "approved", decidedBy: "Dale Brandt" });
+    const [approved] = settledOn(view({ mpn: "PLAIN1", asked: 11 }, { price: 11, exception: yes }));
+    expect(approved.undo).toHaveProperty("exception", undefined);
+  });
+
   it("undoes one choice and leaves the others", () => {
     const line = view({ mpn: "PLAIN1", qty: 4 }, { qty: 6, price: 20 });
     expect(settledOn(line).map(({ id }) => id)).toEqual(["quantity", "price"]);

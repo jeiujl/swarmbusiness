@@ -3,12 +3,26 @@
 import clsx from "clsx";
 import { useId, useMemo } from "react";
 import { Landing, Step, StepBody } from "@/components/shell/task";
-import { Button, Field, KeyHint, Select, TextInput } from "@/components/ui";
+import { Button, Field, KeyHint, Notice, Radio, Select, TextInput } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
-import { allOf, count, plural } from "@/lib/format";
-import { canCheck, PRICE_FIELDS, type ColumnMap, type PriceFieldInfo, type PriceRow, type PriceTable } from "@/lib/price-file";
+import { allOf, count, percent, plural } from "@/lib/format";
+import {
+  canCheck,
+  costColumns,
+  costsHoldFrom,
+  guessColumns,
+  PRICE_FIELDS,
+  usualMove,
+  type ColumnMap,
+  type HoldsFrom,
+  type PriceFieldInfo,
+  type PriceRow,
+  type PriceTable,
+} from "@/lib/price-file";
+import { readHeading, replaces } from "@/lib/price-heading";
 import { useBook } from "@/lib/store";
 import { CHECK, FILE, go, setBrand, setColumn } from "./session";
+import { holdWords } from "./words";
 
 const DELIMITER: Record<string, string> = { ",": "commas", ";": "semicolons", "\t": "tabs", "|": "bars" };
 
@@ -23,7 +37,53 @@ function sampleOf(table: PriceTable, column: number): string[] {
   return [...seen];
 }
 
-function FieldRow({ field, table, columns }: { field: PriceFieldInfo; table: PriceTable; columns: ColumnMap }) {
+/** What tells last year's price from the new one at a glance. */
+function besideToday(move: number | null): string | null {
+  if (move === null) return null;
+  const by = percent(Math.abs(move));
+  return by === percent(0) ? "The same as we pay now" : `Mostly ${by} ${move > 0 ? "above" : "below"} what we pay now`;
+}
+
+/** An old and a new price side by side, or two names for a cost. Ours is picked, and a press picks another. */
+function CostChoice({ table, columns, choices }: { table: PriceTable; columns: ColumnMap; choices: number[] }) {
+  const book = useBook();
+  const id = useId();
+  const { ours, hints } = useMemo(() => {
+    const guess = guessColumns(table, book);
+    return {
+      ours: guess.cost!,
+      hints: choices.map((cost) => [sampleOf(table, cost).join(", "), besideToday(usualMove(table, { ...guess, cost }, book))].filter(Boolean).join(". ")),
+    };
+  }, [table, book, choices]);
+  const heading = (column: number) => readHeading(table.header[column]);
+  const newer = choices.some((other) => other !== ours && replaces(heading(ours), heading(other)));
+  return (
+    <Notice
+      tone="check"
+      className="mt-6 max-w-[48rem]"
+      title={<span id={id}>{choices.length === 2 ? "Two" : count(choices.length)} columns could be the cost</span>}
+    >
+      <p>
+        {newer ? "We took the newer one." : "We took the one whose name fits best."} Choose {choices.length === 2 ? "the other" : "another"} if
+        that is what you pay from now on.
+      </p>
+      <div role="radiogroup" aria-labelledby={id} className="mt-3 flex flex-col gap-2.5 text-ink touch:gap-0">
+        {choices.map((column, i) => (
+          <Radio
+            key={column}
+            name={id}
+            checked={columns.cost === column}
+            onChange={() => setColumn("cost", column)}
+            label={table.header[column]}
+            hint={hints[i]}
+          />
+        ))}
+      </div>
+    </Notice>
+  );
+}
+
+function FieldRow({ field, table, columns, holds }: { field: PriceFieldInfo; table: PriceTable; columns: ColumnMap; holds: HoldsFrom | null }) {
   const id = useId();
   const column = columns[field.id];
   const found = column !== undefined;
@@ -38,6 +98,7 @@ function FieldRow({ field, table, columns }: { field: PriceFieldInfo; table: Pri
         {field.need === "new" ? <span className="text-ink-3">, needed for new items</span> : null}
         <p id={`${id}-note`} className="text-small text-pretty text-ink-2">
           {field.note}
+          {field.id === "cost" && holds ? ` The file says it holds ${holdWords(holds)}.` : null}
         </p>
       </div>
       <Select
@@ -62,8 +123,9 @@ function FieldRow({ field, table, columns }: { field: PriceFieldInfo; table: Pri
 }
 
 /** The file as it came, with what each column is taken for. */
-function FirstRows({ table, columns }: { table: PriceTable; columns: ColumnMap }) {
+function FirstRows({ table, columns, holds }: { table: PriceTable; columns: ColumnMap; holds: HoldsFrom | null }) {
   const taken = new Map(PRICE_FIELDS.flatMap(({ id, label }) => (columns[id] === undefined ? [] : [[columns[id], label] as const])));
+  if (holds && holds.column !== null && !taken.has(holds.column)) taken.set(holds.column, "Holds from");
   return (
     <section className="mt-12">
       <h3 className="font-semibold">The first rows of the file</h3>
@@ -127,6 +189,8 @@ export function ColumnsStep({
   const book = useBook();
   const ready = canCheck(columns);
   const makers = useMemo(() => [...new Set(book.skus.map((sku) => sku.brand))].sort(), [book]);
+  const choices = useMemo(() => costColumns(table, book), [table, book]);
+  const holds = useMemo(() => costsHoldFrom(table, columns), [table, columns]);
   const label = `Check ${plural(rows.length, "row")}`;
 
   useCommands(
@@ -170,9 +234,10 @@ export function ColumnsStep({
           {table.hasHeader ? "" : ", with no headings"}. We matched the columns by{" "}
           {table.hasHeader ? "their names and by the part numbers in them" : "what is in them"}.
         </p>
+        {choices.length > 1 ? <CostChoice table={table} columns={columns} choices={choices} /> : null}
         <ul aria-label="Columns" className="mt-7 border-t border-line">
           {PRICE_FIELDS.map((field) => (
-            <FieldRow key={field.id} field={field} table={table} columns={columns} />
+            <FieldRow key={field.id} field={field} table={table} columns={columns} holds={holds} />
           ))}
         </ul>
         {columns.brand === undefined ? (
@@ -193,7 +258,7 @@ export function ColumnsStep({
             )}
           </Field>
         ) : null}
-        <FirstRows table={table} columns={columns} />
+        <FirstRows table={table} columns={columns} holds={holds} />
       </StepBody>
     </Step>
   );

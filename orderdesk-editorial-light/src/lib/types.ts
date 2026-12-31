@@ -469,7 +469,9 @@ export type IssueCode =
   | "cross-referenced"
   | "unit-converted"
   | "duplicate"
-  | "compliance";
+  | "compliance"
+  /** Somebody decided on these words, and they read as something else now. */
+  | "look-again";
 
 export interface Issue {
   code: IssueCode;
@@ -544,6 +546,10 @@ export interface OrderHeader {
   shipTo: Extracted<string> | null;
   delivery: "delivery" | "will-call";
   noSubs: boolean;
+  /** Who a quote is for that goes to no account. Only a person sets it. */
+  company?: string | null;
+  /** What a person set, beside what the customer wrote: see order-details.ts. */
+  byHand?: ("delivery" | "rush" | "needBy" | "shipTo" | "po" | "job" | "contact" | "company")[];
 }
 
 export type StageId = "read" | "match" | "stock" | "substitute" | "margin";
@@ -652,7 +658,20 @@ export interface SourcedItem {
 }
 
 /** Only what a person changed. Anything absent means the engine's answer stands. */
+/** What a decision was made about: the words of the customer, and what they were read as then. */
+export interface DecidedAt extends Span {
+  /** Null when no item was matched. */
+  skuId: string | null;
+  qty: number;
+  /** The unit the line was sold in once that was decided, because a count or a price is for one unit. */
+  uom?: Uom;
+  /** The account it was read for. Another one can have bought something else under the same words. */
+  customerId: string | null;
+}
+
 export interface LineDecision {
+  /** Kept with every decision, because a line can have another number the next time the text is read: see decisions.ts. */
+  at?: DecidedAt;
   skuId?: string;
   /** Takes the place of a catalog item on a line we could not match. */
   sourced?: SourcedItem;

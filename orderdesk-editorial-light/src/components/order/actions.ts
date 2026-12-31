@@ -133,12 +133,14 @@ export function takeSubstitute(view: LineView) {
 export const shipLate = (view: LineView) =>
   decide(view, { acceptShort: true }, `Late delivery accepted on line ${view.n}`);
 
-/** Brings the price back to where it clears the floor. */
+/** Brings the price back to where it clears the floor. A manager's no stays on file, an ask nobody answered goes. */
 export function holdPrice(view: LineView) {
   const { price } = view.line;
   if (!price) return;
   const { recommended } = price;
-  decide(view, { price: recommended, exception: undefined }, `Line ${view.n} held at ${unitMoney(recommended)}`);
+  const isNo = view.decision.exception?.status === "declined";
+  const change = isNo ? { price: recommended } : { price: recommended, exception: undefined };
+  decide(view, change, `Line ${view.n} held at ${unitMoney(recommended)}`);
 }
 
 export const withdrawAsk = (view: LineView) =>

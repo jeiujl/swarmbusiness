@@ -24,7 +24,10 @@ export function whatIsLost(
   const started = Object.values(work).filter(
     ({ quoteId, touches }) => touches > 0 && !(quoteId && filed.has(quoteId)),
   );
-  const sorted = Object.values(work).filter(({ owner, setAside, touches }) => touches === 0 && (owner || setAside));
+  const pasted = new Set(docs.map((doc) => doc.id));
+  const sorted = Object.entries(work).filter(
+    ([docId, { owner, setAside, touches }]) => touches === 0 && (setAside || (owner && !pasted.has(docId))),
+  );
   const marked = Object.keys(events).filter((quoteId) => !filed.has(quoteId));
   const lost: [count: number, one: string, many?: string][] = [
     [quotes.length, "quote approved in this browser", "quotes approved in this browser"],

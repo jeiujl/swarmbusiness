@@ -8,7 +8,7 @@ import { ItemName } from "@/components/order/item-name";
 import { OrderLink } from "@/components/shell/order-link";
 import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover, toast } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
-import { accountFor, allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
+import { accountFor, allowedPrice, askAt, askedBefore, type Ask } from "@/lib/asks";
 import { money, percent, plural, quantity, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
@@ -34,9 +34,9 @@ export function outcomeOf({ exception }: Ask): string {
 /** How often this account has asked, and what came of it. */
 function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
   const now = useNow();
-  const earlier = earlierAsks(asks, ask);
-  if (earlier.length === 0) return <>Never</>;
-  const { approved } = tally(earlier);
+  const requests = askedBefore(asks, ask);
+  if (requests.length === 0) return <>Never</>;
+  const approved = requests.filter((request) => request.some(({ exception }) => exception.status === "approved")).length;
   return (
     <Popover
       label="Earlier asks from this account"
@@ -46,24 +46,28 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
       panelClassName="w-96! p-0!"
       trigger={
         <>
-          {plural(earlier.length, "time")}, {approved === 0 ? "none" : approved} approved
+          {plural(requests.length, "time")}, {approved === 0 ? "none" : approved} approved
         </>
       }
     >
       {() => (
         <ul className="divide-y divide-line">
-          {earlier.map((each) => (
-            <li key={each.id} className="px-4 py-3">
-              <p className="flex justify-between gap-4">
-                <span className="font-medium">
-                  {each.seen.sku.mpn} at {unitMoney(each.exception.price)}
-                </span>
-                <span className="text-small text-ink-3">{now ? receivedLabel(each.exception.askedAt, now) : null}</span>
-              </p>
-              <p className="mt-0.5 text-small text-ink-2">
-                {each.exception.status === "waiting" ? "Still waiting" : `${outcomeOf(each)} by ${each.exception.decidedBy}`}
-                {each.exception.note ? `. ${each.exception.note}` : null}
-              </p>
+          {requests.map((request) => (
+            <li key={request[0].docId} className="space-y-2 px-4 py-3">
+              {request.map((each, i) => (
+                <div key={each.id}>
+                  <p className="flex justify-between gap-4">
+                    <span className="font-medium">
+                      {each.seen.sku.mpn} at {unitMoney(each.exception.price)}
+                    </span>
+                    {i === 0 && now ? <span className="text-small text-ink-3">{receivedLabel(each.exception.askedAt, now)}</span> : null}
+                  </p>
+                  <p className="mt-0.5 text-small text-ink-2">
+                    {each.exception.status === "waiting" ? "Still waiting" : `${outcomeOf(each)} by ${each.exception.decidedBy}`}
+                    {each.exception.note ? `. ${each.exception.note}` : null}
+                  </p>
+                </div>
+              ))}
             </li>
           ))}
         </ul>

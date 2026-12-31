@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { Picked } from "@/components/order/new-line";
+import type { Detail } from "@/lib/order-details";
 import { useDesk } from "@/lib/store";
 import type { Span } from "@/lib/types";
 import type { PlaceId } from "./marks";
@@ -23,7 +24,8 @@ export interface Bench {
   adding: { picked: Picked | null } | null;
   /**
    * ask: a price under the floor, for a manager. source: a part we do not carry.
-   * repeat: what they had on an earlier quote. reply: to the contractor, on a
+   * repeat: what they had on an earlier quote. details: how the order goes, when
+   * and where to, with the cursor on one of them. reply: to the contractor, on a
    * question of theirs if there is one. text: to put right what was read, with
    * the cursor on the words it is about.
    */
@@ -31,6 +33,7 @@ export interface Bench {
     | { kind: "ask"; lineId: string; price?: number }
     | { kind: "source"; lineId: string }
     | { kind: "repeat"; lineId: string; quoteId: string }
+    | { kind: "details"; lineId?: never; focus?: Detail }
     | { kind: "reply"; lineId?: never; asked?: string; answer?: string | null }
     | { kind: "text"; lineId?: string; about?: Span }
     | null;
@@ -82,6 +85,8 @@ export const findSource = (lineId: string) =>
   useBench.setState({ dialog: { kind: "source", lineId } });
 export const repeatFrom = (lineId: string, quoteId: string) =>
   useBench.setState({ dialog: { kind: "repeat", lineId, quoteId } });
+/** Opens what holds for the whole order, for what a customer says and did not write. */
+export const editDetails = (focus?: Detail) => useBench.setState({ dialog: { kind: "details", focus } });
 /** Opens one message to the contractor with everything that is still open. */
 export const writeBack = () => useBench.setState({ dialog: { kind: "reply" } });
 /** The same, led by something they asked us and the answer, as far as we have it. */

@@ -64,6 +64,8 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
       style={{ "--split": `${split}%` } as CSSProperties}
       className={clsx(
         "relative grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] [grid-template-areas:'switch'_'pane'_'bar']",
+        // Only the two sides scroll. Clipped and not hidden, because what is hidden can still be scrolled to by a focus.
+        "overflow-clip print:overflow-visible",
         "print:block print:h-auto lg:grid-cols-[minmax(20rem,var(--split))_minmax(27.5rem,1fr)] lg:grid-rows-[minmax(0,1fr)_auto] lg:[grid-template-areas:'source_order'_'source_bar']",
       )}
     >
@@ -86,7 +88,8 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
         aria-label="Order"
         data-pane="order"
         className={clsx(
-          "min-h-0 min-w-0 overflow-y-auto bg-paper [grid-area:pane] lg:[grid-area:order]",
+          // Placed, so that words for screen readers scroll with the lines they stand in.
+          "relative min-h-0 min-w-0 overflow-y-auto bg-paper [grid-area:pane] lg:[grid-area:order]",
           // Clear of the headings above and the soft edge below, which both lie over the lines.
           "scroll-pt-9 scroll-pb-7",
           side === "document" && "max-lg:not-print:hidden",

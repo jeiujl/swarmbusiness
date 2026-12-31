@@ -95,15 +95,21 @@ export function useAsks(): { asks: Ask[]; done: boolean } {
   );
 }
 
-/** The other asks from the same account, newest first. How often it happens is part of the answer. */
-export const earlierAsks = (asks: Ask[], ask: Ask): Ask[] =>
-  asks.filter(
-    (other) =>
-      other.id !== ask.id &&
-      other.open.order.customer !== null &&
-      other.open.order.customer.id === ask.open.order.customer?.id &&
-      other.exception.askedAt < ask.exception.askedAt,
-  );
+/**
+ * What the same account asked for on other requests before this one: one entry for each request,
+ * the latest first. How often it happens is part of the answer, and five lines at once are one time.
+ */
+export function askedBefore(asks: Ask[], ask: Ask): Ask[][] {
+  const account = accountFor(ask)?.id;
+  if (!account) return [];
+  const requests = new Map<string, Ask[]>();
+  for (const other of asks) {
+    if (other.docId === ask.docId || accountFor(other)?.id !== account || other.exception.askedAt >= ask.exception.askedAt) continue;
+    requests.set(other.docId, [...(requests.get(other.docId) ?? []), other]);
+  }
+  const askedAt = (request: Ask[]) => request.map(({ exception }) => exception.askedAt).sort().at(-1)!;
+  return [...requests.values()].sort((a, b) => askedAt(b).localeCompare(askedAt(a)));
+}
 
 /* ------------------------------------------------------------------ */
 /* What an answer means                                                */

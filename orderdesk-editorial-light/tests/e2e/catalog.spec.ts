@@ -180,9 +180,57 @@ test("a price file is mapped, checked and put to use, and an open order is price
   await expect(desk.row(1)).toContainText(money(after.offered));
 
   await desk.press("g c");
-  await page.getByRole("button", { name: "Go back to the demo catalog" }).click();
+  const goBack = page.getByRole("button", { name: "Go back to the demo catalog" });
+  await goBack.click();
+  const question = desk.dialog("Go back to the demo catalog?");
+  await question.getByRole("button", { name: "Keep these prices" }).click();
+  await expect(desk.main, "it only asked").toContainText("Prices from winter.csv");
+  await goBack.click();
+  await page.waitForTimeout(HUMAN_PACE);
+  await question.getByRole("button", { name: "Go back" }).click();
+  await expect(goBack).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(desk.main).toContainText("Prices from winter.csv");
+  await goBack.click();
+  await page.waitForTimeout(HUMAN_PACE);
+  await question.getByRole("button", { name: "Go back" }).click();
   await desk.press("g w");
   await expect(desk.row(1)).toContainText(money(before.offered));
+});
+
+const TWO_PRICES = [
+  "UPC,Mfr Cat #,Product,UOM,Current Into Stock,New Into Stock 02/01/47,% Chg",
+  `785901001234,${DEARER.mpn},${DEARER.description},EA,${DEARER.cost},${NEW_COST},8.0%`,
+  `785901001235,${REEL.mpn},${REEL.description},EA,${REEL.cost},${roundCents(REEL.cost * 1.08)},8.0%`,
+].join("\r\n");
+
+test("of an old and a new cost the new one counts, and the page asks and says from which day", async ({ desk, page }) => {
+  await desk.go("/catalog/import");
+  await importFile(desk, "increase.csv", "text/csv", TWO_PRICES);
+  const cost = desk.main.getByRole("combobox", { name: startsWith("Cost") });
+  await expect(cost).toHaveValue("5");
+  const choice = desk.main.getByRole("radiogroup", { name: "Two columns could be the cost" });
+  await expect(choice.getByRole("radio", { name: startsWith("New Into Stock") })).toBeChecked();
+  await expect(choice, "three samples of each, and how they stand to today").toContainText(`${DEARER.cost}, ${REEL.cost}. The same as we pay now`);
+  await expect(desk.main).toContainText("The file says it holds from February 1, 2047.");
+
+  await page.getByRole("button", { name: startsWith("Check 2 rows") }).click();
+  await expect(desk.main).toContainText("2 costs change, up");
+  await expect(desk.main).toContainText("The file says its costs hold from February 1, 2047");
+  await expect(desk.main).toContainText("Here they count as soon as you put them to use.");
+  await page.waitForTimeout(HUMAN_PACE);
+
+  await page.getByRole("button", { name: "Back" }).click();
+  await choice.getByRole("radio", { name: startsWith("Current Into Stock") }).check();
+  await expect(cost).toHaveValue("4");
+  await page.getByRole("button", { name: startsWith("Check 2 rows") }).click();
+  await expect(desk.main.getByRole("heading", { name: "This file changes nothing" })).toBeVisible();
+  await expect(desk.main).toContainText("The catalog already has these 2 items the way the file gives them.");
+  await expect(page.getByRole("tab", { name: startsWith("Unchanged") }), "it opens on the rows there are").toHaveAttribute("aria-selected", "true");
+  await expect(desk.main.getByRole("tabpanel")).toContainText(DEARER.mpn);
+  await page.waitForTimeout(HUMAN_PACE);
+  await page.getByRole("button", { name: startsWith("Another file") }).click();
+  await expect(page.getByRole("button", { name: "Choose a file" })).toBeVisible();
 });
 
 test("the sample price file shows which open orders it puts under the floor", async ({ desk, page }) => {

@@ -3,6 +3,7 @@
 import { Button, KeyHint, LinkButton } from "@/components/ui";
 import { askAbout, editLine } from "@/components/workbench/bench";
 import { money, percent, percentWhole, plural, unitMoney } from "@/lib/format";
+import { declinedWords } from "@/lib/labels";
 import { outgrown } from "@/lib/order";
 import { useDesk, useMe } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
@@ -20,10 +21,7 @@ function reasonFor({ line, decision, ctx }: LineView): string {
     unitPrice < price!.cost
       ? `It costs us ${unitMoney(price!.cost)}.`
       : `Our floor is ${unitMoney(price!.floorPrice)}, ${percentWhole(price!.floorPct)} margin.`;
-  if (exception?.status === "declined") {
-    const why = exception.note ? `: ${exception.note}` : ".";
-    return `${exception.decidedBy} declined ${unitMoney(exception.price)}${why}`;
-  }
+  if (exception?.status === "declined") return declinedWords(exception);
   const lapsed = outgrown(line, exception, ctx);
   // A cost that went up may have been said already.
   if (lapsed) return lapsed.endsWith(limit.replace("It costs us", "It now costs")) ? lapsed : `${lapsed} ${limit}`;

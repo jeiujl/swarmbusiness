@@ -21,6 +21,12 @@ describe("what a reset takes away", () => {
     expect(lost()).toEqual(["3 requests sorted in the inbox"]);
   });
 
+  it("names a pasted request once, though it has had an owner from the start", () => {
+    const doc = { id: "paste-1", title: "Need parts", from: null, receivedAt: "2027-01-12T10:00:00.000Z", text: "12 ea QO120" };
+    desk().open({ ...doc, origin: "paste", channel: "email" });
+    expect(lost()).toEqual(["1 pasted or dropped request"]);
+  });
+
   it("names a quote that was marked, and counts one approved here only once", () => {
     desk().logQuote("Q-10431", "sent");
     expect(lost()).toEqual(["1 quote marked as sent, won or lost"]);

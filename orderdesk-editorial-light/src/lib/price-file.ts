@@ -3,6 +3,7 @@ import { BRANCHES } from "@/data/company";
 import { indexBook, type BookIndex } from "@/lib/book";
 import { parseCsvRows, sniffDelimiter, toCsv, type Cell, type Column, type CsvRow } from "@/lib/csv";
 import { count, percentWhole } from "@/lib/format";
+import { dayIn, headingWords, readHeading, replaces } from "@/lib/price-heading";
 import type { BranchId, CategoryId, Sku, Uom } from "@/lib/types";
 
 /**
@@ -26,6 +27,8 @@ export interface PriceTable {
   hasHeader: boolean;
   /** Title rows above the table that were passed over. */
   skipped: number;
+  /** What those rows say. */
+  titles: string[];
   rows: CsvRow[];
 }
 
@@ -146,7 +149,7 @@ const wordsIn = (text: string) =>
 
 /** How much a column heading sounds like a field. 0 when it does not. */
 function sounds(heading: string, { names }: PriceFieldInfo): number {
-  const said = wordsIn(heading);
+  const said = headingWords(heading);
   if (!said) return 0;
   const exact = names.indexOf(said);
   if (exact >= 0) return 100 - exact;
@@ -172,6 +175,7 @@ function tableOf(all: CsvRow[], delimiter: string): PriceTable {
     header: Array.from({ length: width }, (_, i) => names[i]?.trim() || `Column ${letterFor(i)}`),
     hasHeader: at >= 0,
     skipped: Math.max(0, at),
+    titles: all.slice(0, Math.max(0, at)).map(({ cells }) => cells.filter(Boolean).join(" ")),
     rows: all.slice(at + 1),
   };
 }
@@ -236,52 +240,143 @@ function findItems(book: BookIndex, part: string, brand: string): Sku[] {
 /* Guessing the columns                                                */
 /* ------------------------------------------------------------------ */
 
-/**
- * Which column is which, from the headings first and the values second: a column
- * full of numbers we stock is the part number whatever it is called.
- */
-export function guessColumns(table: PriceTable, book: BookIndex): ColumnMap {
+/** Twice as much and half of it are as far from what we pay as a cost is likely to be. */
+const NEAR = Math.log(2);
+
+/** The columns, and every one that could be the cost. */
+function readColumns(table: PriceTable, book: BookIndex): { map: ColumnMap; costs: number[] } {
   const sample = table.rows.slice(0, 200);
   const values = (column: number) => sample.map(({ cells }) => cells[column]?.trim() ?? "");
   const share = (column: number, test: (value: string) => boolean) =>
     values(column).filter((value) => value !== "" && test(value)).length / Math.max(1, sample.length);
 
-  const claims = table.header.flatMap((heading, column) =>
-    PRICE_FIELDS.map((field) => {
-      let score = table.hasHeader ? sounds(heading, field) : 0;
-      if (field.id === "part") {
-        score += 80 * share(column, (value) => findItems(book, value, "").length > 0);
-      } else if (field.id === "cost" || field.id === "list") {
-        if (share(column, (value) => readAmount(value) !== null) < 0.3) score = 0;
+  const headings = table.header.map((heading) => readHeading(table.hasHeader ? heading : ""));
+  const scores = table.header.map((heading, column) => {
+    // Of the cells that say something: list prices are often filled in for a few items only.
+    const amounts = share(column, (value) => readAmount(value) !== null) / (share(column, () => true) || 1);
+    const prices = share(column, (value) => /\d[.,]\d/.test(value) && readAmount(value) !== null);
+    const scoreOf = (field: PriceFieldInfo): number => {
+      const score = table.hasHeader ? sounds(heading, field) : 0;
+      switch (field.id) {
+        case "part":
+          return score + 80 * share(column, (value) => findItems(book, value, "").length > 0);
+        case "cost":
+        case "list":
+          // "New Net 2/1/27" is as much a net price as "Net" is.
+          return amounts < 0.3 ? 0 : Math.max(score, sounds(headings[column].name, field));
+        case "unit":
+        case "brand":
+        case "description":
+          return prices > 0.3 ? 0 : score;
+        default:
+          return score;
       }
-      return { field: field.id, column, score };
-    }),
-  );
+    };
+    return new Map(PRICE_FIELDS.map((field) => [field.id, scoreOf(field)]));
+  });
+
+  /** The columns that sound like this field, and not more like another one. */
+  const named = (field: PriceField) =>
+    scores.flatMap((score, column) => (score.get(field)! >= Math.max(20, ...score.values()) ? [column] : []));
+  /** What is left once every price that another one replaces is put aside, and of those the best name. */
+  const newest = (field: PriceField, columns: number[]): number | undefined => {
+    const standing = columns.filter((column) => !columns.some((other) => replaces(headings[other], headings[column])));
+    const [first] = (standing.length > 0 ? standing : columns).sort((a, b) => scores[b].get(field)! - scores[a].get(field)!);
+    return first;
+  };
+  const prices = new Map<PriceField, number | undefined>([
+    ["cost", newest("cost", named("cost"))],
+    ["list", newest("list", named("list"))],
+  ]);
 
   const map: ColumnMap = {};
   const taken = new Set<number>();
+  const claims = scores.flatMap((score, column) => [...score].map(([field, points]) => ({ field, column, score: points })));
   for (const { field, column, score } of claims.sort((a, b) => b.score - a.score)) {
     if (score < 20 || field in map || taken.has(column)) continue;
+    if (prices.has(field) && prices.get(field) !== column) continue;
     map[field] = column;
     taken.add(column);
   }
+  if (map.part === undefined) return { map, costs: named("cost") };
 
-  // No heading to go by: the cost is the column whose amounts sit closest to what we pay now.
-  if (map.cost === undefined && map.part !== undefined) {
-    const distance = (column: number) => {
-      const gaps = sample.flatMap(({ cells }) => {
-        const amount = readAmount(cells[column] ?? "")?.amount;
-        const [item] = findItems(book, cells[map.part!] ?? "", "");
-        return amount && item ? [Math.abs(Math.log(amount / item.cost))] : [];
-      });
-      return gaps.length < 2 ? Infinity : gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
-    };
-    const [best] = table.header
-      .map((_, column) => ({ column, far: taken.has(column) ? Infinity : distance(column) }))
-      .sort((a, b) => a.far - b.far);
-    if (best && best.far < 0.7) map.cost = best.column;
+  /** How far the amounts in a column are from what we pay now. Two items at least have to say so. */
+  const distance = (column: number): number => {
+    const gaps = sample.flatMap(({ cells }) => {
+      const amount = readAmount(cells[column] ?? "")?.amount ?? 0;
+      const [item] = findItems(book, cells[map.part!] ?? "", "");
+      return amount > 0 && item && item.cost > 0 ? [Math.abs(Math.log(amount / item.cost))] : [];
+    });
+    return gaps.length < 2 ? Infinity : gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  };
+  const isNear = (column: number) => distance(column) < NEAR;
+  const free = table.header.flatMap((_, column) => (taken.has(column) && column !== map.cost ? [] : [column]));
+  const near = free.filter(isNear);
+
+  // "Old" and "Eff 2/1/27" say how recent a price is and not which price. The amounts below them do.
+  const byAge = near.filter((column) => table.hasHeader && headings[column].name === "" && table.header[column].trim() !== "");
+  let costs = [...new Set([...named("cost").filter((column) => free.includes(column)), ...byAge])];
+  if (costs.length > 0) map.cost = newest("cost", costs);
+  else if (near.length > 0) {
+    // No heading to go by: the cost is the column whose amounts sit closest to what we pay now, or its newer version.
+    const [closest] = near.toSorted((a, b) => distance(a) - distance(b));
+    const versions = near.filter((column) => table.hasHeader && headings[column].name === headings[closest].name);
+    map.cost = newest("cost", versions.length > 0 ? versions : [closest]);
+    costs = near;
   }
-  return map;
+  // Codes, or prices for the public, are no choice beside a column that comes close to what we pay.
+  if (map.cost !== undefined && isNear(map.cost)) costs = costs.filter(isNear);
+  return { map, costs: costs.sort((a, b) => a - b) };
+}
+
+/**
+ * Which column is which, from the headings first and the values second: a column
+ * full of numbers we stock is the part number whatever it is called. Of an old
+ * and a new price the new one counts, wherever they stand.
+ */
+export const guessColumns = (table: PriceTable, book: BookIndex): ColumnMap => readColumns(table, book).map;
+
+/** Every column that could be the cost, in the order of the file. With more than one, a person should see which we took. */
+export const costColumns = (table: PriceTable, book: BookIndex): number[] => readColumns(table, book).costs;
+
+/** What most costs in the file do against what we pay now: 0.08 is 8% up. Null when we carry none of the items. */
+export function usualMove(table: PriceTable, columns: ColumnMap, book: BookIndex): number | null {
+  const moves = checkPriceFile({ ...table, rows: table.rows.slice(0, 200) }, columns, book).flatMap(({ kind, before, move }) =>
+    before && kind !== "rejected" ? [move ?? 0] : [],
+  );
+  return moves.length === 0 ? null : moves.sort((a, b) => a - b)[Math.floor(moves.length / 2)];
+}
+
+/** Days as yyyy-mm-dd. First and last differ when the rows do. */
+export interface HoldsFrom {
+  first: string;
+  last: string;
+  /** The column that says so, when it is one of its own. */
+  column: number | null;
+}
+
+/**
+ * From which day the file says its costs hold: in the heading of the cost, in a
+ * column of its own or in the title above. Null when it does not say.
+ */
+export function costsHoldFrom(table: PriceTable, { cost }: ColumnMap): HoldsFrom | null {
+  if (cost === undefined || !table.hasHeader) return null;
+  const on = (day: string | null | undefined, column: number | null): HoldsFrom | null =>
+    day ? { first: day, last: day, column } : null;
+
+  const own = dayIn(table.header[cost]);
+  if (own) return on(own, null);
+
+  for (const [column, heading] of table.header.entries()) {
+    if (column === cost || !readHeading(heading).effect) continue;
+    const cells = table.rows.flatMap((row) => row.cells[column]?.trim() || []);
+    const days = cells.flatMap((cell) => dayIn(cell) ?? []).sort();
+    if (days.length > cells.length / 2) return { first: days[0], last: days.at(-1)!, column };
+    // Amounts below it make it a price of its own, and the day is about that one.
+    if (dayIn(heading) && !cells.some((cell) => readAmount(cell))) return on(dayIn(heading), column);
+  }
+  const title = table.titles.find((words) => readHeading(words).effect && dayIn(words));
+  return title ? on(dayIn(title), null) : null;
 }
 
 /** The maker of most items in the file, for new ones when the file never says. */

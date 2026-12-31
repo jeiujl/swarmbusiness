@@ -4,24 +4,28 @@ import { RFQS } from "@/data/rfqs";
 import { withAdded, type AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { correctionsFor } from "@/lib/corrections";
+import { asking, dated, kept, keptAsFiled, place, sayAgain, type Reading } from "@/lib/decisions";
 import { findRfq, isWeekend, receivedAt, rfqToDoc } from "@/lib/documents";
 import { runEngine } from "@/lib/engine";
 import {
   approveAll,
   buildQuote,
-  orderContext,
   readiness,
+  readWith,
   termsOf,
   workingLine,
   workingOrder,
   type Decisions,
   type OrderContext,
 } from "@/lib/order";
+import type { DetailsChange } from "@/lib/order-details";
 import { sessionStart } from "@/lib/session";
 import type {
   CategoryId,
   EngineResult,
+  LineDecision,
   MarginRules,
+  OrderHeader,
   Quote,
   QuoteEvent,
   Readiness,
@@ -38,12 +42,20 @@ import type {
 
 /** What people have done with one document. The engine's answer is recomputed, not saved. */
 export interface Work {
+  /**
+   * As they were saved, a line may have another number by now. Only the work of
+   * an OpenOrder has them by the numbers of today.
+   */
   decisions: Decisions;
   /** Lines put on the order by hand. */
   added?: AddedLine[];
   /** Set when a person picked the account. Absent means the engine's answer stands. */
   customerId?: string | null;
-  /** Person id of whoever it was handed to. Absent means the owner on the request. */
+  /** What a person set about the whole order: how it goes, when, where to. The rest is as they wrote it. */
+  details?: DetailsChange;
+  /** Name of whoever set them last. */
+  detailsBy?: string;
+  /** Person id of whoever it was handed to, or who was signed in when it was pasted. Absent means the owner on the request. */
   owner?: string;
   /** Marked as not a request, and out of the queue. */
   setAside?: boolean;
@@ -72,9 +84,21 @@ export interface OpenOrder {
   ctx: OrderContext;
   order: WorkingOrder;
   readiness: Readiness;
+  /** Decisions about words that are no line now, or that mean something else. */
+  behind?: LineDecision[];
+  /** Which lines have to be looked at again, because they read as something else than when they were decided on. */
+  again?: string;
   /** Why an approved order may not be shown line for line as it was filed. */
   filedNote?: string;
 }
+
+/** An open order the way decisions are kept with it. */
+export const readingOf = ({ result, ctx, work }: Pick<OpenOrder, "result" | "ctx" | "work">): Reading => ({
+  lines: result.lines,
+  book: ctx.book,
+  customerId: ctx.customer?.id ?? null,
+  added: work.added,
+});
 
 /* ------------------------------------------------------------------ */
 /* Lookups and caches                                                  */
@@ -169,6 +193,15 @@ export function unopened(book: BookIndex): Work {
   return work;
 }
 
+/** The reading that decisions without their words were made with. Null when that catalog is not here any more. */
+function readThen(doc: SourceDoc, work: Work, now: Reading, { book: current, rules }: Pick<OrderContext, "book" | "rules">): Reading | null {
+  if (work.bookVersion === current.version) return now;
+  const book = books.get(work.bookVersion);
+  if (book) return { ...now, book, lines: resultFor(doc, work.customerId, book, rules).lines };
+  // A filed order is shown by its quote, so there is nobody to ask.
+  return work.approved ? now : null;
+}
+
 /** The last answer for each document, good until its work, the floors or the catalog change. */
 const orders = new WeakMap<
   SourceDoc,
@@ -189,12 +222,31 @@ export function assemble(
   const rules = withFloors(floors);
   const read = resultFor(doc, work.customerId, book, rules);
   const customerId = work.customerId === undefined ? read.header.customerId : work.customerId;
-  const ctx = orderContext(read, doc.receivedAt, rules, customerId, book);
-  const result = withAdded(read, work.added, doc.text, ctx);
-  const order = workingOrder(result, work.decisions, ctx);
-  const open = { doc, result, work, ctx, order, readiness: readiness(order) };
+  const { result: told, ctx } = readWith(read, work.details, { receivedAt: doc.receivedAt, rules, customerId, book });
+  const reading = readingOf({ result: read, ctx, work });
+  const { decisions, behind, again } = place(dated(work.decisions, () => readThen(doc, work, reading, ctx), doc.text.length), reading);
+  // What is filed stands as it was filed.
+  const result = withAdded(work.approved ? told : asking(told, again), work.added, doc.text, ctx);
+  const order = workingOrder(result, decisions, ctx);
+  const open: OpenOrder = {
+    ...{ doc, result, work: { ...work, decisions }, ctx, order, readiness: readiness(order), behind },
+    ...(!work.approved && again.size > 0 && { again: sayAgain(again, result.lines) }),
+  };
   orders.set(doc, { work, floors, book, open });
   return open;
+}
+
+/** What the request itself says about the whole order, whatever a person has set since. */
+export const headerAsRead = ({ doc, work, ctx }: Pick<OpenOrder, "doc" | "work" | "ctx">): OrderHeader =>
+  resultFor(doc, work.customerId, ctx.book, ctx.rules).header;
+
+/** The order as these details would make it, with every choice on its lines. Nothing is kept. */
+export function draftOf({ doc, work, ctx }: OpenOrder, details: DetailsChange | undefined): Pick<OpenOrder, "result" | "order"> {
+  const { rules, book, customer } = ctx;
+  const read = resultFor(doc, work.customerId, book, rules);
+  const { result: told, ctx: then } = readWith(read, details, { receivedAt: doc.receivedAt, rules, customerId: customer?.id ?? null, book });
+  const result = withAdded(told, work.added, doc.text, then);
+  return { result, order: workingOrder(result, work.decisions, then) };
 }
 
 /** True when the engine has already read this, so assembling it costs next to nothing. */
@@ -326,7 +378,7 @@ export function seedFor(rfqId: string): Seed | null {
 
   const asks = withAsks({}, rfq, read);
   let seed: Seed = {
-    work: { ...base, decisions: asks, touches: Object.keys(asks).length },
+    work: { ...base, decisions: kept({ decisions: asks, behind: [] }, readingOf(read)), touches: Object.keys(asks).length },
     quote: null,
   };
   if (rfq.quoted) {
@@ -363,7 +415,7 @@ export function seedFor(rfqId: string): Seed | null {
       work: {
         ...base,
         added,
-        decisions: signed,
+        decisions: keptAsFiled(signed, readingOf(righted), doc.text.length),
         touches: touches + 1,
         quoteId: quote.id,
         approved: true,

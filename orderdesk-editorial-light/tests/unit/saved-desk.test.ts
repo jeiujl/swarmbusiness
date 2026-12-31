@@ -80,7 +80,7 @@ describe("what is saved may be damaged, or come from an older version", () => {
     });
     const { desk, personOf, openOrder } = await openTab();
     expect(desk().docs.map(({ id }) => id)).toEqual(["paste-1"]);
-    expect(desk().work["paste-1"]).toEqual(WORK);
+    expect(desk().work["paste-1"]).toEqual({ ...WORK, owner: "renee" });
     expect(desk().work["RFQ-2043"].decisions).toEqual({ L2: { qty: 2 } });
     expect(desk().quotes).toEqual([good]);
     expect(desk().events).toEqual({ "Q-10440": [{ kind: "sent", at: "2027-01-12T10:00:00.000Z", by: "Renee" }] });
@@ -95,6 +95,21 @@ describe("what is saved may be damaged, or come from an older version", () => {
     put({ docs: [PASTED], work: { "paste-1": WORK }, quotes: [] }, 0);
     const { desk } = await openTab();
     expect(desk().work["paste-1"].decisions).toEqual({ L1: { qty: 3 } });
+  });
+
+  it("keeps what was set by hand about the whole order, field by field", async () => {
+    const details = { delivery: "will-call", rush: false, needBy: "2027-01-15", shipTo: null, po: "88341", company: "Pike & Sons" };
+    put({
+      docs: [PASTED, { ...PASTED, id: "paste-2" }],
+      work: {
+        "paste-1": { ...WORK, details, detailsBy: "Renee Kowalczyk" },
+        "paste-2": { ...WORK, details: { delivery: "by drone", rush: "yes", needBy: "soon", po: 7, job: "Unit 4" } },
+      },
+    });
+    const { desk, openOrder } = await openTab();
+    expect(desk().work["paste-1"]).toMatchObject({ details, detailsBy: "Renee Kowalczyk" });
+    expect(desk().work["paste-2"].details).toEqual({ job: "Unit 4" });
+    expect(openOrder(desk(), "paste-1")!.result.header).toMatchObject({ delivery: "will-call", needBy: { value: "2027-01-15" } });
   });
 
   it("opens an order again when the quote it was filed as is gone", async () => {
@@ -239,6 +254,39 @@ describe("requests that were pasted", () => {
     expect(ids).not.toContain("paste-2");
     expect(desk().work["paste-1"].decisions).toEqual({ L1: { qty: 77 } });
     expect(desk().work["paste-2"]).toBeUndefined();
+  });
+});
+
+describe("whose a pasted request is", () => {
+  const pasted = { ...PASTED, origin: "paste" as const, channel: "email" as const };
+
+  it("stays with whoever was signed in when it came in, also after somebody else has opened it", async () => {
+    const { desk } = await openTab();
+    desk().setPerson("tomas");
+    desk().open(pasted);
+    desk().setPerson("dale");
+    desk().open(pasted);
+    desk().decide(pasted.id, "L1", { qty: 5 });
+    expect(desk().work[pasted.id].owner).toBe("tomas");
+    desk().restart(pasted.id);
+    expect(desk().work[pasted.id].owner).toBe("tomas");
+    expect((await openTab()).desk().work[pasted.id].owner).toBe("tomas");
+  });
+
+  it("is settled once for a request from before that was kept", async () => {
+    put({ docs: [PASTED], work: { "paste-1": WORK, "RFQ-2041": WORK }, personId: "tomas" });
+    const { desk } = await openTab();
+    desk().setPerson("dale");
+    expect(desk().work["paste-1"].owner).toBe("tomas");
+    expect(desk().work["RFQ-2041"].owner, "a request of the demo has an owner of its own").toBeUndefined();
+  });
+
+  it("goes to the one it is handed to", async () => {
+    const { desk } = await openTab();
+    desk().open(pasted);
+    desk().assign([pasted.id], "tomas");
+    desk().open(pasted);
+    expect(desk().work[pasted.id].owner).toBe("tomas");
   });
 });
 

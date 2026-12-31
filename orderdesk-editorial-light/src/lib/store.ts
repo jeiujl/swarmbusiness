@@ -4,15 +4,28 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_BRAND, PEOPLE, PERSON_BY_ID } from "@/data/company";
-import { nextAddedId, type AddedLine } from "@/lib/added-lines";
+import { isAdded, nextAddedId, type AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
-import { answeredDecision, applyChange, askedException, type Answer, type Ask } from "@/lib/decisions";
+import {
+  answeredDecision,
+  applyChange,
+  askedException,
+  kept,
+  keptAsFiled,
+  overlaps,
+  putBack,
+  type Answer,
+  type Ask,
+  type Before,
+} from "@/lib/decisions";
 import {
   assemble,
   freeQuoteId,
+  headerAsRead,
   newWork,
   nextQuoteId,
   numberOf,
+  readingOf,
   rememberBook,
   resultFor,
   rfqDoc,
@@ -29,6 +42,7 @@ import {
 import { asFiled } from "@/lib/filed";
 import { useNow } from "@/lib/hooks";
 import { acceptFixes, approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
+import { changeTo, type DetailsChange } from "@/lib/order-details";
 import { reachesCustomer, seenByCustomer } from "@/lib/quotes";
 import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
@@ -181,10 +195,17 @@ interface Actions {
   resetLine: (docId: string, lineId: string, to?: LineDecision) => void;
   /** The same for several lines of an order, in one step. */
   resetLines: (docId: string, to: Record<string, LineDecision | undefined>) => void;
+  /** The same for an answer given some time ago: goes by the words, because the lines may have other numbers since. */
+  putBack: (docId: string, before: Before[]) => void;
   /** One click on one line: takes the recommended fix, if any, and signs it off. */
   approveLine: (docId: string, lineId: string) => void;
   /** Picks the account by hand. undefined goes back to the engine's answer. */
   setCustomer: (docId: string, customerId: string | null | undefined) => void;
+  /**
+   * Sets how the order goes, when, where to, their PO: whatever they said and
+   * did not write. A field set to their own words again is theirs again.
+   */
+  setDetails: (docId: string, details: DetailsChange) => void;
   /** Asks a manager to allow a price under the floor. A manager's own ask is granted at once. */
   askException: (docId: string, lineId: string, ask: Ask) => void;
   answerException: (docId: string, lineId: string, answer: Answer) => void;
@@ -428,14 +449,15 @@ export const useDesk = create<DeskState>()(
         write(next);
       };
 
-      /** Applies a change to one order's work, unless it is already filed. */
-      const change = (docId: string, update: (open: OpenOrder) => Partial<Work> | null) => {
+      /** Applies a change to one order's work, unless it is already filed. Decisions are kept with the words they are about. */
+      const change = (docId: string, update: (open: OpenOrder) => (Partial<Work> & { behind?: LineDecision[] }) | null) => {
         const { run, work: all, ...state } = get();
         const open = openOrder({ ...state, work: all }, docId);
         if (!open || open.work.approved) return;
         const next = update(open);
         if (!next) return;
         const { work } = open;
+        const { behind = open.behind ?? [], decisions = work.decisions, ...others } = next;
         const inRun = run?.docIds.includes(docId);
         set({
           ...(inRun
@@ -447,7 +469,8 @@ export const useDesk = create<DeskState>()(
               ...work,
               ...(inRun ? { activeAt: Date.now() } : spend(work)),
               touches: work.touches + 1,
-              ...next,
+              ...others,
+              decisions: kept({ decisions, behind }, readingOf(open)),
             },
           },
         });
@@ -479,6 +502,8 @@ export const useDesk = create<DeskState>()(
           const decisions = { ...work.decisions };
           for (const [lineId, before] of Object.entries(to)) {
             if (before) decisions[lineId] = before;
+            // On an order that was filed before, a line without an entry is one that was not on the quote.
+            else if (work.quoteId) decisions[lineId] = {};
             else delete decisions[lineId];
           }
           return { decisions };
@@ -524,7 +549,7 @@ export const useDesk = create<DeskState>()(
               ...state.work,
               [docId]: {
                 ...work,
-                decisions: signed,
+                decisions: keptAsFiled(signed, readingOf(open), doc.text.length),
                 seconds,
                 activeAt: clock.activeAt,
                 touches: work.touches + 1,
@@ -573,7 +598,9 @@ export const useDesk = create<DeskState>()(
             stage: known.activeAt > 0 ? STAGES.length : 0,
             docs,
             // The clock starts, or picks up again, without counting the time away.
-            work: known.approved ? work : { ...work, [doc.id]: { ...known, activeAt: Date.now() } },
+            work: known.approved
+              ? work
+              : { ...work, [doc.id]: { ...known, ...(isNew && { owner: state.personId }), activeAt: Date.now() } },
           });
           return null;
         },
@@ -605,9 +632,11 @@ export const useDesk = create<DeskState>()(
         addLine: (docId, line) => {
           let id: string | null = null;
           const { name } = personOf(get());
-          change(docId, ({ work: { added = [] } }) => {
+          change(docId, ({ result, work: { added = [] } }) => {
             id = nextAddedId(added);
-            return { added: [...added, { ...line, id, by: name }] };
+            const { span } = line;
+            const wasUnread = span && !result.lines.some((read) => !isAdded(read) && overlaps(read.source, span));
+            return { added: [...added, { ...line, id, by: name, ...(wasUnread && { wasUnread }) }] };
           });
           return id;
         },
@@ -640,6 +669,8 @@ export const useDesk = create<DeskState>()(
 
         resetLine: (docId, lineId, to) => resetLines(docId, { [lineId]: to }),
         resetLines,
+        putBack: (docId, before) =>
+          change(docId, (open) => putBack({ decisions: open.work.decisions, behind: open.behind ?? [] }, before, readingOf(open))),
 
         approveLine: (docId, lineId) =>
           change(docId, ({ order, result, work, ctx }) => {
@@ -654,6 +685,14 @@ export const useDesk = create<DeskState>()(
           change(docId, ({ order, result, work, ctx }) => ({ decisions: acceptFixes(order, result, work.decisions, ctx) })),
 
         setCustomer: (docId, customerId) => change(docId, () => ({ customerId })),
+
+        setDetails: (docId, wanted) => {
+          const { name } = personOf(get());
+          change(docId, (open) => {
+            const details = changeTo(headerAsRead(open), { ...open.work.details, ...wanted });
+            return { details, detailsBy: details && name };
+          });
+        },
 
         askException: (docId, lineId, ask) => {
           const state = get();
@@ -830,8 +869,10 @@ function writeTerms() {
     if (bare.length === 0) continue;
     const open = openOrder(state, docId);
     const decisions = { ...own.decisions };
-    for (const [lineId, decision] of bare) {
-      decisions[lineId] = { ...decision, exception: { ...decision.exception!, terms: termsOn(open, lineId) } };
+    for (const [key, decision] of bare) {
+      // The number it is saved under may be another line's by now.
+      const lineId = Object.entries(open?.work.decisions ?? {}).find(([, { exception }]) => exception === decision.exception)?.[0];
+      if (lineId) decisions[key] = { ...decision, exception: { ...decision.exception!, terms: termsOn(open, lineId) } };
     }
     work[docId] = { ...own, decisions };
   }

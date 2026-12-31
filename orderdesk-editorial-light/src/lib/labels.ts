@@ -1,11 +1,12 @@
 import type {
   Channel,
+  PriceException,
   Readiness,
   StockCheck,
   SubstituteGrade,
   WorkingOrder,
 } from "@/lib/types";
-import { plural, quantity } from "@/lib/format";
+import { plural, quantity, unitMoney } from "@/lib/format";
 
 /** One name per thing, so every screen, report and message uses the same words. */
 
@@ -78,6 +79,12 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   pdf: "PDF",
   text: "Text",
 };
+
+/** A manager's no with the note that came with it, as a sentence for whoever asked. */
+export function declinedWords({ decidedBy, price, note }: PriceException): string {
+  const words = `${decidedBy} declined ${unitMoney(price)}${note ? `: ${note}` : ""}`;
+  return /[.!?]$/.test(words) ? words : `${words}.`;
+}
 
 /** The usual reasons to sell under the floor, for picking instead of typing. */
 export const ASK_REASONS = [

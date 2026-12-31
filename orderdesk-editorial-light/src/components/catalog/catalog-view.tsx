@@ -1,8 +1,8 @@
 "use client";
 
 import { FileDown } from "lucide-react";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react";
-import { Button, EmptyState, LinkButton, Page, Skeleton, toast } from "@/components/ui";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Dialog, EmptyState, LinkButton, Page, Skeleton, toast } from "@/components/ui";
 import { DEMO_BOOK } from "@/lib/book";
 import {
   CATALOG_DEFAULTS,
@@ -38,7 +38,7 @@ function downloadView(rows: CatalogRow[], lens: Lens) {
 }
 
 /** Where the prices come from, once they are not the ones the demo came with. */
-function PriceSource() {
+function PriceSource({ onGoBack }: { onGoBack: () => void }) {
   const now = useNow();
   const list = usePriceList();
   const manager = useMe().role === "manager";
@@ -49,17 +49,44 @@ function PriceSource() {
     <>
       {" "}
       {from}{" "}
-      <button
-        type="button"
-        className="rounded-tag text-carbon hover:underline"
-        onClick={() => {
-          backToDemoCatalog();
-          toast({ title: "Back to the demo catalog", body: "Open orders are priced from it again." });
-        }}
-      >
+      <button type="button" className="rounded-tag text-carbon hover:underline" onClick={onGoBack}>
         Go back to the demo catalog
       </button>
     </>
+  );
+}
+
+/** One press would take every import along, so it asks, and what it did can be undone. */
+function GoBack({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const list = usePriceList();
+  const goBack = () => {
+    onClose();
+    const undo = backToDemoCatalog();
+    toast({
+      title: "Back to the demo catalog",
+      body: "Open orders are priced from it again.",
+      action: { label: "Undo", run: undo },
+    });
+  };
+  return (
+    <Dialog
+      open={open && list !== null}
+      onClose={onClose}
+      title="Go back to the demo catalog?"
+      footer={
+        <>
+          <Button onClick={onClose}>Keep these prices</Button>
+          <Button variant="primary" data-autofocus onClick={goBack}>
+            Go back
+          </Button>
+        </>
+      }
+    >
+      <p className="text-pretty text-ink-2">
+        What was imported goes, and open orders are priced from the demo catalog again. Quotes on file keep the costs they were filed
+        with.
+      </p>
+    </Dialog>
   );
 }
 
@@ -123,6 +150,7 @@ export const CatalogLoading = () => (
 /** Every item we sell, with its price for a kind of account and its stock seen from a branch. */
 export function CatalogView() {
   const [filters, change] = useFilters(CATALOG_DEFAULTS);
+  const [goingBack, setGoingBack] = useState(false);
   const me = useMe();
   const book = useBook();
   const rules = useRules();
@@ -180,7 +208,7 @@ export function CatalogView() {
       description={
         <>
           {ABOUT}
-          <PriceSource />
+          <PriceSource onGoBack={() => setGoingBack(true)} />
         </>
       }
       actions={<Actions onDownload={rows.length > 0 ? () => downloadView(rows, lens) : undefined} />}
@@ -204,6 +232,7 @@ export function CatalogView() {
         </div>
       </div>
       {item ? <ItemDrawer skuId={item} lens={lens} onOpen={open} onClose={close} /> : null}
+      <GoBack open={goingBack} onClose={() => setGoingBack(false)} />
     </Page>
   );
 }

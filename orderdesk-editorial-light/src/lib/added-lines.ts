@@ -15,6 +15,8 @@ export interface AddedLine {
   requestedPrice?: number;
   /** The quote it was taken from, when they asked for the same as before. */
   from?: string;
+  /** No line was read from its words then. If one is later on, somebody has to look. */
+  wasUnread?: boolean;
   /** Name of the person who added it. */
   by: string;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { stepWithArrows } from "./form";
 
 /**
@@ -25,9 +25,19 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   const id = useId();
+  const strip = useRef<HTMLDivElement>(null);
+  // In a narrow window the strip scrolls, and the view on show may stand past its edge.
+  useEffect(() => {
+    const all = strip.current;
+    const on = all?.querySelector("[aria-selected=true]");
+    if (!all || !on) return;
+    const [edge, tab] = [all.getBoundingClientRect(), on.getBoundingClientRect()];
+    all.scrollLeft += Math.max(0, tab.right - edge.right) - Math.max(0, edge.left - tab.left);
+  }, [value]);
   return (
     <div className={className}>
       <div
+        ref={strip}
         role="tablist"
         aria-label={label}
         onKeyDown={stepWithArrows}

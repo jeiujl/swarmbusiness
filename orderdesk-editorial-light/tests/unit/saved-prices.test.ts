@@ -88,6 +88,16 @@ describe("costs from a price file", () => {
     expect((await openTab()).desk().book.version).toBe("demo");
   });
 
+  it("come back when going back to the demo catalog is undone, for good", async () => {
+    const tab = await openTab();
+    tab.importFile(MONDAY, A, 41);
+    const undo = tab.backToDemoCatalog();
+    expect(tab.desk().book.version).toBe("demo");
+    undo();
+    expect(tab.desk().book.sku(A)!.cost).toBe(41);
+    expect((await openTab()).desk().book.sku(A)!.cost).toBe(41);
+  });
+
   it("reach the other tabs, and leave them the same way", async () => {
     const [first, other] = [await openTab(), await openTab()];
     first.importFile(MONDAY, A, 41);

@@ -1,6 +1,7 @@
 import { isAdded, type AddedLine } from "@/lib/added-lines";
 import { listed } from "@/lib/export/quote-sheet";
 import { money, plural, quantity, unitMoney } from "@/lib/format";
+import { declinedWords } from "@/lib/labels";
 import { availabilityLabel, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
 import type { Issue, IssueCode, LeftOff, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
@@ -238,6 +239,9 @@ function priceSettled({ line, decision, ctx }: LineView): string | null {
     return `${exception.decidedBy} approved ${unitMoney(unitPrice)}: ${exception.reason}`;
   }
   if (unitPrice < price.floorPrice) return null;
+  if (exception?.status === "declined") {
+    return `${declinedWords(exception)} Held at ${unitMoney(unitPrice)}.${recovered > 0 ? ` Keeps ${money(recovered)}.` : ""}`;
+  }
   if (recovered > 0) {
     const against =
       price.basis === "requested"
@@ -281,7 +285,9 @@ export function settledOn(view: LineView): Settled[] {
   }
   const price = priceSettled(view);
   if (price) {
-    const undo = { price: undefined, exception: undefined, approved: undefined };
+    // What a manager answered stays, whatever becomes of the price.
+    const isNo = decision.exception?.status === "declined";
+    const undo = { price: undefined, approved: undefined, ...(isNo ? null : { exception: undefined }) };
     settled.push({ id: "price", text: price, undo });
   }
   return settled;

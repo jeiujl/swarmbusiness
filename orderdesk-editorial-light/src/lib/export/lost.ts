@@ -10,8 +10,8 @@ interface LostReason {
 }
 
 export const LOST_REASONS: LostReason[] = [
-  { value: "Price", hint: "Someone else was cheaper", signs: /pric|cheap|\bcost|\bbeat\b|lower|for less|\d%|\$\d/i },
-  { value: "Too slow", hint: "Someone else answered first", signs: /slow|first|too late|faster|quicker|waited/i },
+  { value: "Price", hint: "Someone else was cheaper", signs: /pric|cheap|\bcost|\bbeat\b|lower|for less|\d%|\$\d|too (?:high|much|expensive|steep)|over (?:our|my|the) budget|afford/i },
+  { value: "Too slow", hint: "Someone else answered first", signs: /slow|first|too l(?:ate|ong)|faster|quicker|waited/i },
   {
     value: "Did not have it",
     hint: "Short, late, or not in our catalog",
@@ -21,7 +21,7 @@ export const LOST_REASONS: LostReason[] = [
   {
     value: "Job cancelled or on hold",
     also: ["Job cancelled", "On hold"],
-    signs: /cancel|on hold|postpon|pushed|fell through|called off/i,
+    signs: /cancel|on hold|postpon|pushed|fell through|called off|lost the (?:job|bid|project)|get the job|\bdead\b|got pulled/i,
   },
   { value: "No answer", signs: /no answer|no reply|never|quiet/i },
 ];
