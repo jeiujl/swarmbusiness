@@ -1,8 +1,9 @@
 "use client";
 
 import clsx from "clsx";
-import { CircleCheck, CircleX, Clock3, FileDown, Sheet, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Clock3, FileDown, Mail, Sheet, type LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { EmailDialog } from "@/components/quotes/email-dialog";
 import { Button, LinkButton } from "@/components/ui";
 import { downloadErpFile, downloadQuotePdf } from "@/lib/export/downloads";
 import { duration, money, percent, plural } from "@/lib/format";
@@ -84,6 +85,7 @@ export function Filed({ open }: { open: OpenOrder }) {
   const goTo = useGoTo();
   const { nextToDo } = useNeighbours(doc.id);
   const settling = useSettling(quote !== null && now !== null);
+  const [emailing, setEmailing] = useState(false);
   if (!quote || !now) return null;
 
   const { totals, customer } = quote;
@@ -115,6 +117,11 @@ export function Filed({ open }: { open: OpenOrder }) {
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 sm:pl-8">
+        {status === "open" ? (
+          <Button icon={<Mail className="size-4" />} onClick={() => setEmailing(true)}>
+            Email it
+          </Button>
+        ) : null}
         <LinkButton href={`/quotes/${quote.id}`}>Open quote</LinkButton>
         <Downloads quote={quote} />
         <div className="ml-auto flex gap-2 max-sm:ml-0">
@@ -132,6 +139,7 @@ export function Filed({ open }: { open: OpenOrder }) {
           )}
         </div>
       </div>
+      <EmailDialog quote={quote} open={emailing} onClose={() => setEmailing(false)} />
     </section>
   );
 }

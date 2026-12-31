@@ -40,7 +40,8 @@ There is nothing to configure. Work is saved in the browser, and the API runs on
 | Margin rules | `/margin-rules` | Floors by category and account tier, with their effect on real orders |
 | Reports | `/reports` | Six reports as PDF, HTML and CSV |
 | ROI | `/roi` | What it is worth, from measured quotes and your own numbers |
-| Connections | `/connections` | Status of the server, keys, and a console to try the API |
+| Connections | `/connections` | What ties the app to an ERP and to email, how each one stands and how to set it up |
+| API | `/connections/api` | Keys, a console to try every call, the reference |
 
 Press `mod+k` for the command palette, `?` for the shortcuts and `shift+p` for pitch mode.
 

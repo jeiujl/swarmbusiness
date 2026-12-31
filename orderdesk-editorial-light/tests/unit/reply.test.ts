@@ -141,6 +141,28 @@ describe("the message", () => {
   });
 });
 
+describe("an answer to a question of theirs", () => {
+  const answering = (lines: NonNullable<OrderSpec["lines"]>, answer: string | null) => {
+    const open = makeOrder("RFQ-1", { lines });
+    const asked = "what did we pay last time";
+    return writeReply({ doc: open.doc, writer: "Mike", lines: linesOf(open), me: "Renee Kowalczyk", brand, asked, answer });
+  };
+
+  it("quotes it, and leaves room for the answer where the cursor stands", () => {
+    const { body, at } = answering([{ mpn: "PLAIN1" }], null);
+    expect(body).toBe(
+      'Hi Mike,\n\nYou asked: "what did we pay last time"\n\n\nRenee Kowalczyk\nPecatonica Supply Co., 815-555-0140',
+    );
+    expect(body.slice(0, at!)).toBe('Hi Mike,\n\nYou asked: "what did we pay last time"\n');
+  });
+
+  it("starts with the answer when the file has it, and still asks what is open", () => {
+    const { body, at } = answering([{ mpn: null, text: "2 whatsits" }], "You paid $15.47 for C230A, 104 days ago.");
+    expect(body).toContain('last time"\nYou paid $15.47 for C230A, 104 days ago.\n\nOne question before I can price it:');
+    expect(body.slice(0, at!)).toMatch(/104 days ago\.$/);
+  });
+});
+
 describe("who it goes to", () => {
   const writer = (name: string | null) => writerOf(makeOrder("RFQ-1", { from: name ? { name } : null }));
 

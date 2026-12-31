@@ -12,7 +12,7 @@ const step = (page: Page, name: string) =>
   page.getByRole("list", { name: "One order, in six calls" }).getByRole("button", { name: new RegExp(name) });
 
 test("a sandbox key takes one click, stays in this browser, and goes when it is told to", async ({ desk, page }) => {
-  await desk.go("/connections");
+  await desk.go("/connections/api");
   await desk.main.getByRole("button", { name: "Get a sandbox key" }).click();
   await expect(desk.main).toContainText(SANDBOX_KEY);
   await page.reload();
@@ -24,7 +24,7 @@ test("a sandbox key takes one click, stays in this browser, and goes when it is 
 });
 
 test("one order goes from the email to the ERP file in six calls, and both files are real", async ({ desk, page }) => {
-  await desk.go("/connections");
+  await desk.go("/connections/api");
   await desk.main.getByRole("button", { name: "Run all six" }).click();
   await expect(desk.main.getByRole("status").filter({ hasText: "All six went well" })).toBeVisible({ timeout: 30_000 });
   await expect(step(page, "20[01] in")).toHaveCount(6);
@@ -43,7 +43,7 @@ test("one order goes from the email to the ERP file in six calls, and both files
 
 test("a call can be changed, sent from the keyboard and taken along as cURL", async ({ desk, page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await desk.goWithKey("/connections");
+  await desk.goWithKey("/connections/api");
   const body = desk.main.getByRole("textbox", { name: "Body" });
   const example = await body.inputValue();
   await body.fill(JSON.stringify({ ...JSON.parse(example), text: emailFrom(ACCOUNT, `10 ${ITEM.mpn}`) }));
@@ -67,7 +67,7 @@ test("the reference finds a call by its words, and a wrong id is answered with w
   problems,
 }) => {
   problems.allow(/404/);
-  await desk.goWithKey("/connections");
+  await desk.goWithKey("/connections/api");
   await desk.main.getByRole("searchbox", { name: "Find a call" }).fill("read quote");
   await desk.main.getByRole("button", { name: /\/quotes\/\{quoteId\} / }).click();
   await desk.main.getByRole("button", { name: "Try this call" }).click();
@@ -79,14 +79,29 @@ test("the reference finds a call by its words, and a wrong id is answered with w
   await expect(answer(page)).toContainText("not-found");
 });
 
-test("each connection opens with what it needs and how to set it up", async ({ desk }) => {
+test("a row says what you get and who sets it up, and the names of settings stand in the part that opens", async ({ desk, page }) => {
   await desk.go("/connections");
+  const list = desk.main.getByRole("list").first();
+  await expect(list).toContainText("Until then, you import a file");
+  await expect(list.getByText("Your IT person sets this up").first()).toBeVisible();
+  const read = () => desk.main.innerText();
+  expect(await read()).not.toMatch(/[A-Z]+_[A-Z]+|\.env|npm run|POST|\/api\//);
+
   const database = desk.main.getByRole("button", { name: "Database", exact: true });
-  await expect(database).toHaveAccessibleDescription(/Sandbox/);
+  await expect(database).toHaveAccessibleDescription(/Not set up/);
   await database.click();
-  await expect(desk.main).toContainText("npm run db:migrate");
+  await expect(desk.main.getByText("npm run db:migrate")).toBeVisible();
+  expect(await read()).toContain("DATABASE_URL");
   await desk.main.getByRole("button", { name: "Ask the server for its status" }).click();
+  await expect(page).toHaveURL(/\/connections\/api#try$/);
   await expect(desk.main.getByRole("heading", { name: "What is connected" })).toBeVisible();
+  await expect(desk.main.getByRole("button", { name: startsWith("Send") })).toBeFocused();
+});
+
+test("the address an error gives leads to its explanation", async ({ desk, page }) => {
+  await desk.go("/connections#error-not-found");
+  await expect(page).toHaveURL(/\/connections\/api#error-not-found$/, { timeout: 15_000 });
+  await expect(desk.main.locator("#error-not-found")).toBeInViewport();
 });
 
 test("health and the API description answer without a key, everything else asks for one", async ({ request }) => {

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isAnswered } from "@/lib/added-lines";
 import { buildQuote } from "@/lib/order";
-import { pastOrders } from "@/lib/repeat";
+import { newWork, type OpenOrder } from "@/lib/desk";
+import { pastedDoc } from "@/lib/documents";
+import { againRows, alsoWrote, pastOrders } from "@/lib/repeat";
+import { allQuotes, openOrder, useDesk } from "@/lib/store";
 import type { Quote, QuoteEventKind } from "@/lib/types";
 import { makeOrder, NOW, type OrderSpec } from "./make-orders";
 
@@ -55,6 +58,57 @@ describe("what an account had before", () => {
     const [past] = pastOrders([quote], now);
     expect(past.items.map(({ sku }) => sku.mpn)).toEqual(["PLAIN1"]);
     expect(past.gone).toEqual(["HH84AA021"]);
+  });
+});
+
+describe("how many of each this time", () => {
+  const desk = () => useDesk.getState();
+  const DEMO = openOrder(desk(), "RFQ-2034")!;
+  const [past] = pastOrders(allQuotes(desk()), DEMO);
+  let written = 0;
+  /** The same account writes something else about the same order. */
+  function wrote(text: string, change: (open: OpenOrder) => object = () => ({})): OpenOrder {
+    const doc = { ...pastedDoc(text, new Date(DEMO.doc.receivedAt)), id: `RFQ-again-${written++}` };
+    const state = (more: object = {}) =>
+      openOrder({ ...desk(), docs: [doc], work: { [doc.id]: { ...newWork(DEMO.ctx.book, 0), customerId: DEMO.ctx.customer!.id, ...more } } }, doc.id)!;
+    return state(change(state()));
+  }
+  const line = (open: OpenOrder) => open.result.lines.find(({ source }) => /last time/.test(source.text))!;
+  const changed = (open: OpenOrder) =>
+    againRows(past, open, line(open).id).flatMap(({ sku, had, qty, why, on }) =>
+      why === "same" && !on ? [] : [[sku.mpn, had, qty, why, on?.n ?? null]],
+    );
+
+  it("starts from what they wrote beside it", () => {
+    expect(alsoWrote(DEMO, line(DEMO), againRows(past, DEMO, line(DEMO).id))).toBe("but double the wire");
+    // The two more round caps have a line of their own, so they are not counted here again.
+    expect(changed(DEMO)).toEqual([
+      ["TRCFD405", 2, 2, "same", 2],
+      ["TSTAT-18-5-250", 2, 4, "said", null],
+    ]);
+  });
+
+  it("leaves an item to the line they gave it", () => {
+    const open = wrote("same as last time but 9 C240A");
+    expect(changed(open)).toEqual([["C240A", 4, 0, "own-line", 2]]);
+    // With that line off the order, nobody knows how many they want.
+    const without = wrote("same as last time but 9 C240A", ({ result }) => ({ decisions: { [result.lines[1].id]: { removed: true } } }));
+    expect(changed(without)).toEqual([["C240A", 4, 4, "unclear", null]]);
+  });
+
+  it("asks about words that fit two items", () => {
+    const open = wrote("same as last time but 5 of the capacitors");
+    expect(changed(open).map(([, , , why]) => why)).toEqual(["unclear", "unclear"]);
+  });
+
+  it("finds what they wrote before it, in the row and further down", () => {
+    const words = (text: string) => { const open = wrote(text); return alsoWrote(open, line(open), againRows(past, open, line(open).id)); };
+    expect(words("same as last time")).toBeNull();
+    expect(words("same as last time.")).toBeNull();
+    expect(words("Same as last time, no filters\nThanks")).toBe("no filters");
+    expect(words("Same as last time.\nNo filters this time please\nMike")).toBe("No filters this time please");
+    expect(words("Same as last time.\nThanks, Mike")).toBeNull();
+    expect(words("double the wire, otherwise same as last time")).toBe("double the wire");
   });
 });
 

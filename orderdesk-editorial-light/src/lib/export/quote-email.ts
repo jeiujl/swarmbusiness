@@ -1,7 +1,7 @@
 import { plural, shortDate } from "@/lib/format";
 import { escapeHtml, html, Markup } from "@/lib/export/html";
 import { listed, quoteSheet, type QuoteSheet, type SheetLine } from "@/lib/export/quote-sheet";
-import type { Brand, Quote } from "@/lib/types";
+import type { Brand, PriceBasis, Quote } from "@/lib/types";
 
 /**
  * The quote as an email: a short message in the rep's words, then the quote
@@ -30,6 +30,10 @@ const lines = (rows: SheetLine[]) =>
 /** What someone has to know before saying yes, so it does not hide in the attachment. */
 function headsUp(quote: Quote, sheet: QuoteSheet): string[] {
   const out: string[] = [];
+  const above = (basis: PriceBasis) => sheet.lines.filter((_, i) => quote.lines[i].recoveredFrom === basis);
+  const [named, before] = [above("requested"), above("last-paid")];
+  if (named.length > 0) out.push(`I could not get to your price on ${lower(lines(named))}; the quote shows what I can do.`);
+  if (before.length > 0) out.push(`${lines(before)} ${before.length === 1 ? "costs" : "cost"} more than last time.`);
   const swapped = sheet.lines.filter((_, i) => quote.lines[i].substitution?.kind === "stand-in");
   if (swapped.length > 0) {
     out.push(

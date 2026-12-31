@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ERP_LAYOUTS, erpFile } from "@/lib/export/erp";
 import { quoteFileName } from "@/lib/export/filenames";
-import { quoteStatus } from "@/lib/quotes";
+import { quoteStatus, stepsNow } from "@/lib/quotes";
 import { quoteAnswer, quoteRow } from "@/server/api/answers";
 import { QUOTE, QUOTE_EMAIL, QUOTE_NEWS, RELEASE } from "@/server/api/examples";
 import { block, id, line, Quote, QuoteId, QuoteOnFile, QuoteStatus, QuoteSummary } from "@/server/api/schemas";
@@ -226,9 +226,8 @@ async function noteDown(
   { kind, note }: { kind: (typeof REPORTED)[number]; note?: string },
 ): Promise<void> {
   const quote = await holdQuote(desk.db, desk.caller.organization.id, quoteId);
-  const chapter = quote.events.slice(quote.events.findLastIndex((e) => e.kind === "revised" || e.kind === "approved"));
   const settled = kind === "won" || kind === "lost";
-  const known = settled ? quoteStatus(quote, new Date(0)) === kind : chapter.some((e) => e.kind === kind);
+  const known = settled ? quoteStatus(quote, new Date(0)) === kind : stepsNow(quote).some((e) => e.kind === kind);
   if (known) return;
   await addNews(desk, quote, {
     kind,

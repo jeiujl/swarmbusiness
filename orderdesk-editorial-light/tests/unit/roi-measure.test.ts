@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultsFor } from "@/lib/roi-sources";
-import { byRep, byWeek, measureDesk, median, mondayOf } from "@/lib/roi-measure";
+import { byRep, byWeek, measureDesk, median, mondayOf, wholeDays } from "@/lib/roi-measure";
 import type { Quote, QuoteEventKind, QuoteLine } from "@/lib/types";
 import { line, quoteOf } from "./export-fixtures";
 
@@ -116,6 +116,25 @@ describe("measureDesk", () => {
       lines: 1,
       value: 60,
     });
+  });
+});
+
+describe("wholeDays", () => {
+  const named = (id: string, of: Parameters<typeof quote>[0]) => ({ ...quote(of), id });
+  const seeds = [named("Q-1", { day: 12, then: ["sent"] }), named("Q-2", { day: 13 })];
+
+  it("does not move with what is filed, answered or revised today", () => {
+    const before = wholeDays(seeds, seeds, NOW);
+    expect(before.map(({ id }) => id)).toEqual(["Q-1", "Q-2"]);
+    const won = { ...seeds[0], events: [...seeds[0].events, { kind: "won" as const, by: "Renee Kowalczyk", at: at(14) }] };
+    const revised = named("Q-2", { day: 14, lines: [heldLine(9, "requested")] });
+    const clicked = [won, revised, named("Q-3", { day: 14 })];
+    expect(measureDesk(wholeDays(clicked, seeds, NOW))).toEqual(measureDesk(before));
+  });
+
+  it("counts them from tomorrow", () => {
+    const filed = [...seeds, named("Q-3", { day: 14 })];
+    expect(wholeDays(filed, seeds, new Date(2027, 0, 15))).toHaveLength(3);
   });
 });
 

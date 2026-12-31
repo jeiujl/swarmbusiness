@@ -10,7 +10,7 @@ import type { Sku, Uom } from "@/lib/types";
 
 export type Part = Pick<Sku, "mpn" | "brand" | "uom">;
 
-/** "TH 8" inside of a longer number says nothing. Five characters are hardly there by chance. */
+/** "TH 8" inside of a longer number says nothing by itself. Five characters are hardly there by chance. */
 const LONG_ENOUGH = 5;
 
 const numbers = new WeakMap<BookIndex, Map<string, Sku[]>>();
@@ -29,11 +29,10 @@ function itemsByNumber(book: BookIndex): Map<string, Sku[]> {
   return items;
 }
 
-/** The number itself, and every run of whole words in it: "QO-120 breaker" holds QO120. */
-function numbersIn(mpn: string): string[] {
-  const words = mpn.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-  const runs = words.flatMap((_, from) => words.slice(from).map((_, more) => words.slice(from, from + more + 1).join("")));
-  return [...new Set([bare(mpn), ...runs.filter((run) => run.length >= LONG_ENOUGH)])];
+/** Every run of whole words, written together: "QO-120 breaker" holds QO, 120, QO120, 120BREAKER and so on. */
+function runsOf(text: string): string[] {
+  const words = text.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  return words.flatMap((_, from) => words.slice(from).map((_, more) => words.slice(from, from + more + 1).join("")));
 }
 
 /** What one of these costs us by another unit: a roll of 500 ft at $71.50 is $0.143 a foot. Null without a way to tell. */
@@ -48,29 +47,45 @@ export interface OnFile {
   cost: number | null;
 }
 
-/**
- * Our item with this part number, whoever is said to make it. A maker's name is
- * quickly written another way, and then a cost somebody typed would be the only one.
- * Should there be several, the dearest: a floor is there to hold.
- */
-export function onFile(book: BookIndex, { mpn, uom }: Pick<Part, "mpn" | "uom">): OnFile | null {
-  const byNumber = itemsByNumber(book);
-  const found = numbersIn(mpn)
-    .flatMap((number) => byNumber.get(number) ?? [])
-    .map((item): OnFile => ({ item, cost: costBy(item, uom) }));
-  return found.reduce<OnFile | null>((dearest, one) => (dearest && (dearest.cost ?? 0) >= (one.cost ?? 0) ? dearest : one), null);
-}
-
-/** What to say about a part we have, by a unit our file has no cost for. */
-export const needsOwnUnit = ({ item }: OnFile): string =>
-  `Our file has ${item.brand} ${item.mpn} by ${item.uom}. Give what it costs by ${item.uom}`;
-
 /** "Square D" and "Square D Company" are one maker, and so is the code our ids begin with. */
 function madeBy({ id, brand }: Sku, maker: string): boolean {
   const [ours, theirs] = [bare(brand), bare(maker)];
   if (!theirs) return false;
   return ours.startsWith(theirs) || theirs.startsWith(ours) || bare(id.slice(0, id.indexOf("-"))) === theirs;
 }
+
+/**
+ * Every item of ours that a part number names, whoever is said to make it, the dearest
+ * first and those without a cost by this unit last. A maker's name is quickly written
+ * another way, and then a cost somebody typed would be the only one. A short number
+ * needs its maker beside it, or a "10 AMP FUSE" would be every part we have as 10.
+ */
+export function allOnFile(book: BookIndex, { mpn, brand, uom }: Part): OnFile[] {
+  const byNumber = itemsByNumber(book);
+  const makers = new Set([...runsOf(brand), ...runsOf(mpn)]);
+  const isNamed = (item: Sku) => madeBy(item, brand) || makers.has(bare(item.brand));
+  const items = [bare(mpn), ...runsOf(mpn)].flatMap((number) => {
+    const found = byNumber.get(number) ?? [];
+    return number === bare(mpn) || number.length >= LONG_ENOUGH ? found : found.filter(isNamed);
+  });
+  return [...new Set(items)]
+    .map((item): OnFile => ({ item, cost: costBy(item, uom) }))
+    .sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1));
+}
+
+/** The one that counts for the price. Should there be several, the dearest: a floor is there to hold. */
+export const onFile = (book: BookIndex, part: Part): OnFile | null => allOnFile(book, part)[0] ?? null;
+
+/** An item the part number names although our file cannot say what it costs by this unit. */
+export const withoutCost = (found: OnFile[]): OnFile | null => found.find(({ cost }) => cost === null) ?? null;
+
+/** What to say about a part we have, by a unit our file has no cost for. */
+export const needsOwnUnit = ({ item }: OnFile): string =>
+  `Our file has ${item.brand} ${item.mpn} by ${item.uom}. Give what it costs by ${item.uom}`;
+
+/** The same for whoever may not go on with it. A manager may know that it is another maker's part. */
+export const leftToManager = (found: OnFile): string =>
+  `${needsOwnUnit(found)}. If this is another part, a manager can file it`;
 
 /** Whether this is our very item, and not one of another maker or one that only names it, such as a cover for it. */
 export const isSamePart = (ours: Sku, { mpn, brand }: Pick<Part, "mpn" | "brand">): boolean =>

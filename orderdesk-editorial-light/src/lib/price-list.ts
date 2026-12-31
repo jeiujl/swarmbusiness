@@ -123,6 +123,10 @@ export function startUsing(list: PriceList): { undo: () => void; kept: boolean }
 
 export const backToDemoCatalog = () => void change(null);
 
+/** Whether going back to an earlier catalog moves a cost, and a floor with it. */
+export const costsDiffer = (now: BookIndex, earlier: BookIndex): boolean =>
+  earlier.skus.some(({ id, cost }) => now.sku(id)?.cost !== cost);
+
 /** After a show: the prices from before it, or what another tab has imported since. */
 export function backToOwnPrices() {
   if (own) show(own.list);

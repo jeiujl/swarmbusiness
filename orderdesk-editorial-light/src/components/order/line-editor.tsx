@@ -3,17 +3,20 @@
 import clsx from "clsx";
 import { PencilLine } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { announce, Button, Field, NumberInput } from "@/components/ui";
+import { announce, Button, Field, NumberInput, toast } from "@/components/ui";
 import {
   askAbout,
   closeEditor,
   editLine,
+  editSoon,
   keepInView,
   rowOf,
+  useBench,
   type EditField,
 } from "@/components/workbench/bench";
-import { money, percent } from "@/lib/format";
-import { useDesk, useMe } from "@/lib/store";
+import { useOpenRequest } from "@/components/quotes/actions";
+import { money, percent, quantity, unitMoney } from "@/lib/format";
+import { docOf, useDesk, useMe } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
 import type { LineDecision } from "@/lib/types";
 import { leaveOff, moveOrderOn, pickItem, resetLine } from "./actions";
@@ -88,6 +91,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
   const me = useMe();
   const decide = useDesk((s) => s.decide);
   const work = useDesk((s) => s.work[docId]);
+  const openRequest = useOpenRequest();
   const form = useRef<HTMLFormElement>(null);
   const settled = useRef(false);
   const [stuck, setStuck] = useState<string | null>(null);
@@ -111,7 +115,6 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
   const changed = Object.keys(change).length > 0;
   const asks = under && typed != null && typed !== line.unitPrice;
 
-
   /** The field that cannot be saved the way it is, and why. */
   const problem = (): { at: EditField; why: string } | null => {
     if (qty === null) return { at: "qty", why: "Enter a quantity or cancel" };
@@ -120,7 +123,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
     const way = me.role === "manager" ? "Approve it here" : "Ask for approval";
     return { at: "price", why: `This price is under the floor. ${way} or cancel` };
   };
-  /** Takes the figures over, once. */
+  /** Takes the figures over, once, unless somebody goes on typing. */
   const keep = () => {
     if (settled.current || problem()) return;
     settled.current = true;
@@ -158,6 +161,35 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
       if (changed && useDesk.getState().work[docId] === work) keep();
     },
   });
+  // The order was left with a figure in here that cannot stand. It says so once.
+  const drop = () => {
+    const wrong = settled.current ? null : problem();
+    const { editing } = useBench.getState();
+    const picksItem = editing?.lineId === line.id && editing.field === "item";
+    // An order that was started over has no such line any more.
+    if (!wrong || picksItem || useDesk.getState().work[docId] !== work) return;
+    const what = wrong.at === "qty" ? "quantity" : "price";
+    const stays = wrong.at === "qty" ? `${quantity(line.qty)} ${line.sku!.uom}` : unitMoney(line.unitPrice);
+    const why = asks ? `${unitMoney(unitPrice!)} is under the floor. ` : "";
+    toast({
+      title: `The ${what} on line ${n} was not saved`,
+      body: `${why}The line still has ${stays}.`,
+      tone: "check",
+      action: {
+        label: `Back to line ${n}`,
+        run: () => {
+          const doc = docOf(useDesk.getState(), docId);
+          if (doc) openRequest(doc);
+          editSoon(line.id, wrong.at);
+        },
+      },
+    });
+  };
+  const dropped = useRef(drop);
+  useEffect(() => {
+    dropped.current = drop;
+  });
+  useEffect(() => () => dropped.current(), []);
   useMovedOn(line.id, () => {
     if (problem()) return;
     keep();
@@ -168,7 +200,10 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
     <form
       ref={form}
       className="min-w-0"
-      onInput={() => setStuck(null)}
+      onInput={() => {
+        settled.current = false;
+        setStuck(null);
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();

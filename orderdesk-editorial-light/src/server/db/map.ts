@@ -467,13 +467,14 @@ export const eventToRow = (organizationId: string, quoteId: string, event: Quote
     at: new Date(event.at),
     by: event.by,
     note: event.note ?? null,
+    revision: event.revision ?? null,
   }) satisfies typeof quoteEvents.$inferInsert;
 
 export const eventFromRow = (row: EventRow): QuoteEvent => ({
   kind: row.kind,
   at: iso(row.at),
   by: row.by,
-  ...present({ note: row.note }),
+  ...present({ note: row.note, revision: row.revision }),
 });
 
 export function quoteToRows(organizationId: string, quote: Quote) {

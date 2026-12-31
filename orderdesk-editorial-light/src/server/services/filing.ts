@@ -1,8 +1,10 @@
-import { BRANCHES } from "@/data/company";
+import { BRANCHES, QUOTE_VALID_DAYS } from "@/data/company";
 import { beyond, type Offer } from "@/lib/allowance";
 import type { BookIndex } from "@/lib/book";
-import { money, unitMoney } from "@/lib/format";
-import { isSamePart, needsOwnUnit, onFile, partOf, saysOtherwise } from "@/lib/on-file";
+import { chargesOn, goodThrough } from "@/lib/charges";
+import { bare } from "@/lib/engine/text";
+import { longDate, money, unitMoney } from "@/lib/format";
+import { allOnFile, isSamePart, leftToManager, onFile, partOf, saysOtherwise, withoutCost, type Part } from "@/lib/on-file";
 import { marginPct, marginStatus, priceForMargin } from "@/lib/pricing";
 import type { Customer, MarginRules, Quote, QuoteLine, Sku, Tier, Uom } from "@/lib/types";
 import { CATEGORY_IDS } from "@/server/domain";
@@ -31,6 +33,8 @@ export interface CheckedQuote {
     allowedBefore?: { position: number; by: string }[];
     /** Costs that came along with a part to be bought in, whose word they are, and our own where the number is one of ours. */
     costEntered?: ({ position: number; cost: number; by: string } & Partial<OwnCost>)[];
+    /** Where a manager or a program filed other terms than the usual ones, what ours would have been. */
+    ownTerms?: OwnTerms;
   };
 }
 
@@ -40,11 +44,16 @@ interface OwnCost {
   /** By the unit that was entered, or by the one below when our file cannot say. */
   costOnFile: number;
   uomOnFile?: Uom;
+  /** Everything else of ours the part number names. */
+  alsoOnFile?: { item: string; cost: number; uom: Uom }[];
 }
+
+type OwnTerms = Partial<Pick<Quote["totals"], "freight" | "freightLabel" | "tax">> & { validUntil?: string };
 
 type Caller = Desk["caller"];
 
-const isBoughtIn = (line: QuoteLine): boolean => line.vendor !== undefined || line.skuId.startsWith("SPECIAL-");
+/** The way sourcedSku writes a part that is bought in: by its line, read from the request or added by hand. */
+const isBoughtIn = ({ skuId }: QuoteLine): boolean => /^SPECIAL-[LA]\d{1,4}$/.test(skuId);
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 
@@ -67,20 +76,39 @@ function ourItem(line: QuoteLine, book: BookIndex): Sku | null {
 }
 
 /** For the audit log. Nothing where the number is none of ours. */
-export function ownCost(book: BookIndex, part: Pick<Sku, "mpn" | "uom">): OwnCost | undefined {
-  const found = onFile(book, part);
-  if (!found) return undefined;
-  const { item, cost } = found;
-  return { itemOnFile: item.id, costOnFile: cost ?? item.cost, ...(cost === null && { uomOnFile: item.uom }) };
+export function ownCost(book: BookIndex, part: Part): OwnCost | undefined {
+  const all = allOnFile(book, part);
+  // The one whose cost could not be compared comes first: the entered one had nothing to hold it.
+  const first = withoutCost(all) ?? all[0];
+  if (!first) return undefined;
+  const { item, cost } = first;
+  const others = all.filter((one) => one !== first);
+  return {
+    itemOnFile: item.id,
+    costOnFile: cost ?? item.cost,
+    ...(cost === null && { uomOnFile: item.uom }),
+    ...(others.length > 0 && { alsoOnFile: others.map((one) => ({ item: one.item.id, cost: one.item.cost, uom: one.item.uom })) }),
+  };
 }
 
+type Costed = Part & { cost: number };
+
 /**
- * Why a cost cannot be taken: the number is one of ours, and our file has no cost by
- * that unit to hold it against. A manager may know that it is another maker's part.
+ * Why a cost cannot be taken: the number names one of ours, and our file has no cost by
+ * that unit to hold it against. A manager may know that it is another maker's part, and
+ * once such a part is on file, others can go on working with it. before holds what is.
  */
-export function noCostToCompare(book: BookIndex, part: Pick<Sku, "mpn" | "uom">, { person }: Pick<Caller, "person">): string | null {
-  const found = onFile(book, part);
-  return found && found.cost === null && person?.role !== "manager" ? needsOwnUnit(found) : null;
+export function noCostToCompare(book: BookIndex, part: Costed, { person }: Pick<Caller, "person">, before: Costed[] = []): string | null {
+  const found = withoutCost(allOnFile(book, part));
+  if (!found || person?.role === "manager") return null;
+  const isOnFile = before.some((one) => partOf(one) === partOf(part) && one.uom === part.uom && part.cost >= one.cost);
+  return isOnFile ? null : leftToManager(found);
+}
+
+/** What to say about an id that is neither in the catalog nor the way a part to be bought in is written. */
+function unknownId(line: QuoteLine, book: BookIndex): string {
+  const ours = onFile(book, { ...line, mpn: line.skuId });
+  return `Is not in the catalog on the server${ours ? `. Our file has it as ${ours.item.id}` : ""}`;
 }
 
 const CITIES = BRANCHES.map(({ city }) => `In stock, ${city}`);
@@ -109,15 +137,15 @@ function noteOnFile({ skuId, substitution }: QuoteLine, book: BookIndex): string
   return null;
 }
 
-function checkItems({ lines }: Quote, book: BookIndex, caller: Caller): void {
+function checkItems({ lines }: Quote, earlier: Quote | null, book: BookIndex, caller: Caller): void {
   const errors = lines.flatMap((line, i): FieldError[] => {
     const at = `lines[${i}]`;
     const listed = book.sku(line.skuId);
     const known = listed !== null || isBoughtIn(line);
     const otherwise = listed && saysOtherwise(listed, line);
-    const unit = !listed && known ? noCostToCompare(book, line, caller) : null;
+    const unit = !listed && known ? noCostToCompare(book, line, caller, earlier?.lines) : null;
     return [
-      ...(known ? [] : [{ path: `${at}.skuId`, message: "Is not in the catalog on the server" }]),
+      ...(known ? [] : [{ path: `${at}.skuId`, message: unknownId(line, book) }]),
       ...(otherwise ? [{ path: at, message: otherwise }] : []),
       ...(unit ? [{ path: `${at}.uom`, message: unit }] : []),
       ...(known && !otherwise && line.substitution && !noteOnFile(line, book)
@@ -176,7 +204,8 @@ const floorOf = ({ cost, floorPct = 0 }: QuoteLine): number => priceForMargin(co
 /** A line of a quote as an offer. Both are for the same customer by the time they are compared. */
 const offerOf = (line: QuoteLine): Offer => ({
   skuId: line.skuId,
-  part: partOf(line),
+  // Of a part we buy in there is only what somebody wrote, and the customer reads the description.
+  part: isBoughtIn(line) ? `${partOf(line)} ${bare(line.description)}` : partOf(line),
   uom: line.uom,
   qty: line.qty,
   cost: line.cost,
@@ -249,16 +278,57 @@ function withExceptions(
   };
 }
 
+/** A clock may be a little fast, and a month with a change to daylight time is an hour longer. */
+const AN_HOUR = 3_600_000;
+
+/**
+ * Freight, sales tax and how long the price stands, the way the screens work them out.
+ * A rep's quote has to agree. Whoever else files other ones has them on record beside ours.
+ */
+function checkTerms(quote: Quote, account: Customer | null, caller: Caller, now: Date): OwnTerms {
+  const { totals, createdAt, validUntil } = quote;
+  const own = chargesOn(totals.subtotal, quote, account);
+  const latest = new Date(goodThrough(new Date(createdAt)).getTime() + AN_HOUR);
+  const terms: OwnTerms = {};
+  const errors: FieldError[] = [];
+  const whys: string[] = [];
+  const isOff = (field: "freight" | "tax", name: string) => {
+    if (Math.round(totals[field] * 100) === Math.round(own[field] * 100)) return;
+    terms[field] = own[field];
+    whys.push(`${name} on this quote is ${money(own[field])}, not ${money(totals[field])}.`);
+    errors.push({ path: `totals.${field}`, message: `Has to be ${own[field].toFixed(2)}` });
+  };
+  isOff("freight", "Freight");
+  if (terms.freight === undefined && totals.freightLabel !== own.freightLabel) {
+    terms.freightLabel = own.freightLabel;
+    whys.push(`The words for freight on this quote are "${own.freightLabel}".`);
+    errors.push({ path: "totals.freightLabel", message: `Has to be "${own.freightLabel}"` });
+  }
+  isOff("tax", "Sales tax");
+  if (new Date(validUntil) > latest) {
+    const until = goodThrough(new Date(createdAt));
+    terms.validUntil = until.toISOString();
+    whys.push(`A quote stands for ${QUOTE_VALID_DAYS} days, so this one is good through ${longDate(until)}.`);
+    errors.push({ path: "validUntil", message: `Has to be ${terms.validUntil} or earlier` });
+  }
+  if (Date.parse(createdAt) > now.getTime() + AN_HOUR) {
+    whys.push("The day this quote was approved has not come yet.");
+    errors.push({ path: "createdAt", message: "Is in the future" });
+  }
+  if (errors.length > 0 && caller.person) requireManager(caller, { why: whys[0], errors });
+  return terms;
+}
+
 /** Works out every figure the server can answer for. earlier is the revision on file, when there is one. */
 export function checkFigures(
   given: Quote,
   earlier: Quote | null,
   { book, rules }: DeskBook,
-  caller: Caller,
-  managers: string[],
+  { caller, managers, now }: { caller: Caller; managers: string[]; now: Date },
 ): CheckedQuote {
   const account = accountOf(given, book);
-  checkItems(given, book, caller);
+  checkItems(given, earlier, book, caller);
+  const ownTerms = checkTerms(given, account, caller, now);
   const tier = account?.tier ?? "counter";
   const customer = { ...given.customer, name: account?.name ?? given.customer.name, tier };
   const own = given.lines.map((line) => withOwnFigures(line, book, tier, rules));
@@ -278,6 +348,7 @@ export function checkFigures(
       ...(belowFloor.length > 0 && { belowFloor }),
       ...(allowedBefore.length > 0 && { allowedBefore }),
       ...(costEntered.length > 0 && { costEntered }),
+      ...(Object.keys(ownTerms).length > 0 && { ownTerms }),
     },
   };
 }

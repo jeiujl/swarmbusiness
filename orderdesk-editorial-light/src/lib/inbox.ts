@@ -49,14 +49,29 @@ export function standingOf(open: OpenOrder): Standing {
   return open.readiness.kind === "waiting" ? "waiting" : "todo";
 }
 
+/**
+ * Why somebody should think twice about an order that has nothing left to settle
+ * on its lines. It never stops one. Null when there is no reason to.
+ */
+export function attentionOn({ order, readiness }: Pick<OpenOrder, "order" | "readiness">): { label: string; detail: string } | null {
+  if (readiness.kind !== "ready" && readiness.kind !== "partial") return null;
+  const hold = order.notices.find(({ kind }) => kind === "credit-hold");
+  if (hold) return { label: "On credit hold", detail: hold.note };
+  return order.customer ? null : { label: "No account on file", detail: "Standard pricing, no terms agreed" };
+}
+
+/** The same for a row of the list, where a part to source or to ask about has the first word. */
+export const attentionIn = ({ standing, open }: Pick<InboxRow, "standing" | "open">) =>
+  standing === "todo" && open?.readiness.kind === "ready" ? attentionOn(open) : null;
+
 /** Where a request stands, in the words used on every screen. */
-export const standingLabel = ({ standing, open }: Pick<InboxRow, "standing" | "open">): string =>
-  standing === "aside"
+export const standingLabel = (row: Pick<InboxRow, "standing" | "open">): string =>
+  row.standing === "aside"
     ? "Not a request"
-    : standing === "approved"
+    : row.standing === "approved"
       ? "Approved"
-      : open
-        ? readinessLabel(open.readiness)
+      : row.open
+        ? (attentionIn(row)?.label ?? readinessLabel(row.open.readiness))
         : "To do";
 
 const readyToFix = (lines: WorkingLine[], codes: IssueCode[]) =>
@@ -80,7 +95,7 @@ export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "
   const { readiness } = open;
   switch (readiness.kind) {
     case "ready":
-      return `${percent(totals.marginPct)} margin`;
+      return attentionIn({ standing, open })?.detail ?? `${percent(totals.marginPct)} margin`;
     case "fixes": {
       const short = readyToFix(lines, ["short-stock", "late"]);
       const under = readyToFix(lines, ["below-floor", "below-cost"]);
@@ -153,7 +168,7 @@ export function groupOf({ standing, open }: Pick<InboxRow, "standing" | "open">,
   return open ? (["now", "soon", "later", "no-parts"] as const)[urgency(open, now)] : "unread";
 }
 
-export const GROUP_LABEL: Record<Group, string> = {
+const GROUP_LABEL: Record<Group, string> = {
   now: "Needed today",
   soon: "Needed tomorrow, or marked rush",
   later: "No rush",
@@ -163,6 +178,10 @@ export const GROUP_LABEL: Record<Group, string> = {
   aside: "Set aside, not requests",
   unread: "Not read yet",
 };
+
+/** Work with a date is not "No rush", however far off it is. */
+export const groupLabel = (group: Group, rows: Pick<InboxRow, "open">[], now: Date): string =>
+  group === "later" && rows.some(({ open }) => open && daysLeft(open, now) !== null) ? "Later" : GROUP_LABEL[group];
 
 const lastRows = new WeakMap<SourceDoc, InboxRow>();
 

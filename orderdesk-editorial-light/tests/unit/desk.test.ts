@@ -97,6 +97,14 @@ describe("prices under the floor", () => {
     expect(quote.totals.total).toBe(quote.totals.subtotal + quote.totals.freight);
   });
 
+  it("knows that a price somebody raised is above the one they named, though the floor allowed theirs", () => {
+    const id = put("4 PLAIN1 @ 14.00");
+    desk().decide(id, "L1", { price: 15 });
+    expect(desk().approveOrder(id)!.lines[0]).toMatchObject({ unitPrice: 15, recovered: 0, recoveredFrom: "requested" });
+    const met = put("4 PLAIN1 @ 14.00");
+    expect(desk().approveOrder(met)!.lines[0].recoveredFrom).toBeUndefined();
+  });
+
   it("waits for a manager, and only the manager's answer releases it", () => {
     const id = put("4 LOWPRICE");
     desk().askException(id, "L1", { price: 11.5, reason: "Matching a competitor" });

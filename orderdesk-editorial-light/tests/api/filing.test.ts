@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Quote, QuoteEvent, QuoteLine } from "@/lib/types";
 import { organizations } from "@/server/db/schema";
 import { BREAKER, CAPACITOR, HARLAN, MANAGER, OXBOW, REFRIGERANT, REP, SCARCE_CAPACITOR } from "./support/book";
-import { at, draftQuote, nextMinute, type Draft } from "./support/quote";
+import { addUp, at, draftQuote, nextMinute, type Draft } from "./support/quote";
 import {
   expectProblem,
   handIn,
@@ -130,7 +130,7 @@ describe("a price under the floor", () => {
     // One yes is for one line.
     const twice = next({ ...CHEAP, qty: 5 });
     twice.lines.push({ ...twice.lines[0], position: 2 });
-    Object.assign(twice.totals, { lines: 2, subtotal: 70, total: 70 });
+    addUp(twice);
     expect((await refused(twice)).errors).toHaveLength(1);
 
     const { status, body } = await store(ana, next({ unitPrice: 7, qty: 10 }));
@@ -147,9 +147,7 @@ describe("a price under the floor", () => {
       quote.lines = sold.map(([qty, unitPrice], i) => ({
         ...quote.lines[0], position: i + 1, qty, unitPrice, extended: qty * unitPrice, exception: ALLOWED,
       }));
-      const subtotal = quote.lines.reduce((sum, { extended }) => sum + extended, 0);
-      Object.assign(quote.totals, { lines: sold.length, subtotal, total: subtotal });
-      return quote;
+      return addUp(quote);
     };
     const first = lines([100, 7], [5, 7]);
     expect((await store(lou, first)).status).toBe(201);
@@ -304,7 +302,7 @@ describe("an item on a quote", () => {
       expect(cheap.detail).toContain(FLOOR);
     }
     const unit = expectProblem(await store(ana, draftQuote("Q-6306", { line: { ...boughtIn, uom: "EA" } })), 422, "validation-failed");
-    expect(unit.errors![0]).toEqual({ path: "lines[0].uom", message: "Our file has Honeywell R410A25 by CYL. Give what it costs by CYL" });
+    expect(unit.errors![0]).toEqual({ path: "lines[0].uom", message: "Our file has Honeywell R410A25 by CYL. Give what it costs by CYL. If this is another part, a manager can file it" });
 
     const { status, body } = await store(ana, draftQuote("Q-6306", { line: { ...boughtIn, unitPrice: 260 } }));
     expect(status).toBe(201);
@@ -332,6 +330,61 @@ describe("an item on a quote", () => {
     const approved = await ana.post<QuoteBody>(`/orders/${order.id}/approve`);
     expect(approved.body.quote.lines[0].cost).toBe(188);
     expect(approved.body.quote.lines[0].unitPrice).toBeGreaterThanOrEqual(250.67);
+  });
+});
+
+describe("what comes on top of the goods, and how long the price stands", () => {
+  const TAXED = { subtotal: 90, tax: 7.88 };
+
+  it("is worked out from the account and its branch, and a rep files nothing else", async () => {
+    const right = draftQuote("Q-6401");
+    expect(right.totals).toMatchObject(TAXED);
+    const exempt = structuredClone(right);
+    Object.assign(exempt.totals, { tax: 0, total: 90 });
+    const refused = expectProblem(await store(ana, exempt), 403, "manager-required");
+    expect(refused.detail).toBe("Sales tax on this quote is $7.88, not $0.00. Ana Ruiz is not a manager.");
+    expect(refused.errors).toEqual([{ path: "totals.tax", message: "Has to be 7.88" }]);
+    expectProblem(await store(shop.api.for(REP.id), exempt), 403, "manager-required");
+
+    // Oxbow pays no sales tax, whatever a browser makes of it.
+    const { id, name, address, terms, tier } = OXBOW;
+    const charged = draftQuote("Q-6401", { customer: { id, name, address, terms, tier } });
+    expect(charged.totals.tax).toBe(0);
+    Object.assign(charged.totals, { tax: 4.95, total: 94.95 });
+    expect(expectProblem(await store(ana, charged), 403, "manager-required").errors).toEqual([{ path: "totals.tax", message: "Has to be 0.00" }]);
+
+    const free = draftQuote("Q-6401", { delivery: "delivery" });
+    expect(free.totals.freight).toBe(35);
+    Object.assign(free.totals, { freight: 0, total: 97.88 });
+    expect(expectProblem(await store(ana, free), 403, "manager-required").errors).toEqual([{ path: "totals.freight", message: "Has to be 35.00" }]);
+    const words = draftQuote("Q-6401");
+    words.totals.freightLabel = "Paid by a cylinder of R-410A";
+    expect(expectProblem(await store(ana, words), 403, "manager-required").errors).toEqual([{ path: "totals.freightLabel", message: 'Has to be "Will call"' }]);
+    expect((await store(ana, right)).status).toBe(201);
+  });
+
+  it("may be another for a manager, and then both are on record", async () => {
+    const quote = draftQuote("Q-6402");
+    Object.assign(quote.totals, { tax: 0, total: 90 });
+    expect((await store(lou, quote)).status).toBe(201);
+    expect((await auditOf("Q-6402"))[0].detail).toMatchObject({ ownTerms: { tax: 7.88 } });
+    expect((await auditOf("Q-6401"))[0].detail).not.toHaveProperty("ownTerms");
+  });
+
+  it("stands for the usual days from an approval that has happened", async () => {
+    const quote = draftQuote("Q-6403");
+    const long = expectProblem(await store(ana, { ...quote, validUntil: "2099-01-01T00:00:00.000Z" }), 403, "manager-required");
+    expect(long.detail).toMatch(/^A quote stands for 30 days, so this one is good through .+\. Ana Ruiz is not a manager\.$/);
+    expect(long.errors).toEqual([{ path: "validUntil", message: `Has to be ${quote.validUntil} or earlier` }]);
+
+    const nextYear = new Date(Date.now() + 365 * 86_400_000);
+    const early = { ...quote, createdAt: nextYear.toISOString(), validUntil: nextYear.toISOString() };
+    expect(expectProblem(await store(ana, early), 403, "manager-required").errors).toEqual([{ path: "createdAt", message: "Is in the future" }]);
+
+    // A manager may promise a price for longer.
+    expect((await store(lou, { ...quote, validUntil: nextYear.toISOString() })).status).toBe(201);
+    expect((await auditOf("Q-6403"))[0].detail).toMatchObject({ ownTerms: { validUntil: quote.validUntil } });
+    expect((await store(ana, { ...draftQuote("Q-6404"), validUntil: at(nextMinute() + 60) })).status).toBe(201);
   });
 });
 

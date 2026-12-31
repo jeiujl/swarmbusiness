@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -50,20 +50,19 @@ export function setEnv(settings: Partial<Record<SettingName, string | undefined>
  */
 async function migratedPglite(): Promise<PGlite> {
   const read = (file: string) => readFile(file, "utf8");
-  const version = sha256(
-    (await read(path.join(MIGRATIONS_FOLDER, "meta/_journal.json"))) +
-      (await read("node_modules/@electric-sql/pglite/package.json")),
-  ).slice(0, 16);
+  const steps = (await readdir(MIGRATIONS_FOLDER)).filter((name) => name.endsWith(".sql")).sort();
+  const files = [...steps.map((name) => path.join(MIGRATIONS_FOLDER, name)), "node_modules/@electric-sql/pglite/package.json"];
+  const version = sha256((await Promise.all(files.map(read))).join("\n")).slice(0, 16);
   const kept = path.join("node_modules/.cache/orderdesk-tests", `${version}.tar`);
   const copy = await readFile(kept).catch(() => null);
   if (copy) return PGlite.create({ loadDataDir: new Blob([copy]) });
 
   const fresh = await PGlite.create();
   await migrate(drizzle(fresh), { migrationsFolder: MIGRATIONS_FOLDER });
-  const files = Buffer.from(await (await fresh.dumpDataDir("none")).arrayBuffer());
+  const dump = Buffer.from(await (await fresh.dumpDataDir("none")).arrayBuffer());
   await mkdir(path.dirname(kept), { recursive: true });
   // Other test files may be doing the same right now, so it only appears once it is complete.
-  await writeFile(`${kept}.${process.pid}`, files);
+  await writeFile(`${kept}.${process.pid}`, dump);
   await rename(`${kept}.${process.pid}`, kept);
   return fresh;
 }

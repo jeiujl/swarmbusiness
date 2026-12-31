@@ -36,9 +36,9 @@ if (typeof window !== "undefined") {
   );
 }
 
-/** The click before this one was on the same spot, and what is there now was not there yet. */
-const isSecond = ({ x, y }: Spot, since: number) =>
-  before !== null && before.at <= since && Math.hypot(x - before.x, y - before.y) < SAME_SPOT_PX;
+/** A click on the same spot, made while what is there now was not there yet. */
+const wasThere = (click: Press | null, { x, y }: Spot, since: number) =>
+  click !== null && click.at <= since && Math.hypot(x - click.x, y - click.y) < SAME_SPOT_PX;
 
 /** Goes on the element around what is new. shown says what stands there now, so it counts again when that changes. */
 export function useSettling(shown: unknown = null) {
@@ -46,11 +46,18 @@ export function useSettling(shown: unknown = null) {
   useEffect(() => {
     since.current = performance.now();
   }, [shown]);
+  const isSecond = ({ detail, clientX: x, clientY: y }: MouseEvent, first: Press | null) => {
+    const isKey = detail === 0;
+    if (isKey || performance.now() - since.current > SETTLE_MS) return false;
+    return wasThere(first, { x, y }, since.current);
+  };
   return {
+    // Pressing alone already takes the focus along. The click itself is not on record yet.
+    onMouseDownCapture: (event: MouseEvent) => {
+      if (isSecond(event, last)) event.preventDefault();
+    },
     onClickCapture: (event: MouseEvent) => {
-      const isKey = event.detail === 0;
-      if (isKey || performance.now() - since.current > SETTLE_MS) return;
-      if (!isSecond({ x: event.clientX, y: event.clientY }, since.current)) return;
+      if (!isSecond(event, before)) return;
       event.preventDefault();
       event.stopPropagation();
     },

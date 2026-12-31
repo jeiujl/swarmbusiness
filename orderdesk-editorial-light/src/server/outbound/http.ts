@@ -34,8 +34,8 @@ export interface Answer {
 export class NobodyKnows extends ApiProblem {}
 
 /**
- * What the system says when there was no connection to send anything over. Only
- * then is it certain that a call without an answer was not acted on.
+ * What the system says when there was no connection to send anything over. Only then,
+ * and without a certificate we accept, is it certain that nothing was acted on.
  */
 const NO_CONNECTION = new Set([
   "ECONNREFUSED",
@@ -45,6 +45,9 @@ const NO_CONNECTION = new Set([
   "ENETUNREACH",
   "UND_ERR_CONNECT_TIMEOUT",
 ]);
+/** The line was dropped before the call went over it, because the other side could not prove who it is. */
+const isUntrusted = (code: string): boolean =>
+  /^(CERT_|ERR_TLS_CERT_|UNABLE_TO_GET_|UNABLE_TO_VERIFY_LEAF_SIGNATURE$|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$)/.test(code);
 const BROKEN_OFF = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
 
 function unanswered(service: string, timeoutMs: number, error: unknown): ApiProblem {
@@ -53,6 +56,7 @@ function unanswered(service: string, timeoutMs: number, error: unknown): ApiProb
     return new NobodyKnows("service-unreachable", `${service} did not answer within ${timeoutMs / 1000} seconds.`);
   }
   const code = String((cause as { code?: unknown } | null | undefined)?.code);
+  if (isUntrusted(code)) return new ApiProblem("service-unreachable", `${service}'s certificate was not accepted.`);
   const Kind = NO_CONNECTION.has(code) ? ApiProblem : NobodyKnows;
   return new Kind(
     "service-unreachable",

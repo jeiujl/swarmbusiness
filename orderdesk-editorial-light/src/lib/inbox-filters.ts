@@ -1,4 +1,4 @@
-import { byNextToDo, daysLeft, isMine, urgency, type InboxRow, type Standing } from "@/lib/inbox";
+import { attentionIn, byNextToDo, daysLeft, isMine, urgency, type InboxRow, type Standing } from "@/lib/inbox";
 import type { OpenOrder, SavedView } from "@/lib/store";
 import type { Channel, Person, Readiness, SourceDoc } from "@/lib/types";
 
@@ -48,8 +48,11 @@ const TESTS: Record<FilterKey, (row: InboxRow, value: string, ctx: FilterContext
     return days !== null && days <= Number(value);
   },
   rush: ({ open }) => open?.result.header.rush != null,
-  needs: ({ open, standing }, value) =>
-    standing === "todo" && open?.readiness.kind === (value as Readiness["kind"]),
+  needs: (row, value) => {
+    if (row.standing !== "todo") return false;
+    if (attentionIn(row)) return value === "account";
+    return row.open?.readiness.kind === (value as Readiness["kind"]);
+  },
   channel: ({ doc }, value) => doc.channel === (value as Channel),
   value: ({ open }, value) => open !== null && open.order.totals.total >= Number(value),
 };
@@ -205,29 +208,10 @@ export interface Workload {
   todo: number;
   /** Needed today or overdue, or a rush without a date. */
   now: number;
-  /** Requests by what they need from a person. */
-  ready: number;
-  partial: number;
-  fixes: number;
-  look: number;
-  empty: number;
-  waiting: number;
 }
 
-/** Counts what waits for this person. Every to-do row has to have been read. */
+/** Counts what is on this person's desk. Every to-do row has to have been read. */
 export function workload(rows: InboxRow[], { me, now }: FilterContext): Workload {
-  const mine = rows.filter((row) => isMine(row, me));
-  const todo = mine.filter((row) => row.standing === "todo");
-  const kind = (wanted: Readiness["kind"]) =>
-    todo.filter((row) => row.open?.readiness.kind === wanted).length;
-  return {
-    todo: todo.length,
-    now: todo.filter((row) => row.open && urgency(row.open, now) === 0).length,
-    ready: kind("ready"),
-    partial: kind("partial"),
-    fixes: kind("fixes"),
-    look: kind("look"),
-    empty: kind("empty"),
-    waiting: mine.filter((row) => row.standing === "waiting").length,
-  };
+  const todo = rows.filter((row) => row.standing === "todo" && isMine(row, me));
+  return { todo: todo.length, now: todo.filter((row) => row.open && urgency(row.open, now) === 0).length };
 }

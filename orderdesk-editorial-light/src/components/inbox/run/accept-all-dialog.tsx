@@ -1,5 +1,6 @@
 "use client";
 
+import { Eye } from "lucide-react";
 import { useState } from "react";
 import { ItemName } from "@/components/order/item-name";
 import { announce, Button, Checkbox, Dialog } from "@/components/ui";
@@ -10,6 +11,7 @@ import {
   GROUP_LABEL,
   needsALook,
   suggestionFor,
+  takenFor,
   unanswered,
   wordsOf,
   type Choice,
@@ -22,7 +24,7 @@ import { Words } from "./words";
 interface Pick {
   question: RunQuestion;
   choice: Choice;
-  /** Why it is better looked at by itself. */
+  /** Why it is better looked at by itself, and not ticked. */
   doubt: string | null;
 }
 
@@ -74,6 +76,7 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
       <ul className="-mt-1 divide-y divide-line border-y border-line">
         {picks.map(({ question, choice, doubt }) => {
           const { open, view, id } = question;
+          const taken = takenFor(question, choice);
           return (
             <li key={id} className="py-2.5">
               <Checkbox
@@ -83,7 +86,7 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
                 label={
                   <span className="grid grid-cols-[2fr_3fr] gap-x-6 gap-y-1 max-sm:grid-cols-1">
                     <span className="min-w-0">
-                      <Words title={wordsOf(question)} className="line-clamp-2 text-ink!">
+                      <Words title={wordsOf(question)} className="block text-ink!">
                         {wordsOf(question)}
                       </Words>
                       <span title={accountName({ doc: open.doc, open })} className="block truncate text-small text-ink-3">
@@ -92,15 +95,20 @@ function Picks({ list, onClose }: { list: RunQuestion[]; onClose: () => void }) 
                       </span>
                     </span>
                     <span className="min-w-0">
-                      {choice.item ? <ItemName item={choice.item} wrap /> : <span className="block font-medium">{choice.label}</span>}
+                      {taken.item ? <ItemName item={taken.item} wrap /> : null}
+                      {taken.item && choice.item ? (
+                        taken.qty ? <span className="block text-small">{taken.qty}</span> : null
+                      ) : (
+                        <span className="block font-medium">{choice.label}</span>
+                      )}
+                      {taken.doubt || doubt ? (
+                        <span className="mt-0.5 flex items-start gap-1.5 text-small font-medium text-check">
+                          <Eye aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                          <span>{[taken.doubt, doubt].filter(Boolean).join(" ")}</span>
+                        </span>
+                      ) : null}
                       <span className="block text-small text-ink-2">
-                        {doubt ? (
-                          <span className="text-check">{doubt}</span>
-                        ) : choice.keeps ? (
-                          <span className="text-good">Keeps {money(choice.keeps)}</span>
-                        ) : (
-                          choice.why
-                        )}
+                        {choice.keeps ? <span className="text-good">Keeps {money(choice.keeps)}</span> : taken.doubt ? null : choice.why}
                       </span>
                     </span>
                   </span>

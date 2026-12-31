@@ -124,6 +124,21 @@ export function measureDesk(quotes: Quote[]): DeskMeasure | null {
   };
 }
 
+/**
+ * The desk as it stood when today began: no quote filed since, no answer to one
+ * counted, and an earlier quote revised today as it was before. A figure for a
+ * year must not move while somebody clicks through the app in front of a buyer.
+ */
+export function wholeDays(quotes: Quote[], seeds: Quote[], now: Date): Quote[] {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  const earlier = quotes.filter(({ createdAt }) => createdAt < midnight);
+  const known = new Set(earlier.map(({ id }) => id));
+  return [...earlier, ...seeds.filter(({ id, createdAt }) => createdAt < midnight && !known.has(id))].map((quote) => {
+    const events = quote.events.filter(({ at }) => at < midnight);
+    return events.length === quote.events.length ? quote : { ...quote, events };
+  });
+}
+
 export interface Group {
   id: string;
   label: string;

@@ -237,9 +237,9 @@ const FULL_QUOTE: Full<Quote> = {
   },
   approval: { by: "Ana Ruiz", seconds: 61.5, touches: 3 },
   events: [
-    { kind: "approved", at: "2026-03-08T08:00:00.123Z", by: "Ana Ruiz", note: "Quoted from the truck." },
+    { kind: "approved", at: "2026-03-08T08:00:00.123Z", by: "Ana Ruiz", note: "Quoted from the truck.", revision: 1 },
     // Entered later, for an earlier moment. The order they were added in is the order they keep.
-    { kind: "sent", at: "2026-03-08T07:00:00.000Z", by: "Ana Ruiz", note: "By hand" },
+    { kind: "sent", at: "2026-03-08T07:00:00.000Z", by: "Ana Ruiz", note: "By hand", revision: 1 },
   ],
 };
 

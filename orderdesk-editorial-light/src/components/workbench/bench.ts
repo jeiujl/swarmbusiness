@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import type { Picked } from "@/components/order/new-line";
 import { useDesk } from "@/lib/store";
-import type { FactId } from "./marks";
+import type { PlaceId } from "./marks";
 
 /**
  * What is open on the workbench besides the order itself: an editor, a dialog,
@@ -22,16 +22,17 @@ export interface Bench {
   adding: { picked: Picked | null } | null;
   /**
    * ask: a price under the floor, for a manager. source: a part we do not carry.
-   * repeat: what they had on an earlier quote. reply: to the contractor.
+   * repeat: what they had on an earlier quote. reply: to the contractor, on a
+   * question of theirs if there is one.
    */
   dialog:
     | { kind: "ask"; lineId: string; price?: number }
     | { kind: "source"; lineId: string }
     | { kind: "repeat"; lineId: string; quoteId: string }
-    | { kind: "reply"; lineId?: never }
+    | { kind: "reply"; lineId?: never; asked?: string; answer?: string | null }
     | null;
-  /** The header fact whose words are lit in the document. */
-  factId: FactId | null;
+  /** The header fact or the sentence whose words are lit in the document. */
+  factId: PlaceId | null;
   /** Windows too narrow for both sides show one of them. */
   side: "document" | "order";
 }
@@ -47,6 +48,18 @@ export const editLine = (lineId: string, field: EditField = "qty") => {
   useDesk.getState().setActiveLine(lineId);
   useBench.setState({ editing: { lineId, field }, adding: null, factId: null, side: "order" });
 };
+/** How long a page may take to show the order. */
+const ARRIVE_MS = 5000;
+
+/** The same for a line on a page that is only being opened. */
+export function editSoon(lineId: string, field: EditField) {
+  const until = performance.now() + ARRIVE_MS;
+  const look = () => {
+    if (rowOf(lineId)) editLine(lineId, field);
+    else if (performance.now() < until) requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}
 export const closeEditor = () => useBench.setState({ editing: null });
 
 export const startLine = (picked: Picked | null = null) => {
@@ -67,6 +80,9 @@ export const repeatFrom = (lineId: string, quoteId: string) =>
   useBench.setState({ dialog: { kind: "repeat", lineId, quoteId } });
 /** Opens one message to the contractor with everything that is still open. */
 export const writeBack = () => useBench.setState({ dialog: { kind: "reply" } });
+/** The same, led by something they asked us and the answer, as far as we have it. */
+export const answerThem = (asked: string, answer: string | null) =>
+  useBench.setState({ dialog: { kind: "reply", asked, answer } });
 
 /** The button that opened it may be gone by now, so the keyboard goes back to the line itself. */
 export function closeDialog() {
@@ -91,8 +107,8 @@ export const rowOf = (lineId: string) => find("data-line-row", lineId);
 /** Everything in the document that belongs to a line, in reading order. */
 export const marksOf = (lineId: string) => findAll(["data-line-mark", "data-line-mark-more"], lineId);
 export const markOf = (lineId: string): HTMLElement | null => marksOf(lineId)[0] ?? null;
-export const factOf = (factId: FactId) => find("data-fact", factId);
-export const factMarksOf = (factId: FactId) => findAll(["data-fact-mark"], factId);
+export const factOf = (factId: PlaceId) => find("data-fact", factId);
+export const factMarksOf = (factId: PlaceId) => findAll(["data-fact-mark"], factId);
 
 /** Brings something into view by the shortest way, and leaves it alone when it already is. */
 export function show(element: HTMLElement | null) {
@@ -166,12 +182,15 @@ export function selectLine(lineId: string, { focus = false } = {}) {
   if (focus) row?.focus({ preventScroll: true });
 }
 
-/** Lights the words a header fact was read from. */
-export function selectFact(factId: FactId) {
+/** Lights the words a header fact was read from, or a sentence no line uses. */
+export function selectFact(factId: PlaceId) {
   useBench.setState({ factId });
   show(factMarksOf(factId)[0] ?? null);
   show(factOf(factId));
 }
+
+/** The same for somebody who is only pointing at it: nothing scrolls. */
+export const pointAt = (factId: PlaceId) => useBench.setState({ factId });
 
 /** Turns a narrow window to one side and points at a line there. */
 export function turnTo(side: Bench["side"], lineId?: string) {

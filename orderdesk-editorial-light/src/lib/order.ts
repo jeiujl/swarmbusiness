@@ -1,7 +1,8 @@
-import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS } from "@/data/company";
+import { BRANCH_BY_ID, BRANCHES } from "@/data/company";
 import { isAdded, isAnswered } from "@/lib/added-lines";
 import { beyond, type Offer } from "@/lib/allowance";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
+import { chargesOn, goodThrough } from "@/lib/charges";
 import { applyChange } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
 import { unitOf } from "@/lib/engine/units";
@@ -22,6 +23,7 @@ import type {
   MarginRules,
   OrderLine,
   OrderTotals,
+  PriceBasis,
   PriceCheck,
   PriceException,
   Quote,
@@ -125,15 +127,21 @@ const asSeen = (issue: Issue, { qty, approved }: LineDecision): Issue =>
     ? { ...issue, severity: "info" }
     : issue;
 
-function stockIssue(stock: StockCheck, decision: LineDecision): Issue | null {
+/** "8 in Rockford, 5 in Madison", from the branch it would ship from outwards. */
+function whereItIs(sku: Sku, from: BranchId): string {
+  const near = [BRANCH_BY_ID[from], ...BRANCHES.filter(({ id }) => id !== from)];
+  const have = near.filter(({ id }) => sku.stock[id] > 0);
+  return have.map(({ id, city }) => `${quantity(sku.stock[id])} in ${city}`).join(", ") || "None on hand at any branch";
+}
+
+function stockIssue(sku: Sku, stock: StockCheck, decision: LineDecision): Issue | null {
   if (decision.sourced || !needsStandIn(stock)) return null;
   const severity = decision.acceptShort ? "info" : "stop";
   if (stock.short > 0) {
-    const have = stock.network > 0 ? `${quantity(stock.network)} on hand` : "None on hand";
     return {
       code: "short-stock",
       severity,
-      message: `${have} across all branches, ${quantity(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
+      message: `${whereItIs(sku, stock.branch)}, ${quantity(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
     };
   }
   return {
@@ -335,7 +343,7 @@ export function workingLine(
   const unitPrice = decision.price == null ? price.offered : roundPrice(decision.price);
   const margin = marginPct(unitPrice, sku.cost);
 
-  const shortage = stockIssue(stock, decision);
+  const shortage = stockIssue(sku, stock, decision);
   if (shortage) issues.push(shortage);
   const offer = { skuId: sku.id, uom: sku.uom, qty, cost: sku.cost, floorPrice: price.floorPrice, customerId: ctx.customer?.id ?? null, unitPrice };
   const thin = marginIssue(unitPrice, margin, price, decision.exception, offer);
@@ -362,13 +370,6 @@ export function workingLine(
   };
 }
 
-function freightFor(subtotal: number, result: EngineResult): { freight: number; freightLabel: string } {
-  if (result.header.delivery === "will-call") return { freight: 0, freightLabel: "Will call" };
-  if (result.header.rush) return { freight: FREIGHT.rush, freightLabel: "Rush courier" };
-  if (subtotal >= FREIGHT.freeOver) return { freight: 0, freightLabel: "Our truck, no charge" };
-  return { freight: FREIGHT.truck, freightLabel: "Our truck" };
-}
-
 /** Lines that would print on the quote. */
 export const quotable = (lines: WorkingLine[]) => lines.filter((l) => l.sku && !l.removed);
 
@@ -380,12 +381,10 @@ export function orderTotals(
   const sold = quotable(lines);
   const subtotal = roundCents(sold.reduce((sum, l) => sum + l.extended, 0));
   const cost = roundCents(sold.reduce((sum, l) => sum + (l.sku?.cost ?? 0) * l.qty, 0));
-  const { freight, freightLabel } = sold.length
-    ? freightFor(subtotal, result)
-    : { freight: 0, freightLabel: "" };
-  const { salesTax, taxesDelivery } = BRANCH_BY_ID[customer?.branch ?? "RFD"];
-  const taxed = roundCents(subtotal + (taxesDelivery ? freight : 0));
-  const tax = customer?.taxExempt ? 0 : roundCents(taxed * salesTax);
+  const { delivery, rush } = result.header;
+  const { freight, freightLabel, tax } = sold.length
+    ? chargesOn(subtotal, { delivery, rush: rush != null }, customer)
+    : { freight: 0, freightLabel: "", tax: 0 };
   return {
     lines: sold.length,
     subtotal,
@@ -547,6 +546,12 @@ export function availabilityLabel(stock: StockCheck): string {
   }
 }
 
+/** What this price is above: the one they named, or the one they paid before. Their usual price only counts when it was too low. */
+function heldAgainst({ unitPrice, recovered, price }: WorkingLine): PriceBasis | undefined {
+  const { basis, offered } = price!;
+  return recovered > 0 || (basis !== "tier" && unitPrice > offered) ? basis : undefined;
+}
+
 function toQuoteLine(
   line: WorkingLine,
   source: OrderLine,
@@ -583,7 +588,7 @@ function toQuoteLine(
     cost: sku.cost,
     marginPct: line.marginPct,
     recovered: line.recovered,
-    recoveredFrom: line.recovered > 0 ? line.price!.basis : undefined,
+    recoveredFrom: heldAgainst(line),
     exception:
       allowed && line.unitPrice < line.price!.floorPrice
         ? { reason: allowed.reason, approvedBy: allowed.decidedBy! }
@@ -622,8 +627,6 @@ export function buildQuote(
   const order = workingOrder(result, decisions, ctx);
   const sold = quotable(order.lines);
   const sourceById = new Map(result.lines.map((l) => [l.id, l]));
-  const validUntil = new Date(approvedAt);
-  validUntil.setDate(validUntil.getDate() + QUOTE_VALID_DAYS);
 
   return {
     id,
@@ -633,7 +636,7 @@ export function buildQuote(
     channel: doc.channel,
     receivedAt: doc.receivedAt,
     createdAt: approvedAt.toISOString(),
-    validUntil: validUntil.toISOString(),
+    validUntil: goodThrough(approvedAt).toISOString(),
     customer: {
       id: ctx.customer?.id ?? null,
       name: ctx.customer?.name ?? "Counter sale",

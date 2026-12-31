@@ -195,7 +195,10 @@ test("costs from a price file are still there after a reload, until the demo is 
   await page.getByRole("button", { name: /Use the sample/ }).click();
   await expect(page.getByRole("heading", { name: /column/i }).first()).toBeVisible();
   await desk.press("mod+enter");
-  await page.getByRole("button", { name: /^Update/ }).click();
+  const putToUse = page.getByRole("button", { name: /^(Switch to|Update)/ });
+  await putToUse.click();
+  await expect(putToUse).toHaveText(/^Update/);
+  await desk.press("enter");
   await expect(page.getByText("The new costs stay in this browser.")).toBeVisible();
 
   for (const path of ["/catalog", "/rfq/RFQ-2049", "/inbox", "/approvals", "/"]) await desk.go(path);

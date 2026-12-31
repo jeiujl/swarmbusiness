@@ -179,11 +179,12 @@ function pageOf(of: BusinessCase, css: string): string {
 <dl class="figures">${of.figures.map(
     ({ label, value, note }) => html`<div><dt>${label}</dt><dd>${value}</dd><dd>${note}</dd></div>`,
   )}</dl>
+${of.stillSample ? html`<p class="after quiet">${of.stillSample}</p>` : ""}
 <h2>How it is worked out</h2>
 ${statement(of)}
 <p class="after quiet">${of.priceWords}</p>
 <p class="after quiet">${of.check}</p>
-<p class="after open"><a href="${of.link}">Open the calculator with these numbers</a></p>
+${of.link ? html`<p class="after open"><a href="${of.link}">Open the calculator with these numbers</a></p>` : ""}
 <h2 class="assumes">What it assumes</h2>${assumptions(of)}
 <h2>Which number matters most</h2>
 <p class="quiet">Each number a quarter lower, in grey, and a quarter higher, in blue. The line is the total now.</p>

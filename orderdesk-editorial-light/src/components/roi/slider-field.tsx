@@ -23,6 +23,7 @@ export function SliderField({
   id,
   value,
   source,
+  hint,
   edited,
   onChange,
   onReset,
@@ -31,6 +32,8 @@ export function SliderField({
   value: number;
   /** Where our number came from. Shown until the reader enters their own. */
   source: Source;
+  /** What the number comes to, worked out as it changes. */
+  hint?: string;
   edited: boolean;
   onChange: (value: number) => void;
   onReset: () => void;
@@ -53,7 +56,7 @@ export function SliderField({
             aria-valuenow={value}
             aria-valuemin={min}
             aria-valuemax={max}
-            aria-describedby={`${domId}-note`}
+            aria-describedby={`${hint ? `${domId}-hint ` : ""}${domId}-note`}
             value={value}
             // Emptied on the way to another number: the last one stands until then.
             onChange={(next) => next != null && onChange(next)}
@@ -75,6 +78,11 @@ export function SliderField({
           ["--filled" as string]: `linear-gradient(to right, var(--color-ink) ${filled}%, var(--color-line-2) ${filled}%)`,
         }}
       />
+      {hint ? (
+        <p id={`${domId}-hint`} className="text-micro text-ink-2">
+          {hint}
+        </p>
+      ) : null}
       <p id={`${domId}-note`} className="text-micro text-pretty text-ink-3">
         {edited ? (
           <>

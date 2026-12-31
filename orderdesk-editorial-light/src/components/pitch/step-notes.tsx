@@ -3,6 +3,7 @@
 import { FileText, Link2, LoaderCircle, MousePointerClick } from "lucide-react";
 import { useState } from "react";
 import { Button, Notice, toast } from "@/components/ui";
+import { linkCopied, type AppLink } from "@/lib/app-link";
 import { copyText } from "@/lib/download";
 import type { GapId } from "@/lib/pitch";
 import type { Act, Board } from "@/lib/pitch-board";
@@ -41,12 +42,12 @@ function Standing({ status, help, act }: Pick<Board, "status" | "help"> & { act:
 }
 
 /** What goes home with them. */
-function HandOver({ link, act }: { link: string; act: (act: Act) => void }) {
+function HandOver({ link, act }: { link: AppLink; act: (act: Act) => void }) {
   const copy = async () => {
-    const copied = await copyText(link);
+    const copied = await copyText(link.href);
     toast(
       copied
-        ? { title: "Link copied", body: "It opens the calculator with their numbers filled in." }
+        ? linkCopied(link, "It opens the calculator with their numbers filled in.")
         : { tone: "check", title: "The link was not copied", body: "Use Copy link on the ROI page instead." },
     );
   };

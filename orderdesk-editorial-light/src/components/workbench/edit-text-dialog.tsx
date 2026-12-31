@@ -2,36 +2,24 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Button, Dialog } from "@/components/ui";
-import { useSettling } from "@/lib/settling";
+import { Button, Dialog, useThrowAway } from "@/components/ui";
 import { useDesk } from "@/lib/store";
 import type { SourceDoc } from "@/lib/types";
+import { editedText, keepEdited } from "./use-intake";
 
 /** Corrects what was scanned or typed wrong, and reads it again as a request of its own. */
-export function EditTextDialog({
-  doc,
-  open,
-  onClose,
-}: {
-  doc: SourceDoc;
-  open: boolean;
-  onClose: () => void;
-}) {
+export function EditTextDialog({ doc, onClose }: { doc: SourceDoc; onClose: () => void }) {
   const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [changed, setChanged] = useState(false);
-  const [asked, setAsked] = useState(false);
-  const settling = useSettling(asked);
+  // From before a reload, or a look at another page.
+  const [before] = useState(() => editedText(doc.id));
+  const [changed, setChanged] = useState(before !== null);
 
   const close = () => {
-    setChanged(false);
-    setAsked(false);
+    keepEdited(doc.id, null);
     onClose();
   };
-  const keepEditing = () => {
-    setAsked(false);
-    field.current!.focus();
-  };
+  const leaving = useThrowAway({ changed, onThrowAway: close, onKeep: () => field.current!.focus() });
 
   const readAgain = () => {
     const text = field.current!.value;
@@ -45,44 +33,36 @@ export function EditTextDialog({
 
   return (
     <Dialog
-      open={open}
-      onClose={close}
-      onLeave={changed ? () => (asked ? keepEditing() : setAsked(true)) : undefined}
+      open
+      onClose={onClose}
+      onLeave={leaving.onLeave}
       width="lg"
       title="Edit the text"
-      description="Corrections are read as a new request. The original stays as it came in."
-      footer={
-        <div className="flex w-full flex-wrap items-center justify-end gap-2" {...settling}>
-          {asked ? (
-            <>
-              <p role="alert" className="mr-auto font-medium">
-                Throw away your changes?
-              </p>
-              <Button onClick={close}>Throw them away</Button>
-              <Button variant="primary" autoFocus onClick={keepEditing}>
-                Keep editing
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button onClick={changed ? () => setAsked(true) : close}>Cancel</Button>
-              <Button variant="primary" onClick={readAgain}>
-                Read it again
-              </Button>
-            </>
-          )}
-        </div>
+      description={
+        before === null
+          ? "Corrections are read as a new request. The original stays as it came in."
+          : "Your changes from before are still here. They are read as a new request. The original stays as it came in."
       }
+      footer={leaving.footer(
+        <>
+          <Button onClick={leaving.ask}>Cancel</Button>
+          <Button variant="primary" onClick={readAgain}>
+            Read it again
+          </Button>
+        </>,
+      )}
     >
       <textarea
         ref={field}
         aria-label="Text of the request"
         data-autofocus
         spellCheck={false}
-        defaultValue={doc.text}
-        onInput={(event) => {
-          setChanged(event.currentTarget.value !== doc.text);
-          setAsked(false);
+        defaultValue={before ?? doc.text}
+        onInput={({ currentTarget: { value } }) => {
+          const differs = value !== doc.text;
+          setChanged(differs);
+          keepEdited(doc.id, differs ? value : null);
+          leaving.forget();
         }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;

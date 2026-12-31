@@ -11,6 +11,7 @@ import {
   type TrackId,
   type Words,
 } from "@/lib/pitch";
+import type { AppLink } from "@/lib/app-link";
 import type { Cast } from "@/lib/pitch-cast";
 import { objectionsFor, type Objection } from "@/lib/pitch-objections";
 import { leftOut, propsOf } from "@/lib/pitch-tracks";
@@ -87,7 +88,7 @@ export interface Board {
   clock: Clock;
   notes: NotesAt;
   /** The calculator with these numbers in it. */
-  link: string;
+  link: AppLink;
   prep: Prep;
 }
 
@@ -125,7 +126,7 @@ export interface Stand {
   requestsGuess: number;
   clock: Clock;
   notes: NotesAt;
-  link: string;
+  link: AppLink;
   /** Requests something had been done with before the show. */
   worked: (docId: string) => boolean;
   /** Where an earlier show was left, with its clock. */

@@ -16,6 +16,13 @@ const pushyBuyer = emailFrom(ACCOUNT, `10 ${ITEM.mpn} @ ${ASKED.toFixed(2)}\n5 $
 const onLine = (desk: Desk, position: number, name: string) =>
   desk.row(position).getByRole("button", { name: startsWith(name) }).first();
 
+/** Fills in the dialog that asks a manager, and sends it. */
+async function askDale(desk: Desk) {
+  const dialog = desk.dialog("Ask for a price on line 1");
+  await dialog.getByRole("radio", { name: ASK_REASONS[1] }).check();
+  await dialog.getByRole("button", { name: "Ask Dale Brandt" }).click();
+}
+
 test("a short item is swapped for its substitute, and the quote says what it replaces", async ({ desk }) => {
   await desk.paste(emailFrom(ACCOUNT, `4 ${SHORT.mpn}`));
   await onLine(desk, 1, "Use the substitute").click();
@@ -83,7 +90,7 @@ test("the server takes a price a manager allowed when the rep emails the quote",
   await desk.goWithKey("/");
   await desk.paste(pushyBuyer);
   await onLine(desk, 1, "Ask for approval").click();
-  await desk.dialog("Ask for a price on line 1").getByRole("button", { name: "Ask Dale Brandt" }).click();
+  await askDale(desk);
   await desk.switchTo("Dale Brandt");
   await desk.press("g a");
   await page.getByRole("button", { name: `Approve ${money(ASKED)}` }).first().click();
@@ -101,7 +108,7 @@ test("the server takes a price a manager allowed when the rep emails the quote",
 test("an ask can be withdrawn, and the line is open again", async ({ desk }) => {
   await desk.paste(pushyBuyer);
   await onLine(desk, 1, "Ask for approval").click();
-  await desk.dialog("Ask for a price on line 1").getByRole("button", { name: "Ask Dale Brandt" }).click();
+  await askDale(desk);
   await onLine(desk, 1, "Withdraw").click();
   await expect(onLine(desk, 1, `Hold at ${money(HELD)}`)).toBeVisible();
 });
@@ -110,7 +117,9 @@ test("a manager who allows a price does not have to ask anyone", async ({ desk }
   await desk.paste(pushyBuyer);
   await desk.switchTo("Dale Brandt");
   await onLine(desk, 1, "Approve this price").click();
-  await desk.dialog("Approve a price on line 1").getByRole("button", { name: "Approve this price" }).click();
+  const dialog = desk.dialog("Approve a price on line 1");
+  await dialog.getByRole("radio", { name: ASK_REASONS[1] }).check();
+  await dialog.getByRole("button", { name: "Approve this price" }).click();
   await expect(desk.row(1)).toContainText(money(ASKED * 10));
   await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
 });

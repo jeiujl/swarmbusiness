@@ -11,8 +11,9 @@ import { impactOfCosts, type CostImpact, type MovedLine } from "@/lib/impact";
 import { openIds, runHref } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import type { PriceRow } from "@/lib/price-file";
+import { costsDiffer } from "@/lib/price-list";
 import { useOpenOrders } from "@/lib/reading";
-import { useDesk, type OpenOrder } from "@/lib/store";
+import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import { startOver, takeBack, type Outcome } from "./session";
 
 /** The lines of one order each under its account, the order with the most at stake first. */
@@ -134,6 +135,9 @@ export function DoneStep({ outcome: { list, before, kept }, rows }: { outcome: O
   const reading = read < ids.length;
   const impact = useMemo(() => (reading ? null : impactOfCosts(before, orders)), [reading, before, orders]);
 
+  // Taking the file back moves the costs again.
+  const mayUndo = useMe().role === "manager" || !costsDiffer(list.book, list.before);
+
   const toRun = useMemo(() => [...new Set(impact?.stopped.map(({ open }) => open.doc.id))], [impact]);
   const label = toRun.length > 0 ? `Go through ${toRun.length === 1 ? "that order" : `those ${count(toRun.length)} orders`}` : "See the catalog";
   const next = useMemo(
@@ -147,9 +151,15 @@ export function DoneStep({ outcome: { list, before, kept }, rows }: { outcome: O
     useMemo(
       (): Command[] => [
         { id: "import.next-step", label, group: "Price file", keys: "mod+enter", disabled: reading ? "Still reading" : undefined, run: next },
-        { id: "import.undo", label: "Undo the import", group: "Price file", run: takeBack },
+        {
+          id: "import.undo",
+          label: "Undo the import",
+          group: "Price file",
+          disabled: mayUndo ? undefined : "Only a manager can change costs",
+          run: takeBack,
+        },
       ],
-      [label, reading, next],
+      [label, reading, next, mayUndo],
     ),
   );
 
@@ -169,9 +179,11 @@ export function DoneStep({ outcome: { list, before, kept }, rows }: { outcome: O
       }
       actions={
         <>
-          <Button variant="quiet" onClick={takeBack}>
-            Undo
-          </Button>
+          {mayUndo ? (
+            <Button variant="quiet" onClick={takeBack}>
+              Undo
+            </Button>
+          ) : null}
           {toRun.length > 0 ? (
             <LinkButton href="/catalog" onClick={startOver} className="max-lg:hidden">
               See the catalog

@@ -11,12 +11,18 @@ import { gridOf, isRule, tableRuns } from "./columns";
 export type FactId = "po" | "job" | "needBy" | "rush" | "shipTo";
 export const FACT_IDS: FactId[] = ["po", "job", "needBy", "rush", "shipTo"];
 
+/** A sentence no line uses, called by where it starts. */
+export type RemarkId = `said-${number}`;
+/** Whatever can be lit in the document besides a line. */
+export type PlaceId = FactId | RemarkId;
+
 export interface Piece {
   /** Where it starts in the document. */
   start: number;
   text: string;
   part: SourcePartKind | null;
   fact: FactId | null;
+  remark: RemarkId | null;
 }
 
 /** Neighbouring pieces read as the same order line. */
@@ -64,6 +70,7 @@ interface Mark extends Span {
   lineId?: string;
   part?: SourcePartKind;
   fact?: FactId;
+  remark?: RemarkId;
 }
 
 const overlaps = (a: Span, b: Span) => a.start < b.end && a.end > b.start;
@@ -80,7 +87,8 @@ function marksOf(result: EngineResult | null): Mark[] {
     { start: source.start, end: source.end, lineId: id },
     ...source.parts.map(({ start, end, kind }) => ({ start, end, part: kind })),
   ]);
-  return [...facts, ...lines];
+  const remarks = result.remarks.map(({ start, end }): Mark => ({ start, end, remark: `said-${start}` }));
+  return [...facts, ...lines, ...remarks];
 }
 
 /** Every row of the text with its line break, so nothing is lost between them. */
@@ -110,6 +118,7 @@ function runsIn(text: string, range: Span, marks: Mark[], seen: Set<string>): Ru
       text: text.slice(start, cuts[i + 1]),
       part: here.find((mark) => mark.part)?.part ?? null,
       fact: here.find((mark) => mark.fact)?.fact ?? null,
+      remark: here.find((mark) => mark.remark)?.remark ?? null,
     };
     const last = runs.at(-1);
     if (last?.lineId === lineId) last.pieces.push(piece);

@@ -218,6 +218,7 @@ const IMPORT: Screen[] = [
   { name: "import-check", path: "/catalog/import", act: imported(toCheck) },
   { name: "import-done", path: "/catalog/import", act: imported(async (desk) => {
     await toCheck(desk);
+    await press("Switch to Dale Brandt")(desk);
     await press(/^Update \d+/)(desk);
     await desk.main.getByText("Quotes on file keep the costs").waitFor();
   }) },
@@ -271,14 +272,15 @@ const PITCH: Screen[] = [
 ];
 
 const CONNECTIONS: Screen[] = [
-  { name: "connections", path: "/connections", act: (desk) => button(desk, "Get a sandbox key").waitFor() },
+  { name: "connections", path: "/connections" },
+  { name: "connections-api", path: "/connections/api", act: (desk) => button(desk, "Get a sandbox key").waitFor() },
   { name: "connections-setup", path: "/connections", act: (desk) => desk.main.getByRole("button", { name: /^Database/ }).click() },
-  { name: "connections-answered", path: "/connections", act: async (desk) => {
-    await desk.goWithKey("/connections");
+  { name: "connections-answered", path: "/connections/api", act: async (desk) => {
+    await desk.goWithKey("/connections/api");
     await press("Run all six")(desk);
     await desk.main.getByText("All six went well").waitFor({ timeout: 30_000 });
   } },
-  { name: "connections-calls", path: "/connections", act: press("Another call") },
+  { name: "connections-calls", path: "/connections/api", act: press("Another call") },
 ];
 
 const REST: Screen[] = [

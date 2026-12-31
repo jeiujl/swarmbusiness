@@ -35,8 +35,8 @@ export interface Session {
   answers: RunAnswer[];
   /** Quotes filed from it, newest last. */
   quoteIds: string[];
-  /** Orders unticked at approval. */
-  leftOut: string[];
+  /** Orders ticked or unticked by hand at approval. */
+  ticks: Record<string, boolean>;
   /** Seconds on the clock before it last started from zero. */
   spent: number;
   /** The decisions on each order as this run left them, to notice work done elsewhere. */
@@ -50,7 +50,7 @@ const EMPTY: Session = {
   at: null,
   answers: [],
   quoteIds: [],
-  leftOut: [],
+  ticks: {},
   spent: 0,
   seen: {},
 };
@@ -117,12 +117,8 @@ export function showOpen(docId: string) {
   if (first) set({ step: DECIDE, at: first.id });
 }
 
-export const leaveOut = (docId: string, out: boolean) => {
-  const { leftOut } = session();
-  set({ leftOut: out ? [...leftOut, docId] : leftOut.filter((id) => id !== docId) });
-};
-
-export const leaveOutAll = (docIds: string[]) => set({ leftOut: docIds });
+export const tick = (docIds: string[], on: boolean) =>
+  set({ ticks: { ...session().ticks, ...Object.fromEntries(docIds.map((id) => [id, on])) } });
 
 /* ------------------------------------------------------------------ */
 /* Answering                                                           */

@@ -3,17 +3,15 @@
 import clsx from "clsx";
 import { Ban, Undo2 } from "lucide-react";
 import { FLOATING_BAR } from "@/components/shell/floating-bar";
-import { signInAs } from "@/components/shell/person-menu";
-import { Button, IconButton, KeyHint } from "@/components/ui";
-import { PEOPLE } from "@/data/company";
+import { Button, IconButton } from "@/components/ui";
 import { placeOf, type FloorKey } from "@/lib/floors";
 import { plural } from "@/lib/format";
 import { useMe } from "@/lib/store";
+import { ManagersButton } from "../managers-button";
 import { forgetFloorDraft, undoFloor, useFloorDraft } from "./draft";
 import { placeName } from "./effect";
 import { focusFloor, PROBLEM_ID } from "./floor-table";
 
-const MANAGER = PEOPLE.find((person) => person.role === "manager")!;
 
 /** What is not saved yet, and what to do with it. Floats over the end of the table. */
 export function SaveBar({
@@ -80,15 +78,10 @@ export function SaveBar({
           >
             Go to it
           </Button>
-        ) : manager ? (
-          <Button variant="primary" size="sm" onClick={onSave}>
-            Save {changed === 1 ? "floor" : "floors"}
-            <KeyHint keys="mod+enter" onInk />
-          </Button>
         ) : (
-          <Button variant="primary" size="sm" onClick={() => signInAs(MANAGER)}>
-            Switch to {MANAGER.name}
-          </Button>
+          <ManagersButton size="sm" allowed={manager} onClick={onSave}>
+            Save {changed === 1 ? "floor" : "floors"}
+          </ManagersButton>
         )}
       </div>
     </div>

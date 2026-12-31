@@ -13,6 +13,7 @@ import { TOUR } from "@/lib/tour";
 import type { OrderTotals, Readiness } from "@/lib/types";
 import { nextStep } from "./actions";
 import { GUTTER } from "./issue-frame";
+import { atLines } from "./line-view";
 
 const MANAGER = PEOPLE.find((person) => person.role === "manager")!;
 
@@ -74,7 +75,9 @@ function NextStep({ open }: { open: OpenOrder }) {
   const { order, readiness } = open;
   const fixed = useFixedTotals(open);
   const waiting = readiness.kind === "waiting";
-  const position = waiting ? order.lines.findIndex((l) => l.id === readiness.lineIds[0]) + 1 : 0;
+  const asked = waiting ? readiness.lineIds : readiness.kind === "fixes" ? readiness.waiting : [];
+  const at = asked.map((id) => order.lines.findIndex((line) => line.id === id) + 1);
+  const withManager = `${me.role === "manager" ? "You have" : `${MANAGER.name} has`} the ${at.length === 1 ? "price" : "prices"} on ${atLines(at)}`;
   const mine = waiting && me.role === "manager";
   const theirs = waiting && !mine;
   const idle = readiness.kind === "empty" || theirs;
@@ -89,7 +92,7 @@ function NextStep({ open }: { open: OpenOrder }) {
           disabled={idle}
           onClick={() => nextStep(open)}
         >
-          {mine ? `Answer line ${position}` : nextStepLabel(readiness, order)}
+          {mine ? `Answer line ${at[0]}` : nextStepLabel(readiness, order)}
           {idle ? null : (
             <span className="contents @max-[32rem]:hidden">
               <KeyHint keys="mod+enter" onInk />
@@ -99,12 +102,10 @@ function NextStep({ open }: { open: OpenOrder }) {
       </div>
       {fixed && fixed.total !== order.totals.total ? (
         <Consequence>
-          Makes it {money(fixed.total)} at {percent(fixed.marginPct)} margin
+          Makes it {money(fixed.total)} at {percent(fixed.marginPct)} margin{asked.length > 0 ? `. ${withManager}` : ""}
         </Consequence>
-      ) : theirs ? (
-        <Consequence>
-          {MANAGER.name} has the price on line {position}
-        </Consequence>
+      ) : asked.length > 0 && !mine ? (
+        <Consequence>{withManager}</Consequence>
       ) : readiness.kind === "partial" ? (
         <Consequence>{saidOf(readiness)}</Consequence>
       ) : null}

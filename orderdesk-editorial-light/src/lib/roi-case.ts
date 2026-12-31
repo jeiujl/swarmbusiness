@@ -9,8 +9,8 @@ import {
   type FieldId,
   type RoiInputs,
 } from "@/lib/roi";
-import { FIELD_GROUPS, FIELDS, fieldValue } from "@/lib/roi-fields";
-import { SOURCE_LABEL, type Source, type SourceKind } from "@/lib/roi-sources";
+import { FIELD_GROUPS, FIELDS, fieldValue, requestsADay } from "@/lib/roi-fields";
+import { fromSample, SOURCE_LABEL, type Source } from "@/lib/roi-sources";
 import { booksCheck, NOT_COUNTED, plainText, priceView, workings } from "@/lib/roi-workings";
 
 /**
@@ -28,8 +28,6 @@ const hundred = (value: number) => moneyWhole(Math.round(value / 100) * 100);
 export const nearly = (id: FieldId, value: number) =>
   fieldValue(id, Number(value.toFixed(FIELDS[id].decimals)));
 
-/** On paper "this desk" would be read as the reader's own, so it is named for what it is. */
-const FROM: Record<SourceKind, string> = { ...SOURCE_LABEL, measured: "Sample desk" };
 const SAMPLE_DESK = `Sample desk: the quotes of ${DEFAULT_BRAND.name}, the made-up company in the demonstration. Put in your own.`;
 
 export interface SwingRow {
@@ -94,8 +92,10 @@ export interface BusinessCase {
   sources: { label: string; url: string }[];
   /** What "Sample desk" means, when any number came from it. */
   sample: string | null;
-  /** The calculator with these numbers in it. */
-  link: string;
+  /** "7 of the 12 numbers are still from the sample desk", for the first page. null when none is. */
+  stillSample: string | null;
+  /** The calculator with these numbers in it. null when nobody else could open it. */
+  link: string | null;
 }
 
 export function businessCase({
@@ -111,7 +111,7 @@ export function businessCase({
   isEdited: (id: FieldId) => boolean;
   company: string;
   date: Date;
-  link: string;
+  link: string | null;
 }): BusinessCase {
   const shown = rounded(calculate(inputs));
   const total = moneyWhole(shown.total);
@@ -120,6 +120,7 @@ export function businessCase({
   const name = company.trim();
   const fields = FIELD_GROUPS.flatMap((group) => group.fields);
   const spare = breakEvens(inputs);
+  const samples = fromSample(sources, isEdited);
   const breaksAt = (id: FieldId) =>
     spare ? (spare.rows.find((row) => row.id === id)?.at ?? (spare.never.includes(id) ? "Pays anyway" : "")) : null;
   const cited = fields.flatMap((id) => (isEdited(id) ? [] : (sources[id].cite ?? [])));
@@ -143,12 +144,16 @@ export function businessCase({
               note: price.pays ? "A full year, setting up not counted" : "It does not pay at this price",
             },
           ]
-        : [
-            { label: "Pays for itself under", value: price.most, note: "A month, if all of it comes true" },
-            { label: "On the hours alone", value: price.onHours, note: "A month, counting nothing else" },
-          ]),
+        : price.most
+          ? [
+              { label: "Pays for itself under", value: price.most, note: "A month, if all of it comes true" },
+              ...(price.onHours
+                ? [{ label: "On the hours alone", value: price.onHours, note: "A month, counting nothing else" }]
+                : []),
+            ]
+          : [{ label: "Pays for itself", value: "At no price", note: "On these numbers" }]),
     ],
-    opening: `At ${fieldValue("requestsPerDay", inputs.requestsPerDay)} requests a day, quoting on OrderDesk would be worth about ${total} a year to ${name && name.length <= NAME_IN_A_SENTENCE ? name : "you"}. It is the sum of three parts: time your people get back, orders you now lose to whoever answers first, and margin given away under your own floor. No dollar is in two of them.`,
+    opening: `At ${requestsADay(inputs.requestsPerDay)}, quoting on OrderDesk would be worth about ${total} a year to ${name && name.length <= NAME_IN_A_SENTENCE ? name : "you"}. It is the sum of three parts: time your people get back, orders you now lose to whoever answers first, and margin given away under your own floor. No dollar is in two of them.`,
     parts: parts.map(({ title, claim, value, steps }) => ({
       title,
       claim,
@@ -170,7 +175,7 @@ export function businessCase({
       label: FIELDS[id].label,
       value: fieldValue(id, inputs[id]),
       breaks: breaksAt(id),
-      from: FROM[isEdited(id) ? "yours" : sources[id].kind],
+      from: SOURCE_LABEL[isEdited(id) ? "yours" : sources[id].kind],
       note: isEdited(id) ? "Entered in the calculator." : sources[id].note,
     })),
     swings: swingRows(inputs),
@@ -180,7 +185,11 @@ export function businessCase({
       bigger: NOT_COUNTED.filter(({ effect }) => effect === "up").map(({ text }) => text),
     },
     sources: [...new Set(cited)].map(({ label, url }) => ({ label, url })),
-    sample: fields.some((id) => !isEdited(id) && sources[id].kind === "measured") ? SAMPLE_DESK : null,
+    sample: samples > 0 ? SAMPLE_DESK : null,
+    stillSample:
+      samples > 0
+        ? `${samples} of the ${fields.length} numbers ${samples === 1 ? "is" : "are"} still from the sample desk.`
+        : null,
     link,
   };
 }

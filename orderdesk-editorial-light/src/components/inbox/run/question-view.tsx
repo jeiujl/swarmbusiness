@@ -2,13 +2,14 @@
 
 import clsx from "clsx";
 import { Search, X } from "lucide-react";
-import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
 import { PRICE_FIELD, qtyField } from "@/components/order/fields";
+import { ItemName } from "@/components/order/item-name";
 import { asWritten, type LineView } from "@/components/order/line-view";
 import { Landing } from "@/components/shell/task";
 import { writeBack } from "@/components/workbench/bench";
-import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextInput } from "@/components/ui";
+import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextInput, toast } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
@@ -17,7 +18,7 @@ import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
 import { ASK_REASONS } from "@/lib/labels";
 import type { PastOrder } from "@/lib/repeat";
-import { useMe, useQuotes } from "@/lib/store";
+import { useDesk, useMe, useQuotes } from "@/lib/store";
 import { useSettling } from "@/lib/settling";
 import { useTyped } from "@/lib/typed";
 import { needLabel } from "../words";
@@ -82,6 +83,14 @@ function WhereItIs({ view: { line, ctx } }: { view: LineView }) {
 function Evidence({ question: { kind, view } }: { question: RunQuestion }) {
   if (!view) return null;
   if (kind === "stock") return <WhereItIs view={view} />;
+  // How many of what: their words may not say it the way we do.
+  if (kind === "quantity" && view.line.sku) {
+    return (
+      <p className="border-y border-line py-3">
+        <ItemName item={view.line.sku} wrap />
+      </p>
+    );
+  }
   if (kind !== "price" && kind !== "allow") return null;
   const { line, decision, ctx } = view;
   const { basis } = line.price!;
@@ -111,14 +120,32 @@ function TypedChoice({
   const typed = typedChoice(question, value, me);
   const { after, act } = typed ?? {};
   const [stuck, setStuck] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  const isDone = useRef(false);
+  /** What stands in the field, letter by letter. */
+  const letters = useRef("");
+  /** A price under the floor needs a reason, so it cannot be taken on the way out. */
+  const take = () => {
+    isDone.current = typed !== null && act?.do !== "ask" && answer(question, typed);
+    return isDone.current;
+  };
   useTyped({
     save: () => {
-      const field = document.getElementById(fieldId) as HTMLInputElement;
+      const field = box.current!;
       if (!typed && !field.value.trim()) return true;
-      if (typed && act?.do !== "ask") return answer(question, typed);
+      if (take()) return true;
       setStuck(true);
       field.focus();
       return false;
+    },
+    keep: () => {
+      const { docId, open } = question;
+      // Another answer was given, or the order went on without this one.
+      if (!letters.current.trim() || isDone.current || useDesk.getState().work[docId] !== open.work) return;
+      if (take()) return;
+      isDone.current = true;
+      const figure = value === null ? `"${letters.current.trim()}"` : isPrice ? unitMoney(value) : quantity(value);
+      toast({ title: `${figure} is not saved`, body: `Line ${view!.n} of ${docId} is still open.`, tone: "check" });
     },
   });
   return (
@@ -131,15 +158,20 @@ function TypedChoice({
         }}
       >
         <NumberInput
+          ref={box}
           id={fieldId}
           value={value}
           onChange={setValue}
-          onInput={() => setStuck(false)}
+          onInput={(event) => {
+            letters.current = event.currentTarget.value;
+            setStuck(false);
+          }}
           keepWrong
           {...(isPrice ? PRICE_FIELD : qtyField(view!.line.sku?.uom))}
           after={isPrice ? undefined : view!.line.sku?.uom}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
+            letters.current = "";
             setValue(null);
             setStuck(false);
             event.currentTarget.blur();
@@ -331,6 +363,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
         ) : past ? (
           <RepeatForm
             view={view!}
+            open={open}
             past={past}
             onAdd={(items) => commit(sameAgain(past, items))}
             onBack={() => setPast(null)}

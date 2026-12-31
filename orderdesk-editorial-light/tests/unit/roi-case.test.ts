@@ -19,8 +19,9 @@ function caseFor(
   company = "Dorsey Electric",
   start = STARTS[1].id,
   desk: DeskMeasure | null = null,
+  link: string | null = "https://desk.example.com/roi?requests=40&lines=7",
 ) {
-  const defaults = defaultsFor(start, desk);
+  const defaults = defaultsFor(start, desk, desk !== null);
   const inputs = withEdits(defaults, edits);
   const of = businessCase({
     inputs,
@@ -28,7 +29,7 @@ function caseFor(
     isEdited: (id) => edits[id] !== undefined,
     company,
     date: DATE,
-    link: "http://localhost:3100/roi?requests=40&lines=7",
+    link,
   });
   return { inputs, of };
 }
@@ -71,6 +72,38 @@ describe("businessCase", () => {
       from: "Yours",
     });
     expect(of.assumptions.filter(({ note }) => note.trim() === "")).toEqual([]);
+  });
+
+  it("counts what is still the sample desk's on the first page, down to nothing", async () => {
+    const desk = measureDesk(seedQuotes());
+    const { of } = caseFor({}, "", STARTS[1].id, desk);
+    expect(of.stillSample).toBe("7 of the 12 numbers are still from the sample desk.");
+    expect(of.assumptions.filter(({ from }) => from === "Sample desk")).toHaveLength(7);
+    const { pages } = await readPdf(createElement(BusinessCasePdf, { of }));
+    expect(pages[0]).toContain(of.stillSample);
+    expect(businessCaseHtml(of)).toContain(of.stillSample);
+
+    const own = { linesPerRequest: 5, minutesPerRequest: 3, averageOrder: 400, grossMargin: 30, winRate: 40, linesUnderFloor: 5 };
+    expect(caseFor(own, "", STARTS[1].id, desk).of.stillSample).toBe("1 of the 12 numbers is still from the sample desk.");
+    const all = caseFor({ ...own, pointsLost: 3 }, "", STARTS[1].id, desk).of;
+    expect([all.stillSample, all.sample]).toEqual([null, null]);
+  });
+
+  it("has no link when nobody else could open it", async () => {
+    const { of } = caseFor({}, "", STARTS[1].id, null, null);
+    const { pages } = await readPdf(createElement(BusinessCasePdf, { of }));
+    expect(pages[0]).not.toContain("Open the calculator");
+    expect(businessCaseHtml(of)).not.toContain("Open the calculator");
+    expect(businessCaseHtml(caseFor().of)).toContain("https://desk.example.com/roi");
+  });
+
+  it("speaks of one request as one, and says plainly when it is worth nothing", () => {
+    const { of } = caseFor({ requestsPerDay: 1, linesPerRequest: 1, minutesPerRequest: 1, averageOrder: 20 });
+    expect(of.opening).toContain("At 1 request a day,");
+    expect(of.priceWords).toBe("On these numbers OrderDesk would not pay for itself at any price.");
+    expect(JSON.stringify(of)).not.toMatch(/\$0 a month|under \$0|\b1 (requests|orders|hours|lines)\b/);
+    expect(caseFor({ requestsPerDay: 0, monthlyPrice: 500 }).of.priceWords).toBe(of.priceWords);
+    expect(caseFor({ requestsPerDay: 1 }).of.priceWords).toMatch(/under \$\d/);
   });
 
   it("cites a public figure only while it is in use", () => {

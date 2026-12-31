@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connect, connectTo, disconnect, MIGRATIONS_FOLDER } from "@/server/db/client";
@@ -71,7 +72,9 @@ describe("the settings", () => {
   it("are the ones .env.example explains, no more and no fewer", async () => {
     const text = await readFile(".env.example", "utf8");
     const named = [...text.matchAll(/^([A-Z][A-Z0-9_]+)=(.*)$/gm)];
-    expect(named.map(([, name]) => name).sort()).toEqual([...SETTING_NAMES].sort());
+    // The screens read this one, in the browser. The server never looks at it.
+    const screens = ["NEXT_PUBLIC_APP_URL"];
+    expect(named.map(([, name]) => name).sort()).toEqual([...SETTING_NAMES, ...screens].sort());
     // Copied as it is, it changes nothing.
     expect(readEnv(Object.fromEntries(named.map(([, name, value]) => [name, value])))).toEqual(readEnv({}));
     for (const [line] of named) {
@@ -151,6 +154,48 @@ describe("the migrations", () => {
     const recorded = JSON.parse(readFileSync(path.join(MIGRATIONS_FOLDER, `meta/${last}_snapshot.json`), "utf8"));
     const missing = await generateMigration(recorded, generateDrizzleJson({ ...schema }));
     expect(missing, "run npm run db:generate").toEqual([]);
+  });
+
+  it("put what the records say about a failed delivery into the words we use now", async () => {
+    const statements = (file: string) => readFileSync(path.join(MIGRATIONS_FOLDER, file), "utf8").split("--> statement-breakpoint");
+    const files = readdirSync(MIGRATIONS_FOLDER).filter((name) => name.endsWith(".sql")).sort();
+    const at = files.findIndex((name) => name.startsWith("0004"));
+    const old = await PGlite.create();
+    const run = async (names: string[]) => {
+      for (const statement of names.flatMap(statements)) await old.exec(statement);
+    };
+    await run(files.slice(0, at));
+    // Only the deliveries matter here, so nothing asks for the quotes they belong to.
+    await old.exec("set session_replication_role = replica");
+    const rows: [quoteId: string, attempts: number, unsettled: boolean, status: number | null, said: string | null][] = [
+      ["Q-1", 8, false, 500, "The ERP answered 500."],
+      ["Q-2", 1, true, null, "The ERP broke off without an answer."],
+      ["Q-3", 1, false, 503, "Not sent, because revision 2 replaced it."],
+      ["Q-4", 1, false, 422, "The ERP answered 422."],
+      ["Q-5", 1, false, 429, "Not sent, because the quote was marked as lost."],
+      ["Q-6", 2, true, null, null],
+      ["Q-7", 0, false, null, "Not sent, because revision 2 replaced it."],
+    ];
+    for (const [quoteId, attempts, unsettled, status, said] of rows) {
+      await old.query(
+        `insert into erp_deliveries (organization_id, id, quote_id, revision, status, body, released_by, attempts, unsettled, last_status, last_error)
+         values ('org', $1, $1, 1, 'failed', '{}', 'Ana', $2, $3, $4, $5)`,
+        [quoteId, attempts, unsettled, status, said],
+      );
+    }
+    await run([files[at]]);
+    const after = await old.query<{ last_error: string }>("select last_error from erp_deliveries order by quote_id");
+    await old.close();
+    const look = (quoteId: string) => `We do not know whether it has it. Look for order ${quoteId} there.`;
+    expect(after.rows.map((row) => row.last_error)).toEqual([
+      `Sent 8 times, and the last time the ERP answered 500. ${look("Q-1")}`,
+      `Sent once, and the ERP broke off without an answer. ${look("Q-2")}`,
+      `Sent once, and the last answer we have from the ERP is 503. ${look("Q-3")}`,
+      "The ERP answered 422.",
+      "Not tried again, because the quote was marked as lost.",
+      `Sent twice, and we have no answer from the ERP on record. ${look("Q-6")}`,
+      "Not sent, because revision 2 replaced it.",
+    ]);
   });
 });
 

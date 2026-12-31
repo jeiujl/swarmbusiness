@@ -1,3 +1,4 @@
+import { goodThrough } from "@/lib/charges";
 import type { Quote } from "@/lib/types";
 
 /**
@@ -96,6 +97,10 @@ export const LETTERHEAD = {
   brand: { tagline: "Electrical, HVAC and industrial parts since 1962", phone: "815-555-0140", accent: "#1f4e79" },
 };
 
+/** Yesterday afternoon, counted from when the server started: a quote stands for a month, and this one is there to be sent. */
+const onDesk = new Date(new Date().setUTCHours(14, 10, 0, 0) - 86_400_000);
+const signedOff = new Date(onDesk.getTime() + 8 * 60_000);
+
 /** What the browser sends when somebody releases or emails a quote that was approved there. */
 export const QUOTE: Quote = {
   id: "Q-10487",
@@ -103,9 +108,9 @@ export const QUOTE: Quote = {
   rfqId: null,
   sourceTitle: "Breakers for the Main St panel swap",
   channel: "email",
-  receivedAt: "2026-12-01T14:10:00.000Z",
-  createdAt: "2026-12-01T14:18:00.000Z",
-  validUntil: "2026-12-31T14:18:00.000Z",
+  receivedAt: onDesk.toISOString(),
+  createdAt: signedOff.toISOString(),
+  validUntil: goodThrough(signedOff).toISOString(),
   customer: {
     id: "C-1042",
     name: "Dorsey Mechanical",
@@ -147,10 +152,10 @@ export const QUOTE: Quote = {
     marginPct: 0.2609,
     freight: 0,
     freightLabel: "Will call",
-    tax: 8.2,
-    total: 107.56,
+    tax: 8.69,
+    total: 108.05,
     recovered: 0,
   },
   approval: { by: "Renee Kowalczyk", seconds: 95, touches: 2 },
-  events: [{ kind: "approved", at: "2026-12-01T14:18:00.000Z", by: "Renee Kowalczyk" }],
+  events: [{ kind: "approved", at: signedOff.toISOString(), by: "Renee Kowalczyk" }],
 };

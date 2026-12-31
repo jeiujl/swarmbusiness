@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  attentionOn,
   byNextToDo,
   daysLeft,
+  groupLabel,
   groupOf,
   neighboursIn,
   standingDetail,
@@ -78,6 +80,35 @@ describe("where a request stands", () => {
   });
 });
 
+describe("an order with nothing left to settle on its lines", () => {
+  const held = makeRow("RFQ-9", { customerId: "C-3", lines: [{}] });
+  const stranger = makeRow("RFQ-9", { customerId: null, lines: [{}] });
+
+  it("still wants attention on a credit hold, and without an account", () => {
+    expect([standingLabel(held), standingDetail(held)]).toEqual(["On credit hold", "Cash until the balance is paid down."]);
+    expect([standingLabel(stranger), standingDetail(stranger)]).toEqual(["No account on file", "Standard pricing, no terms agreed"]);
+    expect(attentionOn(rows[0].open!)).toBeNull();
+  });
+
+  it("says so only once the lines are settled, and not when it is filed", () => {
+    const look = makeRow("RFQ-9", { customerId: "C-3", lines: [{ band: "check" }] });
+    expect(attentionOn(look.open!)).toBeNull();
+    expect(standingLabel(look)).toBe("1 line to check");
+    expect(standingLabel(makeRow("RFQ-9", { customerId: "C-3", lines: [{}], work: { approved: true, quoteId: "Q-1" } }))).toBe("Approved");
+    // Something to source has the first word in the list, and the account is asked about before it goes out.
+    const partial = makeRow("RFQ-9", { customerId: "C-3", lines: [{}, { mpn: null }] });
+    expect(standingLabel(partial)).toBe("1 to source");
+    expect(attentionOn(partial.open!)?.label).toBe("On credit hold");
+  });
+
+  it("is not among those that are ready to approve", () => {
+    const all = [rows[0], held, stranger];
+    const ids = (needs: string) => visibleRows(all, filters({ needs }), renee).map(({ open }) => open!.order.customer?.id ?? null);
+    expect(ids("ready")).toEqual(["C-1"]);
+    expect(ids("account")).toEqual(["C-3", null]);
+  });
+});
+
 describe("what comes next", () => {
   it("counts days on the calendar, not in hours", () => {
     expect(rows.slice(0, 4).map((row) => daysLeft(row.open!, NOW))).toEqual([3, null, 1, -1]);
@@ -94,6 +125,13 @@ describe("what comes next", () => {
     expect(rows.map((row) => groupOf(row, NOW))).toEqual([
       "later", "now", "soon", "now", "no-parts", "waiting", "approved", "aside",
     ]);
+  });
+
+  it("does not call work with a date no rush", () => {
+    const undated = makeRow("RFQ-9", { lines: [{}] });
+    expect(groupLabel("later", [undated], NOW)).toBe("No rush");
+    expect(groupLabel("later", [undated, rows[0]], NOW)).toBe("Later");
+    expect(groupLabel("now", [rows[1]], NOW)).toBe("Needed today");
   });
 
   it("finds the neighbours in the order shown, and the next one to do past the end of the list", () => {
@@ -212,7 +250,7 @@ describe("saved views", () => {
 
 describe("the summary", () => {
   it("counts what waits for the person signed in", () => {
-    expect(workload(rows, renee)).toEqual({ todo: 4, now: 1, ready: 2, partial: 0, fixes: 1, look: 0, empty: 1, waiting: 1 });
-    expect(workload(rows, dale)).toMatchObject({ todo: 5, now: 2, look: 1 });
+    expect(workload(rows, renee)).toEqual({ todo: 4, now: 1 });
+    expect(workload(rows, dale)).toEqual({ todo: 5, now: 2 });
   });
 });

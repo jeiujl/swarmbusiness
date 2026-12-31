@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import {
+  CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleQuestionMark,
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui";
 import { weekdayDate } from "@/lib/format";
-import { daysLeft, hasParts, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
+import { attentionIn, daysLeft, hasParts, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
 import type { OpenOrder } from "@/lib/store";
 import type { Channel } from "@/lib/types";
 
@@ -34,6 +35,7 @@ const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
   look: { icon: Eye, tone: "text-check" },
   waiting: { icon: Hourglass, tone: "text-ink-3" },
   empty: { icon: CircleDashed, tone: "text-ink-3" },
+  account: { icon: CircleAlert, tone: "text-check" },
   approved: { icon: ReceiptText, tone: "text-ink-3" },
   aside: { icon: MailX, tone: "text-ink-3" },
 };
@@ -43,7 +45,7 @@ export function StandingMark({ row }: { row: InboxRow }) {
   const { standing, open } = row;
   if (standing === "todo" && !open) return <Skeleton className="h-4 w-20" />;
   const { icon: Icon, tone } =
-    LOOK[standing === "todo" || standing === "waiting" ? open!.readiness.kind : standing];
+    LOOK[attentionIn(row) ? "account" : standing === "todo" || standing === "waiting" ? open!.readiness.kind : standing];
   const words = open && standing === "todo" && !hasParts(open) ? "No parts in it" : standingLabel(row);
   const detail = standingDetail(row);
   return (
@@ -51,7 +53,7 @@ export function StandingMark({ row }: { row: InboxRow }) {
       <Icon aria-hidden="true" className={clsx("mt-0.5 size-4 shrink-0", tone)} />
       <span className="min-w-0">
         <span className="block whitespace-nowrap">{words}</span>
-        {detail ? <span className="block truncate text-small text-ink-3 @max-[60rem]:hidden">{detail}</span> : null}
+        {detail ? <span title={detail} className="block truncate text-small text-ink-3 @max-[60rem]:hidden">{detail}</span> : null}
       </span>
     </span>
   );

@@ -5,10 +5,12 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { FieldId, RoiInputs } from "@/lib/roi";
 import { FIELD_IDS, type FromLink } from "@/lib/roi-fields";
+import { deskAtMidnight } from "@/lib/roi-desk";
 import { measureDesk, type DeskMeasure } from "@/lib/roi-measure";
-import { defaultsFor, STARTS, withEdits, type Defaults, type StartId } from "@/lib/roi-sources";
+import { defaultsFor, fromSample, STARTS, withEdits, type Defaults, type StartId } from "@/lib/roi-sources";
+import { useNow } from "@/lib/hooks";
 import { smallStorage } from "@/lib/saved";
-import { useQuotes } from "@/lib/store";
+import { useDesk, useQuotes } from "@/lib/store";
 
 /**
  * The calculator's numbers. Only what the reader changed is kept, so a default
@@ -145,8 +147,8 @@ export function dropping(change: () => void): (() => void) | null {
 export interface Roi extends Calculator {
   inputs: RoiInputs;
   defaults: Defaults;
-  /** null until the quotes are read, and on a desk without any. */
-  desk: DeskMeasure | null;
+  /** How many numbers still come from the made-up quotes of the sample company. */
+  samples: number;
   isEdited: (id: FieldId) => boolean;
   /** Any field, or the size of house, is not where it started. */
   changed: boolean;
@@ -155,17 +157,25 @@ export interface Roi extends Calculator {
 export function useRoi(): Roi {
   const state = useCalculator();
   const quotes = useQuotes();
-  const desk = useMemo(() => measureDesk(quotes), [quotes]);
+  const filed = useDesk((s) => s.quotes);
+  const renumbered = useDesk((s) => s.renumbered);
+  const sample = filed.length < quotes.length;
+  const now = useNow();
+  const desk = useMemo(
+    () => (now ? measureDesk(deskAtMidnight({ quotes, filed, renumbered }, now)) : null),
+    [quotes, filed, renumbered, now],
+  );
   const { start, edits } = state;
   return useMemo(() => {
-    const defaults = defaultsFor(start, desk);
+    const defaults = defaultsFor(start, desk, sample);
+    const isEdited = (id: FieldId) => edits[id] !== undefined;
     return {
       ...state,
-      desk,
+      samples: fromSample(defaults.sources, isEdited),
       defaults,
       inputs: withEdits(defaults, edits),
-      isEdited: (id) => edits[id] !== undefined,
+      isEdited,
       changed: start !== EMPTY.start || FIELD_IDS.some((id) => edits[id] !== undefined),
     };
-  }, [state, start, edits, desk]);
+  }, [state, start, edits, desk, sample]);
 }

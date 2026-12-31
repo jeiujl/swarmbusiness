@@ -23,6 +23,9 @@ export interface ReplyFacts {
   /** Full name of whoever is signed in. */
   me: string;
   brand: Pick<Brand, "name" | "phone">;
+  /** Something they asked us, and the answer as far as we have it. */
+  asked?: string;
+  answer?: string | null;
 }
 
 const either = (choices: string[]) => `${choices.slice(0, -1).join(", ")} or ${choices.at(-1)}`;
@@ -78,22 +81,32 @@ function questionsIn(asks: string[], total: number, first: string | null): strin
 export const somethingToAsk = (lines: LineView[]): boolean =>
   lines.length === 0 || lines.some((view) => whatToAsk(view) !== null);
 
-/** One message with every open question in it, or one that asks for a part when none was named. */
-export function writeReply({ doc, writer, lines, me, brand }: ReplyFacts): { subject: string; body: string } {
+/**
+ * One message with every open question in it, or one that asks for a part when
+ * none was named. When it answers a question of theirs, that comes first, and at
+ * is where the answer goes.
+ */
+export function writeReply({ doc, writer, lines, me, brand, asked, answer }: ReplyFacts): { subject: string; body: string; at: number | null } {
   const asks = lines.flatMap((view) => whatToAsk(view) ?? []);
   const pointing = lines.some(({ line }) => noMatchOf(line) === "unsaid");
-  const questions =
+  const theirs = asked ? [`You asked: "${asked}"`, answer ?? ""] : [];
+  const ours =
     asks.length > 0
       ? questionsIn(asks, lines.length, pointing ? missing(doc) : null)
-      : [
+      : asked
+        ? []
+        : [
           together("I could not find a part number or a description in your message.", missing(doc)),
           "",
           "Can you send me the part number, or a photo of the label on the old one? Then I can give you a price and tell you when you can have it.",
         ];
+  const questions = [...theirs, ...(theirs.length > 0 && ours.length > 0 ? [""] : []), ...ours];
   const texted = doc.channel === "text";
   const hello = writer ? `Hi ${writer},` : "Hello,";
-  const body = texted
+  const written = texted
     ? [`${hello} this is ${me.split(" ")[0]} at ${brand.name.replace(/\.?$/, ".")}`, "", ...questions]
     : [hello, "", ...questions, "", me, `${brand.name}, ${brand.phone}`];
-  return { subject: `Re: ${doc.title.replace(/^re:\s*/i, "")}`, body: body.join("\n") };
+  const body = written.join("\n");
+  const at = asked ? body.indexOf(theirs.join("\n")) + theirs.join("\n").length : null;
+  return { subject: `Re: ${doc.title.replace(/^re:\s*/i, "")}`, body, at };
 }

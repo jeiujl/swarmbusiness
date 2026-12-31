@@ -52,6 +52,19 @@ export const keepTyped = (text: string) => {
   else tab.remove(DRAFT);
 };
 
+/** Corrections to the text of a request, one text for each, kept the same way until it is read again. */
+const EDITED = "orderdesk-edited-";
+const edited = new Map<string, string | null>();
+export const editedText = (docId: string): string | null => {
+  if (!edited.has(docId)) edited.set(docId, tab.get(EDITED + docId));
+  return edited.get(docId) ?? null;
+};
+export const keepEdited = (docId: string, text: string | null) => {
+  edited.set(docId, text);
+  if (text === null) tab.remove(EDITED + docId);
+  else tab.set(EDITED + docId, text);
+};
+
 /** Lets the browser show that it is reading before a long text keeps it busy. */
 const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
 

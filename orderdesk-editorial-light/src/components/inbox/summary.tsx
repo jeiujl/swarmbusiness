@@ -1,8 +1,6 @@
 "use client";
 
 import clsx from "clsx";
-import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
 import { duration, isoDay, money, plural } from "@/lib/format";
 import type { InboxRow } from "@/lib/inbox";
 import { workload, type FilterContext, type InboxFilters } from "@/lib/inbox-filters";
@@ -17,35 +15,23 @@ const PACE_OVER = 20;
 const median = (values: number[]): number =>
   [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-/** "a, b and c" */
-const listed = (parts: ReactNode[]) =>
-  parts.map((part, i) => (
-    <Fragment key={i}>
-      {i === 0 ? null : i === parts.length - 1 ? " and " : ", "}
-      {part}
-    </Fragment>
-  ));
-
-/** Four lines of words, six on a phone, so the list below stands still when they come and as they change. */
-export const ROOM = "min-h-22 max-sm:min-h-32";
+/** Two lines of words, four on a phone, so the list below stands still when they come and as they change. */
+export const ROOM = "min-h-13 max-sm:min-h-24";
 
 /** Holds the place of the two sentences until every request is read. */
 export const SummaryLoading = () => (
   <>
     <span className="block text-heading font-medium">
-      <Unread>12 requests to do, 3 needed today.</Unread>
+      <Unread>12 requests on your desk, 3 needed today.</Unread>
     </span>
     <span className="mt-1 block">
-      <Unread>
-        6 are ready to approve as they stand, 5 have fixes to accept, 4 have lines only you can settle and 2 have nothing
-        to quote. 2 more wait on a manager. About 14 minutes of work at the pace of the last 20 orders.
-      </Unread>
+      <Unread>About 14 min of work at the pace of the last 20 orders.</Unread>
     </span>
     <span className="sr-only">Reading the requests</span>
   </>
 );
 
-/** What there is to do now, in two sentences. Every number in them opens the requests it counts. */
+/** What there is to do now, in two sentences. How it is made up, the tabs and the filters say. */
 export function Summary({
   rows,
   ctx,
@@ -78,8 +64,7 @@ function Sentences({
   onShow: (filters: Partial<InboxFilters>) => void;
 }) {
   const { me, now } = ctx;
-  const { todo, now: urgent, ready, partial, fixes, look, empty, waiting } = workload(rows, ctx);
-  const manager = me.role === "manager";
+  const { todo, now: urgent } = workload(rows, ctx);
 
   const show = (words: string, filters: Partial<InboxFilters>) => (
     <button
@@ -90,23 +75,6 @@ function Sentences({
       {words}
     </button>
   );
-  const requests = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-  const parts = [
-    ready > 0 && (
-      <>
-        {show(requests(ready, "is ready", "are ready"), { needs: "ready" })} to approve as{" "}
-        {ready === 1 ? "it stands" : "they stand"}
-      </>
-    ),
-    fixes > 0 && <>{show(requests(fixes, "has fixes", "have fixes"), { needs: "fixes" })} to accept</>,
-    partial > 0 && (
-      <>{show(requests(partial, "has something", "have something"), { needs: "partial" })} to source or ask about</>
-    ),
-    look > 0 && <>{show(requests(look, "has lines", "have lines"), { needs: "look" })} only you can settle</>,
-    empty > 0 && show(requests(empty, "has nothing to quote", "have nothing to quote"), { needs: "empty" }),
-  ].filter(Boolean);
-
   const pace = quotes.slice(0, PACE_OVER).map((quote) => quote.approval.seconds);
   const today = quotes.filter((quote) => isoDay(new Date(quote.createdAt)) === isoDay(now));
   const worth = today.reduce((sum, quote) => sum + quote.totals.total, 0);
@@ -118,7 +86,8 @@ function Sentences({
           "Nothing left to do."
         ) : (
           <>
-            {plural(todo, "request")} to do
+            {/* Reports count everybody's. A manager sees everybody's here as well. */}
+            {plural(todo, "request")} {me.role === "manager" ? "to do" : "on your desk"}
             {urgent > 0 ? (
               <>, {show(urgent === todo ? "all of them needed today" : `${urgent} needed today`, { need: "now" })}</>
             ) : (
@@ -132,22 +101,6 @@ function Sentences({
         {todo === 0 && today.length > 0
           ? `${plural(today.length, "quote")} approved today, worth ${money(worth)}. `
           : null}
-        {parts.length > 0 ? <>{listed(parts)}. </> : null}
-        {waiting === 0 ? null : manager ? (
-          <>
-            <Link
-              href="/approvals"
-              className="rounded-tag text-carbon underline decoration-carbon-line underline-offset-3 hover:decoration-carbon"
-            >
-              {waiting === 1 ? "1 order waits" : `${waiting} orders wait`}
-            </Link>{" "}
-            for your answer on a price.{" "}
-          </>
-        ) : (
-          <>
-            {show(waiting === 1 ? "1 more waits" : `${waiting} more wait`, { state: "waiting" })} on a manager.{" "}
-          </>
-        )}
         {todo > 0 && pace.length > 0
           ? `About ${duration(roughly(median(pace) * todo))} of work at the pace of the last ${pace.length} orders.`
           : null}

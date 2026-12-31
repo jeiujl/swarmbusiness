@@ -6,7 +6,7 @@ import { OrderLink } from "@/components/shell/order-link";
 import { Checkbox, Quoted, Skeleton, Th } from "@/components/ui";
 import { PERSON_BY_ID } from "@/data/company";
 import { money, plural, receivedLabel } from "@/lib/format";
-import { GROUP_LABEL, groupOf, type Group, type InboxRow } from "@/lib/inbox";
+import { groupLabel, groupOf, type Group, type InboxRow } from "@/lib/inbox";
 import { accountName, type InboxFilters } from "@/lib/inbox-filters";
 import type { ListKeys } from "@/lib/list";
 import { CHANNEL_ICON, firstWords, needLabel, StandingMark } from "./words";
@@ -103,12 +103,12 @@ export function RequestTable({
           <th role="columnheader" scope="col" className="h-9 w-11 border-b border-line pl-2 text-left">
             <Checkbox {...selectAll} hideLabel className="align-middle" />
           </th>
-          <Th role="columnheader" sort={by("account", "")} className="w-50">From</Th>
+          <Th role="columnheader" sort={by("account", "")} className="w-44">From</Th>
           <Th role="columnheader">Request</Th>
-          <Th role="columnheader" sort={by("need", "")} className="w-32">Needed</Th>
-          <Th role="columnheader" align="right" sort={by("value", "-")} className="w-30">Value</Th>
-          <Th role="columnheader" className="w-52">Where it stands</Th>
-          <Th role="columnheader" align="right" sort={by("received", "-")} className="w-26">Arrived</Th>
+          <Th role="columnheader" sort={by("need", "")} className="w-28">Needed</Th>
+          <Th role="columnheader" align="right" sort={by("value", "-")} className="w-26">Value</Th>
+          <Th role="columnheader" className="w-48">Where it stands</Th>
+          <Th role="columnheader" align="right" sort={by("received", "-")} className="w-24">Arrived</Th>
         </tr>
         {/* Folded, the columns are gone and sorting is in the menu above. */}
         <tr role="row" className="hidden border-b border-line px-2 py-1.5 @max-[60rem]:block">
@@ -136,7 +136,7 @@ export function RequestTable({
                 )}
               >
                 <span className="flex items-baseline gap-3">
-                  <span className="font-semibold">{GROUP_LABEL[group]}</span>
+                  <span className="font-semibold">{groupLabel(group, inGroup, now)}</span>
                   <span className="text-small text-ink-3">
                     {plural(inGroup.length, "request")}
                     {worth(inGroup) > 0 ? `, ${money(worth(inGroup))}` : null}
@@ -250,7 +250,7 @@ function Need({ row: { open }, now }: { row: InboxRow; now: Date }) {
       {need ? (
         <span className={clsx("mr-2", need.late && "font-medium text-stop")}>{need.words}</span>
       ) : rush ? null : (
-        <span className="text-ink-3">No date</span>
+        <span className="sr-only">No date</span>
       )}
       {rush ? (
         <span className={clsx("truncate", need && "block @max-[60rem]:inline")}>

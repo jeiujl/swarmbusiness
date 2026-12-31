@@ -1,7 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import { RepeatForm } from "@/components/inbox/run/repeat-form";
-import { Dialog, KeyHint, Quoted } from "@/components/ui";
+import { Dialog, KeyHint } from "@/components/ui";
 import { closeDialog, repeatFrom } from "@/components/workbench/bench";
 import { money, plural, quantity, weekdayDate } from "@/lib/format";
 import { pastOrders, type PastOrder } from "@/lib/repeat";
@@ -16,12 +17,6 @@ function itemsOf({ items }: PastOrder): string {
   const named = items.slice(0, NAMED).map(({ sku, qty }) => `${quantity(qty)} ${sku.mpn}`);
   const rest = items.length - named.length;
   return rest > 0 ? `${named.join(", ")} and ${rest} more` : named.join(", ");
-}
-
-/** Their words up to the end of the row, because "but double the wire" stands behind "same as last time". */
-function saidOn({ read }: LineView, { doc }: OpenOrder): string {
-  const [row] = doc.text.slice(read.source.start).split("\n");
-  return row.trim();
 }
 
 /** What the account had before, latest first. One click, or its number, opens it with the counts to change. */
@@ -57,25 +52,32 @@ export function PastOrders({ view, past }: { view: LineView; past: PastOrder[] }
   );
 }
 
-/** One earlier order, to go on this one again. "But double the wire" is a count to change here. */
+/** One earlier order, to go on this one again. "But double the wire" has changed the counts already. */
 export function RepeatDialog({ view, order, quoteId }: { view: LineView; order: OpenOrder; quoteId: string }) {
   const past = pastOrders(useQuotes(), order).find((before) => before.quoteId === quoteId);
+  const isClosed = useRef(false);
   if (!past) return null;
+  const close = () => {
+    isClosed.current = true;
+    closeDialog();
+  };
   return (
     <Dialog
       open
-      onClose={closeDialog}
+      onClose={close}
       width="md"
       title={`Same as ${quoteId}, ${past.won ? "ordered" : "quoted"} ${weekdayDate(past.at)}`}
-      description={
-        <>
-          <Quoted className="-ml-1 bg-canary box-decoration-clone px-1">{saidOn(view, order)}</Quoted>
-          <span className="mt-1 block">Change the counts that are different this time.</span>
-        </>
-      }
+      description="Change the counts that are different this time. Empty a field to leave that item out."
     >
       <div className="@container">
-        <RepeatForm view={view} past={past} onAdd={(items) => repeatOrder(view, past, items)} onBack={closeDialog} />
+        <RepeatForm
+          view={view}
+          open={order}
+          past={past}
+          onAdd={(items) => repeatOrder(view, past, items)}
+          onBack={close}
+          isCancelled={() => isClosed.current}
+        />
       </div>
     </Dialog>
   );

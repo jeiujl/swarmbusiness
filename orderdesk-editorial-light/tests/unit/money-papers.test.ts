@@ -5,7 +5,7 @@ import { quoteTable, quoteText } from "@/lib/export/quote-email";
 import { quoteHtml } from "@/lib/export/quote-html";
 import { quoteSheet } from "@/lib/export/quote-sheet";
 import { unitMoney } from "@/lib/format";
-import { erpFileReplaced, orderWrittenBefore, seenByCustomer } from "@/lib/quotes";
+import { erpFileReplaced, isLiveRelease, orderWrittenBefore, seenByCustomer } from "@/lib/quotes";
 import type { Quote } from "@/lib/types";
 import { BRAND, event, line, ONE_LINE, quoteOf, SECRETS } from "./export-fixtures";
 
@@ -96,10 +96,24 @@ describe("the file of an earlier revision", () => {
   it("is named until it is replaced, and what replaced it afterwards", () => {
     expect(erpFileReplaced(with_(...start))).toBeNull();
     const revised = [...start, event("revised", at(14))];
-    expect(erpFileReplaced(with_(...revised))).toBe("An ERP file was already written on Dec 31, 1:30 PM. A new one replaces it.");
-    expect(erpFileReplaced(with_(...revised, event("released", at(15))))).toBe(
-      "ERP file written on Dec 31, 3:30 PM. It replaces the one from Dec 31, 1:30 PM.",
+    expect(erpFileReplaced(with_(...revised))).toBe(
+      "An ERP file of an earlier revision was saved on Dec 31, 1:30 PM. A new one replaces it.",
     );
+    expect(erpFileReplaced(with_(...revised, event("released", at(15))))).toBe(
+      "ERP file saved on Dec 31, 3:30 PM. It replaces the one from Dec 31, 1:30 PM.",
+    );
+  });
+
+  it("is not called a file when the live connection took the order", () => {
+    const live = { ...event("released", at(13)), note: "Sent to the ERP" };
+    expect(erpFileReplaced(with_(event("approved", at(9)), live, event("revised", at(14))))).toBe(
+      "An earlier revision went to the ERP on Dec 31, 1:30 PM. This one has to replace it there.",
+    );
+  });
+
+  it("tells a saved file from an order the ERP has", () => {
+    expect(["Sent to the ERP", "ERP reference SO-1042"].map((note) => isLiveRelease({ note }))).toEqual([true, true]);
+    expect([undefined, "Epicor Eclipse file"].map((note) => isLiveRelease({ note }))).toEqual([false, false]);
   });
 });
 

@@ -1,12 +1,12 @@
 "use client";
 
 import clsx from "clsx";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { needLabel } from "@/components/inbox/words";
 import { PRICE_FIELD } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
 import { OrderLink } from "@/components/shell/order-link";
-import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover } from "@/components/ui";
+import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover, toast } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
 import { accountFor, allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
 import { money, percent, plural, quantity, receivedLabel, unitMoney } from "@/lib/format";
@@ -14,6 +14,7 @@ import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
 import { roundCents, roundPrice } from "@/lib/pricing";
 import { useMe } from "@/lib/store";
+import { useTyped } from "@/lib/typed";
 import { PriceLadder } from "./price-ladder";
 
 export const accountOf = (ask: Ask): string => accountFor(ask)?.name ?? accountName({ doc: ask.open.doc, open: ask.open });
@@ -71,18 +72,45 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
   );
 }
 
+/** Prices typed for an ask and not approved yet. A yes is a decision, so leaving the field never gives one. */
+const drafts = new Map<string, number>();
+const draftOf = ({ id, exception }: Ask) => `${id} ${exception.askedAt}`;
+
 /** A price between what was asked and the floor is the usual answer, so it starts halfway. */
-function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) => void }) {
+function OtherPrice({
+  ask,
+  draft,
+  onDraft,
+  onApprove,
+}: {
+  ask: Ask;
+  draft: number | null;
+  /** Called as the field goes away with a price nobody approved. */
+  onDraft: (price: number) => void;
+  onApprove: (price: number) => void;
+}) {
   const { exception, line } = ask;
   const floor = line.price!.floorPrice;
-  const [price, setPrice] = useState<number | null>(halfway(exception.price, floor));
+  const [price, setPrice] = useState<number | null>(draft ?? halfway(exception.price, floor));
+  /** What stands in the field, letter by letter, once somebody typed in it. */
+  const typed = useRef<string | null>(null);
+  const keep = () => {
+    const letters = typed.current?.trim();
+    typed.current = null;
+    if (!letters) return;
+    if (price !== null) return onDraft(price);
+    toast({ title: `"${letters}" is not a price`, body: `${line.sku!.mpn} still waits for an answer.`, tone: "check" });
+  };
+  useTyped({ save: () => true, keep });
   const at = price === null ? null : askAt(ask, price);
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (price !== null) onApprove(price);
+        if (price === null) return;
+        typed.current = null;
+        onApprove(price);
       }}
     >
       <Field label="Approve at" hint={`They asked for ${unitMoney(exception.price)}. Our floor is ${unitMoney(floor)}.`}>
@@ -93,6 +121,7 @@ function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) =
             data-autofocus
             value={price}
             onChange={setPrice}
+            onInput={(event) => (typed.current = event.currentTarget.value)}
             {...PRICE_FIELD}
           />
         )}
@@ -190,6 +219,7 @@ export function AskItem({
   const paid = open.ctx.customer?.lastPaid[sku!.id]?.price;
   const manager = me.role === "manager";
   const mine = exception.askedBy === me.name;
+  const [draft, setDraft] = useState(() => drafts.get(draftOf(ask)) ?? null);
 
   return (
     <li
@@ -236,7 +266,7 @@ export function AskItem({
                 panelClassName="p-4"
                 trigger={
                   <>
-                    Another price
+                    Another price{draft === null ? null : `, ${unitMoney(draft)}`}
                     {current ? <KeyHint keys="p" /> : null}
                   </>
                 }
@@ -244,7 +274,14 @@ export function AskItem({
                 {(close) => (
                   <OtherPrice
                     ask={ask}
+                    draft={draft}
+                    onDraft={(price) => {
+                      drafts.set(draftOf(ask), price);
+                      setDraft(price);
+                    }}
                     onApprove={(at) => {
+                      drafts.delete(draftOf(ask));
+                      setDraft(null);
                       close();
                       onApprove(ask, at);
                     }}

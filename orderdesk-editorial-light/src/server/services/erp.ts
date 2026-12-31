@@ -15,6 +15,7 @@ import {
   isRunning,
   lastWord,
   noteUnknown,
+  tookTooLate,
   whyNotToRelease,
   type DeliveryRow,
 } from "@/server/services/deliveries";
@@ -75,12 +76,13 @@ async function outcomeOf(db: Db, row: DeliveryRow, requestId: string): Promise<O
 
 type Change = Partial<typeof erpDeliveries.$inferInsert>;
 
-const delivered = ({ status, reference }: Extract<Handoff, { kind: "delivered" }>, at: Date): Change => ({
+const delivered = ({ status, reference }: Extract<Handoff, { kind: "delivered" }>, tooLate: string | null, at: Date): Change => ({
   status: "delivered",
   nextAttemptAt: null,
   deliveredAt: at,
   lastStatus: status,
-  lastError: null,
+  // Kept beside the yes, because somebody still has to do something about it.
+  lastError: tooLate,
   reference,
   unsettled: false,
 });
@@ -123,8 +125,9 @@ async function noteOutcome(
   // It may have been revised or lost while the ERP was being asked.
   const held = await holdQuote(tx, organizationId, quoteId);
   const arrived = outcome.kind === "delivered";
+  const tooLate = arrived ? tookTooLate(row, outcome.reference, held) : null;
   const change = arrived
-    ? delivered(outcome, at)
+    ? delivered(outcome, tooLate, at)
     : notDelivered(row, outcome, whyNotToRelease(held, revision), at);
   // That the ERP has it stays true, whatever a slower try has to say. Any other news is only for the try at hand.
   const stillOurs = arrived
@@ -154,13 +157,16 @@ async function noteOutcome(
     return { row: after, quote: held };
   }
 
-  await audit("quote.released", quoteId, { deliveryId: row.id, revision, reference: outcome.reference });
-  if (held.revision !== revision) return { row: after, quote: held };
+  const { reference } = outcome;
+  await audit("quote.released", quoteId, { deliveryId: row.id, revision, reference, ...(tooLate && { note: tooLate }) });
+  const isEarlier = held.revision !== revision;
+  const note = [isEarlier && `Revision ${revision}`, reference && `ERP reference ${reference}`].filter(Boolean).join(", ");
   const quote = await addQuoteEvent(tx, organizationId, held, {
     kind: "released",
     at: at.toISOString(),
     by: releasedBy,
-    ...(outcome.reference ? { note: `ERP reference ${outcome.reference}` } : {}),
+    ...(note && { note }),
+    ...(isEarlier && { revision }),
   });
   return { row: after, quote };
 }

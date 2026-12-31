@@ -30,7 +30,8 @@ import {
   personToRow,
   rulesToRows,
 } from "@/server/db/map";
-import { apiKeys, customers, items, people } from "@/server/db/schema";
+import { TO_CHANGE } from "@/server/db/locks";
+import { apiKeys, customers, items, organizations, people } from "@/server/db/schema";
 import { BRANCH_IDS, CATEGORY_IDS } from "@/server/domain";
 import { invalid, problemsWith } from "@/server/http/body";
 import { ApiProblem, notFound, type FieldError } from "@/server/http/problem";
@@ -38,7 +39,15 @@ import { same } from "@/server/same";
 import type { Change } from "@/server/services/audit";
 import { readCustomers, readItems, writeCustomers, writeItems, writeRules } from "@/server/services/book";
 import { changeDesk, type Desk } from "@/server/services/desk";
-import { byManager, forManagers, movesOfAccount, movesOfItem, movesOfPerson } from "@/server/services/floors";
+import {
+  byManager,
+  forManagers,
+  movesOfAccount,
+  movesOfItem,
+  movesOfPerson,
+  movesOfRemoval,
+  sharedNames,
+} from "@/server/services/floors";
 
 /**
  * Keeping the catalog, the accounts, the margin rules and the people up to date.
@@ -462,11 +471,21 @@ export async function listPeople({ db, caller }: Pick<Desk, "db" | "caller">): P
   return rows.map(personFromRow);
 }
 
+/** Whoever changes the people takes turns, so that two calls at once cannot give one name twice. */
+const holdPeople = ({ db, caller }: Pick<Desk, "db" | "caller">) =>
+  db.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, caller.organization.id)).for(TO_CHANGE);
+
 export async function changePeople(desk: Desk, wanted: Person[]): Promise<Person[]> {
   const organizationId = desk.caller.organization.id;
   refuseRepeats("people", wanted.map((person) => person.id));
+  await holdPeople(desk);
   const before = new Map((await listPeople(desk)).map((person) => [person.id, person]));
-  forManagers(desk, wanted.flatMap((person, i) => movesOfPerson(before.get(person.id), person, `people[${i}]`)));
+  const shared = sharedNames(wanted, [...new Map([...before, ...wanted.map((person) => [person.id, person] as const)]).values()]);
+  forManagers(desk, [
+    ...wanted.flatMap((person, i) => movesOfPerson(desk, before.get(person.id), person, `people[${i}]`)),
+    ...shared.map(({ path }) => byManager(path, "given to a second person")),
+  ]);
+  if (shared.length > 0) throw invalid("body", shared);
   const changed = wanted
     .filter((person) => !same(before.get(person.id), person))
     .sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -476,7 +495,13 @@ export async function changePeople(desk: Desk, wanted: Person[]): Promise<Person
       .insert(people)
       .values(personToRow(organizationId, person))
       .onConflictDoUpdate({ target: [people.organizationId, people.id], set: rest });
-    await desk.audit(before.has(id) ? "people.changed" : "people.added", id, { role: person.role });
+    const was = before.get(id);
+    const { name, role } = person;
+    await desk.audit(
+      was ? "people.changed" : "people.added",
+      id,
+      was ? { from: { name: was.name, role: was.role }, to: { name, role } } : { name, role },
+    );
   }
   return listPeople(desk);
 }
@@ -487,6 +512,10 @@ export async function removePerson(desk: Desk, id: string): Promise<void> {
   if (desk.caller.person?.id === id) {
     throw new ApiProblem("key-in-use", "Nobody can remove themselves. Ask another admin.");
   }
+  await holdPeople(desk);
+  const person = (await listPeople(desk)).find((one) => one.id === id);
+  if (!person) throw notFound("person");
+  forManagers(desk, movesOfRemoval(person));
   const theirs = and(eq(apiKeys.organizationId, organizationId), eq(apiKeys.personId, id));
   const revoked = await desk.db
     .update(apiKeys)
@@ -494,10 +523,7 @@ export async function removePerson(desk: Desk, id: string): Promise<void> {
     .where(and(theirs, isNull(apiKeys.revokedAt)))
     .returning({ id: apiKeys.id });
   await desk.db.update(apiKeys).set({ personId: null }).where(theirs);
-  const [gone] = await desk.db
-    .delete(people)
-    .where(and(eq(people.organizationId, organizationId), eq(people.id, id)))
-    .returning({ id: people.id });
-  if (!gone) throw notFound("person");
-  await desk.audit("people.removed", id, { keysRevoked: revoked.map((key) => key.id) });
+  await desk.db.delete(people).where(and(eq(people.organizationId, organizationId), eq(people.id, id)));
+  const { name, role } = person;
+  await desk.audit("people.removed", id, { name, role, keysRevoked: revoked.map((key) => key.id) });
 }

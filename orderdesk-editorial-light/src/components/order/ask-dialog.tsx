@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { useRef, useState } from "react";
 import {
   announce,
   Button,
   Change,
+  Checkbox,
   Dialog,
   Fact,
   Facts,
@@ -16,12 +18,13 @@ import {
 import { closeDialog } from "@/components/workbench/bench";
 import { PEOPLE } from "@/data/company";
 import { money, percent, unitMoney } from "@/lib/format";
+import { unasked } from "@/lib/asks";
 import { ASK_REASONS } from "@/lib/labels";
 import { orderTotals } from "@/lib/order";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
 import { PRICE_FIELD } from "./fields";
-import { asWritten, whatIf, type LineView } from "./line-view";
+import { asWritten, atLines, whatIf, type LineView } from "./line-view";
 import { MarginScale } from "./margin-scale";
 
 const OTHER = "Something else";
@@ -48,6 +51,32 @@ function Effect({ order, before, after }: { order: OpenOrder; before: WorkingLin
   );
 }
 
+/** The other prices under the floor, as the lines show them. */
+function Others({ order, lines }: { order: OpenOrder; lines: WorkingLine[] }) {
+  return (
+    <table className="mt-1 ml-6.5 text-small text-ink-2 tabular-nums">
+      <thead className="sr-only">
+        <tr>
+          <th>Line</th>
+          <th>Item</th>
+          <th>Asked</th>
+          <th>Floor</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((line) => (
+          <tr key={line.id}>
+            <td className="py-0.5 pr-3 whitespace-nowrap">Line {order.order.lines.indexOf(line) + 1}</td>
+            <td className="py-0.5 pr-4 wrap-anywhere">{line.sku!.mpn}</td>
+            <td className="py-0.5 pr-4 text-right font-medium text-ink">{unitMoney(line.unitPrice)}</td>
+            <td className="py-0.5 text-right whitespace-nowrap">floor {unitMoney(line.price!.floorPrice)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /**
  * Asks a manager to allow a price under the floor. Shows what it does to the
  * line and the order first, because that is what the manager will look at.
@@ -69,18 +98,24 @@ export function AskDialog({
   const { floorPrice, floorPct } = line.price!;
 
   const [price, setPrice] = useState<number | null>(suggested ?? line.unitPrice);
-  const [reason, setReason] = useState(ASK_REASONS[0]);
+  const [reason, setReason] = useState<string | null>(null);
   const [detail, setDetail] = useState("");
   const [tried, setTried] = useState(false);
+  const [together, setTogether] = useState(false);
+  const reasons = useRef<HTMLFieldSetElement>(null);
 
   const clears = price !== null && price >= floorPrice;
   const atFloor = whatIf(view, { price: floorPrice, exception: undefined });
   const asked = whatIf(view, { price: price ?? floorPrice, exception: undefined });
   const missing = reason === OTHER && detail.trim() === "";
+  const others = unasked(order).filter(({ id }) => id !== line.id);
+  const more = together ? others : [];
 
   const submit = () => {
     setTried(true);
-    if (price === null || (missing && !clears)) return;
+    if (price === null) return;
+    if (!clears && reason === null) return reasons.current!.querySelector("input")!.focus();
+    if (!clears && missing) return;
     const { decide, askException } = useDesk.getState();
     if (clears) {
       decide(docId, line.id, { price, exception: undefined });
@@ -88,7 +123,10 @@ export function AskDialog({
     } else {
       const words = [reason === OTHER ? "" : reason, detail.trim()].filter(Boolean).join(". ");
       askException(docId, line.id, { price, reason: words });
-      announce(manager ? `${unitMoney(price)} approved on line ${n}` : `${decider.name} has been asked about line ${n}`);
+      for (const { id, unitPrice } of more) askException(docId, id, { price: unitPrice, reason: words });
+      const where = atLines([n, ...more.map((other) => order.order.lines.indexOf(other) + 1)].sort((a, b) => a - b));
+      if (manager) announce(more.length > 0 ? `Prices approved on ${where}` : `${unitMoney(price)} approved on ${where}`);
+      else announce(`${decider.name} has been asked about ${where}`);
     }
     closeDialog();
   };
@@ -104,7 +142,13 @@ export function AskDialog({
         <>
           <Button onClick={closeDialog}>Cancel</Button>
           <Button variant="primary" disabled={price === null} onClick={submit}>
-            {clears ? "Use this price" : manager ? "Approve this price" : `Ask ${decider.name}`}
+            {clears
+              ? "Use this price"
+              : more.length > 0
+                ? `${manager ? "Approve" : "Send"} ${more.length + 1} ${manager ? "prices" : "asks"}`
+                : manager
+                  ? "Approve this price"
+                  : `Ask ${decider.name}`}
           </Button>
         </>
       }
@@ -136,7 +180,17 @@ export function AskDialog({
           <p className="text-ink-2">This clears the {percent(floorPct)} floor, so nobody has to allow it.</p>
         ) : (
           <>
-            <fieldset>
+            {others.length > 0 ? (
+              <div>
+                <Checkbox
+                  label={`${manager ? "Approve" : "Ask for"} the ${others.length === 1 ? "other price" : `${others.length} other prices`} as well`}
+                  checked={together}
+                  onChange={(event) => setTogether(event.target.checked)}
+                />
+                <Others order={order} lines={others} />
+              </div>
+            ) : null}
+            <fieldset ref={reasons} aria-describedby={tried && reason === null ? "no-reason" : undefined}>
               <legend className="mb-1.5 text-small font-medium">Why this price</legend>
               <div className="flex flex-col gap-1.5 touch:gap-0">
                 {[...ASK_REASONS, OTHER].map((option) => (
@@ -149,6 +203,12 @@ export function AskDialog({
                   />
                 ))}
               </div>
+              {tried && reason === null ? (
+                <p id="no-reason" role="alert" className="mt-1.5 flex items-start gap-1.5 text-small text-stop">
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                  {manager ? "Choose why this price is worth it." : `Choose a reason, so ${decider.name.split(" ")[0]} can decide.`}
+                </p>
+              ) : null}
             </fieldset>
             <Field
               label={reason === OTHER ? "The reason" : "Anything to add"}

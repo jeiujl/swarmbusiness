@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, Mail } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Button, buttonClass, Dialog, Field, Textarea } from "@/components/ui";
 import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
@@ -10,14 +10,32 @@ import type { LineView } from "./line-view";
 import { writeReply, writerOf } from "./reply";
 
 /** A message back to whoever wrote, ready to go out from the person's own mail or phone. */
-export function ReplyDialog({ open, lines }: { open: OpenOrder; lines: LineView[] }) {
+export function ReplyDialog({
+  open,
+  lines,
+  asked,
+  answer,
+}: {
+  open: OpenOrder;
+  lines: LineView[];
+  /** A question of theirs that this answers, and the answer as far as we have it. */
+  asked?: string;
+  answer?: string | null;
+}) {
   const { doc } = open;
   const me = useMe();
   const brand = useDesk((s) => s.brand);
-  const [{ subject, body }] = useState(() =>
-    writeReply({ doc, writer: writerOf(open), lines, me: me.name, brand }),
+  const [{ subject, body, at }] = useState(() =>
+    writeReply({ doc, writer: writerOf(open), lines, me: me.name, brand, asked, answer }),
   );
   const [message, setMessage] = useState(body);
+  // The keyboard starts where the answer goes.
+  const placeCursor = useCallback(
+    (field: HTMLTextAreaElement | null) => {
+      if (at !== null) field?.setSelectionRange(at, at);
+    },
+    [at],
+  );
   const texted = doc.channel === "text";
   const address = texted ? null : doc.from?.email;
 
@@ -32,9 +50,13 @@ export function ReplyDialog({ open, lines }: { open: OpenOrder; lines: LineView[
       width="md"
       title={doc.from ? `Write to ${doc.from.name}` : "Write back"}
       description={
-        lines.length > 0
-          ? "Every open question on this order, in one message."
-          : "We could not tell which part they want, so this asks."
+        asked
+          ? answer
+            ? "Their question, with what their account shows."
+            : "Write your answer under their question."
+          : lines.length > 0
+            ? "Every open question on this order, in one message."
+            : "We could not tell which part they want, so this asks."
       }
       footer={
         <>
@@ -61,6 +83,7 @@ export function ReplyDialog({ open, lines }: { open: OpenOrder; lines: LineView[
           <Textarea
             id={id}
             {...aria}
+            ref={placeCursor}
             rows={Math.min(16, Math.max(10, body.split("\n").length + 2))}
             value={message}
             onChange={(event) => setMessage(event.target.value)}

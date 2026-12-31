@@ -10,6 +10,7 @@ import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { useBook, useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 import { giveNumber, isWithCustomer, markSent, needsItAgain, recordEmail, useRequest } from "./actions";
+import { askWhenBack } from "./went-out";
 
 const ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
@@ -87,11 +88,12 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
     setBusy(null);
     if (!made) return;
     onClose();
-    toast({
+    const clear = toast({
       title: "Draft saved",
       body: `Open ${quoteFileName(quote, "eml")}, look it over and send it.`,
       action: { label: "Mark as sent", run: () => markSent([quote]) },
     });
+    askWhenBack(quote, clear);
   }
 
   return (
@@ -140,7 +142,10 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
           <button
             type="button"
             className="font-medium text-carbon hover:underline"
-            onClick={() => void copyQuoteForEmail(quote, brand)}
+            onClick={() => {
+              void copyQuoteForEmail(quote, brand);
+              askWhenBack(quote, onClose);
+            }}
           >
             copy the quote
           </button>{" "}

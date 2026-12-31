@@ -6,6 +6,7 @@ import {
   checkPriceFile,
   guessCategory,
   guessColumns,
+  movesCosts,
   priceFileTemplate,
   PRICE_FILE_COLUMNS,
   readAmount,
@@ -153,6 +154,26 @@ describe("checking rows", () => {
     const [odd] = check("Part,Cost,Lead Time,Rockford\nQO120,11,TBD,some\n");
     expect(odd.notes).toHaveLength(2);
     expect(odd.after).toMatchObject({ cost: 11, leadDays: 3, stock: { RFD: 5 } });
+  });
+
+  it("asks which category a new item belongs to when it had to guess, and takes the answer", () => {
+    const text = "Mfr,Part,Description,Cost\nSquare D,EE45T3H,45KVA BREAKER TRANSFORMER 3P 240V,1240\nAcme,ZZ1,SOMETHING ELSE ENTIRELY,10\n";
+    const table = readPriceTable(text);
+    const told = (categories?: ReadonlyMap<number, "motor-control">) => checkPriceFile(table, guessColumns(table, book), book, { categories });
+    expect(told().map((row) => [row.kind, row.category])).toEqual([["new", "guessed"], ["rejected", "unknown"]]);
+    const answered = told(new Map([[2, "motor-control"], [3, "motor-control"]] as const));
+    expect(answered.map((row) => [row.kind, row.category, row.after?.category])).toEqual([
+      ["new", "chosen", "motor-control"],
+      ["new", "chosen", "motor-control"],
+    ]);
+    expect(answered.flatMap(({ notes }) => notes)).toEqual([]);
+    expect(check("Mfr,Part,Description,Cost,Category\nSquare D,QO3100,BREAKER,118,Circuit breakers\n")[0].category).toBe("given");
+  });
+
+  it("knows a file that moves costs from one that only adds items or changes stock and list prices", () => {
+    expect(movesCosts(check("Part,Cost\nQO120,11\n"))).toBe(true);
+    expect(movesCosts(check("Part,Cost,List,Rockford\nQO120,10,25,7\n"))).toBe(false);
+    expect(movesCosts(check("Mfr,Part,Description,Cost\nSquare D,QO3100,BREAKER 3P,118\n"))).toBe(false);
   });
 
   it("passes over headings repeated on every page", () => {

@@ -37,6 +37,7 @@ const read = (
   ({
     header,
     ignored,
+    remarks: [],
     lines: sources.map((s, i) => ({ id: `L${i + 1}`, source: s })),
   }) as unknown as EngineResult;
 
@@ -197,6 +198,7 @@ describe("laying out a document", () => {
     const result = {
       header: {},
       ignored: [],
+      remarks: [],
       lines: ["L1", "A1", "A2"].map((id) => ({ id, source: said })).concat([
         { id: "L2", source: source(text, "2 QO120", "2", "QO120") as typeof said },
       ]),
@@ -214,5 +216,19 @@ describe("laying out a document", () => {
     const started = performance.now();
     layOut(long, null);
     expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
+
+describe("sentences no line uses", () => {
+  it("are marked where they stand, also over a line break, and lose nothing of the text", () => {
+    const text = "10 QO120\nand call me before\nthe truck leaves\n";
+    const start = text.indexOf("call me");
+    const end = text.indexOf("\n", text.indexOf("truck"));
+    const result = { ...read([source(text, "10 QO120", "10", "QO120")]), remarks: [{ start, end, topic: "delivery" }] } as EngineResult;
+    const blocks = layOut(text, result);
+    const pieces = blocks.flatMap(({ rows }) => rows.flatMap(({ cells }) => cells.flatMap(({ runs }) => runs.flatMap((run) => run.pieces))));
+    expect(pieces.filter(({ remark }) => remark).map((piece) => piece.text).join("")).toBe(text.slice(start, end));
+    expect(pieces.find(({ remark }) => remark)!.remark).toBe(`said-${start}`);
+    expect(textOf(blocks)).toBe(text);
   });
 });

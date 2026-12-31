@@ -53,7 +53,11 @@ export const account = (id: string, name: string, more: Partial<Customer> = {}):
 
 export const BOOK: BookIndex = indexBook({
   version: "test",
-  customers: [account("C-1", "Test Mechanical"), account("C-2", "Aster Electric")],
+  customers: [
+    account("C-1", "Test Mechanical"),
+    account("C-2", "Aster Electric"),
+    account("C-3", "Slate Plumbing", { flags: [{ kind: "credit-hold", note: "Cash until the balance is paid down." }] }),
+  ],
   skus: [
     item("PLAIN1", 10),
     item("PLAIN2", 100),

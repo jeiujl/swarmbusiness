@@ -1,0 +1,101 @@
+"use client";
+
+import clsx from "clsx";
+import { Plus, Reply } from "lucide-react";
+import { useMemo } from "react";
+import { Button, Quoted, toast } from "@/components/ui";
+import { answerThem, focusSoon, pointAt, selectFact, startLine, turnTo, useBench } from "@/components/workbench/bench";
+import { undoable, useDesk, type OpenOrder } from "@/lib/store";
+import { GUTTER, Unfold } from "./issue-frame";
+import { readPicked } from "./new-line";
+import { saidBesides, type Said } from "./remarks";
+
+/** The one thing to do about it, if there is one. */
+function Step({ open, said: { id, words, step } }: { open: OpenOrder; said: Said }) {
+  if (!step) return null;
+  const docId = open.doc.id;
+  if (step.kind === "account") {
+    const charge = () => {
+      const undo = undoable([docId], () => useDesk.getState().setCustomer(docId, step.customerId));
+      toast({ title: `Priced for ${step.name}`, action: { label: "Undo", run: undo } });
+      // The button is gone once it is done, so the keyboard stays with their words.
+      focusSoon(`[data-fact="${id}"]`);
+    };
+    return (
+      <Button size="sm" onClick={charge}>
+        Use {step.name}
+      </Button>
+    );
+  }
+  if (step.kind === "line") {
+    return (
+      <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => startLine(readPicked(open, step.span))}>
+        Add a line
+      </Button>
+    );
+  }
+  return (
+    <Button size="sm" icon={<Reply className="size-3.5" />} onClick={() => answerThem(words, step.answer)}>
+      Write back
+    </Button>
+  );
+}
+
+function Sentence({ open, said }: { open: OpenOrder; said: Said }) {
+  const { id, words, note } = said;
+  const lit = useBench((s) => s.factId === id);
+  return (
+    <li
+      onPointerMove={(event) => {
+        if (event.movementX || event.movementY) pointAt(id);
+      }}
+      className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5 py-1.5"
+    >
+      <div className="min-w-0 flex-1 basis-64">
+        <button
+          type="button"
+          data-fact={id}
+          aria-pressed={lit}
+          onClick={() => {
+            turnTo("document");
+            selectFact(id);
+          }}
+          className="relative -mx-1 rounded-tag px-1 text-left touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-1.5"
+        >
+          <Quoted
+            className={clsx(
+              "underline decoration-dotted decoration-1 underline-offset-4",
+              lit ? "marker decoration-transparent [--marker:var(--color-canary-2)]" : "decoration-ink-3",
+            )}
+          >
+            {words}
+          </Quoted>
+        </button>
+        {note ? <p className="mt-0.5 text-small text-pretty text-ink-2">{note}</p> : null}
+      </div>
+      <Step open={open} said={said} />
+    </li>
+  );
+}
+
+/** What else the message says. It holds nothing up and has no box to tick: it only has to be seen. */
+export function AlsoSaid({ open }: { open: OpenOrder }) {
+  const said = useMemo(() => saidBesides(open), [open]);
+  if (said.length === 0) return null;
+  return (
+    <Unfold>
+      <section aria-labelledby="also-said" className={clsx("line-indent border-t border-line pt-3 pb-4", GUTTER)}>
+        <div className="col-start-2 min-w-0">
+          <h3 id="also-said" className="text-small text-ink-3">
+            Also in the message
+          </h3>
+          <ul className="mt-0.5">
+            {said.map((one) => (
+              <Sentence key={one.id} open={open} said={one} />
+            ))}
+          </ul>
+        </div>
+      </section>
+    </Unfold>
+  );
+}

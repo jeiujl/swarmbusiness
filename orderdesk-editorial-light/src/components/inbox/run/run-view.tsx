@@ -11,6 +11,7 @@ import { useNow } from "@/lib/hooks";
 import { runIds, runHref } from "@/lib/inbox";
 import { useOpenOrders } from "@/lib/reading";
 import { useDesk, useMe } from "@/lib/store";
+import { keepTyped, saveTyped } from "@/lib/typed";
 import { ApproveStep } from "./approve-step";
 import { DecideStep } from "./decide-step";
 import { DoneStep } from "./done-step";
@@ -39,10 +40,14 @@ export function RunView() {
       }
     }
     begin(asked?.split(",").filter(Boolean) ?? []);
-    return pause;
+    return () => {
+      keepTyped();
+      pause();
+    };
   }, [asked, router]);
 
   const leave = useCallback(() => {
+    if (!saveTyped()) return;
     const { step: at, answers: given } = useSession.getState();
     router.push("/inbox");
     if (at === DONE || given.length === 0) return;
@@ -70,7 +75,7 @@ export function RunView() {
       note={started && docIds.length > 0 ? plural(docIds.length, "request") : null}
       steps={STEPS}
       current={nothing ? READ : step === DONE ? STEPS.length : step}
-      onGo={step === DONE ? undefined : go}
+      onGo={step === DONE ? undefined : (to) => saveTyped() && go(to)}
       aside={started && !nothing ? <Elapsed className="max-sm:hidden" /> : null}
       leave={step === DONE ? "Close" : "Leave"}
       onLeave={leave}

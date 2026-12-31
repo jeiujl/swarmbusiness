@@ -20,6 +20,9 @@ const open = new Set<RefObject<Typed>>();
 /** False when something typed cannot be saved. The field says why. */
 export const saveTyped = (): boolean => [...open].every(({ current }) => current.save());
 
+/** For a page that closes its books as it goes away: what can be saved is saved before that. */
+export const keepTyped = () => [...open].forEach(({ current }) => current.keep?.());
+
 /** For the field. Someone who leaves the page, or this tab, takes what was typed along. */
 export function useTyped(typed: Typed) {
   const latest = useRef(typed);

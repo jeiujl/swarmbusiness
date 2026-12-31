@@ -28,8 +28,10 @@ export interface Part {
 }
 
 /** Small counts keep a decimal, so that the next step still works out. */
-const amount = (value: number) =>
-  value >= 100 || Number.isInteger(value) ? count(value) : String(Number(value.toFixed(1)));
+const amount = (value: number, one: string) => {
+  const said = value >= 100 || Number.isInteger(value) ? count(value) : String(Number(value.toFixed(1)));
+  return `${said} ${said === "1" ? one : `${one}s`}`;
+};
 
 /** Up to two decimals: a product of two one-decimal inputs is exact at that. */
 const minutes = (value: number) => `${Number(value.toFixed(2))} min`;
@@ -42,7 +44,7 @@ export function workings(inputs: RoiInputs): Part[] {
   const shown = rounded(result);
   const { hours, first, margin } = result;
   const my = (field: FieldId, unit = ""): Token => ({ field, text: fieldValue(field, inputs[field]) + unit });
-  const requests = `${count(result.requests)} requests`;
+  const requests = plural(Math.round(result.requests), "request");
 
   const half = (full: number, value: number): Step[] =>
     inputs.cautious
@@ -58,15 +60,15 @@ export function workings(inputs: RoiInputs): Part[] {
     {
       id: "hours",
       title: "Hours given back",
-      claim: `${count(hours.hours)} hours a year of looking up, checking and typing`,
+      claim: `${plural(Math.round(hours.hours), "hour")} a year of looking up, checking and typing`,
       value: shown.hours,
       steps: [
         {
-          of: [my("requestsPerDay"), " requests a day × ", my("workingDays"), " working days"],
+          of: [my("requestsPerDay"), inputs.requestsPerDay === 1 ? " request a day × " : " requests a day × ", my("workingDays"), " working days"],
           gives: `${requests} a year`,
         },
         {
-          of: [my("linesPerRequest"), " lines × ", my("minutesPerLine"), " a line by hand"],
+          of: [my("linesPerRequest"), inputs.linesPerRequest === 1 ? " line × " : " lines × ", my("minutesPerLine"), " a line by hand"],
           gives: `${minutes(hours.byHand)} a request`,
         },
         {
@@ -75,10 +77,10 @@ export function workings(inputs: RoiInputs): Part[] {
         },
         {
           of: [`${requests} × ${minutes(hours.saved)} ÷ 60`],
-          gives: `${amount(hours.hours)} hours`,
+          gives: amount(hours.hours, "hour"),
         },
         {
-          of: [`${amount(hours.hours)} hours × `, my("hourlyCost"), " an hour"],
+          of: [`${amount(hours.hours, "hour")} × `, my("hourlyCost"), " an hour"],
           gives: moneyWhole(hours.value),
         },
         ...rounding(hours.value, shown.hours),
@@ -87,19 +89,19 @@ export function workings(inputs: RoiInputs): Part[] {
     {
       id: "first",
       title: "Quotes won by answering first",
-      claim: `${amount(first.orders)} more orders a year, at your usual margin`,
+      claim: `${amount(first.orders, "more order")} a year, at your usual margin`,
       value: shown.first,
       steps: [
         {
           of: [`${requests} × `, my("lostToFaster"), " lost to a faster answer"],
-          gives: `${amount(first.late)} requests`,
+          gives: amount(first.late, "request"),
         },
         {
-          of: [`${amount(first.late)} requests × `, my("winRate"), ", your usual win rate"],
-          gives: `${amount(first.orders)} orders`,
+          of: [`${amount(first.late, "request")} × `, my("winRate"), ", your usual win rate"],
+          gives: amount(first.orders, "order"),
         },
         {
-          of: [`${amount(first.orders)} orders × `, my("averageOrder"), " an order"],
+          of: [`${amount(first.orders, "order")} × `, my("averageOrder"), " an order"],
           gives: `${moneyWhole(first.sales)} in sales`,
         },
         {
@@ -118,10 +120,10 @@ export function workings(inputs: RoiInputs): Part[] {
       steps: [
         {
           of: [`${requests} × `, my("winRate"), " you win today"],
-          gives: `${amount(margin.orders)} orders`,
+          gives: amount(margin.orders, "order"),
         },
         {
-          of: [`${amount(margin.orders)} orders × `, my("averageOrder"), " an order"],
+          of: [`${amount(margin.orders, "order")} × `, my("averageOrder"), " an order"],
           gives: `${moneyWhole(margin.sales)} in sales`,
         },
         {
@@ -146,9 +148,9 @@ export function workings(inputs: RoiInputs): Part[] {
 export type PriceView =
   | {
       entered: false;
-      /** The most a month that would still pay for itself: with everything, and on the hours alone. */
-      most: string;
-      onHours: string;
+      /** The most a month that would still pay for itself: with everything, and on the hours alone. null when it comes to nothing. */
+      most: string | null;
+      onHours: string | null;
       words: string;
     }
   | {
@@ -161,18 +163,25 @@ export type PriceView =
       words: string;
     };
 
+const AT_NO_PRICE = "On these numbers OrderDesk would not pay for itself at any price.";
+
 /** What a price does to the answer or, until there is one, what price the answer would bear. */
 export function priceView(inputs: RoiInputs): PriceView {
   const shown = rounded(calculate(inputs));
   const paid = payback(inputs);
   if (!paid) {
-    const monthly = (yearly: number) => moneyWhole(Math.floor(yearly / 12 / 50) * 50);
+    const monthly = (yearly: number) => {
+      const most = Math.floor(yearly / 12 / 50) * 50;
+      return most > 0 ? moneyWhole(most) : null;
+    };
     const [most, onHours] = [monthly(shown.total), monthly(shown.hours)];
     return {
       entered: false,
       most,
       onHours,
-      words: `No price entered yet. If all of this came true, anything under ${most} a month would pay for itself, or ${onHours} on the hours alone.`,
+      words: most
+        ? `No price entered yet. If all of this came true, anything under ${most} a month would pay for itself${onHours ? `, or ${onHours} on the hours alone` : ""}.`
+        : AT_NO_PRICE,
     };
   }
   const net = shown.total - Math.round(paid.yearly);
@@ -185,7 +194,9 @@ export function priceView(inputs: RoiInputs): PriceView {
     net: moneyWhole(Math.abs(net)),
     words: pays
       ? `The year is paid for after ${plural(Math.ceil(paid.days), "working day")}. ${percentWhole(paid.needed)} of the total has to come true to break even.`
-      : `At this price it does not pay for itself with these numbers. It would at ${moneyWhole(Math.floor(shown.total / 12))} a month.`,
+      : shown.total < 12
+        ? AT_NO_PRICE
+        : `At this price it does not pay for itself with these numbers. It would at ${moneyWhole(Math.floor(shown.total / 12))} a month.`,
   };
 }
 

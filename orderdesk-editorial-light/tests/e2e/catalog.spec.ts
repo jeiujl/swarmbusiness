@@ -164,7 +164,11 @@ test("a price file is mapped, checked and put to use, and an open order is price
   await expect(desk.main.getByRole("tabpanel")).toContainText(money(roundCents(REEL.cost * 1.05)));
   await page.getByRole("tab", { name: startsWith("Left out") }).click();
   await expect(desk.main.getByRole("tabpanel")).toContainText("NOT-A-PART");
-  await page.getByRole("button", { name: startsWith("Update 2 items") }).click();
+  await expect(desk.main, "a rep sees what it does, and a manager puts it to use").toContainText("Only a manager can change costs");
+  await expect(page.getByRole("button", { name: startsWith("Update 2 items") })).toBeHidden();
+  await page.getByRole("button", { name: "Switch to Dale Brandt" }).click();
+  await expect(page.getByRole("button", { name: startsWith("Update 2 items") })).toBeFocused();
+  await desk.press("enter");
   await expect(desk.main.getByRole("heading", { name: "2 items updated" })).toBeVisible();
   await page.waitForTimeout(HUMAN_PACE);
 
@@ -185,14 +189,37 @@ test("the sample price file shows which open orders it puts under the floor", as
   await desk.go("/catalog/import");
   await page.getByRole("button", { name: "Use the sample" }).click();
   await page.getByRole("button", { name: /^Check \d+ rows/ }).click();
-  await expect(page.getByRole("button", { name: /^Update \d+ and add \d+/ })).toBeVisible();
+  await page.getByRole("button", { name: "Switch to Dale Brandt" }).click();
   await page.waitForTimeout(HUMAN_PACE);
+  await expect(desk.main).toContainText("2 new items wait for you to say the category");
+  await desk.main.getByRole("checkbox", { name: /QO3100$/ }).check();
+  await expect(desk.main).toContainText("1 new item waits for you to say the category");
   await page.getByRole("button", { name: /^Update \d+ and add \d+/ }).click();
   await expect(desk.main.getByRole("heading", { name: /^\d+ items updated, \d+ added$/ })).toBeVisible();
   await page.waitForTimeout(HUMAN_PACE);
   await expect(desk.main.getByRole("list", { name: "Prices under the floor" }).getByRole("listitem").first()).toBeVisible();
   await page.getByRole("button", { name: /^Go through (that order|those \d+ orders)/ }).click();
   await expect(page).toHaveURL(/\/inbox\/run\?ids=/);
+});
+
+test("a new item whose category had to be guessed waits for a person, and a rep can add it", async ({ desk, page }) => {
+  await desk.go("/catalog/import");
+  const file = ["Maker,Part number,Description,Cost", "Square D,EE45T3H,TRANSFORMER 45KVA 3P 480V BREAKER QO,1240.50"].join("\r\n");
+  await importFile(desk, "new-items.csv", "text/csv", file);
+  await page.getByRole("button", { name: startsWith("Check 1 row") }).click();
+  await page.waitForTimeout(HUMAN_PACE);
+  await expect(desk.main).toContainText("1 new item waits for you to say the category, which sets the floor.");
+  await expect(page.getByRole("button", { name: startsWith("Update") })).toBeDisabled();
+  const category = desk.main.getByRole("combobox", { name: "Category of EE45T3H" });
+  await category.focus();
+  await category.selectOption("Motor control");
+  await expect(category).toBeFocused();
+  await expect(category).toHaveValue("motor-control");
+  await page.getByRole("button", { name: startsWith("Add 1 item") }).click();
+  await expect(desk.main.getByRole("heading", { name: "1 item added" })).toBeVisible();
+  await page.waitForTimeout(HUMAN_PACE);
+  await page.getByRole("button", { name: startsWith("See the catalog") }).click();
+  await expect(page.getByRole("button", { name: "Go back to the demo catalog" })).toBeVisible();
 });
 
 test("a file without columns is refused with a way forward", async ({ desk }) => {

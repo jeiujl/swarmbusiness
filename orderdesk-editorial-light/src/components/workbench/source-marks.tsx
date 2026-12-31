@@ -1,8 +1,8 @@
 import clsx from "clsx";
 import type { CSSProperties, ReactNode } from "react";
 import { useDesk } from "@/lib/store";
-import { selectFact, useBench } from "./bench";
-import type { Cell, FactId, Piece, Run } from "./marks";
+import { pointAt, selectFact, useBench } from "./bench";
+import type { Cell, FactId, Piece, RemarkId, Run } from "./marks";
 
 /** Quantity and item words are what the order is made of, so they get the highlighter. */
 const lit = (piece: Piece) => piece.part === "qty" || piece.part === "item";
@@ -11,7 +11,7 @@ const lit = (piece: Piece) => piece.part === "qty" || piece.part === "item";
 const isBetween = ({ part, fact, text }: Piece) => !part && !fact && /^[\s,;:()-]{1,3}$/.test(text);
 
 function PieceText({ piece, bridge, sweep }: { piece: Piece; bridge: boolean; sweep: number | null }) {
-  const { part, fact } = piece;
+  const { part, fact, remark } = piece;
   const style = sweep === null ? undefined : ({ animationDelay: `${sweep}ms` } satisfies CSSProperties);
   const words = lit(piece) || bridge ? (
     <mark
@@ -35,7 +35,8 @@ function PieceText({ piece, bridge, sweep }: { piece: Piece; bridge: boolean; sw
   ) : (
     piece.text
   );
-  return fact ? <FactMark factId={fact}>{words}</FactMark> : words;
+  if (fact) return <FactMark factId={fact}>{words}</FactMark>;
+  return remark ? <RemarkMark remarkId={remark}>{words}</RemarkMark> : words;
 }
 
 /** Words a header fact was read from: the same highlighter, held lightly. */
@@ -50,6 +51,31 @@ function FactMark({ factId, children }: { factId: FactId; children: ReactNode })
         selectFact(factId);
       }}
       className={clsx("scroll-my-24 cursor-pointer [--marker:var(--color-canary-2)]", active ? "marker" : "marker-line")}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** A sentence no line uses: a thin dotted line, until somebody points at it here or beside the order. */
+function RemarkMark({ remarkId, children }: { remarkId: RemarkId; children: ReactNode }) {
+  const active = useBench((s) => s.factId === remarkId);
+  return (
+    <span
+      data-fact-mark={remarkId}
+      data-active={active || undefined}
+      onPointerMove={(event) => {
+        event.stopPropagation();
+        if (event.movementX || event.movementY) pointAt(remarkId);
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (window.getSelection()?.isCollapsed !== false) selectFact(remarkId);
+      }}
+      className={clsx(
+        "scroll-my-24 cursor-pointer [--marker:var(--color-canary-2)]",
+        active ? "marker" : "underline decoration-ink-3 decoration-dotted decoration-1 underline-offset-4",
+      )}
     >
       {children}
     </span>

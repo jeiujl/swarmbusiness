@@ -5,6 +5,7 @@ import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
 import { percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
+import { attentionOn } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
 import { fitsSeveral, noMatchOf } from "@/lib/no-match";
 import { outgrown, quotable, workingLine } from "@/lib/order";
@@ -605,18 +606,18 @@ export function choicesFor(question: RunQuestion, me: Pick<Person, "role">, quot
           said: "Special order",
         },
       ];
-    case "empty":
-      return [
-        {
-          id: "aside",
-          label: "It is not a request",
-          why: "Takes it out of the queue. It stays under Set aside.",
-          act: { do: "aside" },
-          said: "Set aside",
-        },
-        writeBack(open, "Ask what they need"),
-        keepIt,
-      ];
+    case "empty": {
+      const aside: Choice = {
+        id: "aside",
+        label: "It is not a request",
+        why: "Takes it out of the queue. It stays under Set aside.",
+        act: { do: "aside" },
+        said: "Set aside",
+      };
+      const ask = writeBack(open, "Ask what they need");
+      // What an account writes about is for somebody to answer, parts or not.
+      return open.ctx.customer ? [keepIt, ask, aside] : [aside, ask, keepIt];
+    }
   }
 }
 
@@ -679,8 +680,29 @@ export function needsALook({ kind, view }: RunQuestion): string | null {
 
 /** Our suggestion, where a yes is all it takes: no form to fill in, no message to write. */
 export function suggestionFor(question: RunQuestion, me: Pick<Person, "role">, quotes: Quote[] = []): Choice | null {
+  // Leaving a message where it is settles nothing, so it is not something to say yes to.
+  if (question.kind === "empty" && question.open.ctx.customer) return null;
   const [first] = choicesFor(question, me, quotes);
   return first && ["decide", "answer", "aside", "keep"].includes(first.act.do) ? first : null;
+}
+
+export interface TakenFor {
+  item: Sku | null;
+  /** "3 EA" */
+  qty: string | null;
+  /** What was read and is not certain. */
+  doubt: string | null;
+}
+
+/** What their words come to with this answer: the item, how many, and what is not certain about it. */
+export function takenFor({ view, issue }: RunQuestion, choice: Choice): TakenFor {
+  if (!view) return { item: null, qty: null, doubt: null };
+  const item = choice.item ?? view.line.sku;
+  return {
+    item,
+    qty: item && view.line.qty > 0 ? `${quantity(choice.after?.qty ?? view.line.qty)} ${item.uom}` : null,
+    doubt: issue?.severity === "check" ? issue.message : null,
+  };
 }
 
 /** The groups where saying yes to all of them saves anything. */
@@ -719,3 +741,10 @@ export function sortOut(orders: OpenOrder[]): Sorted {
   }
   return sorted;
 }
+
+/** What goes out with one press: everything that is ready, but for what wants attention. A tick by hand has the last word. */
+export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>): boolean => ticks[open.doc.id] ?? attentionOn(open) === null;
+
+/** How many questions are open on these orders. A part to source is asked about on orders that are ready as well. */
+export const questionsLeft = (list: RunQuestion[], orders: OpenOrder[]): number =>
+  unanswered(list).filter(({ docId }) => orders.some(({ doc }) => doc.id === docId)).length;

@@ -4,7 +4,7 @@ import { pdfText } from "./support/files";
 
 /** The same pages in a low window, on paper, in forced colours and with the letters set wide. */
 
-const PAGES = ["/", "/rfq/RFQ-2049", "/inbox", "/approvals", "/quotes", "/quotes/Q-10425", "/catalog", "/margin-rules", "/reports", "/roi", "/connections"];
+const PAGES = ["/", "/rfq/RFQ-2049", "/inbox", "/approvals", "/quotes", "/quotes/Q-10425", "/catalog", "/margin-rules", "/reports", "/roi", "/connections", "/connections/api"];
 
 const SIZES = [
   { width: 1440, height: 900 },

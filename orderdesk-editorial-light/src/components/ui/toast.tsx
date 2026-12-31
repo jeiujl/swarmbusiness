@@ -11,6 +11,8 @@ export interface Toast {
   tone?: "good" | "check" | "neutral";
   /** One thing to do about it: undo, or go and look. */
   action?: { label: string; run: () => void };
+  /** For a question: the other answer. It then waits until it is answered or put away. */
+  other?: string;
 }
 
 interface Queue {
@@ -33,10 +35,12 @@ export const announce = (words: string) =>
   // The same words twice in a row are still news. A trailing no-break space makes them differ.
   useQueue.setState(({ said }) => ({ said: said === words ? `${words}\u00a0` : words }));
 
-/** Confirms something that just happened. Use it for results, not for warnings about the order. */
-export const toast = (message: Toast) => {
-  useQueue.setState(({ toasts }) => ({ toasts: [...toasts.slice(-2), { ...message, key: nextKey++ }] }));
+/** Confirms something that just happened. Use it for results, not for warnings about the order. Returns the way to take it off again. */
+export const toast = (message: Toast): (() => void) => {
+  const key = nextKey++;
+  useQueue.setState(({ toasts }) => ({ toasts: [...toasts.slice(-2), { ...message, key }] }));
   announce([message.title, message.body].filter(Boolean).join(". "));
+  return () => dismiss(key);
 };
 
 const ICON = {
@@ -45,11 +49,13 @@ const ICON = {
   neutral: <Info aria-hidden="true" className="size-4 text-ink-2" />,
 };
 
+const ANSWER = "rounded-tag text-small font-medium text-carbon hover:underline touch:min-h-10";
+
 function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
   // Nobody should have to race a clock they are reading or reaching for.
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (held) return;
+    if (held || t.other) return;
     const timer = window.setTimeout(() => dismiss(t.key), t.action ? 9000 : 5000);
     return () => window.clearTimeout(timer);
   }, [t, held]);
@@ -67,16 +73,23 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
         <p className="text-body font-medium">{t.title}</p>
         {t.body ? <p className="mt-0.5 text-small text-pretty text-ink-2">{t.body}</p> : null}
         {t.action ? (
-          <button
-            type="button"
-            onClick={() => {
-              dismiss(t.key);
-              t.action!.run();
-            }}
-            className="mt-1.5 rounded-tag text-small font-medium text-carbon hover:underline touch:min-h-10"
-          >
-            {t.action.label}
-          </button>
+          <div className="mt-1.5 flex gap-5">
+            <button
+              type="button"
+              onClick={() => {
+                dismiss(t.key);
+                t.action!.run();
+              }}
+              className={ANSWER}
+            >
+              {t.action.label}
+            </button>
+            {t.other ? (
+              <button type="button" onClick={() => dismiss(t.key)} className={ANSWER}>
+                {t.other}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <IconButton

@@ -15,6 +15,8 @@ import type { Desk } from "@/server/services/desk";
  * - set an account's tier
  * - change the margin rules
  * - make somebody a manager, or make a key that could speak for one
+ * - change somebody else, remove a manager, or take a name another person has:
+ *   who allowed a price is on record by name
  *
  * Every call that writes to one of these goes through forManagers. A key that names
  * nobody is a program, such as the sync with the ERP, and goes by its scopes alone.
@@ -27,6 +29,8 @@ const UNDER_THE_FLOOR = [
   "mpn",
   "brand",
   "description",
+  // Moves no floor, but the check for a buyer's certificate goes with it, for everybody.
+  "compliance",
   "subs",
   "replaces",
 ] as const satisfies (keyof Sku)[];
@@ -48,8 +52,26 @@ export function movesOfItem(before: Sku | null, after: Sku, path: string): Field
 export const movesOfAccount = (before: Customer | null, { tier }: Customer, path: string): FieldError[] =>
   tier === (before?.tier ?? FIRST_TIER) ? [] : [byManager(`${path}.tier`, `set to ${tier}`)];
 
-export const movesOfPerson = (before: Person | undefined, { role }: Person, path: string): FieldError[] =>
-  role === (before?.role ?? "rep") ? [] : [byManager(`${path}.role`, `set to ${role}`)];
+const asSpoken = (name: string) => name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Where somebody would go by a name that another person has. */
+export const sharedNames = (wanted: Person[], after: Person[]): FieldError[] =>
+  wanted.flatMap(({ id, name }, i) =>
+    after.some((other) => other.id !== id && asSpoken(other.name) === asSpoken(name))
+      ? [{ path: `people[${i}].name`, message: "Is the name of somebody else" }]
+      : [],
+  );
+
+/** What one entry changes about the people on file, as far as it is a manager's to change. */
+export function movesOfPerson({ caller }: Shift, before: Person | undefined, after: Person, path: string): FieldError[] {
+  if (after.role !== (before?.role ?? "rep")) return [byManager(`${path}.role`, `set to ${after.role}`)];
+  const isOther = before !== undefined && before.id !== caller.person?.id;
+  return isOther && !same(before, after) ? [byManager(path, "changed")] : [];
+}
+
+/** Whoever could remove a manager would soon be without one to ask. */
+export const movesOfRemoval = ({ role }: Person): FieldError[] =>
+  role === "manager" ? [byManager("personId", "removed")] : [];
 
 /** Refuses a call made for a rep that would move any floor. moves says where it would. */
 export function forManagers({ caller }: Shift, moves: FieldError[]): void {

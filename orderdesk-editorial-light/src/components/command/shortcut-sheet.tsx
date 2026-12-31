@@ -39,8 +39,9 @@ function Sheet() {
     });
   }, [all]);
 
+  // There is nothing to fill in or press here. The keyboard starts on the list, so the arrow keys scroll it.
   return (
-    <div className="gap-x-10 sm:columns-2">
+    <div data-autofocus tabIndex={-1} className="scroll-mt-5 gap-x-10 outline-none sm:columns-2">
       {groups.map(({ name, commands }) => (
         <section key={name} className="mb-6 break-inside-avoid-column">
           <h3 className="mb-1 font-semibold">{name}</h3>

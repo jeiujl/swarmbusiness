@@ -2,6 +2,7 @@
 
 import { Button, Page } from "@/components/ui";
 import { useHydrated } from "@/lib/hooks";
+import { capital, few } from "@/lib/pitch-speech";
 import { BeforeAfter } from "./before-after";
 import { BreakEven } from "./break-even";
 import { Calculator } from "./calculator";
@@ -23,7 +24,14 @@ export function RoiView() {
       // Holds the labels only a screen reader sees. Placed on the document, they would let it scroll past its end.
       className="relative"
       title="ROI"
-      description="Every figure here is either measured from quotes on this desk or worked out from a number you can change."
+      description={
+        // How many it is, only this browser knows.
+        <span className={ready ? undefined : "invisible"}>
+          {roi.samples > 0
+            ? `Every number here can be changed. ${capital(few(roi.samples))} of these ${roi.samples === 1 ? "starts" : "start"} from the made-up quotes of the sample company. Put in your own.`
+            : "Every number here can be changed, and says where it comes from."}
+        </span>
+      }
       actions={
         <Button
           onClick={() => {

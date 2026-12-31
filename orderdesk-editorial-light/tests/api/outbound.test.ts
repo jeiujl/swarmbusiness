@@ -17,7 +17,7 @@ import {
   type QuoteBody,
   type TestServer,
 } from "./support/server";
-import { draftQuote } from "./support/quote";
+import { at, draftQuote, nextMinute } from "./support/quote";
 import { startStub, type Said, type Stub } from "./support/stub";
 
 /** Mail and ERP, played by a server in this process. */
@@ -673,13 +673,13 @@ describe("what we know about a delivery, and what we do not", () => {
     const first = draftQuote(id);
     await api.post("/quotes", first);
     await release(id);
-    const revised = { kind: "revised" as const, at: "2027-02-01T10:00:00.000Z", by: REP.name };
+    const revised = { kind: "revised" as const, at: at(nextMinute()), by: REP.name };
     const second = { ...draftQuote(id, { line: { qty: 3 } }), sourceTitle: first.sourceTitle, revision: 2, events: [...first.events, revised] };
     const sentence = `Sent once, and the ERP answered 502. ${LOOK(id)}`;
     expect((await api.post<QuoteBody>("/quotes", second)).body.warnings).toEqual([sentence]);
 
     await release(id);
-    const lost = { ...second, events: [...second.events, { kind: "lost" as const, at: "2027-02-02T10:00:00.000Z", by: REP.name }] };
+    const lost = { ...second, events: [...second.events, { kind: "lost" as const, at: at(nextMinute()), by: REP.name }] };
     expect((await api.post<QuoteBody>("/quotes", lost)).body.warnings).toEqual([sentence, sentence]);
     const noted = (await auditOf(id)).filter(({ action }) => action === "quote.delivery-unknown");
     expect(noted.map(({ detail }) => detail.revision).sort()).toEqual([1, 1, 2]);

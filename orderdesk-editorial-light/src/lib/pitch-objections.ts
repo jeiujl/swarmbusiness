@@ -4,7 +4,7 @@ import type { Cast } from "@/lib/pitch-cast";
 import { FIRMS, NEXT_FIRMS } from "@/lib/pitch-market";
 import { several } from "@/lib/pitch-speech";
 import { calculate, payback, rounded } from "@/lib/roi";
-import { fieldValue } from "@/lib/roi-fields";
+import { requestsADay } from "@/lib/roi-fields";
 import { CITED } from "@/lib/roi-sources";
 
 /**
@@ -26,10 +26,10 @@ const BOTH: TrackId[] = ["cold", "investor"];
 
 function hoursBack({ inputs }: Live): Words {
   const aDay = calculate(inputs).hours.hours / inputs.workingDays;
-  const requests = fieldValue("requestsPerDay", inputs.requestsPerDay);
+  const requests = requestsADay(inputs.requestsPerDay);
   return aDay < 1
-    ? say`Even at ${requests} requests a day it gives some of that time back.`
-    : say`At ${requests} requests a day that gives them back about ${several(Math.round(aDay), "hour")} a day.`;
+    ? say`Even at ${requests} it gives some of that time back.`
+    : say`At ${requests} that gives them back about ${several(Math.round(aDay), "hour")} a day.`;
 }
 
 function price({ inputs }: Live): Words[] {
@@ -133,7 +133,7 @@ export const OBJECTIONS: Objection[] = [
     tracks: ["cold"],
     they: "We're too busy for this right now.",
     answer: () => [
-      say`That is who it's for. All I need is twenty old emails. There is nothing to install to find out whether it works.`,
+      say`That is who it's for. All I need is ten old emails and an export of your items with cost and stock. There is nothing to install to find out whether it works.`,
     ],
   },
   {
@@ -142,7 +142,7 @@ export const OBJECTIONS: Objection[] = [
     they: "Just send me some information.",
     answer: () => [
       say`I will: two pages with your own numbers on them, and a link to change them.`,
-      say`Twenty of your own requests would tell you more. Could we do that ${gap("when")}?`,
+      say`Ten of your own requests and an export of your items, with cost and stock, would tell you more. Could we do that ${gap("when")}?`,
     ],
     asks: ["when"],
   },
@@ -187,7 +187,7 @@ export const OBJECTIONS: Objection[] = [
     they: "Who else does this?",
     answer: () => [
       say`Others do. Proton sells distributors software that reads requests and drafts the quote. Conexiom has more than 15 years of automating orders for manufacturers and distributors.`,
-      say`So the problem is real. What I would put against them is what you just saw: a reason on every line, and a price that stops. Whether that wins isn't proven.`,
+      say`So the problem is real. What I would stand on is what you just saw: a reason on every line, and a price that stops. I haven't run theirs side by side with ours, and whether that wins isn't proven.`,
     ],
     sources: [
       { label: "Proton, order and quote entry", url: "https://www.proton.ai/order-and-quote-entry" },
@@ -199,17 +199,27 @@ export const OBJECTIONS: Objection[] = [
     tracks: ["investor"],
     they: "Won't the ERP vendors build this?",
     answer: () => [
-      say`They could. It's the risk I take most seriously. Conexiom already writes emailed orders into Prophet 21 and Eclipse.`,
-      say`We start one step earlier, at the quote, because that is where the price gets given away. And it works in front of whichever ERP a house runs.`,
+      say`One has started. Infor's October 2026 release turns emailed requests into quotes. Conexiom writes emailed orders into Prophet 21 and Eclipse, and sells quote automation too.`,
+      say`What we do at the quote is stop the price at your floor, and we work in front of whichever ERP a house runs.`,
     ],
-    sources: [{ label: "Conexiom, Epicor partnership", url: "https://info.conexiom.com/epicor-partnership" }],
+    sources: [
+      {
+        label: "Infor, October 2026 release",
+        url: "https://www.infor.com/blog/infor-cloudsuites-distribution-ai-october-2026",
+      },
+      {
+        label: "Conexiom, quote automation",
+        url: "https://conexiom.com/glossary/what-is-b2b-quote-automation",
+      },
+      { label: "Conexiom, Epicor partnership", url: "https://info.conexiom.com/epicor-partnership" },
+    ],
   },
   {
     id: "sell",
     tracks: ["investor"],
     they: "How will you sell it?",
     answer: () => [
-      say`One call at a time. Three minutes on their screen, then twenty of their own requests, run while they watch. That call is built into this app.`,
+      say`One call at a time. Three minutes on their screen, then ten of their own requests against their own item file, run while they watch. That call is built into this app.`,
       say`What it costs to win a customer that way, I don't know yet.`,
     ],
   },

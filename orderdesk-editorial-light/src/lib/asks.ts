@@ -58,11 +58,20 @@ export function asksOn(open: OpenOrder): Ask[] {
   });
 }
 
-/** Waiting ones first, longest wait on top, then answered ones with the latest answer on top. */
+/** Lines under the floor that nobody has asked about, held or left off yet. A price a manager declined has been answered. */
+export const unasked = ({ order, work }: Pick<OpenOrder, "order" | "work">): WorkingLine[] =>
+  order.lines.filter(
+    ({ id, removed, issues }) =>
+      !removed &&
+      issues.some(({ code }) => code === "below-floor" || code === "below-cost") &&
+      work.decisions[id]?.exception?.status !== "declined",
+  );
+
+/** Waiting ones first, the one sent last on top, then answered ones with the latest answer on top. */
 export function byNeed(a: Ask, b: Ask): number {
   const waiting = Number(b.exception.status === "waiting") - Number(a.exception.status === "waiting");
   if (waiting !== 0) return waiting;
-  if (a.exception.status === "waiting") return a.exception.askedAt.localeCompare(b.exception.askedAt);
+  if (a.exception.status === "waiting") return b.exception.askedAt.localeCompare(a.exception.askedAt);
   return (b.exception.decidedAt ?? "").localeCompare(a.exception.decidedAt ?? "");
 }
 

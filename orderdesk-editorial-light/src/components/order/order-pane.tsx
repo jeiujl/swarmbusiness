@@ -3,6 +3,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useBench } from "@/components/workbench/bench";
 import { STAGES, type OpenOrder } from "@/lib/store";
+import { AlsoSaid } from "./also-said";
 import { AskDialog } from "./ask-dialog";
 import { LineList } from "./line-list";
 import { linesOf } from "./line-view";
@@ -47,6 +48,7 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
       ) : revealing ? null : (
         <NoLines open={open} />
       )}
+      {revealing ? null : <AlsoSaid open={open} />}
       {about && dialog?.kind === "ask" ? (
         <AskDialog view={about} order={open} price={dialog.price} />
       ) : null}
@@ -54,7 +56,7 @@ export function OrderPane({ open, stage }: { open: OpenOrder; stage: number }) {
       {about && dialog?.kind === "repeat" ? (
         <RepeatDialog view={about} order={open} quoteId={dialog.quoteId} />
       ) : null}
-      {dialog?.kind === "reply" ? <ReplyDialog open={open} lines={lines} /> : null}
+      {dialog?.kind === "reply" ? <ReplyDialog open={open} lines={lines} asked={dialog.asked} answer={dialog.answer} /> : null}
     </div>
   );
 }

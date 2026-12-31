@@ -4,7 +4,7 @@ import type { Cast, Part, PricePart } from "@/lib/pitch-cast";
 import { FIRMS } from "@/lib/pitch-market";
 import { called, capital, dollars, few, minutes, sender, sentAs, several } from "@/lib/pitch-speech";
 import { calculate, rounded } from "@/lib/roi";
-import { fieldValue } from "@/lib/roi-fields";
+import { requestsADay } from "@/lib/roi-fields";
 import { CITED } from "@/lib/roi-sources";
 import { TOUR } from "@/lib/tour";
 
@@ -149,7 +149,7 @@ const hardToCopy = ({ catalog, cross }: Cast): Step => ({
       ? [say`Reading the email is the easy part. A customer writes ${cross.brand} ${cross.mpn}, and somebody has to know that here it's the ${cross.item}.`]
       : [say`Reading the email is the easy part. Somebody has to know what another maker's number means here.`]),
     say`There are ${count(catalog.crossed)} numbers like that behind these ${count(catalog.items)} items, ${count(catalog.swaps)} substitutes with what differs, and a margin floor for every kind of customer.`,
-    say`Every distributor's version of this is different, and once it's in, nobody wants to do that twice. It doesn't learn from corrections by itself yet. That's what I would build next.`,
+    say`Every distributor's version of this is different, and I don't expect anybody to want to put it in twice. It doesn't learn from corrections by itself yet. That's what I would build next.`,
   ],
   notice: cross
     ? `Another maker's number, and the item this house stocks for it.`
@@ -184,7 +184,7 @@ function economics({ inputs }: Live): Words[] {
   const shown = rounded(calculate(inputs));
   const price = inputs.monthlyPrice;
   return [
-    say`For a house with ${fieldValue("requestsPerDay", inputs.requestsPerDay)} requests a day, this comes to ${moneyWhole(shown.total)} a year. Hours are ${moneyWhole(shown.hours)} of it. Every number can be changed.`,
+    say`For a house with ${requestsADay(inputs.requestsPerDay)}, this comes to ${moneyWhole(shown.total)} a year. Hours are ${moneyWhole(shown.hours)} of it. Every number can be changed.`,
     price
       ? say`At ${gap("price")} a month, all ${count(FIRMS)} of those companies would be ${moneyCompact(price * 12 * FIRMS)} a year. That is a ceiling, not a forecast.`
       : say`I'd charge ${gap("price")} a month. Multiply that by the ${count(FIRMS)} companies and you have the ceiling, not a forecast.`,
@@ -224,9 +224,9 @@ const ask: Step = {
   seconds: 25,
   say: () => [
     say`We're raising ${gap("raising")}, for ${gap("use")}. That gets us to ${gap("until")}.`,
-    say`Before you decide, let me run one distributor's real requests through it with you watching. If it falls over, you'll be there to see it.`,
+    say`Before you decide, let me run ten real emails from one distributor through it with you watching, against that house's own item export, cost and stock included. If it falls over, you'll be there to see it.`,
   ],
-  notice: "One distributor's real requests, run with you watching.",
+  notice: "One distributor's real requests and items, run with you watching.",
   scene: { path: "/roi", at: { tour: TOUR.roiResult } },
   asks: ["raising", "use", "until"],
   handOver: true,

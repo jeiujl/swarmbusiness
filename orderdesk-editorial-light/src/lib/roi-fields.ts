@@ -149,6 +149,17 @@ export function fieldValue(id: FieldId, value: number): string {
   return after ? `${bare} ${after}` : bare;
 }
 
+/** "40 requests a day", and "1 request a day". */
+export const requestsADay = (value: number): string => `${fieldValue("requestsPerDay", value)} ${value === 1 ? "request" : "requests"} a day`;
+
+/** What the minutes a line come to on a whole request, which is easier to check against a clock. */
+export function perRequest({ minutesPerLine, linesPerRequest }: Record<FieldId, number>): string {
+  const minutes = minutesPerLine * linesPerRequest;
+  const said = Number(minutes.toFixed(minutes < 10 ? 1 : 0));
+  const lines = fieldValue("linesPerRequest", linesPerRequest);
+  return `That is ${said} ${said === 1 ? "minute" : "minutes"} for a request of ${lines} ${lines === "1" ? "line" : "lines"}.`;
+}
+
 /** Rounded to what the field can show, so the working on the page can be checked by hand. */
 export function fitted(id: FieldId, value: number): number {
   const { min, max, decimals } = FIELDS[id];

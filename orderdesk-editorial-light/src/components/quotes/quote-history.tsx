@@ -1,6 +1,6 @@
 import { CHANNEL_LABEL } from "@/lib/labels";
 import { clockTime, duration, shortDate } from "@/lib/format";
-import { turnaroundMinutes } from "@/lib/quotes";
+import { isLiveRelease, turnaroundMinutes } from "@/lib/quotes";
 import type { Quote, QuoteEvent, QuoteEventKind } from "@/lib/types";
 
 const WHAT: Record<QuoteEventKind, string> = {
@@ -28,12 +28,17 @@ function request({ channel, sourceTitle }: Quote): string {
 function steps(quote: Quote): Step[] {
   const [first] = quote.events;
   const wait = turnaroundMinutes({ ...quote, createdAt: first.at });
-  const told = (event: QuoteEvent): Step => ({
-    what: WHAT[event.kind],
-    note: event === first ? `${duration(wait * 60)} after it came in` : event.note,
-    by: event.by,
-    at: event.at,
-  });
+  const told = (event: QuoteEvent): Step => {
+    const { kind, note, by, at } = event;
+    const saved = kind === "released" && !isLiveRelease(event);
+    return {
+      what: saved ? "ERP file saved" : WHAT[kind],
+      // "Epicor Eclipse file": which layout it is in.
+      note: event === first ? `${duration(wait * 60)} after it came in` : saved ? note?.replace(/ file$/, "") : note,
+      by,
+      at,
+    };
+  };
   return [
     { what: "Request received", note: request(quote), at: quote.receivedAt },
     ...quote.events.map(told),

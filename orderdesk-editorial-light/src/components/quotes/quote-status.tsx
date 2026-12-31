@@ -6,7 +6,7 @@ import { Badge, Button, Menu, type Tone } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { orderPo, poWords } from "@/lib/export/acceptance";
 import { daysBetween, plural, shortDate } from "@/lib/format";
-import { erpFileReplaced, isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
+import { erpFileReplaced, isLiveRelease, isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
 import { useSettling } from "@/lib/settling";
 import { useDesk } from "@/lib/store";
 import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
@@ -34,22 +34,24 @@ function standing(quote: Quote, status: QuoteStatus, now: Date, canRevise: boole
   const left = daysBetween(now, quote.validUntil);
   const holds =
     left > 0 ? `Prices hold for ${plural(left, "more day", "more days")}, through ${until}.` : "Prices hold through today.";
+  const replaced = erpFileReplaced(quote);
+  const also = replaced ? ` ${replaced}` : "";
   switch (status) {
     case "open":
-      return `The customer has not seen it yet. ${holds}`;
+      return `The customer has not seen it yet. ${holds}${also}`;
     case "sent": {
       const sent = last(quote, "sent")!;
-      return `Sent ${shortDate(sent.at)} by ${sent.by}. ${holds}`;
+      return `Sent ${shortDate(sent.at)} by ${sent.by}. ${holds}${also}`;
     }
     case "expired":
-      return `Prices held through ${until}. ${canRevise ? "Revise it to give it a new date." : "To give it a new date, quote the request again."}`;
+      return `Prices held through ${until}. ${canRevise ? "Revise it to give it a new date." : "To give it a new date, quote the request again."}${also}`;
     case "won": {
       const po = orderPo(quote);
       const order = `Won ${shortDate(last(quote, "won")!.at)}${po ? ` on ${poWords(po)}` : ", no PO number yet"}.`;
       const released = last(quote, "released");
       return isReleased(quote)
-        ? `${order} Written to an ERP file ${shortDate(released!.at)}.`
-        : `${order} Next, save the ERP file.${released ? ` ${erpFileReplaced(quote)}` : ""}`;
+        ? `${order} ${isLiveRelease(released!) ? "Written to the ERP" : "ERP file saved"} ${shortDate(released!.at)}.`
+        : `${order} Next, save the ERP file.${also}`;
     }
     case "lost": {
       const { at, note = "No reason was given" } = last(quote, "lost")!;

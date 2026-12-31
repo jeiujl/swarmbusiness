@@ -28,7 +28,8 @@ export const CITED = {
   },
 } as const;
 
-export type SourceKind = "yours" | "measured" | "public" | "assumed";
+/** sample: measured too, but on the made-up quotes the demonstration comes with. */
+export type SourceKind = "yours" | "measured" | "sample" | "public" | "assumed";
 
 export interface Source {
   kind: SourceKind;
@@ -39,6 +40,7 @@ export interface Source {
 export const SOURCE_LABEL: Record<SourceKind, string> = {
   yours: "Yours",
   measured: "Measured on this desk",
+  sample: "Sample desk",
   public: "Public figure",
   assumed: "Our assumption",
 };
@@ -156,8 +158,11 @@ export interface Defaults {
   sources: Record<FieldId, Source>;
 }
 
-/** Every field's starting value for one size of house, with where it came from. */
-export function defaultsFor(start: StartId, desk: DeskMeasure | null): Defaults {
+/**
+ * Every field's starting value for one size of house, with where it came from.
+ * sample: there are made-up quotes among those the desk was measured on.
+ */
+export function defaultsFor(start: StartId, desk: DeskMeasure | null, sample = false): Defaults {
   const known = desk && desk.quotes >= ENOUGH_QUOTES ? measured(desk) : {};
   const sized = startOf(start).values;
   const inputs = {} as Record<FieldId, number>;
@@ -174,7 +179,7 @@ export function defaultsFor(start: StartId, desk: DeskMeasure | null): Defaults 
       };
     } else if (size === undefined && own) {
       inputs[id] = fitted(id, own.value);
-      sources[id] = { kind: "measured", note: own.note };
+      sources[id] = { kind: sample ? "sample" : "measured", note: own.note };
     } else {
       inputs[id] = size ?? BASE[id];
       sources[id] = { kind: "assumed", note: ASSUMED[id], ...(id === "grossMargin" ? { cite: CITED.margins } : {}) };
@@ -182,6 +187,10 @@ export function defaultsFor(start: StartId, desk: DeskMeasure | null): Defaults 
   }
   return { inputs, sources };
 }
+
+/** How many numbers still come from the sample desk. */
+export const fromSample = (sources: Record<FieldId, Source>, isEdited: (id: FieldId) => boolean): number =>
+  FIELD_IDS.filter((id) => sources[id].kind === "sample" && !isEdited(id)).length;
 
 /** The numbers in force: what the reader entered, over what we started them with. */
 export const withEdits = (defaults: Defaults, edits: Partial<RoiInputs>): RoiInputs => ({

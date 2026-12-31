@@ -11,6 +11,7 @@ import { inkedArea } from "@/lib/export/logo";
 import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { plainAscii, printable, textWidth, wrapText } from "@/lib/export/text-fit";
 import { crc32, zip } from "@/lib/export/zip";
+import type { QuoteLine } from "@/lib/types";
 import { BRAND, ONE_LINE, quoteOf, TYPICAL } from "./export-fixtures";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -126,6 +127,18 @@ describe("the message with a quote", () => {
     expect(message).toContain("Line 6, ECB142G-HD-208/230-60: special order, 9 days.");
     expect(message).toContain("1 item you asked for is not on this quote.");
     expect(message).toContain("Renee Kowalczyk\nPecatonica Supply Co.");
+  });
+
+  it("says in their words where a price is not what they hoped for, and nothing about why", () => {
+    const held = (...from: QuoteLine["recoveredFrom"][]) =>
+      quoteMessage(quoteOf(from.map((recoveredFrom, i) => ({ ...ONE_LINE.lines[0], position: i + 1, recovered: 4, recoveredFrom }))), BRAND);
+    expect(held(undefined, "requested", "tier", "requested", "last-paid")).toContain(
+      "I could not get to your price on lines 2 and 4; the quote shows what I can do.\nLine 5 costs more than last time.",
+    );
+    expect(held("requested", "last-paid", "last-paid")).toContain("your price on line 1;");
+    expect(held("requested", "last-paid", "last-paid")).toContain("Lines 2 and 3 cost more than last time.");
+    expect(held("requested")).not.toMatch(/floor|margin|cost|manager|allow/i);
+    expect(held(undefined, "tier")).not.toMatch(/your price|last time/);
   });
 
   it("asks for a PO when there is none and greets someone with no name", () => {

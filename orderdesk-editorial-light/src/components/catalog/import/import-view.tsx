@@ -21,13 +21,13 @@ import { CHECK, COLUMNS, DONE, FILE, go, startOver, STEPS, takeFile, useImport }
  */
 export function ImportView() {
   const router = useRouter();
-  const { step, file, columns, brand, outcome } = useImport();
+  const { step, file, columns, brand, categories, outcome } = useImport();
   // Once it is in use, what it did is measured against the catalog it replaced.
   const current = useBook();
   const book = outcome?.list.before ?? current;
   const rows = useMemo(
-    () => (file ? checkPriceFile(file.table, columns, book, { brand: brand.trim() || undefined }) : []),
-    [file, columns, book, brand],
+    () => (file ? checkPriceFile(file.table, columns, book, { brand: brand.trim() || undefined, categories }) : []),
+    [file, columns, book, brand, categories],
   );
 
   const leave = useCallback(() => {

@@ -15,5 +15,6 @@ export * from "./search-list";
 export * from "./stepper";
 export * from "./table";
 export * from "./tabs";
+export * from "./throw-away";
 export * from "./toast";
 export * from "./tooltip";

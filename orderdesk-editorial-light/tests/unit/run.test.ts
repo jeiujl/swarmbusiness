@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acceptableGroups,
   choicesFor,
+  isGoing,
   leaveItOff,
   needsALook,
   nextOpen,
   questionList,
+  questionsLeft,
   sameAgain,
   sortOut,
+  suggestionFor,
+  takenFor,
   typedChoice,
   unanswered,
   wordingOf,
@@ -154,9 +158,41 @@ describe("saying yes to a whole group", () => {
     expect(acceptableGroups(questionList(twice, [], RENEE), RENEE)).toEqual(["price"]);
     expect(acceptableGroups(questionList(busy, [], RENEE), RENEE)).toEqual([]);
   });
+
+  it("keeps what an account writes without parts, and sets a stranger's aside", () => {
+    const text = "The switch you sent is cracked";
+    const [known, stranger] = questionList(orders({ text }, { text, customerId: null }), [], RENEE);
+    expect(labels(known)).toEqual(["Keep it in the inbox", "Ask what they need", "It is not a request"]);
+    expect(labels(stranger)).toEqual(["It is not a request", "Ask what they need", "Keep it in the inbox"]);
+    expect([known, stranger].map((question) => suggestionFor(question, RENEE)?.id ?? null)).toEqual([null, "aside"]);
+    expect(acceptableGroups([known, known, stranger], RENEE)).toEqual([]);
+  });
+
+  it("says what is not certain about a line, and what it was taken for", () => {
+    const unsure = { code: "qty-unclear", severity: "check", message: "No quantity given, so this is set to 1." } as const;
+    const list = questionList(orders({ lines: [{ issues: [unsure] }, { mpn: "PLAIN2", qty: 3, band: "check" }] }), [], RENEE);
+    expect(list.map((question) => takenFor(question, suggestionFor(question, RENEE)!))).toEqual([
+      { item: expect.objectContaining({ mpn: "PLAIN1" }), qty: "1 EA", doubt: unsure.message },
+      { item: expect.objectContaining({ mpn: "PLAIN2" }), qty: "3 EA", doubt: "Check that this is the right item." },
+    ]);
+  });
 });
 
 describe("where the orders of a run stand", () => {
+  it("does not send out one that wants attention, unless somebody ticks it", () => {
+    const [plain, held, stranger] = orders({ lines: [{}] }, { customerId: "C-3", lines: [{}] }, { customerId: null, lines: [{}] });
+    const going = (ticks: Record<string, boolean>) => [plain, held, stranger].filter((open) => isGoing(open, ticks)).map(({ doc }) => doc.id);
+    expect(going({})).toEqual(["RFQ-1"]);
+    expect(going({ "RFQ-1": false, "RFQ-2": true })).toEqual(["RFQ-2"]);
+  });
+
+  it("counts only the questions of the orders that are still open", () => {
+    // The part we do not carry is still a question, on an order that can go out without it.
+    const all = orders({ lines: [{}, { mpn: null }] }, { lines: [{ asked: 11 }, { asked: 11 }] });
+    const { open } = sortOut(all);
+    expect(questionsLeft(questionList(all, [], RENEE), open)).toBe(2);
+  });
+
   it("sorts them by who has the next move", () => {
     const { ready, waiting, open, nothing, aside, filed } = sortOut([
       ...busy,
@@ -199,7 +235,7 @@ describe("answering", async () => {
     desk().resetDemo();
     desk().setBook(indexBook(BOOK));
     desk().setPerson("renee");
-    session.useSession.setState({ key: "", docIds: [], answers: [], quoteIds: [], leftOut: [], spent: 0, step: 0, at: null, seen: {} });
+    session.useSession.setState({ key: "", docIds: [], answers: [], quoteIds: [], ticks: {}, spent: 0, step: 0, at: null, seen: {} });
   });
 
   it("records the answer on the order and moves to the next question", () => {

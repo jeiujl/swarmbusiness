@@ -237,13 +237,13 @@ const worth: Step = {
 
 const next: Step = {
   id: "next",
-  title: "Ask for twenty requests",
+  title: "Ask for ten requests and an item export",
   seconds: 12,
   say: () => [
-    say`Don't take my word for it. Send me twenty of last week's requests, names blacked out.`,
-    say`I'll run them while you watch, ${gap("when")}, the ones it gets wrong included.`,
+    say`Don't trust me. Send me ten of last week's emails, names blacked out, and an item export with cost and stock.`,
+    say`I'll run them while you watch, ${gap("when")}, wrong ones included.`,
   ],
-  notice: "Twenty of your own requests, run in front of you.",
+  notice: "Ten of your own requests, against your own items, run in front of you.",
   scene: { path: "/roi", at: { tour: TOUR.roiResult } },
   asks: ["when"],
   expect: ["info", "busy", "who-else"],

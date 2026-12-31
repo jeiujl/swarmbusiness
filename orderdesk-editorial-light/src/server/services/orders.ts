@@ -10,7 +10,7 @@ import {
 import { spend } from "@/lib/desk";
 import { runEngine } from "@/lib/engine";
 import { nextStepLabel } from "@/lib/labels";
-import { isSamePart, onFile } from "@/lib/on-file";
+import { allOnFile, isSamePart, onFile } from "@/lib/on-file";
 import {
   approveAll,
   buildQuote,
@@ -417,7 +417,8 @@ export async function decideLine(
   const line = lineOf(before, lineId);
   const { book } = before.ctx;
   const { sourced } = given;
-  const unit = sourced && noCostToCompare(book, sourced, desk.caller);
+  const already = before.decisions[lineId]?.sourced;
+  const unit = sourced && noCostToCompare(book, sourced, desk.caller, already && [already]);
   if (unit) throw invalid("body", [{ path: "sourced.uom", message: unit }]);
   const ours = sourced && onFile(book, sourced)?.item;
   // An item from the catalog takes the place of a part to be bought in, and the other way round.
@@ -581,7 +582,7 @@ function snapshotOf({ ctx, result, order }: StoredOrder, decisions: Decisions): 
     result.lines.flatMap((line) => {
       const { skuId, sourced } = decisions[line.id] ?? {};
       // A part bought in goes by our own cost and category when it is in the catalog after all.
-      return [line.match?.skuId, skuId, sourced && onFile(ctx.book, sourced)?.item.id];
+      return [line.match?.skuId, skuId, ...(sourced ? allOnFile(ctx.book, sourced).map(({ item }) => item.id) : [])];
     }),
   );
   return {

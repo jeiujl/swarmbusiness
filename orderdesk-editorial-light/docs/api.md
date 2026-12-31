@@ -2,7 +2,7 @@
 
 A program can do everything the screens do: hand in a request, have it matched and priced, settle what is open, approve it, and pass the quote on. The API and the screens share their code, so both come to the same price.
 
-This guide takes one email all the way to an ERP, and then puts the server into production. Every call with all its fields is on the Connections page of your server, and in the OpenAPI document at `/api/v1/openapi.json`.
+This guide takes one email all the way to an ERP, and then puts the server into production. Every call with all its fields is on your server under Connections, API, and in the OpenAPI document at `/api/v1/openapi.json`.
 
 - [Try it in a minute](#try-it-in-a-minute)
 - [Keys](#keys)
@@ -54,7 +54,7 @@ desk /parse -H "$JSON" -d '{"text": "12 QO120\n6 ea TRCFD455 round caps\n4 ek163
 
 The key opens a copy of the demo company, with its catalog, its accounts and five requests. Nobody else sees what you do with it. It is gone after a day, or when the server restarts, whichever comes first.
 
-The Connections page does the same without a terminal. It gets a key by itself, and has an example filled in for every call.
+The page Connections, API does the same without a terminal. It gets a key by itself, and has an example filled in for every call.
 
 ## Keys
 

@@ -9,7 +9,7 @@ import { useCommands, type Command } from "@/lib/commands";
 import { downloadErpFile, downloadQuotesZip } from "@/lib/export/downloads";
 import { duration, money, percent, plural } from "@/lib/format";
 import { useDesk, useQuotes } from "@/lib/store";
-import { unanswered, type RunQuestion, type Sorted } from "./questions";
+import { questionsLeft, type RunQuestion, type Sorted } from "./questions";
 import { APPROVE, DECIDE, go, useSession } from "./session";
 
 type Task = "erp" | "pdf";
@@ -44,7 +44,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
   const total = quotes.reduce((n, quote) => n + quote.totals.total, 0);
   const kept = quotes.reduce((n, quote) => n + quote.totals.recovered, 0);
   const { ready, waiting, open, nothing, aside } = sorted;
-  const questions = unanswered(list).length;
+  const questions = questionsLeft(list, open);
   const some = ready.length + waiting.length + open.length + nothing.length + aside.length > 0;
 
   const run = useMemo(

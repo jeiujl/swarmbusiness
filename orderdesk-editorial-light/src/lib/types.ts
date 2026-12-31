@@ -724,8 +724,9 @@ export interface QuoteLine {
   /** Internal. Never printed on anything a customer sees. */
   cost: number;
   marginPct: number;
-  /** Margin kept by holding price, and which price we held against. */
+  /** Margin kept by holding price. */
   recovered: number;
+  /** The price of theirs that this one is above. Also set where the margin allowed it and somebody priced higher. */
   recoveredFrom?: PriceBasis;
   /** Internal. A manager allowed this price below the floor. */
   exception?: { reason: string; approvedBy: string };
@@ -759,6 +760,8 @@ export interface QuoteEvent {
   at: string;
   by: string;
   note?: string;
+  /** Set where it is about an earlier revision: the ERP took that one when it had been replaced already. */
+  revision?: number;
 }
 
 export type QuoteStatus = "open" | "sent" | "won" | "lost" | "expired";

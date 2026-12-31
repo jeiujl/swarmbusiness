@@ -136,6 +136,7 @@ const isEvent = shaped<QuoteEvent>({
   at: isDate,
   by: isText,
   note: maybe(isText),
+  revision: maybe(isNumber),
 });
 
 const isQuoteLine = shaped<QuoteLine>({

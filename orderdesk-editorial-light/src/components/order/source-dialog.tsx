@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   announce,
   Button,
@@ -14,12 +14,13 @@ import {
   Stepper,
   Textarea,
   TextInput,
+  useThrowAway,
 } from "@/components/ui";
 import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
 import { CATEGORIES, TIER_LABEL } from "@/data/categories";
 import { longDate, money, percent, plural, quantity, unitMoney } from "@/lib/format";
-import { needsOwnUnit, onFile, type OnFile } from "@/lib/on-file";
+import { allOnFile, leftToManager, needsOwnUnit, withoutCost, type OnFile } from "@/lib/on-file";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { Brand, CategoryId, SourcedItem, Uom } from "@/lib/types";
 import { PRICE_FIELD } from "./fields";
@@ -61,6 +62,8 @@ function inquiry({ read, line }: LineView, { result }: OpenOrder, brand: Brand, 
 
 type Draft = Partial<Omit<SourcedItem, "category" | "uom">> & { category: CategoryId | ""; uom: Uom };
 
+const EMPTY: Draft = { category: "", uom: "EA" };
+
 /** The draft as an item, once everything a quote needs is there. */
 function complete(draft: Draft): SourcedItem | null {
   const { mpn, brand, description, vendor, category, uom, cost, leadDays } = draft;
@@ -80,10 +83,8 @@ function complete(draft: Draft): SourcedItem | null {
 }
 
 /** What our own file says about the part, where that has a say in the price. */
-function fromOurFile(found: OnFile | null, { cost, uom }: SourcedItem): string | null {
-  if (!found) return null;
-  if (found.cost === null) return `${needsOwnUnit(found)}.`;
-  if (found.cost <= cost) return null;
+function fromOurFile([found]: OnFile[], { cost, uom }: SourcedItem): string | null {
+  if (!found || found.cost === null || found.cost <= cost) return null;
   const { brand, mpn } = found.item;
   return `Our file has ${brand} ${mpn} at ${unitMoney(found.cost)} by ${uom}. The price rests on that.`;
 }
@@ -173,15 +174,20 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
   const me = useMe();
   const brand = useDesk((s) => s.brand);
   const [step, setStep] = useState(0);
-  const [message, setMessage] = useState(() => inquiry(view, order, brand, me.name));
-  const [draft, setDraft] = useState<Draft>({ category: "", uom: "EA" });
+  const [first] = useState(() => inquiry(view, order, brand, me.name));
+  const [message, setMessage] = useState(first);
+  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const body = useRef<HTMLDivElement>(null);
 
   const item = complete(draft);
-  const known = item && onFile(ctx.book, item);
+  const known = item ? allOnFile(ctx.book, item) : [];
+  const unpriced = withoutCost(known);
   // The server refuses it as well, unless a manager says that the cost is right.
-  const refused = known?.cost === null && me.role !== "manager";
+  const refused = unpriced !== null && me.role !== "manager";
   const sold = item && !refused ? whatIf(view, { sourced: item }) : null;
-  const note = item && fromOurFile(known, item);
+  const note = unpriced
+    ? `${refused ? leftToManager(unpriced) : needsOwnUnit(unpriced)}.`
+    : item && fromOurFile(known, item);
 
   const add = () => {
     if (!item || refused) return;
@@ -190,14 +196,23 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
     closeDialog();
   };
 
+  const leaving = useThrowAway({
+    changed: message !== first || draft !== EMPTY,
+    what: "what you wrote",
+    away: "Throw it away",
+    onThrowAway: closeDialog,
+    onKeep: () => body.current!.querySelector<HTMLElement>("textarea, [data-autofocus]")!.focus(),
+  });
+
   return (
     <Dialog
       open
       onClose={closeDialog}
+      onLeave={leaving.onLeave}
       width="md"
       title={`Find a source for line ${n}`}
       description={`"${asWritten(view.read)}" is not in our catalog.`}
-      footer={
+      footer={leaving.footer(
         step === 0 ? (
           <>
             <Button icon={<Copy className="size-4" />} onClick={() => copyText(message)}>
@@ -214,11 +229,11 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
               Add to the order
             </Button>
           </>
-        )
-      }
+        ),
+      )}
     >
       <Stepper label="Finding a source" steps={STEPS} current={step} onGo={setStep} />
-      <div key={step} className="mt-5">
+      <div key={step} ref={body} className="mt-5" onInput={leaving.forget}>
         {step === 0 ? (
           <Field label="Message to a vendor" hint="Send it from your own mail. Nothing leaves OrderDesk from here.">
             {(id, aria) => (

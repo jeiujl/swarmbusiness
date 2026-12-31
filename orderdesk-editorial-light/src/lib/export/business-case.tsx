@@ -174,14 +174,17 @@ export function BusinessCasePdf({ of }: { of: BusinessCase }) {
       />
       <Paragraph>{of.opening}</Paragraph>
       <KeyFigures items={of.figures} />
+      {of.stillSample ? <Text style={paper.quiet}>{of.stillSample}</Text> : null}
       <Heading>How it is worked out</Heading>
       <Statement parts={of.parts} foot={of.foot} />
       <Text style={[paper.quiet, { marginTop: 6, maxWidth: 440 }]}>{printable(of.priceWords)}</Text>
       <Text style={[paper.quiet, { marginTop: 4, maxWidth: 440 }]}>{printable(of.check)}</Text>
 
-      <Link src={of.link} style={{ color: PDF.carbon, marginTop: 4, textDecoration: "none" }}>
-        Open the calculator with these numbers
-      </Link>
+      {of.link ? (
+        <Link src={of.link} style={{ color: PDF.carbon, marginTop: 4, textDecoration: "none" }}>
+          Open the calculator with these numbers
+        </Link>
+      ) : null}
 
       {/* The answer and its working on one page, what they rest on overleaf, where a heading needs no room above it. */}
       <View break style={{ marginBottom: -14 }} />

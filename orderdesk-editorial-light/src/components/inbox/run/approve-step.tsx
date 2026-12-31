@@ -1,20 +1,21 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CircleAlert } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { remarksOf } from "@/components/order/remarks";
 import { Landing, Step } from "@/components/shell/task";
 import { Button, Checkbox, KeyHint, LinkButton, Quoted, Td, Th } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { money, percent, plural, quantity, unitMoney } from "@/lib/format";
-import { useGoTo } from "@/lib/inbox";
+import { attentionOn, useGoTo } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import { isUnclear } from "@/lib/no-match";
 import { withoutItem } from "@/lib/order";
 import { useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
-import type { Sorted } from "./questions";
-import { approve, leaveOut, leaveOutAll, showOpen, useSession } from "./session";
+import { isGoing, type Sorted } from "./questions";
+import { approve, showOpen, tick, useSession } from "./session";
 
 const idOf = (open: OpenOrder) => open.doc.id;
 const sum = (orders: OpenOrder[], of: (open: OpenOrder) => number) => orders.reduce((total, open) => total + of(open), 0);
@@ -71,6 +72,30 @@ function Lines({ open }: { open: OpenOrder }) {
   );
 }
 
+/** What to know before it goes out: something about the account, and what else they wrote. */
+function BeforeItGoes({ open }: { open: OpenOrder }) {
+  const attention = attentionOn(open);
+  const wrote = remarksOf(open).map(({ start, end }) => open.doc.text.slice(start, end).replace(/\s+/g, " ").trim());
+  if (!attention && wrote.length === 0) return null;
+  return (
+    <div className="-mt-1 flex flex-col gap-0.5 pb-2 pl-5.5 text-small">
+      {attention ? (
+        <p className="flex items-start gap-1.5 text-pretty text-ink-2">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-check" />
+          <span>
+            <span className="font-medium text-check">{attention.label}.</span> {attention.detail}
+          </span>
+        </p>
+      ) : null}
+      {wrote.length > 0 ? (
+        <p title={wrote.join("\n")} className="truncate text-ink-3 @max-[40rem]:line-clamp-2 @max-[40rem]:whitespace-normal">
+          Also wrote: <Quoted>{wrote.join(", ")}</Quoted>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * A cell that spans columns which are hidden makes room for them all the same.
  * So the lines get a row for each number of columns there can be, and one shows.
@@ -94,7 +119,7 @@ function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
             hideLabel
             label={`Approve ${nameOf(open)}, ${open.doc.title}`}
             checked={!out}
-            onChange={() => leaveOut(id, !out)}
+            onChange={() => tick([id], out)}
             className="align-middle"
           />
         </Td>
@@ -118,6 +143,7 @@ function Ready({ open, out }: { open: OpenOrder; out: boolean }) {
               </span>
             </span>
           </button>
+          <BeforeItGoes open={open} />
         </Td>
         <Td align="right" className="@max-[52rem]:hidden">
           {plural(totals.lines, "line")}
@@ -174,15 +200,16 @@ function Rest({ title, orders, detail, action }: { title: string; orders: OpenOr
 export function ApproveStep({ sorted }: { sorted: Sorted }) {
   const me = useMe();
   const goTo = useGoTo();
-  const leftOut = useSession((s) => s.leftOut);
+  const ticks = useSession((s) => s.ticks);
   const { ready, waiting, open, nothing } = sorted;
-  const going = useMemo(() => ready.filter((order) => !leftOut.includes(idOf(order))), [ready, leftOut]);
+  const going = useMemo(() => ready.filter((order) => isGoing(order, ticks)), [ready, ticks]);
   const total = sum(going, ({ order }) => order.totals.total);
   const subtotal = sum(going, ({ order }) => order.totals.subtotal);
   const cost = sum(going, ({ order }) => order.totals.cost);
   const kept = sum(going, ({ order }) => order.totals.recovered);
   const label = `Approve ${plural(going.length, "order")}`;
   const all = going.length === ready.length;
+  const held = ready.filter((order) => attentionOn(order) && !isGoing(order, ticks)).length;
 
   useCommands(
     useMemo(
@@ -232,6 +259,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
             : kept > 0
               ? `Approving files a quote for each. Together they keep ${money(kept)} that their asking prices would have given away.`
               : "Approving files a quote for each. Nothing is sent to a customer yet."}
+          {held > 0 ? ` ${held} ${held === 1 ? "is" : "are"} not ticked, because of the account.` : null}
         </p>
         {ready.length > 0 ? (
           <table aria-label="Orders ready to approve" className="mt-6 w-full table-fixed border-separate border-spacing-0">
@@ -244,7 +272,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
                     className="align-middle"
                     checked={all}
                     indeterminate={!all && going.length > 0}
-                    onChange={() => leaveOutAll(all ? ready.map(idOf) : [])}
+                    onChange={() => tick(ready.map(idOf), !all)}
                   />
                 </th>
                 <Th>Request</Th>
@@ -256,7 +284,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
             </thead>
             <tbody>
               {ready.map((order) => (
-                <Ready key={idOf(order)} open={order} out={leftOut.includes(idOf(order))} />
+                <Ready key={idOf(order)} open={order} out={!isGoing(order, ticks)} />
               ))}
             </tbody>
           </table>

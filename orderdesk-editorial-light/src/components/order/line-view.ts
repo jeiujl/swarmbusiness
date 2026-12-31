@@ -1,4 +1,5 @@
 import { isAdded, type AddedLine } from "@/lib/added-lines";
+import { listed } from "@/lib/export/quote-sheet";
 import { money, plural, quantity, unitMoney } from "@/lib/format";
 import { availabilityLabel, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
@@ -217,3 +218,6 @@ export function cannotAccept({ line }: LineView): string | null {
   if (line.issues.some((i) => i.code === "awaiting-approval")) return "Waiting on a manager";
   return null;
 }
+
+/** "line 2", or "lines 2, 4 and 5". */
+export const atLines = (positions: number[]): string => `${positions.length === 1 ? "line" : "lines"} ${listed(positions)}`;

@@ -8,7 +8,8 @@ import { duration, longDate, money, moneyWhole, plural, shortDate } from "@/lib/
 import { useNow } from "@/lib/hooks";
 import { turnaroundMinutes } from "@/lib/quotes";
 import type { RoiInputs } from "@/lib/roi";
-import { byRep, byWeek, type DeskMeasure, type Group } from "@/lib/roi-measure";
+import { SOURCE_LABEL } from "@/lib/roi-sources";
+import { byRep, byWeek, measureDesk, type DeskMeasure, type Group } from "@/lib/roi-measure";
 import { useDesk, useQuotes } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 import { setHoursToday, type Roi } from "./roi-state";
@@ -245,11 +246,15 @@ function Trend({ quotes, now }: { quotes: Quote[]; now: Date }) {
 export function Measured({ roi }: { roi: Roi & { inputs: RoiInputs } }) {
   const quotes = useQuotes();
   const here = useDesk((s) => s.quotes);
+  const desk = useMemo(() => measureDesk(quotes), [quotes]);
   const now = useNow();
-  if (!now) return <Section title="Measured on this desk">{<div className="h-96" />}</Section>;
-  if (!roi.desk) {
+  // Made-up quotes are among them as long as there are more than were filed here.
+  const sample = !now || quotes.length > here.length;
+  const title = SOURCE_LABEL[sample ? "sample" : "measured"];
+  if (!now) return <Section title={title}>{<div className="h-96" />}</Section>;
+  if (!desk) {
     return (
-      <Section title="Measured on this desk">
+      <Section title={title}>
         <EmptyState title="No quotes to measure yet" className="px-0 py-2">
           Approve a quote and its turnaround, the time it took and any margin held appear here at once.
         </EmptyState>
@@ -259,12 +264,16 @@ export function Measured({ roi }: { roi: Roi & { inputs: RoiInputs } }) {
   const oldest = quotes[quotes.length - 1];
   return (
     <Section
-      title="Measured on this desk"
-      lead={`${plural(roi.desk.quotes, "quote")} approved since ${longDate(oldest.createdAt)}. The desk is running a sample company, so treat these as a demonstration of what gets measured. On your desk they would be yours.`}
+      title={title}
+      lead={`${
+        sample
+          ? `${plural(desk.quotes, "quote")} of a made-up company, approved since ${longDate(oldest.createdAt)}. This is what gets measured. On your desk the quotes would be yours.`
+          : `${plural(desk.quotes, "quote")} approved since ${longDate(oldest.createdAt)}.`
+      } The calculator counts whole days, so today's quotes reach it tomorrow.`}
     >
       <JustApproved quotes={here} />
       <div className={SPLIT}>
-        <Figures desk={roi.desk} roi={roi} />
+        <Figures desk={desk} roi={roi} />
         <Trend quotes={quotes} now={now} />
       </div>
     </Section>

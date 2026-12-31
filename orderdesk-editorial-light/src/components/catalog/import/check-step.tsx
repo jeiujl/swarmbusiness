@@ -4,16 +4,20 @@ import clsx from "clsx";
 import { FileDown } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Landing, Step, StepBody } from "@/components/shell/task";
-import { Button, Checkbox, EmptyState, KeyHint, Tabs, Th } from "@/components/ui";
+import { Button, Checkbox, EmptyState, Select, Tabs, Th } from "@/components/ui";
+import { CATEGORIES, CATEGORY_BY_ID } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
 import { toCsv, UTF8_BOM, type Column } from "@/lib/csv";
 import { download } from "@/lib/download";
 import { count, percent, plural, unitMoney } from "@/lib/format";
 import { useListKeys } from "@/lib/list";
 import { BIG_MOVE, type PriceChange, type PriceRow, type PriceTable } from "@/lib/price-file";
+import { useMe } from "@/lib/store";
+import type { CategoryId } from "@/lib/types";
 import { LONG_CELL, LONG_HEAD, LONG_HEAD_HEIGHT, LONG_ROW, LongTable } from "../long-table";
+import { ManagersButton } from "../managers-button";
 import { useVisibleRows } from "../use-visible-rows";
-import { canGoIn, COLUMNS, go, goesIn, putToUse, tick, useImport } from "./session";
+import { asksCategory, canGoIn, chooseCategory, COLUMNS, go, goesIn, mayPutToUse, putToUse, tick, useImport } from "./session";
 
 type View = "look" | "changed" | "new" | "same" | "rejected";
 
@@ -26,7 +30,7 @@ const VIEW_LABEL: Record<View, string> = {
 };
 
 const IN_VIEW: Record<View, (row: PriceRow) => boolean> = {
-  look: (row) => canGoIn(row) && row.notes.length > 0,
+  look: (row) => asksCategory(row) || (canGoIn(row) && row.notes.length > 0),
   changed: (row) => row.kind === "changed",
   new: (row) => row.kind === "new",
   same: (row) => row.kind === "same",
@@ -53,9 +57,10 @@ function otherChanges({ changes }: PriceRow): string | null {
 
 const signed = (move: number) => `${move > 0 ? "+" : ""}${percent(move)}`;
 
-/** The biggest change first. What is held back stands above everything. */
+/** What waits for a person stands above everything, and then the biggest change. */
+const stays = (row: PriceRow) => Number(row.hold || asksCategory(row));
 const bySurprise = (a: PriceRow, b: PriceRow) =>
-  Number(b.hold) - Number(a.hold) || Math.abs(b.move ?? 0) - Math.abs(a.move ?? 0) || a.row - b.row;
+  stays(b) - stays(a) || Math.abs(b.move ?? 0) - Math.abs(a.move ?? 0) || a.row - b.row;
 
 function downloadLeftOut(rows: PriceRow[], { header, rows: written }: PriceTable, name: string) {
   const cells = new Map(written.map((row) => [row.row, row.cells]));
@@ -74,17 +79,52 @@ const ROW = clsx(
 );
 const FIGURE = clsx(LONG_CELL, "text-right");
 
+/** Which category prices a new item, asked where the file did not say. */
+function CategoryQuestion({ row, tabbable }: { row: PriceRow; tabbable: boolean }) {
+  const { category, after, part, notes } = row;
+  const answered = category === "chosen" && after !== null;
+  const guess = category === "guessed" ? `${CATEGORY_BY_ID[after!.category].label}?` : "Choose a category";
+  // Beside the guess only what else there is to know: the question itself says where it stands.
+  const other = notes.filter((note) => !/categor/i.test(note)).join(" ");
+  return (
+    <div className="flex items-center gap-3 @max-[60rem]:mt-1">
+      <Select
+        aria-label={`Category of ${part}`}
+        value={answered ? after.category : ""}
+        onChange={(event) => chooseCategory(row, event.target.value as CategoryId)}
+        tabIndex={tabbable ? 0 : -1}
+        className="w-52 shrink-0 text-small"
+      >
+        {answered ? null : (
+          <option value="" disabled>
+            {guess}
+          </option>
+        )}
+        {CATEGORIES.map(({ id, label }) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </Select>
+      {other ? <span title={other} className="line-clamp-2 text-ink-2">{other}</span> : null}
+    </div>
+  );
+}
+
 function CheckRow({
   row,
   index,
   on,
   tabbable,
+  asks,
   itemProps,
 }: {
   row: PriceRow;
   index: number;
   on: boolean;
   tabbable: boolean;
+  /** Ask here which category it belongs to. */
+  asks: boolean;
   itemProps: ReturnType<typeof useListKeys>["itemProps"];
 }) {
   const { part, before, after, move, notes, said } = row;
@@ -135,9 +175,13 @@ function CheckRow({
         role="cell"
         className={clsx(LONG_CELL, "text-small @max-[60rem]:col-span-2 @max-[60rem]:col-start-2 @max-[60rem]:row-start-3", !note && "@max-[60rem]:hidden")}
       >
-        <span className={clsx("line-clamp-2 text-pretty", odd ? "text-check" : "text-ink-2")} title={note ?? undefined}>
-          {note}
-        </span>
+        {asks ? (
+          <CategoryQuestion row={row} tabbable={tabbable} />
+        ) : (
+          <span className={clsx("line-clamp-2 text-pretty", odd ? "text-check" : "text-ink-2")} title={note ?? undefined}>
+            {note}
+          </span>
+        )}
       </td>
       <td role="cell" className={clsx(FIGURE, "pr-3! text-small text-ink-3 @max-[60rem]:hidden")}>
         {count(row.row)}
@@ -199,6 +243,7 @@ function Rows({ rows, view }: { rows: PriceRow[]; view: View }) {
           index={visible.from + i}
           on={goesIn(row, flipped)}
           tabbable={String(row.row) === way}
+          asks={view === "look" && asksCategory(row)}
           itemProps={list.itemProps}
         />
       ))}
@@ -224,6 +269,7 @@ function costWords(going: PriceRow[]): string {
 /** Every row and what it would do, the odd ones first. */
 export function CheckStep({ file, rows }: { file: { name: string; table: PriceTable }; rows: PriceRow[] }) {
   const flipped = useImport((s) => s.flipped);
+  const me = useMe();
   const views = useMemo(() => {
     const split = (view: View) => rows.filter(IN_VIEW[view]);
     return {
@@ -241,6 +287,8 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
   const added = going.filter(({ kind }) => kind === "new").length;
   const changed = going.length - added;
   const heldBack = views.look.filter((row) => row.hold && !goesIn(row, flipped)).length;
+  const unplaced = views.look.filter(({ category }) => category === "guessed" || category === "unknown").length;
+  const allowed = mayPutToUse(going, me);
   const label =
     changed > 0 && added > 0
       ? `Update ${count(changed)} and add ${count(added)}`
@@ -256,11 +304,11 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
           label,
           group: "Price file",
           keys: "mod+enter",
-          disabled: going.length === 0 ? "No row is ticked" : undefined,
+          disabled: going.length === 0 ? "No row is ticked" : allowed ? undefined : "Only a manager can change costs",
           run: () => putToUse(rows),
         },
       ],
-      [label, going.length, rows],
+      [label, going.length, allowed, rows],
     ),
   );
 
@@ -268,7 +316,11 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
     <Step
       status={
         <p className="text-pretty max-sm:text-small">
-          {going.length === 0 ? "Nothing goes in yet." : "The new costs stay in this browser. You can undo the import afterwards."}
+          {going.length === 0
+            ? "Nothing goes in yet."
+            : allowed
+              ? "The new costs stay in this browser. You can undo the import afterwards."
+              : "Only a manager can change costs, because the margin floors move with them."}
         </p>
       }
       actions={
@@ -276,10 +328,9 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
           <Button variant="quiet" onClick={() => go(COLUMNS)} className="max-sm:hidden">
             Back
           </Button>
-          <Button variant="primary" disabled={going.length === 0} onClick={() => putToUse(rows)}>
+          <ManagersButton allowed={allowed} disabled={going.length === 0} onClick={() => putToUse(rows)}>
             {label}
-            <KeyHint keys="mod+enter" onInk />
-          </Button>
+          </ManagersButton>
         </>
       }
     >
@@ -288,7 +339,10 @@ export function CheckStep({ file, rows }: { file: { name: string; table: PriceTa
         <p role="status" className="mt-1.5 max-w-[72ch] text-pretty text-ink-2">
           {costWords(going)}{" "}
           {heldBack > 0
-            ? `${heldBack === 1 ? "One is" : `${count(heldBack)} are`} so far off that ${heldBack === 1 ? "it is" : "they are"} not ticked.`
+            ? `${heldBack === 1 ? "One is" : `${count(heldBack)} are`} so far off that ${heldBack === 1 ? "it is" : "they are"} not ticked. `
+            : null}
+          {unplaced > 0
+            ? `${plural(unplaced, "new item")} ${unplaced === 1 ? "waits" : "wait"} for you to say the category, which sets the floor.`
             : null}
         </p>
         <Tabs

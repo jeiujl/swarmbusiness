@@ -627,6 +627,12 @@ export const QuoteEvent = z
     at: Moment,
     by: line(120),
     note: block(1000).optional(),
+    revision: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .meta({ description: "Only where it is about an earlier revision: the ERP took that one when it had been replaced already" }),
   })
   .meta({ id: "QuoteEvent" });
 
@@ -856,7 +862,7 @@ export const QuoteOnFile = z
     quote: Quote,
     warnings: z.array(z.string()).meta({
       description:
-        "A sentence for each revision that was replaced or lost while nobody knew whether the ERP had it. Somebody has to look there.",
+        "A sentence for each revision that was replaced or lost while the ERP was being asked, or while nobody knew whether it had it. Somebody has to look there.",
     }),
     erp: ErpDelivery.nullable().meta({ description: "The hand-off of this revision, once it is released" }),
     emails: z.array(SentEmail).meta({ description: "The last first" }),

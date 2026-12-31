@@ -55,6 +55,14 @@ export function lastWord(row: Tried, why: string | null): string {
   return `Tried ${times(row.sent)}, and ${heard(row)}. Not tried again, because ${why}.`;
 }
 
+/** What the record says when the ERP took an order that had no business there any more by then. */
+export function tookTooLate({ revision }: Pick<DeliveryRow, "revision">, reference: string | null, quote: Quote): string | null {
+  const why = whyNotToRelease(quote, revision);
+  if (!why) return null;
+  const change = quote.revision > revision ? "Take it back or change it there." : "Take it back there.";
+  return `The ERP has revision ${revision}${reference ? ` as ${reference}` : ""}. ${why[0].toUpperCase()}${why.slice(1)}. ${change}`;
+}
+
 /** What to tell a person about a delivery whose end nobody knows. */
 function warning(row: DeliveryRow, now: Date): string {
   if (isRunning(row, now)) {
@@ -70,9 +78,12 @@ export const deliveriesOf = (db: Db, organizationId: string, quoteId: string): P
     .where(and(eq(erpDeliveries.organizationId, organizationId), eq(erpDeliveries.quoteId, quoteId)))
     .orderBy(asc(erpDeliveries.revision));
 
-/** One sentence for each revision that should not be in the ERP, and may be all the same. */
+/** One sentence for each revision that should not be in the ERP, and is or may be there all the same. */
 export const warningsOf = (rows: DeliveryRow[], quote: Quote, now: Date): string[] =>
-  rows.filter((row) => isUnknown(row) && whyNotToRelease(quote, row.revision)).map((row) => warning(row, now));
+  rows.flatMap((row) => {
+    if (row.status === "delivered") return row.lastError ?? [];
+    return isUnknown(row) && whyNotToRelease(quote, row.revision) ? warning(row, now) : [];
+  });
 
 /** Puts on record that the ERP may have an order, in the words people get to read. */
 export const noteUnknown = (audit: Desk["audit"], { quoteId, id, revision }: DeliveryRow, note: string) =>

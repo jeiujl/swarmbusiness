@@ -243,7 +243,8 @@ function agree(known: QuoteEvent[][], told: QuoteEvent[][]): boolean {
  */
 function newSteps(known: QuoteEvent[][], told: QuoteEvent[][]): QuoteEvent[] {
   const last = known.length - 1;
-  const seen = new Set(known[last].map((event) => event.kind));
+  // The ERP may have taken an earlier revision in the meantime. That says nothing about this one.
+  const seen = new Set(known[last].filter(({ revision }) => revision === undefined).map((event) => event.kind));
   return [...told[last].filter((event) => !seen.has(event.kind)), ...told.slice(known.length).flat()];
 }
 
@@ -336,7 +337,11 @@ export async function storeQuote(
   const file = async (wanted: Quote, earlier: Quote | null) => {
     const formerly = formerNumbers(...(earlier?.formerIds ?? []), ...(wanted.formerIds ?? []));
     const told = { ...wanted, formerIds: formerly };
-    const checked = checkFigures(told, earlier, await desk(), caller, await managersNamedBy(caller, tx));
+    const checked = checkFigures(told, earlier, await desk(), {
+      caller,
+      managers: await managersNamedBy(caller, tx),
+      now: shift.now,
+    });
     await fileQuote(shift, organizationId, asStored(organizationId, checked.quote), {
       eventsOnFile: earlier?.events.length ?? 0,
     });

@@ -183,7 +183,7 @@ describe.each(IDS)("the %s track", (track) => {
           requestsGuess: 40,
           clock: show().clock,
           notes: "open",
-          link: "/roi",
+          link: { href: "/roi", opensElsewhere: true },
           worked: () => false,
           left: null,
           leftover: null,

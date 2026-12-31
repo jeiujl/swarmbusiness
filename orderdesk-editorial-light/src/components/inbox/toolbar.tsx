@@ -42,6 +42,7 @@ const NEXT_STEP: Omit<FilterOption, "count">[] = [
   { value: "partial", label: "Source or ask" },
   { value: "fixes", label: "Accept fixes" },
   { value: "look", label: "Check lines" },
+  { value: "account", label: "Look at the account" },
   { value: "empty", label: "Nothing to quote" },
 ];
 

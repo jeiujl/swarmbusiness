@@ -776,6 +776,8 @@ export const quoteEvents = pgTable(
     at: moment("at").notNull(),
     by: text("by").notNull(),
     note: text("note"),
+    /** Only where it is about an earlier revision than the one that counted then. */
+    revision: integer("revision"),
   },
   (t) => [
     foreignKey({

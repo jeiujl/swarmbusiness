@@ -3,6 +3,7 @@
 import { FileDown } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { Button, EmptyState, LinkButton, Page, Skeleton, toast } from "@/components/ui";
+import { DEMO_BOOK } from "@/lib/book";
 import {
   CATALOG_DEFAULTS,
   catalogColumns,
@@ -22,7 +23,7 @@ import { download } from "@/lib/download";
 import { isoDay, plural, receivedLabel } from "@/lib/format";
 import { useFilters, useNow } from "@/lib/hooks";
 import { useListKeys } from "@/lib/list";
-import { backToDemoCatalog, usePriceList } from "@/lib/price-list";
+import { backToDemoCatalog, costsDiffer, usePriceList } from "@/lib/price-list";
 import { useBook, useMe, useRules } from "@/lib/store";
 import { ItemDrawer } from "./item-drawer";
 import { ItemTable } from "./item-table";
@@ -40,11 +41,14 @@ function downloadView(rows: CatalogRow[], lens: Lens) {
 function PriceSource() {
   const now = useNow();
   const list = usePriceList();
+  const manager = useMe().role === "manager";
   if (!list || !now) return null;
+  const from = `Prices from ${list.name}, ${receivedLabel(list.at, now)}.`;
+  if (!manager && costsDiffer(list.book, DEMO_BOOK)) return ` ${from} A manager can go back to the demo catalog.`;
   return (
     <>
       {" "}
-      Prices from {list.name}, {receivedLabel(list.at, now)}.{" "}
+      {from}{" "}
       <button
         type="button"
         className="rounded-tag text-carbon hover:underline"

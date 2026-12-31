@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowRight, Copy, FilePlus2, FileText, PencilLine } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { withNewLine } from "@/components/order/new-line";
+import { withRemarks } from "@/components/order/remarks";
 import { Button, buttonClass, IconButton } from "@/components/ui";
 import { clockTime, daysBetween, receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -55,10 +56,11 @@ const Tool = ({ children }: { children: ReactNode }) => (
 /** What was read, with the words of a line that is being added right now. */
 function useReading(open: OpenOrder | null) {
   const picked = useBench((s) => s.adding?.picked);
-  return useMemo(
-    () => (open && picked ? withNewLine(open.result, open.doc.text, picked) : (open?.result ?? null)),
-    [open, picked],
-  );
+  return useMemo(() => {
+    if (!open) return null;
+    const result = withRemarks(open);
+    return picked ? withNewLine(result, open.doc.text, picked) : result;
+  }, [open, picked]);
 }
 
 /**
@@ -137,7 +139,7 @@ export function SourcePane({
         />
         {open && stage === STAGES.length && !open.work.approved ? <PickedWords open={open} /> : null}
       </div>
-      {doc ? <EditTextDialog doc={doc} open={editing} onClose={() => setEditing(false)} /> : null}
+      {doc && editing ? <EditTextDialog doc={doc} onClose={() => setEditing(false)} /> : null}
     </>
   );
 }

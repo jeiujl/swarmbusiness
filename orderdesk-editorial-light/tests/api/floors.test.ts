@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { QuoteLine } from "@/lib/types";
 import { OPERATIONS } from "@/server/api/operations";
 import { BREAKER, CAPACITOR, HARLAN, MANAGER, REFRIGERANT, REP, RULES, WIRE } from "./support/book";
-import { draftQuote } from "./support/quote";
+import { at, draftQuote, nextMinute } from "./support/quote";
 import {
   call,
   expectProblem,
@@ -83,6 +83,7 @@ const VERDICTS = async (): Promise<Record<string, Verdict>> => {
         item("a description", { description: REFRIGERANT.description }),
         item("a substitute and its note", { subs: [{ skuId: CAPACITOR.id, grade: "direct", note: "Supplied as the genuine part." }] }),
         item("what it replaces", { replaces: [{ brand: "Eaton", mpn: "BR120" }] }),
+        { what: "the mark for EPA 608", body: { items: [{ id: REFRIGERANT.id, compliance: null }] } },
         file("a cost in a file", "Part Number,Brand,Description,Your Cost\nQO120,Square D,BREAKER 1P 20A,5.50\n"),
         file("a new item in a file", "Part Number,Brand,Description,Your Cost,Unit\nQO3300,Square D,BREAKER 3P 30A,5.50,EA\n"),
       ],
@@ -109,10 +110,16 @@ const VERDICTS = async (): Promise<Record<string, Verdict>> => {
         { what: "themselves as a manager", body: { people: [{ ...REP, role: "manager" }] } },
         { what: "somebody new as a manager", body: { people: [{ ...MANAGER, id: "max", name: "Max" }] } },
         { what: "a manager as a rep", body: { people: [{ ...MANAGER, role: "rep" }] } },
+        { what: "somebody else's title", body: { people: [{ ...MANAGER, title: "Driver" }] } },
+        { what: "the manager's name", body: { people: [{ ...REP, name: "lou  becker " }] } },
+        { what: "somebody new by the manager's name", body: { people: [{ ...REP, id: "kit", name: MANAGER.name }] } },
       ],
-      allowed: [{ what: "a new rep", body: { people: [{ ...REP, id: "kit", name: "Kit" }] } }],
+      allowed: [
+        { what: "a new rep", body: { people: [{ ...REP, id: "kit", name: "Kit" }] } },
+        { what: "their own title", body: { people: [{ ...REP, title: "Counter sales" }] } },
+      ],
     },
-    removePerson: { allowed: [{ what: "a rep", ids: { personId: "kit" } }] },
+    removePerson: { manager: [{ what: "a manager", ids: { personId: MANAGER.id } }], allowed: [{ what: "a rep", ids: { personId: "kit" } }] },
     createKey: {
       manager: [
         { what: "a key for a manager", body: { name: "x", scopes: ["write"], personId: MANAGER.id } },
@@ -266,6 +273,67 @@ describe("a part bought in under one of our numbers", () => {
     }
   });
 
+  it("is refused without a cost by the unit asked, whatever cheaper number of ours stands beside it", async () => {
+    const { mpn, brand } = REFRIGERANT;
+    const both = `${mpn} ${BREAKER.mpn}`;
+    const message = `Our file has ${brand} ${mpn} by CYL. Give what it costs by CYL. If this is another part, a manager can file it`;
+    const quote = draftQuote("Q-5970", { line: boughtIn({ mpn: both, uom: "EA", unitPrice: 9 }) });
+    expect(expectProblem(await store(ana, quote), 422, "validation-failed").errors).toEqual([{ path: "lines[0].uom", message }]);
+    const order = await handIn(ana, "9 zz-flange-77x");
+    const sourced = { mpn: both, brand, uom: "EA", description: "X", category: "wire", vendor: "Somebody", cost: 0.01, leadDays: 1 };
+    const refused = expectProblem(await ana.patch(`/orders/${order.id}/lines/L1`, { sourced }), 422, "validation-failed");
+    expect(refused.errors).toEqual([{ path: "sourced.uom", message }]);
+
+    // Whoever reads the log finds the one that matters first, and all the others.
+    expect((await store(lou, quote)).status).toBe(201);
+    const known = { itemOnFile: REFRIGERANT.id, costOnFile: 188, uomOnFile: "CYL", alsoOnFile: [{ item: BREAKER.id, cost: 6, uom: "EA" }] };
+    expect((await auditOf("Q-5970"))[0].detail).toMatchObject({ costEntered: [{ position: 1, cost: 0.01, ...known }] });
+    expect((await lou.patch(`/orders/${order.id}/lines/L1`, { sourced })).status).toBe(200);
+    expect((await auditOf(order.id))[0].detail).toMatchObject({ costEntered: 0.01, ...known });
+  });
+
+  it("is recognized by a short number where the maker stands beside it", async () => {
+    const short = { ...NEW_ITEM, brand: "Aprilaire" };
+    const items = [{ ...short, id: "APR-10", mpn: "10", cost: 40 }, { ...short, id: "SQD-H361", mpn: "H361", brand: "Square D", cost: 221 }];
+    expect((await lou.put("/items", { items })).status).toBe(200);
+    const ask = (mpn: string, brand: string) =>
+      store(ana, draftQuote("Q-5971", { line: boughtIn({ mpn, brand, uom: "EA", cost: 1, unitPrice: 9 }) }));
+    for (const [mpn, brand] of [["H361 SWITCH", "Square D"], ["SQD H361", "x"], ["SWITCH H361", "by Square D Co"], ["Square D H361 switch", "None"], ["10 WATER PANEL", "Aprilaire"]]) {
+      expect(expectProblem(await ask(mpn, brand), 403, "manager-required").detail, mpn).toMatch(/its floor is \$(294\.67|53\.34)/);
+    }
+    expect((await ask("10 AMP FUSE", "Bussmann")).status).toBe(201);
+    for (const { id } of items) await lou.delete(`/items/${id}`);
+  });
+
+  it("goes into no quote under an id of ours that is written another way", async () => {
+    for (const skuId of ["hon-r410a25", "HON-R410A25 ", "R410A25", "SPECIAL-HON-R410A25", "SPECIAL-"]) {
+      const wrong = expectProblem(await store(lou, draftQuote("Q-5972", { line: boughtIn({ skuId, mpn: "RX25" }) })), 422, "validation-failed");
+      expect(wrong.errors![0].path, skuId).toBe("lines[0].skuId");
+      expect(wrong.errors![0].message, skuId).toMatch(/^Is not in the catalog on the server/);
+    }
+    const near = await store(lou, draftQuote("Q-5972", { line: boughtIn({ skuId: "hon-r410a25", mpn: "RX25" }) }));
+    expect(near.body).toMatchObject({ errors: [{ message: "Is not in the catalog on the server. Our file has it as HON-R410A25" }] });
+    // The two ways the screens write one: a line that was read, and one that was added by hand.
+    for (const skuId of ["SPECIAL-L12", "SPECIAL-A1"]) {
+      const free = boughtIn({ skuId, mpn: "RX25", uom: "EA", cost: 1, unitPrice: 9 });
+      expect((await store(ana, draftQuote(`Q-597${skuId.length - 8}`, { line: free }))).status, skuId).toBe(201);
+    }
+  });
+
+  it("can be worked with by others once a manager has filed it, as long as it costs no less", async () => {
+    const kit = boughtIn({ mpn: "TIE KIT QO120", brand: BREAKER.brand, description: "HANDLE TIE KIT", uom: "PK", qty: 2, cost: 6, unitPrice: 20 });
+    const first = draftQuote("Q-5980", { line: kit });
+    expectProblem(await store(ana, first), 422, "validation-failed");
+    expect((await store(lou, first)).status).toBe(201);
+    const again = { kind: "revised" as const, at: at(nextMinute()), by: REP.name };
+    const second = (change: Partial<QuoteLine>) =>
+      store(ana, { ...draftQuote("Q-5980", { line: { ...kit, ...change } }), sourceTitle: first.sourceTitle, revision: 2, events: [...first.events, again] });
+    for (const change of [{ cost: 5 }, { uom: "BX" as const }, { mpn: "COVER QO120" }, { brand: "Eaton" }]) {
+      expect(expectProblem(await second(change), 422, "validation-failed").errors![0].path, JSON.stringify(change)).toBe("lines[0].uom");
+    }
+    expect((await second({ qty: 3 })).status).toBe(201);
+  });
+
   it("is counted by another unit with the help of the pack", async () => {
     const wire = { mpn: WIRE.mpn, brand: WIRE.brand, uom: "FT" as const };
     // 71.50 for 500 ft is 0.143 a foot.
@@ -283,7 +351,7 @@ describe("a part bought in under one of our numbers", () => {
   });
 
   it("needs a cost by our unit where the pack does not tell, or a manager who knows better", async () => {
-    const message = "Our file has Southwire 22964158 by RL. Give what it costs by RL";
+    const message = "Our file has Southwire 22964158 by RL. Give what it costs by RL. If this is another part, a manager can file it";
     const quote = draftQuote("Q-5940", { line: boughtIn({ mpn: WIRE.mpn, brand: WIRE.brand, uom: "CS", cost: 10, unitPrice: 90 }) });
     expect(expectProblem(await store(ana, quote), 422, "validation-failed").errors).toEqual([{ path: "lines[0].uom", message }]);
     expect((await store(lou, quote)).status).toBe(201);
@@ -309,12 +377,12 @@ describe("a manager's yes on a quote", () => {
     const id = `Q-${number++}`;
     const first = draftQuote(id, { line: allowed });
     expect((await store(lou, first)).status).toBe(201);
-    const again = { kind: "revised" as const, at: "2027-02-01T10:00:00.000Z", by: REP.name };
+    const again = { kind: "revised" as const, at: at(nextMinute()), by: REP.name };
     return store(ana, { ...draftQuote(id, { line: { ...allowed, ...change } }), sourceTitle: first.sourceTitle, revision: 2, events: [...first.events, again] });
   }
 
   it("covers what the manager saw, and anything better for us", async () => {
-    for (const change of [{}, { qty: 5 }, { unitPrice: 7.5 }, { cost: 5.9 }, { mpn: "zx 9" }]) {
+    for (const change of [{}, { qty: 5 }, { unitPrice: 7.5 }, { cost: 5.9 }, { mpn: "zx 9" }, { description: " Pu mp" }]) {
       expect((await revised(PUMP, change)).status, JSON.stringify(change)).toBe(201);
     }
   });
@@ -322,7 +390,7 @@ describe("a manager's yes on a quote", () => {
   it("covers no other unit, cost, count, price, number or maker", async () => {
     const changes = [
       { uom: "CS" as const }, { cost: 6.5 }, { uom: "CS" as const, cost: 600, description: "PUMP, CASE OF 100" },
-      { qty: 11 }, { unitPrice: 6.9 }, { mpn: "ZX-10" }, { brand: "Apex" },
+      { qty: 11 }, { unitPrice: 6.9 }, { mpn: "ZX-10" }, { brand: "Apex" }, { description: "CHILLER 4 TON" },
     ];
     for (const change of changes) expectProblem(await revised(PUMP, change), 403, "manager-required");
   });
@@ -332,7 +400,7 @@ describe("a manager's yes on a quote", () => {
     await lou.put("/items", { items: [{ id: BREAKER.id, cost: 6 }] });
     const first = draftQuote("Q-5990", { line: own });
     expect((await store(lou, first)).status).toBe(201);
-    const again = { kind: "revised" as const, at: "2027-02-01T10:00:00.000Z", by: REP.name };
+    const again = { kind: "revised" as const, at: at(nextMinute()), by: REP.name };
     const second = { ...draftQuote("Q-5990", { line: own }), sourceTitle: first.sourceTitle, revision: 2, events: [...first.events, again] };
     await lou.put("/items", { items: [{ id: BREAKER.id, cost: 60 }] });
     expectProblem(await store(ana, second), 403, "manager-required");

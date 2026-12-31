@@ -73,6 +73,8 @@ test("the shortcut sheet lists what works here", async ({ desk }) => {
   await desk.press("?");
   const sheet = desk.dialog("Keyboard shortcuts");
   for (const words of ["Search or run a command", "New request", "Inbox", "Quotes"]) await expect(sheet).toContainText(words);
+  // The keyboard starts on the list, not on Close with its tooltip out.
+  await expect(sheet.getByRole("button", { name: "Close" })).not.toBeFocused();
   await desk.press("esc");
   await expect(sheet).toBeHidden();
 });

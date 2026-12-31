@@ -3,10 +3,11 @@
 import { Link2, RotateCcw } from "lucide-react";
 import { useRef } from "react";
 import { Button, Field, NumberInput, Notice, Panel, Segmented, Switch, toast } from "@/components/ui";
+import { appLink, linkCopied } from "@/lib/app-link";
 import { copyText } from "@/lib/download";
 import { moneyWhole } from "@/lib/format";
 import { calculate, rounded, type FieldId } from "@/lib/roi";
-import { FIELD_GROUPS, MAX_PRICE, toParams, type FieldGroup } from "@/lib/roi-fields";
+import { FIELD_GROUPS, MAX_PRICE, perRequest, toParams, type FieldGroup } from "@/lib/roi-fields";
 import { startOf, STARTS } from "@/lib/roi-sources";
 import { TOUR } from "@/lib/tour";
 import {
@@ -24,16 +25,16 @@ import { SliderField } from "./slider-field";
 
 /** The address of this page with every number in it. */
 export const linkTo = ({ inputs, company }: Pick<Roi, "inputs" | "company">) =>
-  `${window.location.origin}/roi?${toParams(inputs, company)}`;
+  appLink(`/roi?${toParams(inputs, company)}`);
 
 export async function copyLink(roi: Roi) {
   const link = linkTo(roi);
-  if (await copyText(link)) {
-    toast({ title: "Link copied", body: "It opens this page with your numbers filled in." });
+  if (await copyText(link.href)) {
+    toast(linkCopied(link, "It opens this page with your numbers filled in."));
     return;
   }
   // The browser said no, but it can still be copied by hand.
-  window.history.replaceState(null, "", link);
+  window.history.replaceState(null, "", new URL(link.href).search);
   toast({
     tone: "check",
     title: "Copy the address instead",
@@ -64,6 +65,7 @@ function FieldSet({ group, roi }: { group: FieldGroup; roi: Roi }) {
             id={id}
             value={roi.inputs[id]}
             source={roi.defaults.sources[id]}
+            hint={id === "minutesPerLine" ? perRequest(roi.inputs) : undefined}
             edited={roi.isEdited(id)}
             onChange={(value) => editInputs({ [id]: value })}
             onReset={() => clearInput(id)}

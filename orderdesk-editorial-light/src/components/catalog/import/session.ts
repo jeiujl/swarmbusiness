@@ -9,6 +9,7 @@ import { readSheet } from "@/lib/intake";
 import {
   applyPriceFile,
   guessColumns,
+  movesCosts,
   priceTableOf,
   readPriceTable,
   usualBrand,
@@ -18,7 +19,8 @@ import {
   type PriceTable,
 } from "@/lib/price-file";
 import { startUsing, type PriceList } from "@/lib/price-list";
-import { openOrder, useDesk } from "@/lib/store";
+import { openOrder, personOf, useDesk } from "@/lib/store";
+import type { CategoryId, Person } from "@/lib/types";
 
 /**
  * The import someone is in the middle of. It outlives the screen, so looking
@@ -47,6 +49,8 @@ export interface ImportSession {
   brand: string;
   /** Rows a person ticked or unticked against our proposal. */
   flipped: ReadonlySet<number>;
+  /** The categories a person confirmed or chose for new items, by row. */
+  categories: ReadonlyMap<number, CategoryId>;
   /** What is wrong with the last file, and what to do. */
   problem: { title: string; help: string } | null;
   /** Rows typed or pasted into the field, kept for the way back. */
@@ -61,6 +65,7 @@ const EMPTY: ImportSession = {
   columns: {},
   brand: "",
   flipped: new Set(),
+  categories: new Map(),
   problem: null,
   typed: "",
   outcome: null,
@@ -89,6 +94,7 @@ function takeTable(table: PriceTable, name: string) {
     columns,
     brand: usualBrand(table, columns, book) ?? "",
     flipped: new Set(),
+    categories: new Map(),
     problem: null,
     outcome: null,
   });
@@ -155,7 +161,7 @@ export function setColumn(field: PriceField, column: number | null) {
     Object.entries(session().columns).filter(([other, at]) => other !== field && at !== column),
   );
   if (column !== null) columns[field] = column;
-  set({ columns, flipped: new Set() });
+  set({ columns, flipped: new Set(), categories: new Map() });
 }
 
 export const setBrand = (brand: string) => set({ brand });
@@ -166,29 +172,46 @@ export const setBrand = (brand: string) => set({ brand });
 
 export const canGoIn = ({ kind }: PriceRow): boolean => kind === "changed" || kind === "new";
 
-/** Everything that changes something goes in, except costs too far off to be likely. */
+/** Everything that changes something goes in, except costs too far off to be likely and categories nobody confirmed. */
 export const goesIn = (row: PriceRow, flipped: ReadonlySet<number>): boolean =>
-  canGoIn(row) && row.hold === flipped.has(row.row);
+  canGoIn(row) && row.category !== "guessed" && row.hold === flipped.has(row.row);
 
+/** A new item whose category was not in the file. A person says which it is, because it sets the floor. */
+export const asksCategory = ({ kind, category }: PriceRow): boolean =>
+  category === "unknown" || (kind === "new" && category !== "given");
+
+export function chooseCategory({ row }: PriceRow, category: CategoryId) {
+  const flipped = new Set(session().flipped);
+  flipped.delete(row);
+  set({ flipped, categories: new Map(session().categories).set(row, category) });
+}
+
+/** Ticking a new item whose category we guessed also says that the guess is right. */
 export function tick(rows: PriceRow[], on: boolean) {
   const flipped = new Set(session().flipped);
+  const categories = new Map(session().categories);
   for (const row of rows) {
     if (!canGoIn(row) || goesIn(row, flipped) === on) continue;
-    if (!flipped.delete(row.row)) flipped.add(row.row);
+    if (row.category === "guessed") categories.set(row.row, row.after!.category);
+    else if (!flipped.delete(row.row)) flipped.add(row.row);
   }
-  set({ flipped });
+  set({ flipped, categories });
 }
 
 /* ------------------------------------------------------------------ */
 /* Putting it to use                                                   */
 /* ------------------------------------------------------------------ */
 
+/** Anyone may add items and change stock or list prices. A cost takes the floors along, so that is a manager's. */
+export const mayPutToUse = (going: PriceRow[], person: Person): boolean =>
+  person.role === "manager" || !movesCosts(going);
+
 /** Prices everything from the new catalog, and remembers how the open orders stood. */
 export function putToUse(rows: PriceRow[]) {
   const state = useDesk.getState();
   const { file, flipped } = session();
   const going = rows.filter((row) => goesIn(row, flipped));
-  if (!file || going.length === 0) return;
+  if (!file || going.length === 0 || !mayPutToUse(going, personOf(state))) return;
 
   const before = snapshotOf(openIds(state).map((id) => openOrder(state, id)));
   const at = new Date();

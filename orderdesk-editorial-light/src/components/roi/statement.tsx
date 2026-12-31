@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { moneyWhole } from "@/lib/format";
 import { calculate, rounded, type FieldId, type RoiInputs } from "@/lib/roi";
-import { FIELDS, fieldValue, inside } from "@/lib/roi-fields";
+import { FIELDS, inside, requestsADay } from "@/lib/roi-fields";
 import { booksCheck, priceView, workings, type Part, type Token } from "@/lib/roi-workings";
 import { TOUR } from "@/lib/tour";
 import { fieldDomId } from "./slider-field";
@@ -129,7 +129,7 @@ export function Statement({
 }) {
   const [openId, setOpenId] = useState<string | null>("hours");
   const shown = rounded(calculate(inputs));
-  const requests = `${fieldValue("requestsPerDay", inputs.requestsPerDay)} requests a day`;
+  const requests = requestsADay(inputs.requestsPerDay);
   return (
     <section
       aria-label="What a year is worth"

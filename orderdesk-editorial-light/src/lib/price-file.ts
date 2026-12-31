@@ -443,7 +443,15 @@ export interface PriceRow {
   notes: string[];
   /** So far from today's cost that it is left out until a person says yes. */
   hold: boolean;
+  /**
+   * Where its category comes from, which sets its floor. An item we carry, and a row that names one,
+   * are given. A guess is for a person to confirm, and without one the row stays out.
+   */
+  category: "given" | "guessed" | "chosen" | "unknown";
 }
+
+/** Costs carry the floors, so a file that moves one is a manager's to put to use. New items and list prices are not. */
+export const movesCosts = (rows: PriceRow[]): boolean => rows.some(({ changes }) => changes.includes("cost"));
 
 /** A cost that moves this much either way is pointed out. */
 export const BIG_MOVE = 0.25;
@@ -471,6 +479,8 @@ function moveNote(move: number): string | null {
 export interface PriceFileOptions {
   /** Who makes new items when the file has no column for it. */
   brand?: string;
+  /** What a person said about the category of a new item, by row. */
+  categories?: ReadonlyMap<number, CategoryId>;
 }
 
 /** Says what every row would do. Nothing is changed. */
@@ -493,8 +503,9 @@ export function checkPriceFile(
     if (table.hasHeader && wordsIn(part) === heading) return [];
 
     const said = cell("description").replace(/\s+/g, " ");
+    let from: PriceRow["category"] = "given";
     const reject = (reason: string, before: Sku | null = null): PriceRow[] => [
-      { row, kind: "rejected", part, said, before, after: null, changes: [], move: null, notes: [reason], hold: false },
+      { row, kind: "rejected", part, said, before, after: null, changes: [], move: null, notes: [reason], hold: false, category: from },
     ];
 
     if (!part) return reject("No part number in this row.");
@@ -524,10 +535,15 @@ export function checkPriceFile(
       const maker = brand || options.brand;
       if (!maker) return reject("New to us, and the row does not say who makes it.");
       const named = namedCategory(cell("category"));
-      const category = named ?? guessCategory(`${said} ${maker}`, book);
-      if (!category) return reject("New to us, and we cannot tell which category prices it.");
-      const label = CATEGORIES.find((c) => c.id === category)!.label;
-      if (!named) notes.push(`Category read from the description: ${label}.`);
+      const chosen = options.categories?.get(row);
+      const category = chosen ?? named ?? guessCategory(`${said} ${maker}`, book);
+      if (!category) {
+        from = "unknown";
+        return reject("New to us, and we cannot tell which category prices it.");
+      }
+      const { label } = CATEGORY_BY_ID[category];
+      from = chosen ? "chosen" : named ? "given" : "guessed";
+      if (from === "guessed") notes.push(`Category read from the description: ${label}.`);
 
       const unit = (cell("unit") || amount.unit).toUpperCase();
       const byTheFoot = category === "wire" && HOW_MANY[unit] !== undefined;
@@ -578,7 +594,7 @@ export function checkPriceFile(
     }
 
     if (!before) {
-      return [{ row, kind: "new", part, said, before, after, changes: [], move: null, notes, hold: false }];
+      return [{ row, kind: "new", part, said, before, after, changes: [], move: null, notes, hold: false, category: from }];
     }
 
     const changes: PriceChange[] = [];
@@ -588,7 +604,7 @@ export function checkPriceFile(
     if (BRANCHES.some(({ id }) => after.stock[id] !== before.stock[id])) changes.push("stock");
     if (changes.length === 0) {
       return cost || list || lead || BRANCHES.some(({ id }) => cell(`stock.${id}`))
-        ? [{ row, kind: "same", part, said, before, after, changes, move: null, notes, hold: false }]
+        ? [{ row, kind: "same", part, said, before, after, changes, move: null, notes, hold: false, category: from }]
         : reject("Nothing in this row to update.", before);
     }
 
@@ -596,7 +612,7 @@ export function checkPriceFile(
     const jump = move === null ? null : moveNote(move);
     if (jump) notes.unshift(jump);
     const hold = move !== null && (move + 1 >= FAR_OFF || move + 1 <= 1 / FAR_OFF);
-    return [{ row, kind: "changed", part, said, before, after, changes, move, notes, hold }];
+    return [{ row, kind: "changed", part, said, before, after, changes, move, notes, hold, category: from }];
   });
 }
 

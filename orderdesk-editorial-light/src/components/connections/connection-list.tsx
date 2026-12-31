@@ -1,12 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronDown, Circle, CircleCheck, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Circle, CircleCheck, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { useId, useState } from "react";
 import { Button, Skeleton } from "@/components/ui";
 import { Code } from "@/components/connections/code";
 import { SETUPS, type Place, type Setup, type Step } from "@/components/connections/setups";
 import { isSet, standingOf, type Needs, type Standing } from "@/components/connections/standing";
+import { plural } from "@/lib/format";
 import { TOUR } from "@/lib/tour";
 import type { ServerStatus } from "@/server/api/schemas";
 
@@ -14,48 +16,51 @@ interface Look {
   icon: LucideIcon;
   mark: string;
   words: string;
+  /** What is still to do, and by whom. */
+  next?: string;
 }
 
-function lookOf(id: string, standing: Exclude<Standing, { kind: "unknown" }>): Look {
+function lookOf(standing: Exclude<Standing, { kind: "unknown" }>): Look {
   switch (standing.kind) {
     case "ready":
-      return { icon: CircleCheck, mark: "text-good", words: id === "database" ? "Connected" : "Set up" };
+      return { icon: CircleCheck, mark: "text-good", words: "Set up" };
     case "begun":
-      return { icon: TriangleAlert, mark: "text-check", words: "Not finished" };
+      return {
+        icon: TriangleAlert,
+        mark: "text-check",
+        words: "Not finished",
+        next: `${plural(standing.missing.length, "setting")} still missing`,
+      };
     case "off":
-      return { icon: Circle, mark: "text-ink-3", words: id === "database" ? "Sandbox" : "Not set up" };
+      return { icon: Circle, mark: "text-ink-3", words: "Not set up", next: "Your IT person sets this up" };
     case "locked":
-      return { icon: Lock, mark: "text-ink-3", words: "Save a key to see this" };
+      return { icon: Lock, mark: "text-ink-3", words: "Not shown", next: "Save a key to see this" };
   }
 }
 
-function State({ look: { icon: Icon, mark, words }, children }: { look: Look; children?: ReactNode }) {
-  return (
-    <>
-      <span className="flex items-center gap-2 font-medium">
-        <Icon aria-hidden="true" className={clsx("size-4 shrink-0", mark)} />
-        {words}
-      </span>
-      {children ? <span className="mt-1 block pl-6 text-small text-ink-2">{children}</span> : null}
-    </>
-  );
-}
-
-/** The settings something waits for, one to a line. */
-const Waits = ({ word, names }: { word: string; names: string[] }) => (
+const State = ({ look: { icon: Icon, mark, words, next } }: { look: Look }) => (
   <>
-    {word}
-    {names.map((name, i) => (
-      <span key={name} className="block font-mono text-micro break-all">
-        {name}
-        {i < names.length - 1 ? <span className="sr-only">, </span> : null}
-      </span>
-    ))}
+    <span className="flex items-center gap-2 font-medium">
+      <Icon aria-hidden="true" className={clsx("size-4 shrink-0", mark)} />
+      {words}
+    </span>
+    {next ? <span className="mt-0.5 block pl-6 text-small text-ink-2">{next}</span> : null}
   </>
 );
 
 const COLUMNS =
-  "grid gap-x-8 gap-y-2 sm:grid-cols-[minmax(0,1fr)_15rem] sm:pr-10 lg:grid-cols-[10rem_minmax(0,1fr)_16rem]";
+  "grid gap-x-10 gap-y-2 pr-10 sm:grid-cols-[minmax(0,1fr)_14rem] lg:grid-cols-[12rem_minmax(0,1fr)_14rem]";
+const NAME = "text-body font-semibold sm:max-lg:col-span-2";
+const ROW = clsx("group/row relative py-5 transition-colors hover:bg-desk", COLUMNS);
+const CHEVRON = "pointer-events-none absolute top-5.5 right-2 size-4 text-ink-3 group-hover/row:text-ink";
+
+/** What it gives, and what you do without it. */
+const About = ({ gives, until }: { gives: string; until?: string }) => (
+  <div className="max-w-[68ch] min-w-0 text-body text-pretty">
+    <p>{gives}</p>
+    {until ? <p className="mt-1 text-ink-2">{until}</p> : null}
+  </div>
+);
 
 function Row({
   setup: { id, name, gives, until, steps, note, proof },
@@ -75,12 +80,14 @@ function Row({
   const panel = useId();
   const [open, setOpen] = useState(false);
   const standing = standingOf(id, status, needs);
-  const retries = id === "erp" && standing.kind === "ready" && isSet("CRON_SECRET", status, needs) === false;
+  // Everything is there but the part that sends a quote again.
+  const sendsOnce = id === "erp" && standing.kind === "ready" && isSet("CRON_SECRET", status, needs) === false;
+  const databaseFirst = id !== "database" && "missing" in standing && standing.missing.includes("DATABASE_URL");
 
   return (
     <li className="border-b border-line">
-      <div className={clsx("group/row relative py-4 transition-colors hover:bg-desk", COLUMNS)}>
-        <h3 className="text-body font-medium sm:max-lg:col-span-2">
+      <div className={ROW}>
+        <h3 className={NAME}>
           <button
             type="button"
             aria-expanded={open}
@@ -92,21 +99,13 @@ function Row({
             {name}
           </button>
         </h3>
-        <div className="max-w-[72ch] min-w-0 text-body text-pretty">
-          <p>{gives}</p>
-          {standing.kind === "ready" || (standing.kind === "unknown" && checking) ? null : (
-            <p className="mt-1 text-small text-ink-3">{until}</p>
-          )}
-        </div>
+        <About
+          gives={gives}
+          until={standing.kind === "ready" || (standing.kind === "unknown" && checking) ? undefined : until}
+        />
         <div id={`${panel}-state`} className="min-w-0 text-body">
           {standing.kind !== "unknown" ? (
-            <State look={lookOf(id, standing)}>
-              {"missing" in standing ? (
-                <Waits word={standing.kind === "begun" ? "Still needs" : "Needs"} names={standing.missing} />
-              ) : retries ? (
-                <Waits word="Sending again needs" names={["CRON_SECRET"]} />
-              ) : null}
-            </State>
+            <State look={{ ...lookOf(standing), ...(sendsOnce && { next: "Sending again is still to do" }) }} />
           ) : checking ? (
             <>
               <Skeleton className="mt-1 h-3 w-24" />
@@ -116,18 +115,18 @@ function Row({
             <span className="text-ink-3">Not known</span>
           )}
         </div>
-        <ChevronDown
-          aria-hidden="true"
-          className={clsx(
-            "pointer-events-none absolute top-4.5 right-2 size-4 text-ink-3 transition-transform duration-150 group-hover/row:text-ink",
-            open && "rotate-180",
-          )}
-        />
+        <ChevronDown aria-hidden="true" className={clsx(CHEVRON, "transition-transform duration-150", open && "rotate-180")} />
       </div>
-      <div id={panel} hidden={!open} className={clsx("pt-4 pb-8", COLUMNS)}>
+      <div id={panel} hidden={!open} className={clsx("pt-2 pb-8", COLUMNS)}>
         <div className="min-w-0 sm:col-span-2 lg:col-start-2">
+          <h4 className="mb-4 font-medium">For your IT person</h4>
+          {databaseFirst ? <p className="mb-4 text-pretty text-ink-2">Set up the database first. On a live site nothing goes out without it.</p> : null}
           <Steps steps={steps(place)} known={(setting) => isSet(setting, status, needs)} />
-          {note ? <p className="mt-5 max-w-[72ch] text-body text-pretty text-ink-2">{note}</p> : null}
+          <p className="mt-5 max-w-[72ch] text-small text-pretty text-ink-2">
+            Settings go into .env.local, or into the environment of your host, and count after a restart. .env.example
+            explains every one of them. Their values are never shown here.
+          </p>
+          {note ? <p className="mt-3 max-w-[72ch] text-small text-pretty text-ink-2">{note}</p> : null}
           <Button size="sm" className="mt-5" onClick={() => onProof(proof.callId)}>
             {proof.label}
           </Button>
@@ -178,41 +177,46 @@ function Settings({ lines, known }: { lines: string[]; known: (setting: string) 
   );
 }
 
-/** What runs by itself, what a server would add, and what each part of that is still waiting for. */
+/** What each connection adds, what the app does until then, and how it stands. */
 export function ConnectionList({
   status,
   checking,
   needs,
   place,
+  calls,
   onProof,
 }: {
   status: ServerStatus | null;
   checking: boolean;
   needs: Needs;
   place: Place;
+  /** How many calls the API has. */
+  calls: number;
   onProof: (callId: string) => void;
 }) {
   return (
-    <div data-tour={TOUR.connections}>
-      <ul className="border-t border-line">
-        <li className={clsx("border-b border-line py-4", COLUMNS)}>
-          <h3 className="text-body font-medium sm:max-lg:col-span-2">These screens</h3>
-          <p className="max-w-[72ch] text-body text-pretty">
-            Reading requests, matching, prices and stock, approvals, quotes, PDFs, ERP files and reports. All of it
-            runs in this browser, on the data the browser holds.
-          </p>
-          <div className="text-body">
-            <State look={{ icon: CircleCheck, mark: "text-good", words: "On" }}>Needs nothing</State>
-          </div>
-        </li>
-        {SETUPS.map((setup) => (
-          <Row key={setup.id} {...{ setup, status, checking, needs, place, onProof }} />
-        ))}
-      </ul>
-      <p className="mt-3 max-w-[90ch] text-small text-pretty text-ink-3">
-        Settings go into .env.local, or into the environment of your host, and count after a restart. .env.example
-        explains every one of them. Their values are never shown here.
-      </p>
-    </div>
+    <ul data-tour={TOUR.connections} className="border-t border-line">
+      <li className={clsx("border-b border-line py-5", COLUMNS)}>
+        <h3 className={NAME}>Works now</h3>
+        <About gives="Reading, matching, prices, stock, approvals, quotes, ERP files and reports." />
+        <div className="text-body">
+          <State look={{ icon: CircleCheck, mark: "text-good", words: "On", next: "Nothing to set up" }} />
+        </div>
+      </li>
+      {SETUPS.map((setup) => (
+        <Row key={setup.id} {...{ setup, status, checking, needs, place, onProof }} />
+      ))}
+      <li className="border-b border-line">
+        <div className={ROW}>
+          <h3 className={NAME}>
+            <Link href="/connections/api" className="after:absolute after:inset-0">
+              API for your own programs
+            </Link>
+          </h3>
+          <About gives={`${calls} calls for requests, orders and quotes. Your programmer can try each one.`} />
+          <ChevronRight aria-hidden="true" className={CHEVRON} />
+        </div>
+      </li>
+    </ul>
   );
 }

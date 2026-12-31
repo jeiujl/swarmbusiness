@@ -41,7 +41,7 @@ test("Escape closes whatever is open and gives the keyboard back to what opened 
     ["/inbox", "Owner", "Views"],
     ["/quotes", "Account", "Branding"],
     ["/catalog", "Maker"],
-    ["/connections", "Another call"],
+    ["/connections/api", "Another call"],
   ];
   const panel = page.locator(":is([role=dialog], [role=menu]):popover-open, dialog[open]");
   for (const [path, ...openers] of PANELS) {

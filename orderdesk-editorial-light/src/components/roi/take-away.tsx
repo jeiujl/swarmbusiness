@@ -17,15 +17,17 @@ import { Section, SPLIT } from "./section";
 
 export const TAKE_AWAY_ID = "business-case";
 
-const describe = (roi: Roi, date: Date): BusinessCase =>
-  businessCase({
+const describe = (roi: Roi, date: Date): BusinessCase => {
+  const link = linkTo(roi);
+  return businessCase({
     inputs: roi.inputs,
     sources: roi.defaults.sources,
     isEdited: roi.isEdited,
     company: roi.company,
     date,
-    link: linkTo(roi),
+    link: link.opensElsewhere ? link.href : null,
   });
+};
 
 type Format = "pdf" | "html" | "csv";
 const WORDS: Record<Format, { made: string; failed: string }> = {
