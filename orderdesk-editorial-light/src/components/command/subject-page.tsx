@@ -17,6 +17,7 @@ import { useMemo, type ReactNode } from "react";
 import { Fact, Facts, Quoted, toast } from "@/components/ui";
 import { TIERS, TIER_LABEL } from "@/data/categories";
 import { BRANCHES, BRANCH_BY_ID, PEOPLE } from "@/data/company";
+import { firstWords } from "@/lib/documents";
 import { copyText } from "@/lib/download";
 import { downloadErpFile, downloadQuotePdf } from "@/lib/export/downloads";
 import { count, longDate, money, plural, receivedLabel, unitMoney } from "@/lib/format";
@@ -181,7 +182,7 @@ export function useSubjectPage(subject: Subject | null): SubjectPage | null {
       facts: (
         <>
           <p className="line-clamp-2">
-            <Quoted>{row.doc.text.trim().replace(/\s+/g, " ").slice(0, 220)}</Quoted>
+            <Quoted>{firstWords(row.doc)}</Quoted>
           </p>
           <Facts className="mt-3">
             <Fact label="From">{row.open?.order.customer?.name ?? row.doc.from?.name ?? "Unknown sender"}</Fact>

@@ -56,7 +56,7 @@ describe("where a request stands", () => {
       "todo", "todo", "todo", "todo", "todo", "waiting", "approved", "aside",
     ]);
     expect(rows.map(standingLabel)).toEqual([
-      "Ready", "Ready", "1 fix", "1 line to check", "Nothing to quote", "Waiting on a manager", "Approved", "Not a request",
+      "Ready", "Ready", "1 fix", "1 line to check", "No parts in it", "Waiting on a manager", "Approved", "Not a request",
     ]);
   });
 

@@ -88,7 +88,7 @@ export const standingLabel = (row: Pick<InboxRow, "standing" | "open">): string 
     : row.standing === "approved"
       ? "Approved"
       : row.open
-        ? ((attentionIn(row) ?? takenBackIn(row.open))?.label ?? readinessLabel(row.open.readiness))
+        ? ((attentionIn(row) ?? takenBackIn(row.open))?.label ?? (hasParts(row.open) ? readinessLabel(row.open.readiness) : "No parts in it"))
         : "To do";
 
 const readyToFix = (lines: WorkingLine[], codes: IssueCode[]) =>

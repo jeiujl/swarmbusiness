@@ -231,11 +231,14 @@ describe("the quote on paper", () => {
   });
 
   it("tells the customer what to do about each item that is not quoted, and why it is not", () => {
-    const reasons = ["Not in our catalog, sourcing", "Not clear which item", "Left off at approval"];
+    const reasons = ["Not in our catalog, sourcing", "Not clear which item", "Could not be read", "You took this off", "Left off at approval", "Something older"];
     const { notQuoted } = quoteSheet(quoteOf([line(1)], { notQuoted: reasons.map((reason) => ({ text: "2 of these", reason })) }), BRAND);
     expect(notQuoted.map(({ reason }) => reason)).toEqual([
       "We do not stock this. Ask us to find a source and a price.",
       "We could not tell which item this is. Send us the part number or a photo and we will price it.",
+      "We could not read this. Send us what it says in the text of an email and we will price it.",
+      "Left off, as you asked. Call us if you need it after all.",
+      "Not included. Call us if you still need it.",
       "Not included. Call us if you still need it.",
     ]);
   });

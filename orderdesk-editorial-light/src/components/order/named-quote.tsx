@@ -23,7 +23,7 @@ export function NamedQuote({ quote, open }: { quote: Quote; open: OpenOrder }) {
   const [asks, setAsks] = useState(false);
   if (!now) return null;
   const canAnswer = !work.approved && !work.setAside && isUndecided(quote, now);
-  const isOff = calledOffIn(open) !== null;
+  const off = calledOffIn(open);
   const close = () => setAsks(false);
   return (
     <li className="flex gap-2">
@@ -33,7 +33,7 @@ export function NamedQuote({ quote, open }: { quote: Quote; open: OpenOrder }) {
         <div className="flex flex-wrap gap-2">
           {canAnswer ? (
             <Button size="sm" onClick={() => setAsks(true)}>
-              {isOff ? "They called it off" : "They said yes"}
+              {off ? "They called it off" : "They said yes"}
             </Button>
           ) : null}
           <LinkButton size="sm" variant={canAnswer ? "quiet" : "secondary"} href={`/quotes/${quote.id}`}>
@@ -41,8 +41,8 @@ export function NamedQuote({ quote, open }: { quote: Quote; open: OpenOrder }) {
           </LinkButton>
         </div>
       </div>
-      {isOff ? (
-        <LostDialog quote={quote} open={asks} onClose={close} />
+      {off ? (
+        <LostDialog quote={quote} open={asks} onClose={close} said={off.words} />
       ) : (
         <WonDialog quote={quote} po={result.header.po?.value} open={asks} onClose={close} onWon={(po) => markWonBy(quote, po, doc.id)} />
       )}

@@ -92,7 +92,7 @@ test("a line that names nothing is not guessed at, it is asked about in their ow
   await desk.row(1).getByRole("button", { name: startsWith("Ask ") }).click();
   const message = desk.dialog(startsWith("Write")).getByRole("textbox", { name: "Message" });
   await expect(message).toHaveValue(/You mention a picture, but none came/);
-  await expect(message).toHaveValue(new RegExp(`"${await desk.words(1).innerText()}": which item is that`));
+  await expect(message).toHaveValue(new RegExp(`“${await desk.words(1).innerText()}”: which item is that`));
 });
 
 test("every open question on an order fits in one message back", async ({ desk }) => {

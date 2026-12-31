@@ -51,6 +51,15 @@ export function rfqToDoc(rfq: Rfq, now: Date): SourceDoc {
   };
 }
 
+const MAIL_HEADER = /^\s*(?:from|to|cc|sent|date|subject|reply-to):.*$/gim;
+
+/** The start of what was in it, on one line, without the mail headers pasted along with it. */
+export const firstWords = ({ text }: Pick<SourceDoc, "text">): string => {
+  const start = text.slice(0, 600);
+  const words = start.replace(MAIL_HEADER, "").replace(/\s+/g, " ").trim();
+  return (words || start.replace(/\s+/g, " ").trim()).slice(0, 240);
+};
+
 export function pastedDoc(text: string, now: Date): SourceDoc {
   return {
     id: `paste-${now.getTime()}`,

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui";
 import { weekdayDate } from "@/lib/format";
-import { attentionIn, daysLeft, hasParts, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
+import { attentionIn, daysLeft, standingDetail, standingLabel, type InboxRow } from "@/lib/inbox";
 import type { OpenOrder } from "@/lib/store";
 import type { Channel } from "@/lib/types";
 
@@ -46,13 +46,12 @@ export function StandingMark({ row }: { row: InboxRow }) {
   if (standing === "todo" && !open) return <Skeleton className="h-4 w-20" />;
   const { icon: Icon, tone } =
     LOOK[attentionIn(row) ? "account" : standing === "todo" || standing === "waiting" ? open!.readiness.kind : standing];
-  const words = open && standing === "todo" && !hasParts(open) ? "No parts in it" : standingLabel(row);
   const detail = standingDetail(row);
   return (
     <span className="flex items-start gap-1.5">
       <Icon aria-hidden="true" className={clsx("mt-0.5 size-4 shrink-0", tone)} />
       <span className="min-w-0">
-        <span className="block whitespace-nowrap">{words}</span>
+        <span className="block whitespace-nowrap">{standingLabel(row)}</span>
         {detail ? <span title={detail} className="block truncate text-small text-ink-3 @max-[60rem]:hidden">{detail}</span> : null}
       </span>
     </span>
@@ -80,5 +79,3 @@ export function needLabel(open: OpenOrder, now: Date): { words: string; late: bo
   return { words: weekdayDate(open.result.header.needBy!.value), late: false };
 }
 
-/** The first words of a request on one line. */
-export const firstWords = (text: string): string => text.slice(0, 240).trim().replace(/\s+/g, " ");

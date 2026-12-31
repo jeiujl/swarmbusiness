@@ -69,7 +69,8 @@ function WonForm({ quote, onClose, po: given, onWon = (po) => markWon(quote, po)
 
 const REASONS = [...LOST_REASONS, { value: OTHER_REASON }];
 
-export function LostDialog({ quote, open, onClose }: OutcomeProps) {
+/** said is what they wrote about it, where that is known. */
+export function LostDialog({ quote, open, onClose, said }: OutcomeProps & { said?: string }) {
   return (
     <Dialog
       open={open}
@@ -77,14 +78,14 @@ export function LostDialog({ quote, open, onClose }: OutcomeProps) {
       title={`Why did we lose ${quote.id}?`}
       description="The reasons add up in the desk summary."
     >
-      <LostForm quote={quote} onClose={onClose} />
+      <LostForm quote={quote} onClose={onClose} said={said} />
     </Dialog>
   );
 }
 
-function LostForm({ quote, onClose }: Omit<OutcomeProps, "open">) {
+function LostForm({ quote, onClose, said = "" }: Omit<OutcomeProps, "open"> & { said?: string }) {
   const [reason, setReason] = useState<string | null>(null);
-  const [detail, setDetail] = useState("");
+  const [detail, setDetail] = useState(said);
   const [tried, setTried] = useState(false);
   const firstReason = useRef<HTMLInputElement>(null);
   return (

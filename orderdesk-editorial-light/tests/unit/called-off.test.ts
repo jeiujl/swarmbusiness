@@ -43,7 +43,7 @@ describe("an earlier order they call off", () => {
     const row = { ...makeRow("RFQ-1"), open: read("Please cancel the order") };
     expect([standingLabel(row), standingDetail(row)]).toEqual(["Called off", "“Please cancel the order”"]);
     const other = { ...makeRow("RFQ-1"), open: read("Thanks, see you Friday") };
-    expect([standingLabel(other), standingDetail(other)]).toEqual(["Nothing to quote", null]);
+    expect([standingLabel(other), standingDetail(other)]).toEqual(["No parts in it", null]);
   });
 });
 

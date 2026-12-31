@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RFQS } from "@/data/rfqs";
-import { isWeekend, receivedAt } from "@/lib/documents";
+import { firstWords, isWeekend, receivedAt } from "@/lib/documents";
 import { isoDay } from "@/lib/format";
 
 /** 10:30 on each day of one week. The 12th is a Tuesday. */
@@ -33,5 +33,16 @@ describe("when the seed requests came in", () => {
     const early = new Date(2027, 0, 11, 6, 0); // a Monday
     for (const rfq of RFQS) expect(receivedAt(rfq, early) <= early, rfq.id).toBe(true);
     expect(isoDay(receivedAt({ daysAgo: 0, time: "09:10" }, early))).toBe("2027-01-08"); // Friday
+  });
+});
+
+describe("the first words of a request in a list", () => {
+  it("are theirs, and not the header of the mail that was pasted along", () => {
+    expect(firstWords({ text: "From: Mike <mike@dorsey.example>\nSent: Tuesday\nSubject: Parts\n\nHi Renee,\n4 QO120\n" })).toBe("Hi Renee, 4 QO120");
+    expect(firstWords({ text: "\n\n  4 QO120   and\t2 QO230 " })).toBe("4 QO120 and 2 QO230");
+  });
+
+  it("are the header where there is nothing else", () => {
+    expect(firstWords({ text: "Subject: 4 QO120 for tomorrow" })).toBe("Subject: 4 QO120 for tomorrow");
   });
 });

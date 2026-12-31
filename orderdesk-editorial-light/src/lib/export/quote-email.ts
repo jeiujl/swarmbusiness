@@ -46,9 +46,10 @@ function headsUp(quote: Quote, sheet: QuoteSheet): string[] {
   } else if (waiting.length > 4) {
     out.push(`${lines(waiting)} are not all in stock. The dates are on each line.`);
   }
-  if (sheet.notQuoted.length > 0) {
+  const missing = sheet.notQuoted.filter(({ isTheirs }) => !isTheirs).length;
+  if (missing > 0) {
     out.push(
-      `${plural(sheet.notQuoted.length, "item")} you asked for ${sheet.notQuoted.length === 1 ? "is" : "are"} not on this quote. The list is under the lines.`,
+      `${plural(missing, "item")} you asked for ${missing === 1 ? "is" : "are"} not on this quote. The list is under the lines.`,
     );
   }
   return out;

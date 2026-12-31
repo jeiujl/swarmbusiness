@@ -5,11 +5,12 @@ import { memo, useMemo } from "react";
 import { OrderLink } from "@/components/shell/order-link";
 import { Checkbox, Quoted, Skeleton, Th } from "@/components/ui";
 import { PERSON_BY_ID } from "@/data/company";
+import { firstWords } from "@/lib/documents";
 import { money, plural, receivedLabel } from "@/lib/format";
 import { groupLabel, groupOf, type Group, type InboxRow } from "@/lib/inbox";
 import { accountName, type InboxFilters } from "@/lib/inbox-filters";
 import type { ListKeys } from "@/lib/list";
-import { CHANNEL_ICON, firstWords, needLabel, StandingMark } from "./words";
+import { CHANNEL_ICON, needLabel, StandingMark } from "./words";
 
 /*
  * The list measures itself, not the window: beside the presenter's notes or on a
@@ -217,7 +218,7 @@ const Request = memo(function Request({
           </OrderLink>
         </span>{" "}
         <span className="block truncate @max-[60rem]:inline">
-          <Quoted className="text-ink-3!">{firstWords(doc.text)}</Quoted>
+          <Quoted className="text-ink-3!">{firstWords(doc)}</Quoted>
         </span>
       </td>
       <td role="cell" className={clsx(CELL, AT.need, "@max-[60rem]:truncate")}>

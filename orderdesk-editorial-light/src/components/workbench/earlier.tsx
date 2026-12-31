@@ -1,19 +1,13 @@
 "use client";
 
 import { Quoted } from "@/components/ui";
+import { firstWords } from "@/lib/documents";
 import { receivedLabel } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { standingLabel, useGoTo } from "@/lib/inbox";
 import { useDesk, type DeskState } from "@/lib/store";
-import type { SourceDoc } from "@/lib/types";
 
 const SHOWN = 6;
-
-const MAIL_HEADER = /^\s*(from|to|cc|sent|date|subject|reply-to):.*$/gim;
-
-/** The start of what was in it, on one line, without the mail headers pasted along with it. */
-const firstWords = ({ text }: SourceDoc) =>
-  text.slice(0, 600).replace(MAIL_HEADER, "").replace(/\s+/g, " ").trim().slice(0, 240);
 
 const standingOf = (mark: DeskState["work"][string] | undefined): string =>
   standingLabel({ standing: mark?.setAside ? "aside" : mark?.approved ? "approved" : "todo", open: null });

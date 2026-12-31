@@ -3,6 +3,7 @@ import { longDate, money, quantity, unitAmount, weekdayDate } from "@/lib/format
 import { formInks, type FormInks } from "@/lib/export/color";
 import { shipToLines } from "@/lib/export/ship-to";
 import { printable } from "@/lib/export/text-fit";
+import type { WhyNotQuoted } from "@/lib/order";
 import type { Brand, Quote, QuoteLine } from "@/lib/types";
 
 /**
@@ -33,7 +34,8 @@ export interface QuoteSheet {
   /** The ruled strip above the lines: PO, job, terms and so on. */
   facts: { label: string; value: string }[];
   lines: SheetLine[];
-  notQuoted: { text: string; reason: string }[];
+  /** isTheirs: they took it off themselves, so they know. */
+  notQuoted: { text: string; reason: string; isTheirs: boolean }[];
   totals: { label: string; value: string }[];
   total: string;
   /** How to say yes. */
@@ -126,12 +128,15 @@ function shippingNotes(lines: QuoteLine[]): string[] {
 }
 
 /** What the approver filed, in words meant for the person who asked. */
-const NOT_QUOTED: Record<string, string> = {
+const NOT_QUOTED: Record<WhyNotQuoted, string> = {
   "Not in our catalog, sourcing": "We do not stock this. Ask us to find a source and a price.",
   "Not clear which item": "We could not tell which item this is. Send us the part number or a photo and we will price it.",
   "Could not be read": "We could not read this. Send us what it says in the text of an email and we will price it.",
+  "You took this off": "Left off, as you asked. Call us if you need it after all.",
+  "Left off at approval": "Not included. Call us if you still need it.",
 };
-const LEFT_OFF = "Not included. Call us if you still need it.";
+const THEIRS: WhyNotQuoted = "You took this off";
+const isReason = (reason: string): reason is WhyNotQuoted => Object.hasOwn(NOT_QUOTED, reason);
 
 /**
  * The number to call about this quote. A branch has its own, until someone puts
@@ -222,7 +227,8 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
     })),
     notQuoted: quote.notQuoted.map(({ text, reason }) => ({
       text: clipped(text, 240),
-      reason: NOT_QUOTED[reason] ?? LEFT_OFF,
+      reason: NOT_QUOTED[isReason(reason) ? reason : "Left off at approval"],
+      isTheirs: reason === THEIRS,
     })),
     totals: [
       { label: "Subtotal", value: money(totals.subtotal) },

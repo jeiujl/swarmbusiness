@@ -36,7 +36,7 @@ for (const [how, words, id] of [
 
 test("a search that finds nothing says so and offers a way out", async ({ desk, page }) => {
   await search(desk, "flux capacitor 88mph");
-  await expect(desk.main).toContainText('We do not carry "flux capacitor 88mph"');
+  await expect(desk.main).toContainText("We do not carry “flux capacitor 88mph”");
   await page.getByRole("button", { name: "Show the whole catalog" }).click();
   await shown(desk, `${CATALOG.length} items`);
 });

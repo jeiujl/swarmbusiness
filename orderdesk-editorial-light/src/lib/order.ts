@@ -621,6 +621,15 @@ export interface FilingDetails {
   history?: QuoteEvent[];
 }
 
+/** Why something they asked for is not on the quote, as it is filed. The paper says it to them in full: see quote-sheet.ts. */
+export type WhyNotQuoted = "You took this off" | "Left off at approval" | "Could not be read" | "Not clear which item" | "Not in our catalog, sourcing";
+
+function whyNotQuoted(line: WorkingLine, { leftOff }: OrderLine): WhyNotQuoted {
+  if (line.removed) return leftOff ? "You took this off" : "Left off at approval";
+  if (noMatchOf(line) === "unread") return "Could not be read";
+  return isUnclear(line) ? "Not clear which item" : "Not in our catalog, sourcing";
+}
+
 /** Freezes the working order into a quote. Later price or rule changes do not touch it. */
 export function buildQuote(
   result: EngineResult,
@@ -664,15 +673,7 @@ export function buildQuote(
       .filter((l) => (!l.sku || l.removed) && l.source.text !== "" && !isAnswered(l, sold))
       .map((l) => ({
         text: l.source.text.trim(),
-        reason: l.removed
-          ? sourceById.get(l.id)!.leftOff
-            ? "You took this off"
-            : "Left off at approval"
-          : noMatchOf(l) === "unread"
-            ? "Could not be read"
-            : isUnclear(l)
-              ? "Not clear which item"
-              : "Not in our catalog, sourcing",
+        reason: whyNotQuoted(l, sourceById.get(l.id)!),
       })),
     notices: order.notices,
     totals: order.totals,

@@ -359,7 +359,7 @@ describe("what comes on top of the goods, and how long the price stands", () => 
     expect(expectProblem(await store(ana, free), 403, "manager-required").errors).toEqual([{ path: "totals.freight", message: "Has to be 35.00" }]);
     const words = draftQuote("Q-6401");
     words.totals.freightLabel = "Paid by a cylinder of R-410A";
-    expect(expectProblem(await store(ana, words), 403, "manager-required").errors).toEqual([{ path: "totals.freightLabel", message: 'Has to be "Will call"' }]);
+    expect(expectProblem(await store(ana, words), 403, "manager-required").errors).toEqual([{ path: "totals.freightLabel", message: "Has to be “Will call”" }]);
     expect((await store(ana, right)).status).toBe(201);
   });
 
