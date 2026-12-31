@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { plural } from "@/lib/format";
 import { tryAgain } from "@/lib/offline";
 import { useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
@@ -147,20 +146,21 @@ export function wakeServerLink(): void {
   });
 }
 
+const can = (status: ServerStatus | null, feature: ServerFeature): boolean =>
+  status?.access?.key.scopes.includes("write") === true &&
+  status.connections?.some((c) => c.id === CONNECTION[feature] && c.ready) === true;
+
 /** What the server can do for this browser right now. */
 export function useApiStatus(): ApiStatus {
   useEffect(wakeServerLink, []);
   const status = useServerLink((link) => link.status);
-  return useMemo(() => {
-    const access = status?.access ?? null;
-    const ready = (feature: ServerFeature) =>
-      access?.key.scopes.includes("write") === true &&
-      status?.connections?.some((c) => c.id === CONNECTION[feature] && c.ready) === true;
-    return {
-      connected: access !== null,
-      features: { email: ready("email"), transcribe: ready("transcribe"), erp: ready("erp") },
-    };
-  }, [status]);
+  return useMemo(
+    () => ({
+      connected: status?.access != null,
+      features: { email: can(status, "email"), transcribe: can(status, "transcribe"), erp: can(status, "erp") },
+    }),
+    [status],
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -260,29 +260,51 @@ export async function transcribe(file: File): Promise<string> {
   return text;
 }
 
-/**
- * Hands quotes to the ERP. Each revision goes over once, however often this is
- * called, so after a failure it is safe to try all of them again.
- */
-export async function releaseToErp(quotes: Quote[]): Promise<void> {
-  const failed: string[] = [];
-  for (const quote of quotes) {
-    try {
-      await send("/quotes", { json: quote });
-      const { erp } = await send<{ erp: { status: string; lastError: string | null } | null }>(`${pathOf(quote)}/release`, {
-        json: { revision: quote.revision },
-      });
-      if (erp?.status !== "delivered") {
-        failed.push(`${quote.id}: ${erp?.lastError ?? "The ERP has not answered yet."} The server keeps trying.`);
-      }
-    } catch (error) {
-      if (!(error instanceof ApiError)) throw error;
-      if (quotes.length === 1 || error.status === 401 || error.message === OFF) throw error;
-      failed.push(`${quote.id}: ${error.message}`);
-    }
-  }
-  if (failed.length === 0) return;
-  const through = quotes.length - failed.length;
-  const summary = through > 0 ? [`${plural(through, "quote")} went through.`] : [];
-  throw new ApiError([...summary, ...failed].join(" "));
+/** The part of a stored quote that the screens act on. */
+interface OnFile {
+  /** Orders that may be in the ERP and should not be, in sentences for the person who has to look there. */
+  warnings?: string[];
+  /** Null once a newer revision is on file. */
+  erp?: { status: string; lastError: string | null } | null;
 }
+
+/**
+ * Hands a quote to the ERP. Each revision goes over once, however often this is
+ * called, so after a failure it is safe to try again. warn hears what somebody
+ * has to look up in the ERP, whether the quote got there or not.
+ */
+export async function releaseToErp(quote: Quote, warn: (warnings: string[]) => void): Promise<void> {
+  let { warnings = [] } = await send<OnFile>("/quotes", { json: quote });
+  try {
+    const after = await send<OnFile>(`${pathOf(quote)}/release`, { json: { revision: quote.revision } });
+    warnings = after.warnings ?? [];
+    if (after.erp?.status === "delivered") return;
+    throw new ApiError(
+      after.erp
+        ? `${after.erp.lastError ?? "The ERP has not answered yet."} The server keeps trying.`
+        : "A newer revision replaced it on the way.",
+    );
+  } finally {
+    if (warnings.length > 0) warn(warnings);
+  }
+}
+
+/**
+ * Tells the server that a quote is lost, so that it stops handing it to the ERP.
+ * The answer is what somebody has to look up there. Null when the server does
+ * not have this quote, or has somebody else's under its number.
+ */
+export async function reportLost(quote: Quote): Promise<string[] | null> {
+  const soon = { timeoutMs: 10_000 };
+  try {
+    await send(pathOf(quote), soon);
+    const { warnings = [] } = await send<OnFile>("/quotes", { json: quote, ...soon });
+    return warnings;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.code === "quote-number-taken")) return null;
+    throw error;
+  }
+}
+
+/** Whether quotes can go from this browser to the ERP by themselves. */
+export const sendsToErp = (): boolean => can(getState().status, "erp");

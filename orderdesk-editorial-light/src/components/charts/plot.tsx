@@ -8,7 +8,7 @@ export type Tone = "accent" | "quiet";
 
 export const FILL: Record<Tone, string> = { accent: "fill-carbon", quiet: "fill-edge" };
 export const STROKE: Record<Tone, string> = { accent: "stroke-carbon", quiet: "stroke-edge" };
-export const BG: Record<Tone, string> = { accent: "bg-carbon", quiet: "bg-edge" };
+export const BG: Record<Tone, string> = { accent: "drawn-mark bg-carbon", quiet: "drawn-mark bg-edge" };
 
 /** The width a chart has to work with, so its text can stay at a readable size. Zero until measured. */
 export function useWidth(): [(node: HTMLElement | null) => (() => void) | undefined, number] {

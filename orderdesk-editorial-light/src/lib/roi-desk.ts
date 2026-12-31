@@ -21,5 +21,7 @@ export function deskAtMidnight(
   // Early in the morning the sample's quotes of today are dated yesterday. They are left out at any hour.
   const samples = seedQuotes().filter(({ id, rfqId }) => !(id in renumbered) && findRfq(rfqId ?? "")?.daysAgo !== 0);
   const known = new Set([...filed, ...samples].map(({ id }) => id));
-  return wholeDays(quotes.filter(({ id }) => known.has(id)), samples, now);
+  const before = wholeDays(quotes.filter(({ id }) => known.has(id)), samples, now);
+  // Always added up in the same order, so not even a rounding depends on what was clicked.
+  return before.sort((a, b) => a.id.localeCompare(b.id));
 }

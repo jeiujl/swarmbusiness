@@ -156,3 +156,26 @@ test("answers stay on file, are filtered, and a wrong one is asked again", async
   await desk.tab("State", "Waiting").click();
   await expect(ours(desk)).toHaveCount(1);
 });
+
+test("the ask sent last stands first, and a price typed for it is still there when the field is opened again", async ({ desk, page }) => {
+  await ask(desk);
+  await expect(waiting(desk).first()).toContainText(`You ask to sell ${ITEM.mpn}`);
+  await desk.switchTo("Dale Brandt");
+
+  const other = waiting(desk).first().getByRole("button", { name: startsWith("Another price") });
+  const field = page.getByRole("spinbutton", { name: "Approve at" });
+  const typed = (Math.round((ASKED + FLOOR) * 50) + 1) / 100;
+  await other.click();
+  await field.fill(String(typed));
+  await page.keyboard.press("Escape");
+  await expect(other).toContainText(`Another price, ${money(typed)}`);
+  await expect(waiting(desk)).toHaveCount(WAITING.length + 1);
+
+  await page.waitForTimeout(450);
+  await other.click();
+  await expect(field).toHaveValue(typed.toFixed(2));
+  await field.fill("about 8");
+  await page.keyboard.press("Escape");
+  await expect(desk.toast('"about 8" is not a price')).toBeVisible();
+  await expect(waiting(desk)).toHaveCount(WAITING.length + 1);
+});

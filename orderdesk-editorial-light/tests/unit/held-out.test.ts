@@ -4,7 +4,7 @@ import { locate } from "../../scripts/eval/score";
 import { HELD_OUT } from "../fixtures/held-out";
 
 /** An answer key with mistakes in it would mark the engine down for being right. */
-describe("the held-out requests", () => {
+describe("the practice requests", () => {
   it("are forty, each with its own number", () => {
     expect(HELD_OUT).toHaveLength(40);
     expect(new Set(HELD_OUT.map(({ id }) => id)).size).toBe(40);

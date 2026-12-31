@@ -29,15 +29,18 @@ async function printed(desk: Desk, path: string) {
   await desk.go(path);
   if (path.startsWith("/rfq/")) await desk.reviewed();
   await expect(desk.main).not.toContainText(/Reading|Working it out/);
-  return pdfText(await desk.page.pdf({ preferCSSPageSize: true, printBackground: true, format: "Letter" }));
+  // Without backgrounds, which is how a browser prints unless someone asks for them.
+  return pdfText(await desk.page.pdf({ preferCSSPageSize: true, printBackground: false, format: "Letter" }));
 }
 
 /** The first and last thing on each page, and the most sheets it may take. */
 const WHOLE: { path: string; pages: number; holds: string[] }[] = [
   { path: "/rfq/RFQ-2049", pages: 4, holds: ["Dental office build", "30-076", "Subtotal"] },
   { path: "/reports", pages: 2, holds: ["Desk summary", "Sample data"] },
-  { path: "/roi", pages: 8, holds: ["Every figure here", "Prepared for"] },
+  { path: "/roi", pages: 8, holds: ["Every number here", "Prepared for"] },
   { path: "/margin-rules", pages: 2, holds: ["Circuit breakers", "$5,000 or more"] },
+  { path: "/quotes/erp-file", pages: 3, holds: ["Starting layouts", "Special order cost"] },
+  { path: "/catalog/import", pages: 1, holds: ["Bring in a vendor's prices", "A template"] },
   { path: "/quotes", pages: 4, holds: ["Q-10431", "Q-10395"] },
 ];
 
@@ -72,6 +75,30 @@ test("a long quote prints every line on its own sheets", async ({ desk }) => {
   for (const part of parts) expect(text.replace(/\s/g, "")).toContain(part.replace(/\s/g, ""));
 });
 
+/** The backgrounds a browser prints without being asked. */
+const inked = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const { printColorAdjust, backgroundColor, outlineStyle } = getComputedStyle(element);
+    return `${printColorAdjust === "exact" ? backgroundColor : "nothing"} ${outlineStyle}`;
+  });
+
+test("what is switched on or chosen can be told on paper", async ({ desk, page }) => {
+  await page.emulateMedia({ media: "print", reducedMotion: "reduce" });
+  const differ = async (what: string, on: Locator, off: Locator) =>
+    expect(await inked(on.first()), what).not.toBe(await inked(off.first()));
+
+  await desk.go("/quotes/erp-file");
+  await differ("the layout", desk.main.getByRole("radio", { checked: true }), desk.main.getByRole("radio", { checked: false }));
+  const names = desk.main.getByRole("switch", { name: startsWith("Column names in the first row") });
+  const on = await inked(names);
+  await names.click();
+  await expect(names).toHaveAttribute("aria-checked", "false");
+  await expect.poll(() => inked(names), "a switch").not.toBe(on);
+
+  await desk.go("/roi");
+  await differ("the size of house", desk.main.locator('[aria-pressed="true"]'), desk.main.locator('[aria-pressed="false"]'));
+});
+
 /** Everything a state can be drawn with that is left when the browser takes the colours over. */
 const drawn = (locator: Locator) =>
   locator.evaluate((element) => {
@@ -97,6 +124,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await cautious.click();
     await expect(cautious).toHaveAttribute("aria-checked", /true|false/);
     expect(await drawn(cautious), "the switch").not.toBe(before);
+
+    // The colour the browser would have given a background is the one the page stands on.
+    const ground = await desk.main.evaluate((main) => getComputedStyle(main).backgroundColor);
+    await desk.go("/reports");
+    const columns = desk.main.locator(".bar i");
+    await expect(columns.first()).toBeVisible();
+    expect(await columns.first().evaluate((bar) => getComputedStyle(bar).backgroundColor), "a column of a chart").not.toBe(ground);
 
     await desk.go("/rfq/RFQ-2049");
     await desk.reviewed();

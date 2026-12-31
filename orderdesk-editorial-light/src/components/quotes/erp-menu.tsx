@@ -11,7 +11,7 @@ import { useErpLayouts } from "@/lib/export/layouts";
 import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { contactOf, giveNumber, isWithCustomer, needsItAgain } from "./actions";
+import { contactOf, giveNumber, isWithCustomer, lookInErp, needsItAgain } from "./actions";
 import { EmailDialog } from "./email-dialog";
 
 /** Quotes that got another number here, with the one the customer knows them by. */
@@ -31,9 +31,10 @@ async function sendToErp(quotes: Quote[], emailAgain: (quote: Quote) => void, re
   const left = new Map(quotes.map((quote) => [quote, ""]));
   /** Quotes whose number somebody else has, with the next free one. */
   const taken = new Map<Quote, string>();
+  const warnings = new Map<string, string[]>();
   for (const quote of quotes) {
     try {
-      await releaseToErp([quote]);
+      await releaseToErp(quote, (said) => warnings.set(quote.id, said));
       logQuote(quote.id, "released", "Sent to the ERP");
       left.delete(quote);
     } catch (error) {
@@ -44,6 +45,7 @@ async function sendToErp(quotes: Quote[], emailAgain: (quote: Quote) => void, re
       if (error instanceof ApiError && error.status === 401) break;
     }
   }
+  lookInErp(warnings);
   const sent = quotes.length - left.size;
   if (left.size === 0) {
     const [first] = renumbered.keys();

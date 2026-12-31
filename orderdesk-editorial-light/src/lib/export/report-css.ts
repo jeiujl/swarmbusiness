@@ -118,6 +118,13 @@ const onPhone = `
 }
 `;
 
+/** High contrast drops every background, and a column is nothing else. */
+const inContrast = `
+@media (forced-colors:active){
+.bar i{forced-color-adjust:none;background:CanvasText}
+}
+`;
+
 /** Type and spacing come out at the size they have in the PDF, so both break their pages alike. */
 const onPrint = `
 @media print{
@@ -147,7 +154,7 @@ const onPrint = `
 `;
 
 /** For a report shown inside another page, which brings its own background. */
-export const reportSheetCss = (inks: FormInks): string => onPaper(inks) + onPhone + onPrint;
+export const reportSheetCss = (inks: FormInks): string => onPaper(inks) + onPhone + inContrast + onPrint;
 
 /** For the HTML file: a white sheet on a grey desk, and plain pages when it is printed. */
 export const reportCss = (inks: FormInks): string => `
@@ -156,7 +163,7 @@ html{background:#eef2f6}
 body{margin:0;padding:24px 0}
 ${onPaper(inks)}
 .report{box-shadow:0 0 0 1px rgba(15,23,42,.06),0 2px 6px rgba(15,23,42,.08),0 12px 32px rgba(15,23,42,.08)}
-${onPhone}
+${onPhone}${inContrast}
 @media screen and (max-width:${SHEET.width}px){html{background:#fff}body{padding:0}.report{box-shadow:none}}
 @media print{html{background:none}body{padding:0}}
 ${onPrint}`;

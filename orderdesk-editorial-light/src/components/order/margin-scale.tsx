@@ -39,7 +39,7 @@ export function MarginScale({ price, at, className }: { price: PriceCheck; at: n
       ))}
       <span
         className={clsx(
-          "absolute top-1 size-4 -translate-x-1/2 rounded-full border-2 border-paper transition-[left] duration-150 ease-settle",
+          "drawn-mark absolute top-1 size-4 -translate-x-1/2 rounded-full border-2 border-paper transition-[left] duration-150 ease-settle",
           at < cost ? "bg-stop" : under ? "bg-check" : "bg-good",
         )}
         style={{ left: `${place(at)}%` }}

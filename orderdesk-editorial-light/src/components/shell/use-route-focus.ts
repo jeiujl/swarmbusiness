@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * After a change of page, puts the reader at the top of the new one: scrolled to
@@ -12,7 +12,8 @@ import { useEffect, useRef } from "react";
 export function useRouteFocus() {
   const main = useRef<HTMLElement>(null);
   const pathname = usePathname();
-  const last = useRef(pathname);
+  const shown = useRef(pathname);
+  const read = useRef(pathname);
   const goingBack = useRef(false);
   const scrolledTo = useRef(new Map<string, number>());
 
@@ -28,12 +29,19 @@ export function useRouteFocus() {
     };
   }, []);
 
-  useEffect(() => {
-    if (last.current === pathname) return;
-    last.current = pathname;
-    const box = main.current!;
-    box.scrollTo({ top: goingBack.current ? (scrolledTo.current.get(pathname) ?? 0) : 0 });
+  // In the same step that puts the new page there. One step later, whoever has already
+  // brought something on it into view, as the pitch does, would find the page at the top again.
+  useLayoutEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    main.current!.scrollTo({ top: goingBack.current ? (scrolledTo.current.get(pathname) ?? 0) : 0 });
     goingBack.current = false;
+  }, [pathname]);
+
+  useEffect(() => {
+    if (read.current === pathname) return;
+    read.current = pathname;
+    const box = main.current!;
 
     // Leave focus alone when the new page took it, or when someone is presenting.
     const at = document.activeElement;

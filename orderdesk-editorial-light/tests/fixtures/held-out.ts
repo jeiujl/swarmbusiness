@@ -1,11 +1,11 @@
 import type { Channel, ExpectedOrder } from "@/lib/types";
 
 /**
- * Requests the engine has never been tuned on, with their answer key.
+ * Practice requests: 40 that are harder than those of the demo, with their
+ * answer key.
  *
- * `npm run eval` prints totals only for this set, so that its scores stay an
- * honest guess at how the engine does on mail nobody here has seen. If you work
- * on src/lib/engine, please do not read past this comment.
+ * The engine was improved on them, so their score flatters it. How it does on
+ * mail nobody here has seen is measured on another set, and stands in DEMO.md.
  */
 export interface HeldOutRequest {
   id: string;

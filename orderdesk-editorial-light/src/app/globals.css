@@ -173,12 +173,16 @@
     background-size: 100% 2px;
   }
 
-  /* Notices stand clear of a bar of buttons at the foot of the page, if there is one. */
+  /*
+   * Notices stand clear of a bar of buttons at the foot of the page, if there is one, and of a
+   * column that says what is being decided: they keep to the column named --notices.
+   */
   .page-foot {
     anchor-name: --page-foot;
   }
   .toasts {
     inset: auto 1rem 1rem auto;
+    right: anchor(--notices right, 1rem);
     bottom: calc(anchor(--page-foot top, 0px) + 1rem);
   }
   /* The heights of .page-foot, for a browser that cannot be asked where it is. */
@@ -190,6 +194,12 @@
         bottom: 8.25rem;
       }
     }
+  }
+
+  /* Drawn with a background and nothing else: paper and high contrast keep it, and take no other for it. */
+  .drawn-mark {
+    forced-color-adjust: none;
+    print-color-adjust: exact;
   }
 
   /*
@@ -439,6 +449,20 @@
   [role="tablist"],
   input[type="range"] {
     display: none !important;
+  }
+
+  /* What is switched on or chosen is told by its colour, which a browser leaves out unless told not to. */
+  [role="switch"],
+  [role="switch"] *,
+  input:is([type="checkbox"], [type="radio"]),
+  input:is([type="checkbox"], [type="radio"]) ~ *,
+  [role="group"]:has(> [aria-pressed]),
+  [aria-pressed] {
+    print-color-adjust: exact;
+  }
+  [aria-pressed="true"] {
+    outline: 1px solid var(--color-ink);
+    outline-offset: -1px;
   }
 
   /* Nothing scrolls on paper. */

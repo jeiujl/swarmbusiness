@@ -306,7 +306,9 @@ function Choice({
           type={type}
           className={clsx(
             "peer size-4 cursor-[inherit] appearance-none border border-edge bg-paper transition-colors hover:border-ink-2",
-            "checked:border-ink checked:bg-ink indeterminate:border-ink indeterminate:bg-ink",
+            "checked:border-ink checked:bg-ink",
+            // Radios count as indeterminate while nobody has chosen one.
+            type === "checkbox" && "indeterminate:border-ink indeterminate:bg-ink",
             "disabled:border-line-2 disabled:bg-well",
             type === "radio" ? "rounded-full" : "rounded-tag",
           )}

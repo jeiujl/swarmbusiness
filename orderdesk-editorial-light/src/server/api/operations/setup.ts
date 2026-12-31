@@ -144,6 +144,7 @@ export const getKeys = operation({
   path: "/keys",
   tag: "Setup",
   summary: "List the API keys",
+  description: "With their scopes, whose they are, when each was used last, and whether it was revoked or has expired.",
   access: "admin",
   reply: {
     status: 200,
@@ -224,6 +225,7 @@ export const getOrganization = operation({
   path: "/organization",
   tag: "Setup",
   summary: "Read the letterhead and the addresses for requests",
+  description: "What is printed at the top of every quote, and the email addresses whose mail becomes a request.",
   access: "read",
   reply: { status: 200, description: "Your organization", schema: Organization },
   run: async (context) => ({ body: await readOrganization(context) }),
@@ -268,7 +270,7 @@ export const putPeople = operation({
   path: "/people",
   tag: "Setup",
   summary: "Add or change people",
-  description: "People you leave out stay as they are. Who is a manager is not for a call made for a rep to say.",
+  description: "People you leave out stay as they are. No two can have one name. A call made for a rep can add a rep and change their own entry. It takes a manager to change somebody else, to say who is a manager, or to give somebody a name that is taken.",
   access: "admin",
   body: json(z.strictObject({ people: z.array(Person).min(1).max(500) }), { example: PEOPLE }),
   work: "whole",
@@ -283,12 +285,12 @@ export const deletePerson = operation({
   path: "/people/{personId}",
   tag: "Setup",
   summary: "Remove someone",
-  description: "Their own keys stop working too. What they did stays on record under their name.",
+  description: "Their own keys stop working too. What they did stays on record under their name. It takes a manager to remove a manager.",
   access: "admin",
   params: z.strictObject({ personId: id.meta({ example: "kit" }) }),
   work: "whole",
   reply: { status: 204, description: "They are gone from the list" },
-  problems: ["key-in-use"],
+  problems: ["key-in-use", "manager-required"],
   run: async (context) => {
     await removePerson(context, context.params.personId);
     return {};
@@ -301,7 +303,7 @@ export const getChanges = operation({
   path: "/audit-log",
   tag: "Setup",
   summary: "Read the audit log",
-  description: "Every change anyone made, the latest first: who, when, with which key, and what in ids and numbers.",
+  description: "Every change anyone made, the latest first: who, when, with which key, and what, in ids and numbers. For people it has their names, before and after.",
   access: "admin",
   query: z.strictObject({
     targetId: id.optional().meta({

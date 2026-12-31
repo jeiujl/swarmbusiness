@@ -55,6 +55,7 @@ test("a yes for 10 does not carry 1,000", async ({ desk, page }) => {
   await desk.switchTo("Dale Brandt");
   await desk.paste(emailFrom(ACCOUNT, `10 ${ITEM.mpn} @ ${ASKED.toFixed(2)}`));
   await desk.row(1).getByRole("button", { name: "Approve this price on line 1" }).click();
+  await desk.dialog(/line 1/).getByRole("radio").first().check();
   await desk.dialog(/line 1/).getByRole("button", { name: startsWith("Approve") }).click();
   await expect(desk.nextStep).toHaveText(startsWith("Approve order"));
 

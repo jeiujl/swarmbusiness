@@ -91,15 +91,17 @@ function OtherPrice({
 }) {
   const { exception, line } = ask;
   const floor = line.price!.floorPrice;
-  const [price, setPrice] = useState<number | null>(draft ?? halfway(exception.price, floor));
-  /** What stands in the field, letter by letter, once somebody typed in it. */
-  const typed = useRef<string | null>(null);
+  const start = draft ?? halfway(exception.price, floor);
+  const [price, setPrice] = useState<number | null>(start);
+  const isDone = useRef(false);
+  /** What stands in the field, letter by letter. */
+  const letters = useRef("");
   const keep = () => {
-    const letters = typed.current?.trim();
-    typed.current = null;
-    if (!letters) return;
+    if (isDone.current || price === start) return;
+    isDone.current = true;
     if (price !== null) return onDraft(price);
-    toast({ title: `"${letters}" is not a price`, body: `${line.sku!.mpn} still waits for an answer.`, tone: "check" });
+    const wrong = letters.current.trim();
+    if (wrong) toast({ title: `"${wrong}" is not a price`, body: `${line.sku!.mpn} still waits for an answer.`, tone: "check" });
   };
   useTyped({ save: () => true, keep });
   const at = price === null ? null : askAt(ask, price);
@@ -109,7 +111,7 @@ function OtherPrice({
       onSubmit={(event) => {
         event.preventDefault();
         if (price === null) return;
-        typed.current = null;
+        isDone.current = true;
         onApprove(price);
       }}
     >
@@ -121,7 +123,8 @@ function OtherPrice({
             data-autofocus
             value={price}
             onChange={setPrice}
-            onInput={(event) => (typed.current = event.currentTarget.value)}
+            onInput={(event) => (letters.current = event.currentTarget.value)}
+            keepWrong
             {...PRICE_FIELD}
           />
         )}

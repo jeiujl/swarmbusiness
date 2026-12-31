@@ -116,7 +116,7 @@ export function Filed({ open }: { open: OpenOrder }) {
           {replaced ? <p className="mt-1 text-pretty text-ink-2">{replaced}</p> : null}
         </div>
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2 sm:pl-8">
+      <div className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-2">
         {status === "open" ? (
           <Button icon={<Mail className="size-4" />} onClick={() => setEmailing(true)}>
             Email it

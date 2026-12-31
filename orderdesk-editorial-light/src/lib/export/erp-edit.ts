@@ -29,6 +29,11 @@ const NEEDED: { fields: ErpColumn["field"][]; missing: string }[] = [
     fields: ["hold", "holdReason"],
     missing: "Orders from accounts on hold are not marked. Add the hold column, or someone has to remember.",
   },
+  // A layout keeps the columns it was saved with, so one from before there was a revision has none.
+  {
+    fields: ["revision"],
+    missing: "Nothing tells a changed quote from the one it replaces. Add the revision. Layouts saved before it existed do not get it by themselves.",
+  },
 ];
 
 /** What an import is likely to refuse or get wrong, in the order to deal with it. */

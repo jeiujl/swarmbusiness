@@ -45,6 +45,10 @@ test("a saved floor holds the next order to it, and only a manager can save one"
   await expect(bar(desk).getByRole("button", { name: startsWith("Save") })).toBeHidden();
   await bar(desk).getByRole("button", { name: "Switch to Dale Brandt" }).click();
   await expect(bar(desk).getByRole("button", { name: startsWith("Save floor") })).toBeFocused();
+  // Who is at the desk now is said beside what the floor would do, not over it.
+  const effect = (await page.getByRole("complementary", { name: "What the floors do" }).boundingBox())!;
+  const notice = (await page.getByRole("list", { name: "Notifications" }).getByRole("listitem").first().boundingBox())!;
+  expect(notice.x + notice.width).toBeLessThanOrEqual(effect.x);
   await desk.press("mod+enter");
   await expect(desk.toast("1 floor saved")).toBeVisible();
 

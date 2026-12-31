@@ -55,7 +55,8 @@ const ARRIVE_MS = 5000;
 export function editSoon(lineId: string, field: EditField) {
   const until = performance.now() + ARRIVE_MS;
   const look = () => {
-    if (rowOf(lineId)) editLine(lineId, field);
+    // A frame later, because a page that arrives may still clear the bench.
+    if (rowOf(lineId)) requestAnimationFrame(() => editLine(lineId, field));
     else if (performance.now() < until) requestAnimationFrame(look);
   };
   requestAnimationFrame(look);

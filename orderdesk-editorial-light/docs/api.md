@@ -26,7 +26,8 @@ Start the app. It needs no settings: without a database, the API runs on a sandb
 <!-- not run by the test: it installs and starts the app -->
 ```bash
 npm ci
-npm run dev
+npm run build
+npm start
 ```
 
 In a second terminal, get a key. You need `curl` and `jq`. The last two lines are a shorthand that the rest of this page uses.
@@ -74,17 +75,21 @@ Changes are recorded under the name of the key, unless the call says who is at w
 
 Only a manager can answer a price under the floor, or file a quote that has one. A shared key can name any manager: in the call, or in `exception.approvedBy` on the line, which is what the screens send after a manager has allowed a price there. So where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever names come along. A yes covers what the manager saw, which is on the ask as `terms`: the same item, unit and account, a price no lower, no more of it, and no higher cost or floor. When one of these gets worse, the line stops again.
 
-What a manager allowed on a quote also holds on its next revision, by the same rule. For a part you buy in, the part number, maker and unit have to be the same. Each yes covers one line. The audit log names the lines that rest on one, and who gave it.
+What a manager allowed on a quote also holds on its next revision, by the same rule. For a part you buy in, the part number, maker, unit and description have to be the same. Each yes covers one line. The audit log names the lines that rest on one, and who gave it.
 
 A floor rests on what an item is, what it costs and its category, on the margin rules, and on the tier of an account. A call made for a rep can therefore not do any of this, in JSON or as a file:
 
 - add an item, or take one out
-- change an item's cost, category, selling unit, pack, part number, maker or description, what can stand in for it, or what it replaces
+- change an item's cost, category, selling unit, pack, part number, maker or description, what can stand in for it, what it replaces, or whether it takes an EPA 608 certificate to buy (`compliance`)
 - change a margin rule
 - change the tier of an account, or add an account with another tier than `counter`
-- make somebody a manager or a manager a rep, or make a key for anyone but themselves
+- make somebody a manager or a manager a rep
+- make a key for anyone but themselves
+- change the entry of somebody else, take a manager off the list, or give a person a name that another person has
 
 The answer is 403 `manager-required`, and names each field. A key that names nobody can do all of it, because that is how a program keeps items and accounts in step with your ERP. Do not hand such a key to a rep.
+
+Two people cannot have one name, whoever asks, because quotes and yeses carry names. When a name changes, the audit log has the old one and the new one.
 
 ## From an email to the ERP
 
@@ -211,6 +216,8 @@ The quote is frozen now, and a new cost tomorrow does not change it. To change i
 
 An order that still needs a person is refused with 409 and the code `order-not-ready`. The answer lists the lines and what they wait for.
 
+One reason is a line that was read and is not certain, such as "2 boxes" of something sold by the foot. Look at what was written. When the line is right, say so with `PATCH /orders/{orderId}/lines/{lineId}` and `{"approved": true}`. When it is not, send another `skuId` or `qty`.
+
 ### Pass it on
 
 ```bash
@@ -220,7 +227,7 @@ desk "/quotes/erp?ids=$QUOTE&layout=prophet-21" -o quote.csv
 
 The PDF is for the contractor, and never shows cost, margin or vendor. The CSV is for your ERP. There are layouts for `prophet-21`, `eclipse`, `sxe` and `netsuite`, and a `generic` one. Check yours against your own import settings before the first real load.
 
-The server can also email the quote, and hand it to your ERP by itself. A sandbox is connected to neither, so both calls answer with what is missing:
+The server can also email the quote, and hand it to your ERP by itself. A sandbox does neither, because anybody can open one. So both calls answer with what is missing, and a database comes first:
 
 ```bash
 desk /quotes/$QUOTE/send -H "$JSON" -H "Idempotency-Key: send-$QUOTE-1" \
@@ -229,17 +236,21 @@ desk /quotes/$QUOTE/release -X POST | jq -c '{code, missing}'
 ```
 
 ```json
-{"code":"not-configured","missing":["RESEND_API_KEY","QUOTE_FROM_EMAIL"]}
-{"code":"not-configured","missing":["ERP_WEBHOOK_URL","ERP_WEBHOOK_SECRET"]}
+{"code":"not-configured","missing":["DATABASE_URL","RESEND_API_KEY","QUOTE_FROM_EMAIL"]}
+{"code":"not-configured","missing":["DATABASE_URL","ERP_WEBHOOK_URL","ERP_WEBHOOK_SECRET"]}
 ```
 
 [Quotes to your ERP](#quotes-to-your-erp) shows how to connect the second one on your own machine.
 
 A quote that was approved somewhere else, such as on the screens, is filed with `POST /quotes`. The server takes over what was sold, to whom and at which price. Cost, margin, floor and tier it works out by itself, from what is on file. An item is what your file on the server says it is: when a line has another part number, maker or selling unit for it, the quote is refused with 422 and the line says what differs. The description always comes from the file.
 
-For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. When its number is one of your part numbers or item ids, or has one of at least five characters in it as a word of its own, it counts as that item, whoever is said to make it. The floor then rests on the higher of the two costs and on the category in your file, and the audit log has both costs. When two makers really use one number and the typed cost is right, a manager says yes to the price.
+Sales tax and freight it works out from the account and its branch. A quote filed for a rep has to have the same ones. It also has to be approved by now, and to stand no longer than your usual days. Otherwise it is refused with 403, and `errors` has the right figure: "Has to be 8.69". A manager may file another one, and then the audit log has both, under `ownTerms`.
 
-The two costs can be by different units. When the item's pack tells how they go together, such as a reel of 500 ft, the cost on file is converted. When nothing does, the line is refused with the way out: "Our file has Southwire 22964158 by RL. Give what it costs by RL".
+For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. Its `skuId` is `SPECIAL-` and the line, such as `SPECIAL-L4`. Any other id that is not in your file is refused.
+
+When its number is one of your part numbers or item ids, or has one in it as a word of its own, it counts as that item, whoever is said to make it. Numbers of fewer than five characters only count when the maker of your item is named as well, so a "10 AMP FUSE" is not your part 10. When several items fit, the one with the highest cost for your floor counts, and the audit log names them all. The floor then rests on the higher of the two costs and on the category in your file, and the audit log has both costs. When two makers really use one number and the typed cost is right, a manager says yes to the price.
+
+The two costs can be by different units. When the item's pack tells how they go together, such as a reel of 500 ft, the cost on file is converted. When nothing does, the line is refused with the way out: "Our file has Southwire 22964158 by RL. Give what it costs by RL. If this is another part, a manager can file it". Once a manager has filed it, a rep can revise that quote, as long as the part number, maker and unit stay the same and the cost is no lower.
 
 A quote that got another number in a browser carries the earlier ones in `formerIds`. They stay with it, go to your ERP, and are in the audit log as `formerly`.
 
@@ -481,11 +492,15 @@ Right before each try, OrderDesk checks whether the quote may still go. Once a n
 | `delivered` | Your ERP answered 2xx. |
 | `failed` | Nothing more is sent by itself. `erp.lastError` says why, and whether your ERP may have the quote. Releasing it again starts over, under the same delivery id. |
 
-`erp.lastError` only says that your ERP does not have a quote when it said so itself, or could not be reached at all. In every other case it reads like this:
+`erp.lastError` only says that your ERP does not have a quote when it said so itself, or could not be reached at all. A certificate that was not accepted counts as not reached, because nothing was sent: "The ERP's certificate was not accepted." In every other case it reads like this:
 
 > Sent once, and the ERP answered 502. We do not know whether it has it. Look for order Q-1201 there.
 
 Whoever marks such a quote as lost, or files a revision of it, gets the same sentence under `warnings` in the answer. It stays there for that quote, and is in the audit log as `quote.delivery-unknown`. Somebody then has to look in the ERP, and take the order back there if it is in it. The same goes for a quote that was delivered and is lost afterwards: OrderDesk does not take it back.
+
+It can also happen that a revision is replaced while your ERP is answering. When the answer is yes, `warnings` says what to do, and it stays there: "The ERP has revision 1 as SO-31. Revision 2 replaced it. Take it back or change it there." That release is among the events of the quote with its `revision`, and does not count for the new one.
+
+The screens show these sentences when somebody sends a quote to the ERP or marks one as lost, until they are closed.
 
 ### Check the signature
 
@@ -586,17 +601,28 @@ Start it in a terminal of its own, next to `signature.mjs`:
 ERP_WEBHOOK_SECRET=made-up-secret-for-testing-only node receiver.mjs
 ```
 
-Give OrderDesk the same secret in `.env.local`, and restart it:
+OrderDesk needs a database for this. Make an empty one in Postgres 16 or newer. Then put its address and the same secret into `.env.local`, in the folder of the app:
 
+<!-- needs Postgres -->
 ```dotenv
+DATABASE_URL=postgres://user:password@localhost:5432/orderdesk_trial
 ERP_WEBHOOK_URL=http://localhost:4000/
 ERP_WEBHOOK_SECRET=made-up-secret-for-testing-only
 ```
 
-The restart emptied the sandbox, so take a new key. Then hand in a request, approve it, and release the quote:
+In that folder, create the tables, load the demo company and make a key:
 
+<!-- needs Postgres -->
 ```bash
-export ORDERDESK_KEY=$(curl -sS -X POST $ORDERDESK/sandbox/key | jq -r .key)
+npm run db:migrate
+npm run db:seed
+export ORDERDESK_KEY=$(npm run -s api:key -- --name Setup --scopes read,write,admin)
+```
+
+Now stop OrderDesk and start it again with `npm start`, so that it reads the settings. Then hand in a request, approve it, and release the quote:
+
+<!-- needs Postgres -->
+```bash
 ORDER=$(desk /documents -H "$JSON" -d '{"text": "12 QO120"}' | jq -r .id)
 QUOTE=$(desk /orders/$ORDER/approve -X POST | jq -r .quote.id)
 desk /quotes/$QUOTE/release -X POST | jq '{status, erp: (.erp | {status, attempts, reference})}'

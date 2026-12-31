@@ -35,8 +35,9 @@ export function ErpPreview({
   return (
     <section
       aria-labelledby="erp-preview"
+      // On paper the columns below say the same, and all of them fit.
       // Stays in view while columns further down are changed, where there is room for both.
-      className="z-2 min-w-0 border-b border-line bg-paper pb-4 [@media(min-height:44rem)]:@min-[60rem]:sticky [@media(min-height:44rem)]:@min-[60rem]:top-0 [@media(min-height:44rem)]:@min-[60rem]:pt-4"
+      className="z-2 min-w-0 print:hidden border-b border-line bg-paper pb-4 [@media(min-height:44rem)]:@min-[60rem]:sticky [@media(min-height:44rem)]:@min-[60rem]:top-0 [@media(min-height:44rem)]:@min-[60rem]:pt-4"
     >
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 id="erp-preview" className="text-lead font-semibold">

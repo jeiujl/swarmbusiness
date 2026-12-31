@@ -78,7 +78,7 @@ export function RangeChart({
               {arm(higher, "accent")}
               <span
                 aria-hidden="true"
-                className="absolute -inset-y-1.5 w-0.5 -translate-x-1/2 bg-ink ring-2 ring-paper"
+                className="drawn-mark absolute -inset-y-1.5 w-0.5 -translate-x-1/2 bg-ink ring-2 ring-paper"
                 style={{ left: `${at(base)}%` }}
               />
             </span>

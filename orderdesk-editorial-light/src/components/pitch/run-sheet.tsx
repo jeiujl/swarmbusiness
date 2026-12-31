@@ -48,7 +48,7 @@ export function RunSheet({ steps, at, clock }: Pick<Board, "steps" | "at" | "clo
           <span
             style={{ left: `${Math.min(100, (spent / total) * 100)}%` }}
             className={clsx(
-              "absolute top-0 h-1.5 w-0.5 -translate-x-1/2 rounded-full transition-[left] duration-300 ease-linear",
+              "drawn-mark absolute top-0 h-1.5 w-0.5 -translate-x-1/2 rounded-full transition-[left] duration-300 ease-linear",
               late > LATE ? "bg-check" : "bg-carbon",
             )}
           />

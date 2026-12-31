@@ -96,7 +96,7 @@ const LineChange = z
       .boolean()
       .nullable()
       .meta({ description: "Quote the item at its lead time instead of the substitute" }),
-    approved: z.boolean().nullable().meta({ description: "The line is right as it stands" }),
+    approved: z.boolean().nullable().meta({ description: "The line is right as it stands. This settles a line that is only to be checked" }),
     removed: z.boolean().nullable().meta({ description: "Leave the line off the quote" }),
   })
   .partial()
@@ -120,6 +120,8 @@ export const patchLine = operation({
   path: "/orders/{orderId}/lines/{lineId}",
   tag: "Orders",
   summary: "Decide on a line",
+  description:
+    "Changes the item, the quantity or the price, buys a part in, or leaves the line off. What you leave out stays as it is, and null takes a decision back. A line that was read and is not certain, which has an issue of the severity check, holds the whole order until somebody has looked at it. When it is right as it stands, send approved: true. When it is not, send another skuId or qty. A price under the floor stays open, and an exception for a manager to answer is asked for with POST /orders/{orderId}/exceptions.",
   access: "write",
   params: LinePath,
   body: json(LineChange, { example: LINE_CHANGE }),

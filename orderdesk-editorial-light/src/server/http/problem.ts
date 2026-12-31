@@ -157,7 +157,7 @@ export const PROBLEMS = {
   "internal-error": {
     status: 500,
     title: "Something went wrong on our side",
-    fix: "Nothing was changed. Try again, and quote the request id if it keeps happening.",
+    fix: "Read what you were changing again, because part of it may have gone through: an ERP can have an order that was not written down here. Then try again, and quote the request id if it keeps happening.",
   },
   misconfigured: {
     status: 500,

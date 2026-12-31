@@ -4,7 +4,7 @@ import { asksOn } from "@/lib/asks";
 import { ledgerTotals } from "@/lib/export/ledger";
 import { askRecord, requestRecord } from "@/lib/export/report-gather";
 import { weeksIn } from "@/lib/export/report-margin";
-import { listed, middleOf, number, quoteList, table, waited, words } from "@/lib/export/report-model";
+import { dollars, each, listed, middleOf, number, quoteList, table, waited, words } from "@/lib/export/report-model";
 import type { Records, ReportFilters, RequestRecord } from "@/lib/export/report-records";
 import { fillingOf } from "@/lib/export/report-short";
 import { money } from "@/lib/format";
@@ -490,5 +490,20 @@ describe("the parts reports are made of", () => {
     expect(of([3]).total).toBeNull();
     expect(of([1, 2]).total?.map(({ text }) => text)).toEqual(["All", "3"]);
     expect(of([1, 1, 1], 2)).toMatchObject({ more: 1, csv: { header: ["What", "Times"], rows: [["Thing 1", 1], ["Thing 1", 1], ["Thing 1", 1]] } });
+  });
+
+  it("line prices up at the decimal point, on paper only", () => {
+    const { rows, csv } = table({
+      name: "Prices",
+      rows: [6.4, 1204, 0.0745],
+      columns: [
+        { header: "Price", right: true, cell: (price) => each(price) },
+        { header: "Margin", right: true, cell: () => dollars(12) },
+      ],
+      empty: "None.",
+    });
+    expect(rows.map(([price]) => price.text)).toEqual(["$6.4000", "$1,204.0000", "$0.0745"]);
+    expect(rows[0][1].text).toBe("$12.00");
+    expect(csv.rows.map(([price]) => price)).toEqual(["6.40", "1204.00", "0.0745"]);
   });
 });

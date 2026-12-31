@@ -78,6 +78,7 @@ export const getItem = operation({
   path: "/items/{itemId}",
   tag: "Catalog",
   summary: "Read an item",
+  description: "Everything on file about it: cost and list price, stock by branch, the numbers people write for it, and what can stand in for it.",
   access: "read",
   params: z.strictObject({ itemId: id.meta({ example: "SQD-QO120" }) }),
   reply: { status: 200, description: "The item", schema: Item },
@@ -93,7 +94,7 @@ export const putItems = operation({
   tag: "Catalog",
   summary: "Add or change items",
   description:
-    "As JSON, the way to sync from an ERP: send only what is different, and stock for the branches that moved. As text/csv, a vendor's price file with whatever columns it has: they are recognized by their headings and contents. Either way everything is saved or nothing is, unless skipProblems says otherwise. Floors rest on the catalog, so a call made for a rep cannot add an item, or change the cost, category, selling unit, pack, part number, maker, description, substitutes or replaced numbers of one. Stock, lead time, aliases and list price are open to everybody. A second item with the same maker and part number is refused, whoever asks. Open orders are worked out again with the new figures, approved ones stay as they are.",
+    "As JSON, the way to sync from an ERP: send only what is different, and stock for the branches that moved. As text/csv, a vendor's price file with whatever columns it has: they are recognized by their headings and contents. Either way everything is saved or nothing is, unless skipProblems says otherwise. Floors rest on the catalog, so a call made for a rep cannot add an item, or change the cost, category, selling unit, pack, part number, maker, description, substitutes, replaced numbers or compliance of one. Stock, lead time, aliases and list price are open to everybody. A second item with the same maker and part number is refused, whoever asks. Open orders are worked out again with the new figures, approved ones stay as they are.",
   access: "write",
   cost: 10,
   query: z.strictObject({
@@ -150,6 +151,7 @@ export const getCustomers = operation({
   path: "/customers",
   tag: "Catalog",
   summary: "List or search accounts",
+  description: "By name, id, contact or email domain. Without q, every account in the order of their ids, a page at a time.",
   access: "read",
   query: z.strictObject({ q: search("dorsey"), ...pageQuery(200, 50) }),
   reply: { status: 200, description: "A page of accounts", schema: pageOf(Account) },
@@ -172,6 +174,7 @@ export const getCustomer = operation({
   path: "/customers/{customerId}",
   tag: "Catalog",
   summary: "Read an account",
+  description: "With its tier, its terms, its contacts, and the last price it paid for each item, which is what a line without a price is offered at.",
   access: "read",
   params: z.strictObject({ customerId: id.meta({ example: "C-1042" }) }),
   reply: { status: 200, description: "The account", schema: Account },
@@ -215,6 +218,7 @@ export const getRules = operation({
   path: "/margin-rules",
   tag: "Catalog",
   summary: "Read the margin rules",
+  description: "The margin to aim for and the floor, for each category and tier, as fractions of the price: 0.27 is 27%. Nobody goes under a floor without a manager.",
   access: "read",
   reply: { status: 200, description: "One rule for every category", schema: RulesList },
   run: async ({ desk }) => {

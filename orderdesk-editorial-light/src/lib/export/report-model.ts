@@ -70,6 +70,8 @@ export interface Cell {
   text: string;
   /** As a spreadsheet wants it. The text, unless given. */
   raw?: CsvCell;
+  /** The price of one, which may count fractions of a cent. */
+  each?: boolean;
   /** A second, quieter line. */
   under?: string;
   /** Where it leads inside the app. */
@@ -103,7 +105,7 @@ export const words = (text: string | null | undefined, more: More = {}): Cell =>
 export const said = (text: string, more: More = {}): Cell => ({ text, said: true, ...more });
 export const dollars = (value: number, more: More = {}): Cell => ({ text: money(value), raw: value.toFixed(2), ...more });
 /** What one of something costs, with up to four decimals. */
-export const each = (value: number, more: More = {}): Cell => ({ text: unitMoney(value), raw: unitPlain(value), ...more });
+export const each = (value: number, more: More = {}): Cell => ({ text: unitMoney(value), raw: unitPlain(value), each: true, ...more });
 export const number = (value: number, more: More = {}): Cell => ({ text: count(value), raw: value, ...more });
 /** How many of an item: whole, or parts of a foot or a pound. */
 export const howMany = (value: number, more: More = {}): Cell => ({ text: quantity(value), raw: value, ...more });
@@ -160,6 +162,16 @@ export interface Column<Row> {
   csv?: { header: string; value: (row: Row) => CsvCell }[];
 }
 
+/** Prices in one column get as many decimals as the finest of them, so that they line up at the point. */
+function linedUp(rows: Cell[][]): Cell[][] {
+  const decimals = ({ text, each: price }: Cell) => (price ? text.length - text.indexOf(".") - 1 : 0);
+  const finest = (at: number) => Math.max(...rows.map((row) => decimals(row[at])));
+  const most = rows[0]?.map((_, at) => finest(at));
+  return rows.map((row) =>
+    row.map((cell, at) => (cell.each ? { ...cell, text: cell.text + "0".repeat(most[at] - decimals(cell)) } : cell)),
+  );
+}
+
 /** Writes rows out for paper and for a spreadsheet in one go. */
 export function table<Row>({
   name,
@@ -190,7 +202,7 @@ export function table<Row>({
   return {
     name,
     head: columns.map(({ header, right = false, share: width = 1 }) => ({ header, right, share: width })),
-    rows: rows.slice(0, room).map((row) => columns.map(({ cell }) => cell(row))),
+    rows: linedUp(rows.slice(0, room).map((row) => columns.map(({ cell }) => cell(row)))),
     total:
       rows.length > 1 && columns.some(({ total }) => total)
         ? columns.map(({ total }, at) => total ?? (at === 0 ? words("All") : BLANK))

@@ -197,7 +197,7 @@ export function MarginRulesView() {
     <Page title="Margin rules" description={<Description sold={sold} />}>
       <div className="@container/page">
         <div className="grid gap-x-10 @min-[60rem]/page:grid-cols-[minmax(0,1fr)_21rem] @min-[68rem]/page:grid-cols-[minmax(0,1fr)_27rem] @min-[68rem]/page:gap-x-12">
-          <div className="@container min-w-0">
+          <div className="@container min-w-0 @min-[60rem]/page:[anchor-name:--notices]">
             <div className="flex h-8 items-center justify-between gap-4 touch:h-10">
               <p className="text-small text-ink-2">
                 The floor, with its target <span className="@max-[36rem]:hidden">beside</span>

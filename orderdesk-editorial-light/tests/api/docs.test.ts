@@ -171,17 +171,17 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
   const restart = (settings: Record<string, string>) =>
     setEnv(Object.fromEntries(SETTING_NAMES.map((name) => [name, settings[name]])));
 
-  /** Two empty databases in place of the ones the guide speaks of. */
+  /** Empty databases in place of the ones the guide speaks of. */
   async function makeDatabases(): Promise<void> {
     const admin = postgres(TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
     const made: string[] = [];
-    for (const shown of ["orderdesk_restored", "orderdesk"]) {
-      const name = `${shown}_${randomUUID().replaceAll("-", "")}`;
+    for (const shown of ["host:5432/orderdesk_restored", "host:5432/orderdesk", "localhost:5432/orderdesk_trial"]) {
+      const name = `${shown.split("/")[1]}_${randomUUID().replaceAll("-", "")}`;
       await admin.unsafe(`create database ${name} encoding 'UTF8' template template0`);
       made.push(name);
       const address = new URL(TEST_DATABASE_URL!);
       address.pathname = `/${name}`;
-      instead.unshift([`postgres://user:password@host:5432/${shown}`, address.href]);
+      instead.unshift([`postgres://user:password@${shown}`, address.href]);
     }
     instead.sort(([a], [b]) => b.length - a.length);
     removeDatabases = async () => {
@@ -202,6 +202,8 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
       ["@public/", `@${root}/public/`],
     ];
     if (withPostgres) await makeDatabases();
+    // The reader has built the app and started it, which a sandbox knows from "npm run dev".
+    vi.stubEnv("NODE_ENV", "production");
     restart({});
     shell = new Shell(folder);
     // A reader stands in the folder of the app. Here, the files that commands write go somewhere else.
@@ -213,6 +215,7 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
     await server.close();
     await disconnect();
     await removeDatabases();
+    vi.unstubAllEnvs();
     await rm(folder, { recursive: true, force: true });
     if (!UPDATE) return;
     // Its line numbers may have changed by now, but not the order of what it shows.
@@ -263,7 +266,12 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
 
     if (lang === "js" && /^\/\/ \S+\.mjs\n/.test(code)) step(() => saveProgram(code));
     if (lang === "dotenv") {
-      step(() => restart(Object.fromEntries(here(code).split("\n").map((setting) => setting.split(/=(.*)/, 2)))));
+      step(async () => {
+        const settings: Record<string, string> = Object.fromEntries(here(code).split("\n").map((setting) => setting.split(/=(.*)/, 2)));
+        restart(settings);
+        // The commands of the app read the same file.
+        await shell.run(`export DATABASE_URL=${JSON.stringify(settings.DATABASE_URL)}`);
+      });
     }
     if (lang === "bash" && note === "in the background") step(() => startProgram(code));
     else if (lang === "bash") step(() => runCommands(code, blocks[i + 1]?.shown ? blocks[i + 1] : null));

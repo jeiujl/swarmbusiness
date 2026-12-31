@@ -83,33 +83,38 @@ function NextStep({ open }: { open: OpenOrder }) {
   const idle = readiness.kind === "empty" || theirs;
 
   return (
-    <div className="ml-auto shrink-0">
-      <div className="flex justify-end gap-2">
-        {theirs ? <LinkButton href="/approvals">Open Approvals</LinkButton> : null}
-        <Button
-          variant="primary"
-          data-tour={TOUR.approve}
-          disabled={idle}
-          onClick={() => nextStep(open)}
-        >
-          {mine ? `Answer line ${at[0]}` : nextStepLabel(readiness, order)}
-          {idle ? null : (
-            <span className="contents @max-[32rem]:hidden">
-              <KeyHint keys="mod+enter" onInk />
-            </span>
-          )}
-        </Button>
+    <>
+      <div className="ml-auto shrink-0">
+        <div className="flex justify-end gap-2">
+          {theirs ? <LinkButton href="/approvals">Open Approvals</LinkButton> : null}
+          <Button
+            variant="primary"
+            data-tour={TOUR.approve}
+            disabled={idle}
+            onClick={() => nextStep(open)}
+          >
+            {mine ? `Answer line ${at[0]}` : nextStepLabel(readiness, order)}
+            {idle ? null : (
+              <span className="contents @max-[32rem]:hidden">
+                <KeyHint keys="mod+enter" onInk />
+              </span>
+            )}
+          </Button>
+        </div>
+        {fixed && fixed.total !== order.totals.total ? (
+          <Consequence>
+            Makes it {money(fixed.total)} at {percent(fixed.marginPct)} margin
+          </Consequence>
+        ) : theirs ? (
+          <Consequence>{withManager}</Consequence>
+        ) : readiness.kind === "partial" ? (
+          <Consequence>{saidOf(readiness)}</Consequence>
+        ) : null}
       </div>
-      {fixed && fixed.total !== order.totals.total ? (
-        <Consequence>
-          Makes it {money(fixed.total)} at {percent(fixed.marginPct)} margin{asked.length > 0 ? `. ${withManager}` : ""}
-        </Consequence>
-      ) : asked.length > 0 && !mine ? (
-        <Consequence>{withManager}</Consequence>
-      ) : readiness.kind === "partial" ? (
-        <Consequence>{saidOf(readiness)}</Consequence>
+      {readiness.kind === "fixes" && asked.length > 0 ? (
+        <p className="-mt-2 w-full text-right text-small text-pretty text-ink-2">{withManager}</p>
       ) : null}
-    </div>
+    </>
   );
 }
 

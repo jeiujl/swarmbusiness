@@ -67,6 +67,7 @@ describe("the OpenAPI document", () => {
       const described = document.paths[operation.path][operation.method.toLowerCase()];
       expect(described.operationId, named(operation)).toBe(operation.id);
       expect(described.summary, named(operation)).toMatch(/^[A-Z].*[^.]$/);
+      expect(described.description, named(operation)).toMatch(/^[A-Z][^]*\.$/);
 
       const parameters = (described.parameters as unknown as { name?: string; in?: string; required?: boolean }[]).filter(
         (p) => p.in === "path",
@@ -89,6 +90,12 @@ describe("the OpenAPI document", () => {
     const codesOf = (id: string) => OPERATIONS.find((operation) => operation.id === id)!.problems;
     expect(codesOf("getErpFile")).toContain("not-found");
     for (const id of ["storeQuote", "saveItems", "saveCustomers"]) expect(codesOf(id), id).toContain("manager-required");
+  });
+
+  it("says how a line that is only to be checked is settled", () => {
+    const { description } = OPERATIONS.find(({ id }) => id === "decideLine")!;
+    expect(description).toContain("approved: true");
+    expect(description).toContain("another skuId or qty");
   });
 
   it("has a route for every call, and a call for every route", () => {

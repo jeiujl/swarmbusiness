@@ -1,4 +1,4 @@
-import { expect, startsWith, test, type Desk } from "./support/app";
+import { expect, startsWith, test, type Desk, type Page } from "./support/app";
 import { csvRows, unzip } from "./support/files";
 import { ACCOUNT, emailFrom, PLENTY, priceUnderFloor, SHORT } from "./support/world";
 
@@ -121,8 +121,86 @@ test("everything that is new this morning goes through in one run", async ({ des
 
   await desk.main.getByRole("button", { name: /^(Go to approval|Approve the \d+)/ }).click();
   const ready = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row");
-  const orders = (await ready.count()) - 1;
-  expect(orders).toBeGreaterThan(requests / 2);
+  expect((await ready.count()) - 1).toBeGreaterThan(requests / 2);
+  // One from somebody without an account waits for a tick by hand.
+  const orders = await ready.getByRole("checkbox", { name: startsWith("Approve "), checked: true }).count();
+  expect(orders).toBe((await ready.count()) - 2);
+  await expect(ready.filter({ hasText: "No account on file" }).getByRole("checkbox")).not.toBeChecked();
   await desk.press("mod+enter");
   await expect(heading(desk, `${orders} quotes filed in`)).toBeVisible();
 });
+
+test("the same as last time, but double the wire: the changed count is looked at before it goes along", async ({ desk, page }) => {
+  await desk.go("/inbox/run?ids=RFQ-2034");
+  await desk.press("enter");
+  await expect(answers(desk).first()).toContainText("What they ordered on");
+  await desk.press("enter");
+  await expect(desk.main).toContainText("They also wrote: but double the wire");
+  const wire = page.getByRole("spinbutton", { name: "How many TSTAT-18-5-250" });
+  await expect(wire).toHaveValue("4");
+  await expect(wire).toHaveAccessibleDescription(/Changed from 2/);
+
+  await desk.press("enter");
+  await expect(wire).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(wire).toBeHidden();
+  await desk.go("/rfq/RFQ-2034");
+  await expect(desk.main.locator("[data-line-row]").filter({ hasText: "TSTAT-18-5-250" })).toContainText("4 ");
+});
+
+test("an account on credit hold is not ticked, and goes out once somebody ticks it", async ({ desk, page }) => {
+  await desk.go("/inbox/run?ids=RFQ-2030,RFQ-2036");
+  await desk.press("enter");
+  await desk.press("shift+a");
+  await expect(page.getByRole("dialog")).toContainText("No quantity given, so this is set to 1.");
+  await page.getByRole("dialog").getByRole("button", { name: startsWith("Accept ") }).click();
+  await desk.main.getByRole("button", { name: /^(Go to approval|Approve the \d+)/ }).click();
+  const held = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row").filter({ hasText: "On credit hold" });
+  await expect(held.getByRole("checkbox")).not.toBeChecked();
+  await held.getByRole("checkbox").check();
+  await expect(held.getByRole("checkbox")).toBeChecked();
+});
+
+test("what an account writes without parts stays in the inbox, and is not swept up with the rest", async ({ desk, page }) => {
+  await desk.go("/inbox/run?ids=RFQ-2033,RFQ-2042");
+  await desk.press("enter");
+  await expect(answers(desk).first()).toContainText("Keep it in the inbox");
+  await expect(page.getByRole("button", { name: "Accept all in No parts in the message" })).toHaveCount(0);
+  await desk.press("j");
+  await expect(answers(desk).first()).toContainText("It is not a request");
+});
+
+for (const [way, go] of [
+  ["Leave", (page: Page) => page.getByRole("button", { name: "Leave", exact: true }).click()],
+  ["the back button", (page: Page) => page.goBack()],
+  ["a reload", (page: Page) => page.reload()],
+] as const) {
+  test(`a price typed in the run is kept by ${way}`, async ({ desk, page }) => {
+    await desk.go("/inbox");
+    await desk.go("/inbox/run?ids=RFQ-2049");
+    await desk.press("enter");
+    const field = page.getByRole("group", ANSWERS).getByRole("spinbutton");
+    await expect(async () => {
+      if (!(await field.isVisible())) await page.keyboard.press("j");
+      await expect(field).toBeVisible({ timeout: 300 });
+    }).toPass();
+    await field.fill("900");
+    await go(page);
+    await page.waitForLoadState();
+    await desk.go("/rfq/RFQ-2049");
+    await expect(desk.main).toContainText("$900.00");
+  });
+
+  test(`counts changed on their last order are kept by ${way}`, async ({ desk, page }) => {
+    await desk.go("/inbox");
+    await desk.go("/inbox/run?ids=RFQ-2034");
+    await desk.press("enter");
+    await expect(answers(desk).first()).toContainText("What they ordered on");
+    await desk.press("enter");
+    await page.getByRole("spinbutton", { name: "How many TSTAT-18-5-250" }).fill("7");
+    await go(page);
+    await page.waitForLoadState();
+    await desk.go("/rfq/RFQ-2034");
+    await expect(desk.main.locator("[data-line-row]").filter({ hasText: "TSTAT-18-5-250" })).toContainText("7 ");
+  });
+}

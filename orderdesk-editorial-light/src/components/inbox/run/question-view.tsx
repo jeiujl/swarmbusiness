@@ -15,10 +15,11 @@ import { TIER_LABEL } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
 import { count, percent, plural, quantity, unitMoney, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
+import { isUntouched } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import { ASK_REASONS } from "@/lib/labels";
 import type { PastOrder } from "@/lib/repeat";
-import { useDesk, useMe, useQuotes } from "@/lib/store";
+import { useMe, useQuotes } from "@/lib/store";
 import { useSettling } from "@/lib/settling";
 import { useTyped } from "@/lib/typed";
 import { needLabel } from "../words";
@@ -141,7 +142,7 @@ function TypedChoice({
     keep: () => {
       const { docId, open } = question;
       // Another answer was given, or the order went on without this one.
-      if (!letters.current.trim() || isDone.current || useDesk.getState().work[docId] !== open.work) return;
+      if ((value === null && !letters.current.trim()) || isDone.current || !isUntouched(open)) return;
       if (take()) return;
       isDone.current = true;
       const figure = value === null ? `"${letters.current.trim()}"` : isPrice ? unitMoney(value) : quantity(value);

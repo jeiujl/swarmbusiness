@@ -127,7 +127,7 @@ const asSeen = (issue: Issue, { qty, approved }: LineDecision): Issue =>
     ? { ...issue, severity: "info" }
     : issue;
 
-/** "8 in Rockford, 5 in Madison", from the branch it would ship from outwards. */
+/** "8 in Rockford, 5 in Madison". The branch it would ship from comes first. */
 function whereItIs(sku: Sku, from: BranchId): string {
   const near = [BRANCH_BY_ID[from], ...BRANCHES.filter(({ id }) => id !== from)];
   const have = near.filter(({ id }) => sku.stock[id] > 0);
@@ -147,7 +147,7 @@ function stockIssue(sku: Sku, stock: StockCheck, decision: LineDecision): Issue 
   return {
     code: "late",
     severity,
-    message: `Ready in ${plural(stock.etaDays, "day")}, after the date they need it.`,
+    message: `${whereItIs(sku, stock.branch)}. Ready in ${BRANCH_BY_ID[stock.branch].city} in ${plural(stock.etaDays, "day")}, after the date they need it.`,
   };
 }
 

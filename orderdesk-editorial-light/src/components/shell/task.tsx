@@ -34,7 +34,7 @@ export function TaskWindow({
   children: ReactNode;
 }) {
   return (
-    <div className="@container flex h-full flex-col">
+    <div className="@container flex h-full flex-col print:block">
       <header className="flex h-14 shrink-0 items-center justify-between gap-6 border-b border-line px-6 max-sm:gap-3 max-sm:px-4">
         <h1 className="w-56 shrink-0 truncate font-semibold @max-[60rem]:sr-only">
           {title}
@@ -91,7 +91,7 @@ export function Step({
       </div>
       <footer
         {...settling}
-        className="page-foot flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-6 py-3 max-sm:px-4"
+        className="page-foot flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-6 py-3 max-sm:px-4 print:hidden"
       >
         <div className="min-w-0 text-ink-2">{status}</div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>
@@ -104,7 +104,7 @@ export function Step({
 export const StepBody = ({ wide = false, children }: { wide?: boolean; children: ReactNode }) => (
   <div
     className={clsx(
-      "@container mx-auto w-full px-6 pt-10 pb-12 max-sm:px-4 max-sm:pt-6",
+      "@container mx-auto w-full px-6 pt-10 pb-12 max-sm:px-4 max-sm:pt-6 print:px-0 print:pt-6 print:pb-0",
       wide ? "max-w-[80rem]" : "max-w-[64rem]",
     )}
   >

@@ -49,6 +49,10 @@ export function standingOf(open: OpenOrder): Standing {
   return open.readiness.kind === "waiting" ? "waiting" : "todo";
 }
 
+/** Whether nothing was decided on an order since it was last looked at. One that nobody opened has no work on file yet. */
+export const isUntouched = ({ doc, work }: Pick<OpenOrder, "doc" | "work">): boolean =>
+  openOrder(useDesk.getState(), doc.id)?.work === work;
+
 /**
  * Why somebody should think twice about an order that has nothing left to settle
  * on its lines. It never stops one. Null when there is no reason to.

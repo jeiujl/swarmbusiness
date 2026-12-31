@@ -12,7 +12,8 @@ import { money, plural, quantity } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { againRows, alsoWrote, type AgainRow, type PastOrder, type Repeated } from "@/lib/repeat";
 import { useSettling } from "@/lib/settling";
-import { useDesk, type OpenOrder } from "@/lib/store";
+import { isUntouched } from "@/lib/inbox";
+import type { OpenOrder } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
 
 /** Under a count: what it has to do with last time's. */
@@ -139,8 +140,7 @@ export function RepeatForm({
       return false;
     },
     keep: () => {
-      if (isDone.current || isCancelled() || !isTyped) return;
-      if (useDesk.getState().work[open.doc.id] !== open.work) return;
+      if (isDone.current || isCancelled() || !isTyped || !isUntouched(open)) return;
       if (wrong() < 0 && counts.some(Boolean) && unclear.length === 0) return finish();
       isDone.current = true;
       toast({ title: `The counts for ${past.quoteId} are not saved`, body: `${open.doc.id} still asks which order they mean.`, tone: "check" });

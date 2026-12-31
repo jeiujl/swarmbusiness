@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { toast } from "@/components/ui";
+import { reportLost, sendsToErp } from "@/lib/api-client";
 import { acceptedNote } from "@/lib/export/acceptance";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { docOf, useDesk } from "@/lib/store";
+import { allQuotes, docOf, useDesk } from "@/lib/store";
 import type { Quote, QuoteEventKind, SourceDoc } from "@/lib/types";
 
 /** Writes the same thing on several quotes, and returns how to take it back. */
@@ -72,13 +73,41 @@ export function markWon(quote: Quote, po: string) {
   toast({ title: `Quote ${quote.id} marked as won`, action: { label: "Undo", run: undo } });
 }
 
-export function markLost(quote: Quote, reason: string) {
-  const undo = record([quote], "lost", reason);
+/** What somebody has to look up in the ERP, by quote number. It stays until it is put away. */
+export function lookInErp(warnings: Map<string, string[]>) {
+  if (warnings.size === 0) return;
   toast({
-    title: `Quote ${quote.id} marked as lost`,
-    tone: "neutral",
-    action: { label: "Undo", run: undo },
+    title: "Look in the ERP",
+    body: [...warnings].map(([id, said]) => `Quote ${id}: ${said.join(" ")}`).join(" "),
+    tone: "check",
+    stays: true,
   });
+}
+
+/**
+ * A server that has the quote is told as well, or it might go on handing it to
+ * the ERP. That cannot be taken back, so there is no undo then. Revise opens it again.
+ */
+export async function markLost(quote: Quote, reason: string) {
+  const undo = record([quote], "lost", reason);
+  const title = `Quote ${quote.id} marked as lost`;
+  try {
+    const filed = allQuotes(useDesk.getState()).find(({ id }) => id === quote.id);
+    const warnings = filed && sendsToErp() ? await reportLost(filed) : null;
+    if (warnings) {
+      toast({ title, tone: "neutral" });
+      return lookInErp(new Map(warnings.length > 0 ? [[quote.id, warnings]] : []));
+    }
+  } catch (error) {
+    return toast({
+      title,
+      body: `The server does not know it yet, and may still send it to the ERP. ${error instanceof Error ? error.message : ""}`.trim(),
+      tone: "check",
+      stays: true,
+      action: { label: "Undo", run: undo },
+    });
+  }
+  toast({ title, tone: "neutral", action: { label: "Undo", run: undo } });
 }
 
 /** The request a quote came from, if this browser still has it. */

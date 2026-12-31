@@ -39,7 +39,7 @@ There is nothing to configure. Work is saved in the browser, and the API runs on
 | Catalog | `/catalog`, `/catalog/import` | 750 items with stock, prices and substitutes, and a price file import |
 | Margin rules | `/margin-rules` | Floors by category and account tier, with their effect on real orders |
 | Reports | `/reports` | Six reports as PDF, HTML and CSV |
-| ROI | `/roi` | What it is worth, from measured quotes and your own numbers |
+| ROI | `/roi` | What it is worth, worked out from numbers you can change |
 | Connections | `/connections` | What ties the app to an ERP and to email, how each one stands and how to set it up |
 | API | `/connections/api` | Keys, a console to try every call, the reference |
 
@@ -97,12 +97,12 @@ tests              unit, api, e2e
 
 **Unit and API** (`npm test`). The API tests call the real handlers on an embedded database. Set `TEST_DATABASE_URL` to run the same tests on Postgres.
 
-**Engine scores** (`npm run eval`). Every seeded request has an answer key written by hand: the right item, the right quantity, the exact words. The script reports how many lines were found, how many were right, and how often each confidence band was right. A second set of requests in `tests/fixtures/held-out.ts` was written without looking at the engine and is reported in totals only, so that nobody tunes to it.
+**Engine scores** (`npm run eval`). Every seeded request has an answer key written by hand: the right item, the right quantity, the exact words. The script reports how many lines were found, how many were right, and how often each confidence band was right. A second set of 40 harder requests in `tests/fixtures/held-out.ts` was used for practice, so its score flatters the engine. The unseen set is reported in `DEMO.md`.
 
 ```bash
 npm run eval -- --failures            # every miss, with what was expected
 npm run eval -- --only=RFQ-2041       # one request
-npm run eval -- --ci                  # exits 1 when a target is missed
+npm run eval -- --ci                  # exits 1 when the demo requests miss a target
 ```
 
 **In a browser** (`npm run test:e2e`). Build first. Playwright needs Chromium once: `npx playwright install chromium`. There are two projects:

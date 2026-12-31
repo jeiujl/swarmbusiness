@@ -48,10 +48,34 @@ test("the business case can be taken away as a PDF, a page and a spreadsheet", a
   const html = await desk.save(() => page.getByRole("button", { name: "Download HTML" }).click());
   expect(html.text).toContain("Baumgartner &amp; Sons &lt;Supply&gt;");
   expect(html.text).toContain(worth);
-  expect(html.text).not.toMatch(/<script|https?:\/\/localhost(?!:\d+\/roi)/);
+  expect(html.text).not.toContain("<script");
+  // Nobody they send it to could open an address of this computer.
+  for (const file of [pdf.text, html.text]) expect(file).not.toMatch(/localhost|127\.0\.0\.1/);
 
   const csv = await desk.save(() => page.getByRole("button", { name: "Spreadsheet" }).click());
   const rows = parseCsv(csv.text);
   expect(rows.find(([label]) => label === "Requests a day")).toContain("90");
   expect(rows.flat().filter((cell) => cell.startsWith("=")).length).toBeGreaterThan(3);
+});
+
+test("a link copied at an address of this computer says that it opens nowhere else", async ({ desk, page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await desk.go("/roi");
+  await page.getByRole("button", { name: "Copy link" }).first().click();
+  await expect(desk.toast("Link copied, for this computer only")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("/roi?requests=40");
+});
+
+test("numbers of the sample company are called that, and counted", async ({ desk, page }) => {
+  await desk.go("/roi");
+  await expect(desk.main).toContainText("Seven of these start from the made-up quotes of the sample company.");
+  await expect(desk.main).not.toContainText("Measured on this desk");
+  await expect(desk.main.getByRole("heading", { name: "Sample desk" })).toBeVisible();
+  await field(desk, "Average order").fill("400");
+  await expect(desk.main).toContainText("Six of these start");
+  const line = field(desk, "Minutes a line by hand");
+  await line.fill("4");
+  await expect(line).toHaveAccessibleDescription(/^That is 2\d minutes for a request of 6\.\d lines\./);
+  await field(desk, "Lines per request").fill("10");
+  await expect(line).toHaveAccessibleDescription(/^That is 40 minutes for a request of 10 lines\./);
 });

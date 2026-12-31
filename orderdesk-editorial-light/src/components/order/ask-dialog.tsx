@@ -192,6 +192,12 @@ export function AskDialog({
             ) : null}
             <fieldset ref={reasons} aria-describedby={tried && reason === null ? "no-reason" : undefined}>
               <legend className="mb-1.5 text-small font-medium">Why this price</legend>
+              {tried && reason === null ? (
+                <p id="no-reason" role="alert" className="mb-1.5 flex items-start gap-1.5 text-small text-stop">
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                  {manager ? "Choose why this price is worth it." : `Choose a reason, so ${decider.name.split(" ")[0]} can decide.`}
+                </p>
+              ) : null}
               <div className="flex flex-col gap-1.5 touch:gap-0">
                 {[...ASK_REASONS, OTHER].map((option) => (
                   <Radio
@@ -203,12 +209,6 @@ export function AskDialog({
                   />
                 ))}
               </div>
-              {tried && reason === null ? (
-                <p id="no-reason" role="alert" className="mt-1.5 flex items-start gap-1.5 text-small text-stop">
-                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                  {manager ? "Choose why this price is worth it." : `Choose a reason, so ${decider.name.split(" ")[0]} can decide.`}
-                </p>
-              ) : null}
             </fieldset>
             <Field
               label={reason === OTHER ? "The reason" : "Anything to add"}

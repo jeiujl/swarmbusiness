@@ -16,7 +16,7 @@ import { ApproveStep } from "./approve-step";
 import { DecideStep } from "./decide-step";
 import { DoneStep } from "./done-step";
 import { Elapsed } from "./elapsed";
-import { questionList, sortOut } from "./questions";
+import { isGoing, questionList, sortOut } from "./questions";
 import { ReadStep } from "./read-step";
 import { APPROVE, begin, DECIDE, DONE, go, pause, READ, STEPS, useSession, type Session } from "./session";
 
@@ -97,9 +97,10 @@ function Steps({ docIds, step, answers }: Pick<Session, "docIds" | "step" | "ans
   const orders = useMemo(() => opens.filter((open) => open !== null), [opens]);
   const list = useMemo(() => questionList(orders, answers, me), [orders, answers, me]);
   const sorted = useMemo(() => sortOut(orders), [orders]);
+  const ticks = useSession((s) => s.ticks);
   switch (step) {
     case DECIDE:
-      return <DecideStep list={list} ready={sorted.ready.length} />;
+      return <DecideStep list={list} ready={sorted.ready.filter((open) => isGoing(open, ticks)).length} />;
     case APPROVE:
       return <ApproveStep sorted={sorted} />;
     case DONE:

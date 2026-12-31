@@ -13,6 +13,8 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** For a question: the other answer. It then waits until it is answered or put away. */
   other?: string;
+  /** For something nobody may miss. It waits until it is put away. */
+  stays?: boolean;
 }
 
 interface Queue {
@@ -38,7 +40,12 @@ export const announce = (words: string) =>
 /** Confirms something that just happened. Use it for results, not for warnings about the order. Returns the way to take it off again. */
 export const toast = (message: Toast): (() => void) => {
   const key = nextKey++;
-  useQueue.setState(({ toasts }) => ({ toasts: [...toasts.slice(-2), { ...message, key }] }));
+  useQueue.setState(({ toasts }) => {
+    const passing = toasts.filter((t) => !t.stays).slice(-2);
+    // Saying it again takes the place of the one that is still there.
+    const kept = toasts.filter((t) => (t.stays ? t.body !== message.body || t.title !== message.title : passing.includes(t)));
+    return { toasts: [...kept, { ...message, key }] };
+  });
   announce([message.title, message.body].filter(Boolean).join(". "));
   return () => dismiss(key);
 };
@@ -55,7 +62,7 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
   // Nobody should have to race a clock they are reading or reaching for.
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (held || t.other) return;
+    if (held || t.other || t.stays) return;
     const timer = window.setTimeout(() => dismiss(t.key), t.action ? 9000 : 5000);
     return () => window.clearTimeout(timer);
   }, [t, held]);

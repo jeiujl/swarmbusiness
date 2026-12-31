@@ -232,6 +232,7 @@ describe("changing a layout", () => {
     const without = (...fields: string[]) => ({ header: true, columns: columns.filter(({ field }) => !fields.includes(field)) });
     expect(layoutProblems(without("hold", "holdReason"))).toEqual([expect.stringContaining("on hold are not marked")]);
     expect(layoutProblems(without("quantity", "itemId"))).toHaveLength(2);
+    expect(layoutProblems(without("revision"))).toEqual([expect.stringContaining("Add the revision")]);
     expect(layoutProblems({ header: true, columns: [] })).toEqual([expect.stringContaining("no columns")]);
 
     const named = columns.map((column, i) => ({ ...column, header: i === 1 ? " " : i === 2 ? "PO No" : column.header }));
