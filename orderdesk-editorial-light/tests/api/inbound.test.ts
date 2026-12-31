@@ -419,6 +419,17 @@ describe("a message that is hard to take in", () => {
     ]);
   });
 
+  it("asks about a price list that came along, and does not order all of it", async () => {
+    const prices = Array.from({ length: 1_501 }, (_, i) => `QO120,BREAKER 1P 20A,${(i / 100).toFixed(2)}`).join("\n");
+    const answer = await deliver(received(putIn({ text: "4 QO120", attachments: [{ filename: "prices.csv", content: prices }, FINE] })));
+    const { document, message } = await read(answer);
+    expect(document.text).toContain("[Attached: prices.csv, not read: more than 1,500 rows]");
+    expect(message!.unread).toEqual([
+      { filename: "prices.csv", reason: "It has more than 1,500 rows, and that is more than one order takes." },
+    ]);
+    expect(await linesOf(answer)).toEqual(["4 QO120", "1 undefined", "8 QO230"]);
+  });
+
   it.each(["text", "html"] as const)("is cut where its own %s goes on for ever", async (kind) => {
     const long = `4 QO120\n${"This line says nothing about any part at all.\n".repeat(13_000)}`;
     const answer = await deliver(received(putIn({ [kind]: kind === "html" ? `<pre>${long}</pre>` : long, attachments: [FINE] })));

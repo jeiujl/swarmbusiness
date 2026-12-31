@@ -22,6 +22,13 @@ async function startRun(desk: Desk, requests = THREE) {
 }
 
 const heading = (desk: Desk, words: string) => desk.main.getByRole("heading", { level: 2, name: startsWith(words) });
+
+/** A run with these requests, at its first question. Enter counts once everything has been read. */
+async function runOf(desk: Desk, ids: string) {
+  await desk.go(`/inbox/run?ids=${ids}`);
+  await expect(desk.main.getByRole("heading", { level: 2, name: / read in / })).toBeVisible();
+  await desk.press("enter");
+}
 const ANSWERS = { name: "Answers" };
 /** Their message stands beside the question, and has a heading of its own. */
 const question = (desk: Desk) =>
@@ -123,16 +130,17 @@ test("everything that is new this morning goes through in one run", async ({ des
   const ready = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row");
   expect((await ready.count()) - 1).toBeGreaterThan(requests / 2);
   // One from somebody without an account waits for a tick by hand.
+  // So does one that may still lack most of what they want.
   const orders = await ready.getByRole("checkbox", { name: startsWith("Approve "), checked: true }).count();
-  expect(orders).toBe((await ready.count()) - 2);
+  expect(orders).toBe((await ready.count()) - 3);
   await expect(ready.filter({ hasText: "No account on file" }).getByRole("checkbox")).not.toBeChecked();
+  await expect(ready.filter({ hasText: "may be most of the order" }).getByRole("checkbox")).not.toBeChecked();
   await desk.press("mod+enter");
   await expect(heading(desk, `${orders} quotes filed in`)).toBeVisible();
 });
 
 test("the same as last time, but double the wire: the changed count is looked at before it goes along", async ({ desk, page }) => {
-  await desk.go("/inbox/run?ids=RFQ-2034");
-  await desk.press("enter");
+  await runOf(desk, "RFQ-2034");
   await expect(answers(desk).first()).toContainText("What they ordered on");
   await desk.press("enter");
   await expect(desk.main).toContainText("They also wrote: but double the wire");
@@ -163,8 +171,7 @@ test("the same form over the order stops at the changed count too", async ({ des
 test("Enter does not answer for a manager, and says so", async ({ desk, page }) => {
   await desk.go("/inbox");
   await desk.switchTo("Dale Brandt");
-  await desk.go("/inbox/run?ids=RFQ-2050");
-  await desk.press("enter");
+  await runOf(desk, "RFQ-2050");
   while (!(await question(desk).innerText()).includes("asks to sell")) {
     await desk.press("j");
     await page.waitForTimeout(100);
@@ -176,8 +183,7 @@ test("Enter does not answer for a manager, and says so", async ({ desk, page }) 
 });
 
 test("an account on credit hold is not ticked, and goes out once somebody ticks it", async ({ desk, page }) => {
-  await desk.go("/inbox/run?ids=RFQ-2030,RFQ-2036");
-  await desk.press("enter");
+  await runOf(desk, "RFQ-2030,RFQ-2036");
   await desk.press("shift+a");
   await expect(page.getByRole("dialog")).toContainText("No quantity given, so this is set to 1.");
   await page.getByRole("dialog").getByRole("button", { name: startsWith("Accept ") }).click();
@@ -189,8 +195,7 @@ test("an account on credit hold is not ticked, and goes out once somebody ticks 
 });
 
 test("what an account writes without parts stays in the inbox, and is not swept up with the rest", async ({ desk, page }) => {
-  await desk.go("/inbox/run?ids=RFQ-2033,RFQ-2042");
-  await desk.press("enter");
+  await runOf(desk, "RFQ-2033,RFQ-2042");
   await expect(answers(desk).first()).toContainText("Keep it in the inbox");
   await expect(page.getByRole("button", { name: "Accept all in No parts in the message" })).toHaveCount(0);
   await desk.press("j");
@@ -204,8 +209,7 @@ for (const [way, go] of [
 ] as const) {
   test(`a price typed in the run is kept by ${way}`, async ({ desk, page }) => {
     await desk.go("/inbox");
-    await desk.go("/inbox/run?ids=RFQ-2049");
-    await desk.press("enter");
+    await runOf(desk, "RFQ-2049");
     const field = page.getByRole("group", ANSWERS).getByRole("spinbutton");
     await expect(async () => {
       if (!(await field.isVisible())) await page.keyboard.press("j");
@@ -220,8 +224,7 @@ for (const [way, go] of [
 
   test(`counts changed on their last order are kept by ${way}`, async ({ desk, page }) => {
     await desk.go("/inbox");
-    await desk.go("/inbox/run?ids=RFQ-2034");
-    await desk.press("enter");
+    await runOf(desk, "RFQ-2034");
     await expect(answers(desk).first()).toContainText("What they ordered on");
     await desk.press("enter");
     await page.getByRole("spinbutton", { name: "How many TSTAT-18-5-250" }).fill("7");

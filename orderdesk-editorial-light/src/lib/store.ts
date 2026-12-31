@@ -14,6 +14,7 @@ import {
   nextQuoteId,
   numberOf,
   rememberBook,
+  resultFor,
   rfqDoc,
   seedFor,
   seedQuotes,
@@ -33,6 +34,7 @@ import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
 import { usableDesk } from "@/lib/saved-check";
 import { checkDay } from "@/lib/session";
+import { tooLong, type TooLong } from "@/lib/too-long";
 import { withUnsaved } from "@/lib/unsaved";
 import type {
   Brand,
@@ -128,7 +130,8 @@ interface Actions {
   /* The workbench */
 
   /** Puts a document on the workbench. The first time, its stages are revealed one by one. */
-  open: (doc: SourceDoc) => void;
+  /** Null once it is open. A new document that is too long for one order is not opened, and nothing changes. */
+  open: (doc: SourceDoc) => TooLong | null;
   /** Reveals the next stage; the last one hands over to review. */
   advance: () => void;
   /** Jumps to review. */
@@ -539,6 +542,9 @@ export const useDesk = create<DeskState>()(
         open: (doc) => {
           checkDay();
           const { book, ...state } = get();
+          const isNew = doc.origin !== "rfq" && !state.docs.some(({ id }) => id === doc.id);
+          const refused = isNew ? tooLong(resultFor(doc, undefined, book, withFloors(state.floors)).lines.length) : null;
+          if (refused) return refused;
           const { docs, work } = doc.origin === "rfq" ? state : withDoc(state, doc);
           const known = workOf({ work }, doc.id) ?? newWork(book, 0);
           set({
@@ -549,6 +555,7 @@ export const useDesk = create<DeskState>()(
             // The clock starts, or picks up again, without counting the time away.
             work: known.approved ? work : { ...work, [doc.id]: { ...known, activeAt: Date.now() } },
           });
+          return null;
         },
 
         advance: () => write({ stage: Math.min(STAGES.length, read().stage + 1) }),

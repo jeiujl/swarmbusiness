@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Button, Dialog, useThrowAway } from "@/components/ui";
+import { Button, Dialog, toast, useThrowAway } from "@/components/ui";
 import { roomFor } from "@/lib/attached";
 import { useDesk } from "@/lib/store";
 import type { SourceDoc, Span } from "@/lib/types";
@@ -47,7 +47,8 @@ export function EditTextDialog({ doc, about, onClose }: { doc: SourceDoc; /** Th
     if (text.trim() === "" || (start.name && text === start.text)) return field.current!.focus();
     // Who sent it and when still hold, so the account and "by Thursday" do too.
     const corrected = { id: `paste-${Date.now()}`, origin: "paste" as const, attachment: undefined, text };
-    useDesk.getState().open({ ...doc, ...corrected });
+    const refused = useDesk.getState().open({ ...doc, ...corrected });
+    if (refused) return toast({ tone: "check", title: refused.title, body: refused.help });
     close();
     router.push("/");
   };

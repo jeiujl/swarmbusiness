@@ -133,6 +133,19 @@ describe("requests that are not right", () => {
     expectProblem(await api.post("/parse", { text: "x".repeat(500_001) }), 422, "validation-failed");
   });
 
+  it("hold as many lines as one order takes, and nothing is filed of more", async () => {
+    const list = (lines: number) => Array.from({ length: lines }, (_, i) => `${(i % 9) + 1} QO120`).join("\n");
+    const most = await api.post<{ lines: object[] }>("/parse", { text: list(1_500) });
+    expect(most.body.lines).toHaveLength(1_500);
+    const { detail } = expectProblem(await api.post("/parse", { text: list(1_501) }), 413, "too-large");
+    expect(detail).toBe("This has 1,501 lines. One order takes up to 1,500. Keep the part they want to order, or read it in several goes.");
+
+    const count = async () => (await api.get<{ data: object[] }>("/documents?limit=100")).body.data.length;
+    const before = await count();
+    expectProblem(await api.post("/documents", { text: list(1_501) }), 413, "too-large");
+    expect(await count()).toBe(before);
+  }, 30_000);
+
   it("are stopped by the size they announce, before anything is read", async () => {
     let read = false;
     const body = new ReadableStream({

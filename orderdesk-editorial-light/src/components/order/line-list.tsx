@@ -66,7 +66,7 @@ export function LineList({
       {lines.length > 0 ? (
         <Headings count={revealing ? plural(lines.length, "line") : countLabel(lines, open.result.ms)} />
       ) : null}
-      <ol data-tour={TOUR.lines} aria-label="Order lines">
+      <ol data-tour={TOUR.lines} aria-label="Order lines" className="line-list">
         {lines.map((view, i) => (
           <Fragment key={view.line.id}>
             {i === at ? newLine : null}

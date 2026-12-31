@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test, type Desk } from "./support/app";
+import { expect, startsWith, test, type Desk } from "./support/app";
 
 const fixture = (name: string) => path.join(__dirname, "../fixtures/files", name);
 
@@ -65,6 +65,30 @@ for (const { name, what, lines } of FILES) {
     }
   });
 }
+
+test("a list nobody can read is asked about, and what somebody types in for it becomes the order", async ({ desk, page }) => {
+  await desk.go("/");
+  await drop(desk, "old-excel.eml");
+  await desk.reviewed();
+  await expect(desk.rows).toHaveCount(2);
+  const unread = desk.rows.filter({ hasText: "po 4471.xls" });
+  await expect(unread).toContainText("Not read");
+  await expect(desk.nextStep).toHaveText(startsWith("Approve without line"));
+
+  await page.getByRole("button", { name: "Type in what it says" }).click();
+  const dialog = desk.dialog("Edit the text");
+  await expect(dialog).toContainText("Type or paste what po 4471.xls says where the cursor is.");
+  await page.keyboard.type("12 QO120\n6 HOM230");
+  await dialog.getByRole("button", { name: "Read it again" }).click();
+
+  await desk.reviewed();
+  await expect(desk.rows).toHaveCount(3);
+  await expect(desk.rows.filter({ hasText: "QO120" })).toContainText("12");
+  await expect(desk.rows.filter({ hasText: "HOM230" })).toContainText("6");
+  await expect(desk.rows.filter({ hasText: "po 4471.xls" })).toHaveCount(0);
+  // Who sent it still holds.
+  await expect(desk.main).toContainText("Lena Ortiz");
+});
 
 test("Choose a file does the same as dropping one", async ({ desk, page }) => {
   await desk.go("/");

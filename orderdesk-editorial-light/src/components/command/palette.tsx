@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { closeOverlay, useOverlay } from "@/components/shell/overlay";
 import { EVERYWHERE, GO_TO, SIGN_IN } from "@/components/shell/use-global-commands";
-import { IconButton, Kbd, Quoted, useBackdrop, useModal } from "@/components/ui";
+import { IconButton, Kbd, Quoted, toast, useBackdrop, useModal } from "@/components/ui";
 import { matchCommands, useCommandList, type Command } from "@/lib/commands";
 import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
@@ -111,8 +111,9 @@ function Palette() {
     closeOverlay();
     // Every page has the palette, and few visits paste into it.
     const { readText } = await import("@/lib/intake/pasted");
-    useDesk.getState().open(readText(long!, new Date()));
-    router.push("/");
+    const refused = useDesk.getState().open(readText(long!, new Date()));
+    if (refused) toast({ tone: "check", title: refused.title, body: refused.help });
+    else router.push("/");
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

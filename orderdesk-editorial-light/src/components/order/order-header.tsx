@@ -14,6 +14,7 @@ import { undoable, useDesk, workOf, type OpenOrder } from "@/lib/store";
 import { AccountPicker } from "./account-picker";
 import { GUTTER, TextButton } from "./issue-frame";
 import { linesOf } from "./line-view";
+import { NamedQuote, useNamedQuote } from "./named-quote";
 import { somethingToAsk } from "./reply";
 
 /** A value with its words in the document. Pressing it lights them up. */
@@ -106,6 +107,7 @@ export function OrderHeader({
 }) {
   const { doc, result, order, work } = open;
   const { customer, tier, branch, notices } = order;
+  const named = useNamedQuote(open);
   const city = BRANCH_BY_ID[branch].city;
   const by = result.header.customerMatchedBy;
   const how =
@@ -159,7 +161,7 @@ export function OrderHeader({
         )}
       </div>
       <HeaderFacts open={open} />
-      {notices.length > 0 || work.setAside ? (
+      {notices.length > 0 || work.setAside || named ? (
         <ul className="mt-4 flex flex-col gap-1.5">
           {work.setAside ? (
             <li className="flex gap-2 text-ink-2">
@@ -170,6 +172,7 @@ export function OrderHeader({
               </span>
             </li>
           ) : null}
+          {named ? <NamedQuote quote={named} open={open} /> : null}
           {notices.map(({ kind, note }) => (
             <li key={kind} className="flex gap-2">
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-check" />

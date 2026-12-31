@@ -7,7 +7,7 @@ import { reportLost, sendsToErp } from "@/lib/api-client";
 import { acceptedNote } from "@/lib/export/acceptance";
 import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { allQuotes, docOf, useDesk } from "@/lib/store";
+import { allQuotes, docOf, undoable, useDesk } from "@/lib/store";
 import type { Quote, QuoteEventKind, SourceDoc } from "@/lib/types";
 
 /** Writes the same thing on several quotes, and returns how to take it back. */
@@ -71,6 +71,23 @@ export function recordEmail(quote: Quote, to: string[]) {
 export function markWon(quote: Quote, po: string) {
   const undo = record([quote], "won", acceptedNote(po));
   toast({ title: `Quote ${quote.id} marked as won`, action: { label: "Undo", run: undo } });
+}
+
+/** The same when a request turns out to be their answer. It has done its work then, and leaves the queue. */
+export function markWonBy(quote: Quote, po: string, docId: string) {
+  const takeBack = record([quote], "won", acceptedNote(po));
+  const putBack = undoable([docId], () => useDesk.getState().setAside([docId], true));
+  toast({
+    title: `Quote ${quote.id} marked as won`,
+    body: "Their answer is out of the queue.",
+    action: {
+      label: "Undo",
+      run: () => {
+        takeBack();
+        putBack();
+      },
+    },
+  });
 }
 
 /** What somebody has to look up in the ERP, by quote number. It stays until it is put away. */

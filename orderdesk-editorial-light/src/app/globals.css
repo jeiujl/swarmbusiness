@@ -260,6 +260,14 @@
   .line-head {
     display: none;
   }
+  /*
+   * In a long order the browser skips the lines that are off the screen. The active
+   * one may have a list hanging over the next, so it is always drawn.
+   */
+  .line-list:has(> :nth-child(100)) > [data-line-row]:not([data-active]) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 3.875rem;
+  }
   @container order (width >= 37rem) {
     .line-grid,
     .line-head {

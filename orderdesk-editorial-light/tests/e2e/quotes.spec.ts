@@ -88,6 +88,27 @@ test("a quote goes from filed to sent to won, and its history survives a reload"
   expect(text, "The PO they gave afterwards goes to the ERP").toContain("PO-8841");
 });
 
+test("their yes to a quote is told apart from a new order, and brings its PO along", async ({ desk, page }) => {
+  await fileQuote(desk);
+  await page.getByRole("button", { name: "Mark as sent" }).click();
+  const id = page.url().split("/").pop()!;
+
+  await desk.paste(emailFrom(ACCOUNT, `Looks good, please go ahead with ${id}. PO 5512`));
+  await expect(desk.main).toContainText(`They name quote ${id}, `);
+  await expect(desk.main).toContainText("sent on Jan 12.");
+  await page.getByRole("button", { name: "They said yes" }).click();
+  const dialog = desk.dialog(`${ACCOUNT.name} said yes`);
+  await expect(dialog.getByRole("textbox", { name: "PO number" })).toHaveValue("5512");
+  await dialog.getByRole("button", { name: "Mark as won" }).click();
+  await expect(desk.main).toContainText(/They name quote .*, marked as won\./);
+  await expect(desk.main).toContainText("Set aside as not a request.");
+
+  await desk.toast("marked as won").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "They said yes" })).toBeVisible();
+  await page.getByRole("link", { name: "Open the quote" }).click();
+  await expect(page).toHaveURL(new RegExp(`/quotes/${id}$`));
+});
+
 test("what was marked by mistake is undone from the notice", async ({ desk, page }) => {
   await fileQuote(desk);
   await page.getByRole("button", { name: "Mark as sent" }).click();
@@ -100,7 +121,13 @@ test("a lost quote asks why, and the reason stays with it", async ({ desk, page 
   await page.getByRole("button", { name: "Mark as sent" }).click();
   await page.getByRole("button", { name: "Mark as lost" }).click();
   const dialog = desk.dialog("Why did we lose Q-10432?");
+  // Nothing is chosen for them, or every quote would be lost on price.
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Mark as lost" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Choose what comes closest");
+  await expect(dialog.getByRole("radio").first()).toBeFocused();
   await dialog.getByRole("radio", { name: startsWith("Too slow") }).check();
+  await expect(dialog.getByRole("alert")).toBeHidden();
   await dialog.getByRole("textbox", { name: "In their words" }).fill("Bought it off a truck");
   await dialog.getByRole("button", { name: "Mark as lost" }).click();
   await expect(desk.main).toContainText("Too slow: Bought it off a truck");

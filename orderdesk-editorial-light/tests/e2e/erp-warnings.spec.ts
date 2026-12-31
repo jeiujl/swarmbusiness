@@ -31,7 +31,9 @@ async function sendToErp(page: Page) {
 async function lose(desk: Desk, page: Page) {
   await page.getByRole("button", { name: "More to do with this quote" }).click();
   await page.getByRole("menuitem", { name: "Mark as lost" }).click();
-  await desk.dialog(startsWith("Why did we lose")).getByRole("button", { name: "Mark as lost" }).click();
+  const dialog = desk.dialog(startsWith("Why did we lose"));
+  await dialog.getByRole("radio", { name: startsWith("Price") }).check();
+  await dialog.getByRole("button", { name: "Mark as lost" }).click();
 }
 
 test("sending a quote to the ERP says what else to look up there, until it is put away", async ({ desk, page, problems }) => {

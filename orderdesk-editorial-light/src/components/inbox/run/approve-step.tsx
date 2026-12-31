@@ -12,7 +12,7 @@ import { useGoTo, type Attention } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { withoutItem } from "@/lib/order";
-import { useMe, type OpenOrder } from "@/lib/store";
+import { useMe, useQuotes, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
 import { heldBack, isGoing, type RunQuestion, type Sorted } from "./questions";
 import { approve, showOpen, tick, useSession } from "./session";
@@ -214,15 +214,16 @@ export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sor
   const me = useMe();
   const goTo = useGoTo();
   const ticks = useSession((s) => s.ticks);
+  const quotes = useQuotes();
   const { ready, waiting, open, nothing } = sorted;
-  const going = useMemo(() => ready.filter((order) => isGoing(order, ticks, list)), [ready, ticks, list]);
+  const going = useMemo(() => ready.filter((order) => isGoing(order, ticks, list, quotes)), [ready, ticks, list, quotes]);
   const total = sum(going, ({ order }) => order.totals.total);
   const subtotal = sum(going, ({ order }) => order.totals.subtotal);
   const cost = sum(going, ({ order }) => order.totals.cost);
   const kept = sum(going, ({ order }) => order.totals.recovered);
   const label = `Approve ${plural(going.length, "order")}`;
   const all = going.length === ready.length;
-  const held = ready.filter((order) => heldBack(order, list) && !isGoing(order, ticks, list)).length;
+  const held = ready.filter((order) => heldBack(order, list, quotes) && !isGoing(order, ticks, list, quotes)).length;
 
   useCommands(
     useMemo(
@@ -297,7 +298,12 @@ export function ApproveStep({ list, sorted }: { list: RunQuestion[]; sorted: Sor
             </thead>
             <tbody>
               {ready.map((order) => (
-                <Ready key={idOf(order)} open={order} out={!isGoing(order, ticks, list)} attention={heldBack(order, list)} />
+                <Ready
+                  key={idOf(order)}
+                  open={order}
+                  out={!isGoing(order, ticks, list, quotes)}
+                  attention={heldBack(order, list, quotes)}
+                />
               ))}
             </tbody>
           </table>

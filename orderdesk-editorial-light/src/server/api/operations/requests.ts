@@ -12,7 +12,7 @@ import { pageFrom, pageOf, pageQuery, readCursor } from "@/server/http/cursor";
 import { operation } from "@/server/http/operation";
 import { ApiProblem, notFound } from "@/server/http/problem";
 import { pictureType, transcribe as copyOut } from "@/server/outbound/transcribe";
-import { filed, MOST_CHARACTERS, readFile } from "@/server/services/intake";
+import { checkLength, filed, MOST_CHARACTERS, readFile } from "@/server/services/intake";
 import { listDocuments, orderIdOf } from "@/server/services/lists";
 import { fileDocument, readOrder } from "@/server/services/orders";
 
@@ -81,6 +81,7 @@ export const parse = operation({
       },
       book,
     );
+    checkLength(result.lines.length);
     const customerId = body.customerId === undefined ? result.header.customerId : body.customerId;
     const order = workingOrder(result, {}, orderContext(result, document.receivedAt, rules, customerId, book));
     return { body: readingAnswer(document, result, order, body.customerId !== undefined) };
@@ -134,7 +135,9 @@ export const postDocument = operation({
     }
     const order = await context.inOne(async (desk) => {
       if (customerId && !(await desk.desk()).book.customer(customerId)) throw noSuchAccount(customerId);
-      return fileDocument(desk, doc, { customerId });
+      const stored = await fileDocument(desk, doc, { customerId });
+      checkLength(stored.result.lines.length);
+      return stored;
     });
     return { body: orderAnswer(order), headers: { Location: `/api/v1/orders/${order.row.id}` } };
   },

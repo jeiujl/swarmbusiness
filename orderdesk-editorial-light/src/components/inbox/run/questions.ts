@@ -7,6 +7,7 @@ import type { Answer } from "@/lib/decisions";
 import { percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
 import { attentionOn, type Attention } from "@/lib/inbox";
 import { GRADE_LABEL } from "@/lib/labels";
+import { quoteNamed } from "@/lib/named-quote";
 import { fitsSeveral, noMatchOf } from "@/lib/no-match";
 import { outgrown, quotable, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
@@ -754,16 +755,19 @@ export function sortOut(orders: OpenOrder[]): Sorted {
 /** A few words, or the name of a file, that may stand for a whole list. */
 const MAY_BE_MOST: RunKind[] = ["earlier", "unread"];
 
-/** Why an order that could go out does not start with a tick. Null when it does. */
-export function heldBack(open: OpenOrder, list: RunQuestion[]): Attention | null {
-  const passedOver = unanswered(list).find(({ docId, kind }) => docId === open.doc.id && MAY_BE_MOST.includes(kind));
+/** Why an order that could go out does not start with a tick. Null when it does. quotes are all that were filed. */
+export function heldBack(open: OpenOrder, list: RunQuestion[], quotes: Quote[] = []): Attention | null {
+  const { doc } = open;
+  const named = quoteNamed(open, quotes);
+  if (named) return { label: "Names a quote", detail: `${named.id} is on file already` };
+  const passedOver = unanswered(list).find(({ docId, kind }) => docId === doc.id && MAY_BE_MOST.includes(kind));
   if (!passedOver?.view) return attentionOn(open);
   return { label: "Not answered", detail: `\u201c${asWritten(passedOver.view.read)}\u201d may be most of the order` };
 }
 
 /** What goes out with one press: everything that is ready and not held back. A tick by hand has the last word. */
-export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>, list: RunQuestion[]): boolean =>
-  ticks[open.doc.id] ?? heldBack(open, list) === null;
+export const isGoing = (open: OpenOrder, ticks: Record<string, boolean>, list: RunQuestion[], quotes: Quote[] = []): boolean =>
+  ticks[open.doc.id] ?? heldBack(open, list, quotes) === null;
 
 /** How many questions are open on these orders. A part to source is asked about on orders that are ready as well. */
 export const questionsLeft = (list: RunQuestion[], orders: OpenOrder[]): number =>

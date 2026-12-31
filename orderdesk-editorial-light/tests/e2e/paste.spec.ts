@@ -35,6 +35,25 @@ test("the empty box takes the cursor, and there is nothing to read until somethi
   await expect(desk.row(1)).toContainText("QO115");
 });
 
+test("a price list is not taken for an order, and the text stays where it was", async ({ desk }) => {
+  const list = (lines: number) => Array.from({ length: lines }, (_, i) => `${(i % 9) + 1} QO120`).join("\n");
+  await desk.go("/");
+  await desk.pasteBox.fill(list(1_501));
+  await desk.press("mod+enter");
+  await expect(desk.main).toContainText("This has 1,501 lines. One order takes up to 1,500.");
+  await expect(desk.pasteBox).toHaveValue(list(1_501));
+
+  // One line less is fine, and the keys still answer at once in an order this long.
+  await desk.pasteBox.fill(list(1_500));
+  await desk.press("mod+enter");
+  await desk.reviewed();
+  await expect(desk.rows).toHaveCount(1_500);
+  const last = desk.row(1_500);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(last).toContainText("QO120");
+});
+
 test("a message that is not a request gets no invented lines", async ({ desk, page }) => {
   await desk.paste("Hi all, are you open the Friday after Thanksgiving? The guys want to stop by for coffee. Rick");
   await expect(desk.rows).toHaveCount(0);

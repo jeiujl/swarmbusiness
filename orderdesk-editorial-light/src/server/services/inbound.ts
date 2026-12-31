@@ -4,6 +4,7 @@ import { mailText } from "@/lib/intake";
 import { looksLikeLogo } from "@/lib/intake/files";
 import { hasDataTable, htmlText } from "@/lib/intake/html";
 import { SMALL_PICTURE } from "@/lib/intake/mail";
+import { MOST_LINES } from "@/lib/too-long";
 import type { CameAlong } from "@/lib/intake/pasted";
 import { oneLine, storable } from "@/server/api/schemas";
 import { inTransaction, type Db } from "@/server/db/client";
@@ -84,6 +85,10 @@ const isInline = ({ content_disposition }: ReceivedAttachment) => /^inline/i.tes
 /** Icons and logos in a signature are pictures too. A photo of a list is larger. */
 const isOrnament = (one: ReceivedAttachment) => isPicture(one) && isInline(one) && (one.size ?? 0) < SMALL_PICTURE;
 
+/** A price list, most likely: every row of one has a number in it. Nobody could go through it as one order. */
+const isTooLong = (text: string) => text.split("\n").filter((row) => /\d/.test(row)).length > MOST_LINES;
+const MORE_ROWS = `more than ${MOST_LINES.toLocaleString("en-US")} rows`;
+
 interface Reading {
   emailId: string;
   receivedAt: Date;
@@ -146,6 +151,8 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
         const logo = brief === A_PICTURE && isInline(attachment) && looksLikeLogo(filename, bytes.byteLength);
         if (time.aborted) passOver(filename, reasonFor(null, reading, true), picture);
         else passOver(filename, reason, brief, logo);
+      } else if (isTooLong(result.doc.text)) {
+        passOver(filename, `It has ${MORE_ROWS}, and that is more than one order takes.`, MORE_ROWS);
       } else if (result.doc.text.length > room) {
         const most = MOST_CHARACTERS.toLocaleString("en-US");
         passOver(filename, `With it, the request would be longer than ${most} characters.`, "too long to go with the rest");

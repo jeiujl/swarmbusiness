@@ -1,6 +1,5 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import {
   announce,
@@ -12,7 +11,7 @@ import {
   Facts,
   Field,
   NumberInput,
-  Radio,
+  Reasons,
   Textarea,
 } from "@/components/ui";
 import { closeDialog } from "@/components/workbench/bench";
@@ -28,6 +27,7 @@ import { asWritten, atLines, whatIf, type LineView } from "./line-view";
 import { MarginScale } from "./margin-scale";
 
 const OTHER = "Something else";
+const REASONS = [...ASK_REASONS, OTHER].map((value) => ({ value }));
 
 /** The order's margin if this one line were different. */
 const orderMarginWith = ({ order, result }: OpenOrder, changed: WorkingLine): number =>
@@ -102,7 +102,7 @@ export function AskDialog({
   const [detail, setDetail] = useState("");
   const [tried, setTried] = useState(false);
   const [together, setTogether] = useState(false);
-  const reasons = useRef<HTMLFieldSetElement>(null);
+  const firstReason = useRef<HTMLInputElement>(null);
 
   const clears = price !== null && price >= floorPrice;
   const atFloor = whatIf(view, { price: floorPrice, exception: undefined });
@@ -114,7 +114,7 @@ export function AskDialog({
   const submit = () => {
     setTried(true);
     if (price === null) return;
-    if (!clears && reason === null) return reasons.current!.querySelector("input")!.focus();
+    if (!clears && reason === null) return firstReason.current!.focus();
     if (!clears && missing) return;
     const { decide, askException } = useDesk.getState();
     if (clears) {
@@ -190,26 +190,20 @@ export function AskDialog({
                 <Others order={order} lines={others} />
               </div>
             ) : null}
-            <fieldset ref={reasons} aria-describedby={tried && reason === null ? "no-reason" : undefined}>
-              <legend className="mb-1.5 text-small font-medium">Why this price</legend>
-              {tried && reason === null ? (
-                <p id="no-reason" role="alert" className="mb-1.5 flex items-start gap-1.5 text-small text-stop">
-                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                  {manager ? "Choose why this price is worth it." : `Choose a reason, so ${decider.name.split(" ")[0]} can decide.`}
-                </p>
-              ) : null}
-              <div className="flex flex-col gap-1.5 touch:gap-0">
-                {[...ASK_REASONS, OTHER].map((option) => (
-                  <Radio
-                    key={option}
-                    name="reason"
-                    label={option}
-                    checked={reason === option}
-                    onChange={() => setReason(option)}
-                  />
-                ))}
-              </div>
-            </fieldset>
+            <Reasons
+              ref={firstReason}
+              legend="Why this price"
+              options={REASONS}
+              value={reason}
+              onChange={setReason}
+              error={
+                !tried || reason !== null
+                  ? undefined
+                  : manager
+                    ? "Choose why this price is worth it."
+                    : `Choose a reason, so ${decider.name.split(" ")[0]} can decide.`
+              }
+            />
             <Field
               label={reason === OTHER ? "The reason" : "Anything to add"}
               hint={manager ? undefined : `${decider.name} reads this with the request.`}

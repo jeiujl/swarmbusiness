@@ -10,7 +10,7 @@ import { plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { runIds, runHref } from "@/lib/inbox";
 import { useOpenOrders } from "@/lib/reading";
-import { useDesk, useMe } from "@/lib/store";
+import { useDesk, useMe, useQuotes } from "@/lib/store";
 import { keepTyped, saveTyped } from "@/lib/typed";
 import { ApproveStep } from "./approve-step";
 import { DecideStep } from "./decide-step";
@@ -98,9 +98,10 @@ function Steps({ docIds, step, answers }: Pick<Session, "docIds" | "step" | "ans
   const list = useMemo(() => questionList(orders, answers, me), [orders, answers, me]);
   const sorted = useMemo(() => sortOut(orders), [orders]);
   const ticks = useSession((s) => s.ticks);
+  const quotes = useQuotes();
   switch (step) {
     case DECIDE:
-      return <DecideStep list={list} ready={sorted.ready.filter((open) => isGoing(open, ticks, list)).length} />;
+      return <DecideStep list={list} ready={sorted.ready.filter((open) => isGoing(open, ticks, list, quotes)).length} />;
     case APPROVE:
       return <ApproveStep list={list} sorted={sorted} />;
     case DONE:

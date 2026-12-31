@@ -87,10 +87,23 @@ export function useIntake() {
       return job.current.signal;
     };
 
-    const open = (doc: SourceDoc) => {
+    const refuse = (title: string, help: string, photo: File | null = null) => {
+      if (atHome) return setState(trouble(title, help, photo));
+      // An order is on screen. It stays there, and so does whatever was done to it.
       setState(IDLE);
-      useDesk.getState().open(doc);
+      toast({ tone: "check", title, body: help });
+    };
+
+    /** False when it is too long for one order. */
+    const open = (doc: SourceDoc): boolean => {
+      const refused = useDesk.getState().open(doc);
+      if (refused) {
+        refuse(refused.title, refused.help);
+        return false;
+      }
+      setState(IDLE);
       if (!atHome) router.push("/");
+      return true;
     };
 
     return {
@@ -109,9 +122,7 @@ export function useIntake() {
         }
         const signal = begin("the text");
         void painted().then(() => {
-          if (signal.aborted) return;
-          keepTyped("");
-          open(readText(text, new Date()));
+          if (!signal.aborted && open(readText(text, new Date()))) keepTyped("");
         });
         return true;
       },
@@ -120,12 +131,8 @@ export function useIntake() {
         const signal = begin(file.name);
         const answer = await readDocument(file, new Date());
         if (signal.aborted) return;
-        if (answer.ok) return open(answer.doc);
-        const { title, help, scan } = answer;
-        if (atHome) return setState(trouble(title, help, scan ? file : null));
-        // An order is on screen. It stays there, and so does whatever was done to it.
-        setState(IDLE);
-        toast({ tone: "check", title, body: help });
+        if (answer.ok) open(answer.doc);
+        else refuse(answer.title, answer.help, answer.scan ? file : null);
       },
 
       /** Has a connected server read a picture. The words go to the person first, not to the engine. */

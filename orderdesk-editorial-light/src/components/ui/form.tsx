@@ -9,6 +9,7 @@ import {
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 
 const CONTROL = clsx(
@@ -50,10 +51,7 @@ export function Field({
         "aria-invalid": error ? true : undefined,
       })}
       {error ? (
-        <p id={about} className="flex items-start gap-1.5 text-small text-stop">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          {error}
-        </p>
+        <Problem id={about}>{error}</Problem>
       ) : hint ? (
         <p id={about} className="text-small text-ink-3">
           {hint}
@@ -62,6 +60,13 @@ export function Field({
     </div>
   );
 }
+
+const Problem = ({ children, ...props }: ComponentProps<"p">) => (
+  <p {...props} className="flex items-start gap-1.5 text-small text-stop">
+    <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+    {children}
+  </p>
+);
 
 interface Adornments {
   /** Inside the field, before the text: "$". */
@@ -289,7 +294,7 @@ function Choice({
 }: ChoiceProps & {
   type: "checkbox" | "radio";
   mark: ReactNode;
-  inputRef?: (input: HTMLInputElement | null) => void;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   return (
     <label
@@ -359,7 +364,7 @@ export function Checkbox({
 }
 
 /** One of several. Give every radio in the group the same name, inside a fieldset with a legend. */
-export function Radio(props: ChoiceProps) {
+export function Radio(props: ChoiceProps & { inputRef?: Ref<HTMLInputElement> }) {
   return (
     <Choice
       type="radio"
@@ -371,6 +376,53 @@ export function Radio(props: ChoiceProps) {
       }
       {...props}
     />
+  );
+}
+
+/** One of several reasons, with none chosen for them. Give it an error, and the focus, when they go on without one. */
+export function Reasons({
+  legend,
+  hideLegend,
+  options,
+  value,
+  onChange,
+  error,
+  ref,
+}: {
+  legend: string;
+  /** Keeps it for screen readers when the title already asks. */
+  hideLegend?: boolean;
+  options: { value: string; hint?: string }[];
+  value: string | null;
+  onChange: (value: string) => void;
+  /** What to do when nothing is chosen. */
+  error?: string;
+  /** The first of them. */
+  ref?: Ref<HTMLInputElement>;
+}) {
+  const id = useId();
+  return (
+    <fieldset aria-describedby={error ? `${id}-error` : undefined} className="flex flex-col gap-1.5">
+      <legend className={hideLegend ? "sr-only" : "mb-1.5 text-small font-medium"}>{legend}</legend>
+      {error ? (
+        <Problem id={`${id}-error`} role="alert">
+          {error}
+        </Problem>
+      ) : null}
+      <div className={clsx("flex flex-col touch:gap-0", options.some(({ hint }) => hint) ? "gap-2.5" : "gap-1.5")}>
+        {options.map((option, i) => (
+          <Radio
+            key={option.value}
+            inputRef={i === 0 ? ref : undefined}
+            name={id}
+            label={option.value}
+            hint={option.hint}
+            checked={value === option.value}
+            onChange={() => onChange(option.value)}
+          />
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

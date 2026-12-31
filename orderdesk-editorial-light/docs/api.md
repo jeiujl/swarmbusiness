@@ -441,6 +441,7 @@ Each key may spend 300 units a minute (`API_RATE_LIMIT_PER_MINUTE`). Every answe
 | A body in JSON | 1 MB, and 2 MB for `POST /quotes` |
 | Changes to items and accounts, and price files | 10 MB |
 | A document for `POST /documents` | 20 MB |
+| A request | 500,000 characters and 1,500 lines |
 | A photo for `POST /transcribe` | 7.5 MB |
 | A scanned PDF for `POST /transcribe` | 10 MB, not counting the form around it |
 | A page of a list | 100 rows, and 200 for items, accounts and the audit log |
@@ -654,7 +655,7 @@ Each email is listed on the quote with a status. `sent` means that Resend took i
 3. Say which address is yours: `npm run db:seed -- --organization org_... --inbound quotes@rfq.yoursupply.example`
 4. Have your mail server redirect your quotes mailbox to that address. A redirect keeps the contractor as the sender, and the sender decides the account. Forwarding by hand puts you there instead.
 
-One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest. It has a row of its own in the text, such as `[Attached: po.xls, not read: the old Excel format]`, and the order asks about it on a line without an item, because the order may be in there. A tax form or a drawing sent along with a list is only mentioned, and so is a logo. `GET /documents/{documentId}` lists every unread file with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
+One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest. It has a row of its own in the text, such as `[Attached: po.xls, not read: the old Excel format]`, and the order asks about it on a line without an item, because the order may be in there. A tax form or a drawing sent along with a list is only mentioned, and so is a logo. A list of more than 1,500 rows is not read either, because it is a price list and no order. `GET /documents/{documentId}` lists every unread file with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
 
 When Resend does not hand out an attachment, the message is refused at first, so that Resend delivers it again. Once it is ten minutes old, it is filed without that attachment.
 
@@ -963,6 +964,6 @@ Nothing goes to another service unless you connect one. Email goes to Resend, qu
 ## What it does not do yet
 
 - The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Every browser numbers its quotes by itself, so two of them can come to the same number. The second one is then offered the next free number when it is emailed or released. When its customer has it under the old number already, the screen says so and offers to email it again. A quote approved there for an item that is not in the catalog on the server is refused, so load the same price file on both sides. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
-- A photo attached to an email is not copied out by itself. It is listed as unread, because somebody should check what was read from a picture.
+- A photo inside a saved email (`.eml`) is not copied out, with or without the transcription connection. The order asks what is in it. Photos on mail that comes in through the webhook are copied out once transcription is connected.
 - The facts in `src/data/company.ts` are the same for every company on a server. The branch codes RFD, MSN and DBQ are also in the types and in the database, so other codes or a fourth branch take a developer and a migration (`npm run db:generate`).
 - There is no call that deletes a request, an order or a quote. A closed order leaves the open list, and stays on file.

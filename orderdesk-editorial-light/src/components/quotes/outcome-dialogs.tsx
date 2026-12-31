@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Button, Dialog, Field, Radio, TextInput } from "@/components/ui";
+import { useRef, useState } from "react";
+import { Button, Dialog, Field, Reasons, TextInput } from "@/components/ui";
 import { orderPo } from "@/lib/export/acceptance";
 import { LOST_REASONS, OTHER_REASON } from "@/lib/export/lost";
 import { money } from "@/lib/format";
@@ -14,8 +14,14 @@ interface OutcomeProps {
   onClose: () => void;
 }
 
+interface WonProps extends OutcomeProps {
+  /** The number they gave with their yes, if we have read it already. */
+  po?: string;
+  onWon?: (po: string) => void;
+}
+
 /** Asks for the one thing the ERP needs and the request often left out: the PO number. */
-export function WonDialog({ quote, open, onClose }: OutcomeProps) {
+export function WonDialog({ quote, open, onClose, ...given }: WonProps) {
   return (
     <Dialog
       open={open}
@@ -23,19 +29,19 @@ export function WonDialog({ quote, open, onClose }: OutcomeProps) {
       title={`${quote.customer.name} said yes`}
       description={`Quote ${quote.id}, ${money(quote.totals.total)}. The PO number goes into the ERP file.`}
     >
-      <WonForm quote={quote} onClose={onClose} />
+      <WonForm quote={quote} onClose={onClose} {...given} />
     </Dialog>
   );
 }
 
-function WonForm({ quote, onClose }: Omit<OutcomeProps, "open">) {
-  const [po, setPo] = useState(orderPo(quote) ?? "");
+function WonForm({ quote, onClose, po: given, onWon = (po) => markWon(quote, po) }: Omit<WonProps, "open">) {
+  const [po, setPo] = useState(given ?? orderPo(quote) ?? "");
   const insists = quote.notices.some((notice) => notice.kind === "po-required");
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        markWon(quote, po);
+        onWon(po);
         onClose();
       }}
     >
@@ -61,7 +67,7 @@ function WonForm({ quote, onClose }: Omit<OutcomeProps, "open">) {
   );
 }
 
-const REASONS: { value: string; hint?: string }[] = [...LOST_REASONS, { value: OTHER_REASON }];
+const REASONS = [...LOST_REASONS, { value: OTHER_REASON }];
 
 export function LostDialog({ quote, open, onClose }: OutcomeProps) {
   return (
@@ -77,29 +83,29 @@ export function LostDialog({ quote, open, onClose }: OutcomeProps) {
 }
 
 function LostForm({ quote, onClose }: Omit<OutcomeProps, "open">) {
-  const [reason, setReason] = useState(REASONS[0].value);
+  const [reason, setReason] = useState<string | null>(null);
   const [detail, setDetail] = useState("");
+  const [tried, setTried] = useState(false);
+  const firstReason = useRef<HTMLInputElement>(null);
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        setTried(true);
+        if (reason === null) return firstReason.current!.focus();
         markLost(quote, [reason, detail.trim()].filter(Boolean).join(": "));
         onClose();
       }}
     >
-      <fieldset className="flex flex-col gap-2.5 touch:gap-0">
-        <legend className="sr-only">Reason</legend>
-        {REASONS.map(({ value, hint }) => (
-          <Radio
-            key={value}
-            name="reason"
-            label={value}
-            hint={hint}
-            checked={reason === value}
-            onChange={() => setReason(value)}
-          />
-        ))}
-      </fieldset>
+      <Reasons
+        ref={firstReason}
+        legend="Reason"
+        hideLegend
+        options={REASONS}
+        value={reason}
+        onChange={setReason}
+        error={tried && reason === null ? `Choose what comes closest. "${OTHER_REASON}" will do.` : undefined}
+      />
       <Field label="In their words" hint="Optional. A price or a name helps next time." className="mt-5">
         {(id, aria) => (
           <TextInput id={id} {...aria} autoComplete="off" value={detail} onChange={(e) => setDetail(e.target.value)} />
