@@ -38,6 +38,23 @@ function itemRow(row: TextRow, reader: Reader, index: CatalogIndex, counted: boo
   return first !== undefined && isCount(first) && goods;
 }
 
+const NEEDS = /^(?:needs?|wants?|gets?|takes?|requires?|send)$/;
+/** A job or a quote goes by a number at least this long, and "Job 2231 QO120" does not ask for so many. */
+const LONG_NUMBER = 100;
+
+/** Where "4 QO120" starts in a row that opens with a label, or null when nothing is counted there. */
+function orderStart(reader: Reader, from: number, to: number, index: CatalogIndex, loose: boolean): number | null {
+  const tokens = reader.tokens(from, to).filter(({ kind }) => kind !== "skip");
+  const start = tokens.findIndex((token, k) => {
+    if (!isCount(token)) return false;
+    const [next, ...rest] = tokens.slice(k + 1, k + 6);
+    const asked = NEEDS.test(tokens[k - 1]?.value ?? "");
+    if (next?.kind === "part" && next.hits[0].sure > 90) return loose || asked || token.n < LONG_NUMBER;
+    return (loose || asked) && [next, ...rest].some((other) => other && namesGoods(other, index));
+  });
+  return start < 0 ? null : reader.atoms[tokens[start].at].start;
+}
+
 /** What the subject line says about the order. It is not part of the text, so there is nothing to point at. */
 function readSubject(subject: string | null | undefined, today: Date): HeaderRead | null {
   if (!subject) return null;
@@ -62,7 +79,8 @@ export function run(input: EngineInput, book: Book): EngineResult {
   const today = new Date(input.receivedAt);
   const isPart = ({ start, end }: Span) =>
     reader.tokens(firstAtom(atoms, start), firstAtom(atoms, end)).some((token) => token.kind === "part" && token.next - token.at > 1 && token.hits[0].sure > 90);
-  const page = { raw, text, today, isPart };
+  const orderIn = ({ start, end }: Span, loose: boolean) => orderStart(reader, firstAtom(atoms, start), firstAtom(atoms, end), index, loose);
+  const page = { raw, text, today, isPart, orderIn };
   const headers = new Map(sections.map((section) => [section, readHeader(page, section.request)]));
   const claimed = new Uint8Array(atoms.length);
   for (const { claims } of headers.values()) {

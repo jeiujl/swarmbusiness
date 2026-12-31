@@ -74,7 +74,9 @@ Changes are recorded under the name of the key, unless the call says who is at w
 
 Only a manager can answer a price under the floor, or file a quote that has one. A shared key can name any manager: in the call, or in `exception.approvedBy` on the line, which is what the screens send after a manager has allowed a price there. So where floors have to hold, give each rep a key of their own. What is filed with it goes under that person's name, whatever names come along.
 
-A floor rests on the cost and the category of an item and on the tier of an account. A call made for a rep can therefore not change a cost or a category, add an item, or give an account a tier with lower floors. A key that names nobody can, because that is how a program keeps them in step with your ERP. Do not hand such a key to a rep.
+What a manager allowed on a quote also holds on its next revision, for the same account and item, as long as the price is no lower and the quantity no larger. Each yes covers one line. The audit log names the lines that rest on one, and who gave it.
+
+A floor rests on what an item is, what it costs and its category, and on the tier of an account. A call made for a rep can therefore not add an item, change its cost, category, selling unit, pack, part number, maker or description, or give an account a tier with lower floors. A key that names nobody can, because that is how a program keeps them in step with your ERP. Do not hand such a key to a rep.
 
 ## From an email to the ERP
 
@@ -225,7 +227,11 @@ desk /quotes/$QUOTE/release -X POST | jq -c '{code, missing}'
 
 [Quotes to your ERP](#quotes-to-your-erp) shows how to connect the second one on your own machine.
 
-A quote that was approved somewhere else, such as on the screens, is filed with `POST /quotes`. The server takes over what was sold, to whom and at which price. Cost, margin, floor and tier it works out by itself, from what is on file. For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it.
+A quote that was approved somewhere else, such as on the screens, is filed with `POST /quotes`. The server takes over what was sold, to whom and at which price. Cost, margin, floor and tier it works out by itself, from what is on file. An item is what your file on the server says it is: when a line has another part number, maker or selling unit for it, the quote is refused with 422 and the line says what differs. The description always comes from the file.
+
+For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. When the part is one of your items after all, by maker and part number, the floor rests on the higher of the two costs and on the category in your file.
+
+A quote that got another number in a browser carries the earlier ones in `formerIds`. They stay with it, go to your ERP, and are in the audit log as `formerly`.
 
 When Mike answers, note it down:
 
@@ -415,7 +421,7 @@ Each key may spend 300 units a minute (`API_RATE_LIMIT_PER_MINUTE`). Every answe
 | Changes to items and accounts, and price files | 10 MB |
 | A document for `POST /documents` | 20 MB |
 | A photo for `POST /transcribe` | 7.5 MB |
-| A scanned PDF for `POST /transcribe` | 10 MB |
+| A scanned PDF for `POST /transcribe` | 10 MB, not counting the form around it |
 | A page of a list | 100 rows, and 200 for items, accounts and the audit log |
 
 Amounts are in dollars for one selling unit. Margins are fractions of the price, so 0.27 is 27%. Times are ISO 8601 with a time zone.
@@ -440,8 +446,8 @@ OrderDesk-Signature: t=1768225320,v1=5cef236628105d82d168f4486e93cc6e69354d403e4
 On your side:
 
 1. Check the signature. When it is wrong, answer 401.
-2. Look up `OrderDesk-Delivery`. It is the same for every try, so if you have it already, give the same answer again and do nothing else.
-3. Store the quote, and answer within 10 seconds. An answer of `{"reference": "SO-48210"}` is kept with the quote.
+2. Look up `OrderDesk-Delivery`. It is the same for every try, and a repeat of it is the same delivery, never a second order. If you have it already, give the same answer again and do nothing else. OrderDesk counts on this: when it does not know whether a try arrived, it sends the same delivery again to find out.
+3. Store the quote, and answer within 10 seconds. When `quote.formerIds` is there, somebody may know the quote by one of those numbers. An answer of `{"reference": "SO-48210"}` is kept with the quote.
 
 | Your answer | What happens |
 |---|---|
@@ -451,7 +457,7 @@ On your side:
 
 A scheduler of yours sets off the second and later tries, see [Going live](#going-live). Releasing the quote once more tries at once. A new revision of a quote is a delivery of its own, with the same `quote.id` and a higher `quote.revision`.
 
-What waits is checked again right before each try. When a newer revision has replaced it, or the quote was marked as lost, it is not sent any more, and `erp.lastError` says why. A quote that your ERP has already stays there: take it back over there when it is lost afterwards.
+What waits is checked again right before each try. When a newer revision has replaced it, or the quote was marked as lost, it is not sent any more, and `erp.lastError` says why. The exception is a try that may have arrived, such as one your server never answered: that delivery is repeated until the answer is known. When the tries run out first, `erp.lastError` says that nobody knows whether the ERP has the quote, and to look for it there. A quote that your ERP has already stays there: take it back over there when it is lost afterwards.
 
 ### Check the signature
 
@@ -592,7 +598,7 @@ Email goes through [Resend](https://resend.com). Both directions need `RESEND_AP
 3. Say which address is yours: `npm run db:seed -- --organization org_... --inbound quotes@rfq.yoursupply.example`
 4. Have your mail server redirect your quotes mailbox to that address. A redirect keeps the contractor as the sender, and the sender decides the account. Forwarding by hand puts you there instead.
 
-One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest: `GET /documents/{documentId}` lists it with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
+One message becomes one request, with what is in its attachments added to the text. The first ten attachments are read, up to 15 MB each, and the first 400,000 characters of the message itself. What cannot be read never holds up the rest, and is not in the text that is read, not even by name: `GET /documents/{documentId}` lists it with the reason, and also says whether the sender's domain vouches for the message. When it says the message is not from there, the request gets no account, and so nobody's prices. When nobody can tell, the request keeps its account. In both cases, and when something was not read, `warnings` on the order says so in words for the rep.
 
 When Resend does not hand out an attachment, the message is refused at first, so that Resend delivers it again. Once it is ten minutes old, it is filed without that attachment.
 
@@ -778,6 +784,8 @@ desk /items -X PUT -H "Content-Type: text/csv" --data-binary @items.csv | jq -c 
 {"itemId":"SQU-QO230","outcome":"added"}
 ```
 
+Each maker and part number can be on file once. A second item with the same ones is refused.
+
 A new item gets an id made of its maker and part number, and the files for your ERP carry that id. If your ERP knows its items by other ids, load them as JSON and set `id` yourself.
 
 Every night, send only what is different, such as cost and stock:
@@ -898,7 +906,7 @@ Nothing goes to another service unless you connect one. Email goes to Resend, qu
 
 ## What it does not do yet
 
-- The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Every browser numbers its quotes by itself, so two of them can come to the same number. The second one is then offered the next free number when it is emailed or released. A quote approved there for an item that is not in the catalog on the server is refused, so load the same price file on both sides. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
+- The screens work with the data in the browser. A quote is stored on the server once it is emailed or released from there. Every browser numbers its quotes by itself, so two of them can come to the same number. The second one is then offered the next free number when it is emailed or released. When its customer has it under the old number already, the screen says so and offers to email it again. A quote approved there for an item that is not in the catalog on the server is refused, so load the same price file on both sides. Requests that come in by email wait in the API, under `GET /documents?status=open`, and do not show in the inbox of the screens.
 - A photo attached to an email is not copied out by itself. It is listed as unread, because somebody should check what was read from a picture.
 - The facts in `src/data/company.ts` are the same for every company on a server. The branch codes RFD, MSN and DBQ are also in the types and in the database, so other codes or a fourth branch take a developer and a migration (`npm run db:generate`).
 - There is no call that deletes a request, an order or a quote. A closed order leaves the open list, and stays on file.

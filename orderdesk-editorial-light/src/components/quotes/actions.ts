@@ -51,6 +51,15 @@ export function giveNumber(quote: Quote, wanted: string): Quote {
   return moved;
 }
 
+/** The customer has it, by email or in some other way somebody marked. */
+export const isWithCustomer = (quote: Quote): boolean => quote.events.some(({ kind }) => kind === "sent");
+
+export const contactOf = (quote: Quote): string => quote.contact?.trim().split(/\s+/)[0] || "The customer";
+
+/** What a new number means to whoever has the quote under the old one. */
+export const needsItAgain = (quote: Quote, number = quote.id): string =>
+  `${contactOf(quote)} has this quote as ${number}. Under a new number ${quote.contact ? contactOf(quote) : "the customer"} needs it again.`;
+
 /** For an email the server has sent. Nobody can take that back, so there is no undo. */
 export function recordEmail(quote: Quote, to: string[]) {
   const note = `To ${to.join(", ")}`;

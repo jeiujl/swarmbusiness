@@ -1,4 +1,5 @@
 import { isOurs } from "@/lib/engine/account";
+import type { Ask } from "@/lib/engine/ask";
 import { HINTED } from "@/lib/engine/asking";
 import type { Item } from "@/lib/engine/book-index";
 import { applyChange, targetOf } from "@/lib/engine/changes";
@@ -53,6 +54,11 @@ function counted(mention: Draft, { reading }: Piece): Draft {
   };
 }
 
+/** "Quote 4 and 50 on the QO120": a count that found no goods puts the one next to it in doubt. */
+function doubted(line: Draft | undefined, qty: number | null) {
+  if (line && qty !== null && qty !== line.piece.reading.qty) line.piece = { ...line.piece, rival: line.piece.rival ?? qty };
+}
+
 /** Puts a price on the line it was named for. */
 function priced(lines: Draft[], { piece }: Draft, matcher: Matcher): boolean {
   const line = piece.price && lines.length > 0 ? targetOf(lines, { piece, back: false }, matcher) : null;
@@ -61,20 +67,46 @@ function priced(lines: Draft[], { piece }: Draft, matcher: Matcher): boolean {
   return true;
 }
 
+/** The words of an ask that are its own, without what it took from its neighbours. */
+const ownWords = (ask: Ask): Ask => ({ ...ask, words: ask.words.filter(({ lent }) => !lent) });
+
 /** Which of the goods spoken of a counted line is about: the very item, or the one its words point at. */
 function mentionOf(items: (Item | null)[], { reading, answer, ask }: Piece, matcher: Matcher): number | null {
   if (reading.qty === null) return null;
   const named = answer.match ? items.indexOf(answer.match.item) : -1;
   if (named >= 0) return named;
-  return (answer.match?.confidence ?? 0) < VAGUE ? matcher.pick(ask, items) : null;
+  return (answer.match?.confidence ?? 0) < VAGUE ? matcher.pick(ownWords(ask), items) : null;
+}
+
+/** "4 reels black and 2 reels white" after a wire was named: the white one is that wire, too. */
+function sisterOf(lines: Draft[], { piece }: Draft, matcher: Matcher): Draft | null {
+  const { reading, ask, answer } = piece;
+  const own = ownWords(ask);
+  const { unit } = reading;
+  if (!unit || (answer.match?.confidence ?? 0) >= VAGUE || own.words.some(({ role }) => role === "noun" || role === "part")) return null;
+  const line = lines.findLast((one) => itemOf(one)?.sku.uom === unit);
+  const version = line && matcher.version(own, itemOf(line)!);
+  return version ? { ...line, shared: null, piece: { ...piece, answer: version, price: piece.price ?? line.piece.price }, changed: null } : null;
 }
 
 /** Lays what a message says over the lines read so far. Answers with counts of things nobody named. */
 function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean): Draft[] {
   const mentions: Extract<Found, { mention: Draft }>[] = [];
   const pointers: Draft[] = [];
+  /** A count that came before any goods. */
+  let first: Draft | null = null;
+  /** What they talked about last, without asking for it. */
+  let talk: Draft | null = null;
   const take = (i: number) => mentions.splice(i, 1)[0].mention;
   for (const one of found) {
+    if ("stray" in one) {
+      doubted(lines.at(-1), one.stray);
+      continue;
+    }
+    if ("talk" in one) {
+      talk = one.talk;
+      continue;
+    }
     if ("mention" in one) {
       if (!priced(lines, one.mention, matcher)) mentions.push(one);
       continue;
@@ -84,11 +116,27 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
       const meant = mentions.findLastIndex(({ mention }) => !unit || unit === "EA" || itemOf(mention)?.sku.uom === unit);
       const last = lines.at(-1);
       if (meant >= 0) lines.push(counted(take(meant), one.count.piece));
+      // "Last time we got 50 QO120, this time 12"
+      else if (talk) lines.push(counted(talk, one.count.piece));
       // "We need a disconnect, outdoor" and further down "Qty 2".
       else if (last && !last.shared && last.piece.reading.prior <= HINTED) Object.assign(last, counted(last, one.count.piece));
-      else pointers.push(one.count);
+      // "Can you do 2 of these (photo)" is a line, whatever else they name.
+      else if (one.points && (one.shown || !last)) lines.push(one.count);
+      else {
+        pointers.push(one.count);
+        if (!last) first ??= one.count;
+        if (last?.place === one.count.place) doubted(last, one.count.piece.reading.qty);
+      }
+      talk = null;
       continue;
     }
+    // "We have 3 QO120 left, need 12 more"
+    if (talk && "change" in one && one.change.cue === "more" && !names(one.change.piece) && one.change.piece.reading.qty !== null) {
+      lines.push(counted(talk, one.change.piece));
+      talk = null;
+      continue;
+    }
+    talk = null;
     if ("draft" in one) {
       const { draft } = one;
       const { piece } = draft;
@@ -96,6 +144,12 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
       const meant = mentionOf(mentions.map(({ mention }) => itemOf(mention) ?? null), piece, matcher);
       if (meant !== null) {
         lines.push(counted(take(meant), piece));
+        continue;
+      }
+      const open = lines.at(-1);
+      // "I need 2 of these:" and the thing below it.
+      if (open?.riddle && !open.piece.answer.match && qty === null && !draft.shared) {
+        lines[lines.length - 1] = counted(draft, open.piece);
         continue;
       }
       const same = itemOf(draft) ? lines.find((line) => itemOf(line) === itemOf(draft)) : undefined;
@@ -107,7 +161,7 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
       // "Same as below but 40 of the EMT" is not 40 more.
       if (same && over && qty !== null) applyChange([same], { cue: "set", piece, back: false, all: false }, matcher);
       else if (same && qty === null && piece.price) priced([same], draft, matcher);
-      else lines.push(draft);
+      else lines.push(sisterOf(lines, draft, matcher) ?? draft);
       continue;
     }
     const { change } = one;
@@ -116,6 +170,7 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
       lines.push({ piece: change.piece, shared: null, notes: [], place: -1, changed: null, riddle: null, per: null });
     }
   }
+  if (first && first.place === lines[0]?.place) doubted(lines[0], first.piece.reading.qty);
   // "I need to be at 121 on the MC" may stand above the list.
   for (const { mention, asks } of mentions) if (!priced(lines, mention, matcher) && asks) lines.push(mention);
   return pointers;

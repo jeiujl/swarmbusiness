@@ -3,6 +3,12 @@ import type { Span } from "@/lib/types";
 
 /** The rows of a document that have anything on them, each with the atoms it holds. */
 
+/** What stands on a nameplate, label first: "HP 1/4   RPM 1075   V 208-230   PH 1   HZ 60". */
+const PLATE_LABEL =
+  /(?<![\w/-]|\d )(?:(?:mfr|mod(?:el)?|ser(?:ial)?|encl|ins|rot)(?: ?no\.?)?[ :\t]{1,8}(?=\w)|(?:hp|rpm|v|volts|ph|hz|fr|frame|fla|rla|lra|sfa?|amb)[ :\t]{1,8}(?=\.?\d)|a[ :\t]{1,8}(?=\d{1,2}\.\d))/g;
+/** One of them may be any word. Two on a row are copied off a machine. */
+export const isPlate = ({ text }: Pick<TextRow, "text">): boolean => [...text.matchAll(PLATE_LABEL)].length > 1;
+
 export interface TextRow extends Span {
   /** First atom of the row, past any quote marks, and the one after its last. */
   from: number;

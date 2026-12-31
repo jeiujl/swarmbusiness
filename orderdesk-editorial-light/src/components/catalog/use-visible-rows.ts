@@ -26,6 +26,25 @@ const rowHeight = (body: HTMLElement) =>
 const scrolledPast = (body: HTMLElement, scroller: HTMLElement) =>
   scroller.getBoundingClientRect().top - body.getBoundingClientRect().top;
 
+/** On paper every row is on show. The browser says so before it draws the pages. */
+let printing = false;
+const onPrint = (changed: () => void) => {
+  const start = () => {
+    printing = true;
+    changed();
+  };
+  const stop = () => {
+    printing = false;
+    changed();
+  };
+  window.addEventListener("beforeprint", start);
+  window.addEventListener("afterprint", stop);
+  return () => {
+    window.removeEventListener("beforeprint", start);
+    window.removeEventListener("afterprint", stop);
+  };
+};
+
 export interface VisibleRows {
   /** For the element that holds the rows. */
   ref: (body: HTMLElement | null) => void;
@@ -73,6 +92,8 @@ export function useVisibleRows(count: number, headerHeight = 0): VisibleRows {
     () => 24,
   );
 
+  const isPrinting = useSyncExternalStore(onPrint, () => printing, () => false);
+
   const reveal = useCallback(
     (index: number) => {
       if (!body) return;
@@ -86,6 +107,7 @@ export function useVisibleRows(count: number, headerHeight = 0): VisibleRows {
     [body, headerHeight],
   );
 
+  if (isPrinting) return { ref, from: 0, to: count, reveal };
   // A shorter list than before may end above the place the view was at.
   const from = Math.min(first, Math.max(0, count - 1));
   return { ref, from, to: Math.min(count, from + shown), reveal };

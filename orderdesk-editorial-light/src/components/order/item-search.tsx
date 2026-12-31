@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { SearchList } from "@/components/ui";
 import type { BookIndex } from "@/lib/book";
-import { money } from "@/lib/format";
+import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { searchItems, type ItemHit } from "@/lib/search";
 import type { Sku, WorkingLine } from "@/lib/types";
@@ -66,7 +66,7 @@ export function ItemSearch({
               {via ? <span className="block text-small text-ink-2">Found as {via}</span> : null}
             </span>
             <span className="shrink-0 text-right text-small">
-              <span className="block">{money(as.unitPrice)}</span>
+              <span className="block">{unitMoney(as.unitPrice)}</span>
               <span className={as.stock!.short > 0 ? "text-check" : "text-ink-2"}>{stockLabel(as.stock!)}</span>
             </span>
           </span>

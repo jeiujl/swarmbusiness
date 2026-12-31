@@ -8,7 +8,7 @@ import { useWidth } from "@/components/charts";
 import { Popover } from "@/components/ui";
 import { TIER_LABEL, TIERS, type Category } from "@/data/categories";
 import { floorLabel } from "@/lib/floors";
-import { count, money, percent, plural } from "@/lib/format";
+import { percent, plural, quantity, unitMoney } from "@/lib/format";
 import { heldTo, type Sold } from "@/lib/impact";
 import { marginPct } from "@/lib/pricing";
 import type { MarginRule, Tier } from "@/lib/types";
@@ -53,8 +53,8 @@ function LineWords({ line }: { line: Sold }) {
   const { qty, item, price, asked, allowed } = line;
   return (
     <>
-      {count(qty)} {item} at {money(price)}
-      {asked === null ? null : `, up from ${money(asked)}`}
+      {quantity(qty)} {item} at {unitMoney(price)}
+      {asked === null ? null : `, up from ${unitMoney(asked)}`}
       {allowed ? ", approved by a manager" : null}
     </>
   );

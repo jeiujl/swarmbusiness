@@ -14,9 +14,11 @@ import {
   approveAll,
   buildQuote,
   canApprove,
+  decided,
   orderContext,
   readiness,
   recommendedDecision,
+  termsOf,
   workingOrder,
   type Decisions,
   type OrderContext,
@@ -32,6 +34,7 @@ import type {
   WorkingOrder,
 } from "@/lib/types";
 import { documentFromRow, documentToRow, exceptionFromRow, exceptionToRow } from "@/server/db/map";
+import { TO_CHANGE } from "@/server/db/locks";
 import {
   documents,
   inboundMessages,
@@ -41,11 +44,13 @@ import {
   type OrderSnapshot,
 } from "@/server/db/schema";
 import { requireManager } from "@/server/http/auth";
+import { invalid } from "@/server/http/body";
 import { ApiProblem, notFound } from "@/server/http/problem";
 import { newId } from "@/server/ids";
 import type { DeskBook } from "@/server/services/book";
 import type { Desk } from "@/server/services/desk";
-import { fileQuote, nextQuoteId, readQuote } from "@/server/services/quotes";
+import { itemOnFile } from "@/server/services/on-file";
+import { fileQuote, holdQuote, nextQuoteId } from "@/server/services/quotes";
 
 /**
  * Orders on the server: load one, put the desk's rules from src/lib to work on
@@ -55,8 +60,15 @@ import { fileQuote, nextQuoteId, readQuote } from "@/server/services/quotes";
 type OrderRow = typeof orders.$inferSelect;
 type MessageRow = typeof inboundMessages.$inferSelect;
 
-/** Stands in for a file name where it was the text of a message that could not all be read. */
+/** Stand in for a file name where it is not about one file, with how a sentence about them begins. */
 export const WHOLE_MESSAGE = "The message itself";
+export const ALL_ATTACHMENTS = "All attachments";
+export const MORE_ATTACHMENTS = "More attachments";
+const NOT_ONE_FILE: Record<string, string> = {
+  [WHOLE_MESSAGE]: "Part of the message is missing.",
+  [ALL_ATTACHMENTS]: "None of the attachments were read.",
+  [MORE_ATTACHMENTS]: "More attachments were not read.",
+};
 
 export interface StoredException {
   id: string;
@@ -210,9 +222,7 @@ export function warningsOn({ row, message }: Pick<StoredOrder, "row" | "message"
     ...(senderVerified === null && recognized
       ? ["Nobody vouches for the sender's address. Make sure it is them before you quote this account's prices."]
       : []),
-    ...unread.map(({ filename, reason }) =>
-      filename === WHOLE_MESSAGE ? `Part of the message is missing. ${reason}` : `${filename} was not read. ${reason}`,
-    ),
+    ...unread.map(({ filename, reason }) => `${NOT_ONE_FILE[filename] ?? `${filename} was not read.`} ${reason}`),
   ];
 }
 
@@ -225,7 +235,7 @@ async function holdOrder(desk: Desk, orderId: string): Promise<StoredOrder> {
     .select({ id: orders.id })
     .from(orders)
     .where(and(eq(orders.organizationId, desk.caller.organization.id), eq(orders.id, orderId)))
-    .for("update");
+    .for(TO_CHANGE);
   if (!held) throw notFound("order");
   return readOrder(desk, orderId);
 }
@@ -307,6 +317,7 @@ async function saveOrder(
   { decisions = before.decisions, customer, countTime = true }: Saved,
 ): Promise<StoredOrder> {
   const { row, doc } = before;
+  await keepTerms(desk, before);
   const own = and(
     eq(orders.organizationId, row.organizationId),
     eq(orders.id, row.id),
@@ -342,6 +353,23 @@ async function saveOrder(
   const dropped = before.exceptions.filter((e) => !decisions[e.lineId]?.exception).map((e) => e.id);
   if (dropped.length > 0) await supersede(desk, dropped);
   return readOrder(desk, row.id);
+}
+
+const termsOn = ({ order, ctx }: StoredOrder, lineId: string) => {
+  const line = order.lines.find(({ id }) => id === lineId);
+  return line && termsOf(line, ctx);
+};
+
+/** An answer from before its terms were kept was given on the line as it stands until this change. */
+async function keepTerms({ db }: Desk, before: StoredOrder): Promise<void> {
+  for (const { id, lineId, exception } of before.exceptions) {
+    const terms = exception.status === "waiting" || exception.terms ? undefined : termsOn(before, lineId);
+    if (!terms) continue;
+    await db
+      .update(priceExceptions)
+      .set({ terms })
+      .where(and(eq(priceExceptions.organizationId, before.row.organizationId), eq(priceExceptions.id, id)));
+  }
 }
 
 async function supersede({ db, now, caller: by }: Desk, exceptionIds: string[]): Promise<void> {
@@ -384,14 +412,25 @@ export async function decideLine(
   lineId: string,
   given: Omit<LineDecision, "exception">,
 ): Promise<StoredOrder> {
+  const before = await holdOpenOrder(desk, orderId);
+  const line = lineOf(before, lineId);
+  const ours = given.sourced && itemOnFile(before.ctx.book, given.sourced);
+  if (given.sourced && ours && given.sourced.uom !== ours.uom) {
+    throw invalid("body", [
+      { path: "sourced.uom", message: `Our file has ${ours.brand} ${ours.mpn} by ${ours.uom}. Give what it costs by that` },
+    ]);
+  }
   // An item from the catalog takes the place of a part to be bought in, and the other way round.
   const change = {
     ...(given.skuId && { sourced: undefined }),
     ...(given.sourced && { skuId: undefined }),
     ...given,
+    // One we have on file is called what our file calls it, and has the category that sets its floor.
+    ...(given.sourced &&
+      ours && {
+        sourced: { ...given.sourced, mpn: ours.mpn, brand: ours.brand, description: ours.description, category: ours.category },
+      }),
   };
-  const before = await holdOpenOrder(desk, orderId);
-  lineOf(before, lineId);
   if (change.skuId && !before.ctx.book.sku(change.skuId)) {
     throw new ApiProblem("validation-failed", `There is no item ${change.skuId}.`, {
       errors: [{ path: "skuId", message: "Is not in your catalog" }],
@@ -400,14 +439,14 @@ export async function decideLine(
   const after = await saveOrder(desk, before, {
     decisions: {
       ...before.decisions,
-      [lineId]: applyChange(before.decisions[lineId], change),
+      [lineId]: decided(line, before.decisions[lineId], change, before.ctx.book),
     },
   });
   await desk.audit("order.line-changed", orderId, {
     lineId,
     fields: Object.keys(given),
     // There is no other source for this figure than whoever made the change.
-    ...(given.sourced && { costEntered: given.sourced.cost }),
+    ...(given.sourced && { costEntered: given.sourced.cost, ...(ours && { costOnFile: ours.cost }) }),
   });
   return after;
 }
@@ -456,7 +495,7 @@ export async function askForPrice(
   }
 
   const by = { name: desk.caller.by, role: desk.caller.person?.role ?? ("rep" as const) };
-  const exception = askedException(by, ask, desk.now.toISOString());
+  const exception = askedException(by, ask, desk.now.toISOString(), termsOf(line, before.ctx));
   const earlier = before.exceptions.filter((e) => e.lineId === lineId).map((e) => e.id);
   if (earlier.length > 0) await supersede(desk, earlier);
   const id = newId("exc");
@@ -509,6 +548,7 @@ export async function answerPrice(
     answer,
     manager.name,
     desk.now.toISOString(),
+    termsOn(before, now.lineId),
   );
   await desk.db
     .update(priceExceptions)
@@ -534,7 +574,11 @@ export async function answerPrice(
 /** What an approved order was worked out from, so it reads the same forever after. */
 function snapshotOf({ ctx, result, order }: StoredOrder, decisions: Decisions): OrderSnapshot {
   const used = new Set(
-    result.lines.flatMap((line) => [line.match?.skuId, decisions[line.id]?.skuId ?? undefined]),
+    result.lines.flatMap((line) => {
+      const { skuId, sourced } = decisions[line.id] ?? {};
+      // A part bought in goes by our own cost and category when it is in the catalog after all.
+      return [line.match?.skuId, skuId, sourced && ctx.book.named(sourced.brand, sourced.mpn)?.id];
+    }),
   );
   return {
     book: {
@@ -561,21 +605,21 @@ export async function approveOrder(
 
   const signed = approveAll(result, before.decisions, ctx);
   const organizationId = desk.caller.organization.id;
-  const earlier = before.quoteId ? await readQuote(desk.db, organizationId, before.quoteId) : null;
+  const earlier = before.quoteId ? await holdQuote(desk.db, organizationId, before.quoteId) : null;
   const clock = spend({ seconds: row.seconds, activeAt: row.activeAt?.getTime() ?? 0 }, desk.now.getTime());
   const quote = buildQuote(result, signed, ctx, {
-    id: earlier?.quote.id ?? (await nextQuoteId(desk.db, organizationId)),
-    revision: (earlier?.quote.revision ?? 0) + 1,
+    id: earlier?.id ?? (await nextQuoteId(desk.db, organizationId)),
+    revision: (earlier?.revision ?? 0) + 1,
     doc,
     approvedAt: desk.now,
     by: desk.caller.by,
     seconds: Math.round(clock.seconds),
     touches: row.touches + 1,
-    history: earlier?.quote.events,
+    history: earlier?.events,
   });
   // The contractor is told to ask for this person. When a program approves, the quote names the branch instead.
   if (!desk.caller.person) quote.approval.by = "";
-  await fileQuote(desk.db, organizationId, quote, { orderId, eventsOnFile: earlier?.quote.events.length ?? 0 });
+  await fileQuote(desk.db, organizationId, quote, { orderId, eventsOnFile: earlier?.events.length ?? 0 });
 
   await desk.db
     .update(orders)
@@ -591,10 +635,14 @@ export async function approveOrder(
       updatedAt: desk.now,
     })
     .where(and(eq(orders.organizationId, organizationId), eq(orders.id, orderId)));
+  const allowedBefore = quote.lines.flatMap(({ position, exception }) =>
+    exception ? [{ position, by: exception.approvedBy }] : [],
+  );
   await desk.audit("order.approved", orderId, {
     quoteId: quote.id,
     revision: quote.revision,
     total: quote.totals.total,
+    ...(allowedBefore.length > 0 && { allowedBefore }),
   });
   return { quote, order: await readOrder(desk, orderId) };
 }

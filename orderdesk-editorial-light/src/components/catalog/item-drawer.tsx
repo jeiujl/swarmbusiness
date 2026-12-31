@@ -10,7 +10,7 @@ import { CATEGORY_BY_ID, TIER_LABEL, TIERS } from "@/data/categories";
 import { BRANCHES } from "@/data/company";
 import { askedFor, branchName, standsInFor, type AskedFor, type Lens } from "@/lib/catalog";
 import { copyText } from "@/lib/download";
-import { count, money, percent, plural, receivedLabel } from "@/lib/format";
+import { count, percent, plural, quantity, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { standingLabel, useInbox } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
@@ -94,16 +94,16 @@ function Prices({ sku, lens }: { sku: Sku; lens: Lens }) {
                 <th scope="row" className={clsx("text-left", tier === lens.tier ? "font-medium" : "font-normal")}>
                   {TIER_LABEL[tier]}
                 </th>
-                <td>{money(tierPrice)}</td>
+                <td>{unitMoney(tierPrice)}</td>
                 <td>{percent(marginPct(tierPrice, sku.cost))}</td>
-                <td className="font-normal text-ink-2">{money(floorPrice)}</td>
+                <td className="font-normal text-ink-2">{unitMoney(floorPrice)}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
       <p className="mt-2 text-small text-ink-2">
-        We pay {money(sku.cost)}. The maker lists it at {money(sku.list)}.
+        We pay {unitMoney(sku.cost)}. The maker lists it at {unitMoney(sku.list)}.
         {off > 0 ? ` An order this size takes up to ${plural(off * 100, "point")} off the margin.` : null}
       </p>
     </Section>
@@ -124,7 +124,7 @@ function StandIns({ sku, lens, onOpen }: { sku: Sku; lens: Lens; onOpen: (skuId:
           <li key={item.id} className="py-3">
             <p className="flex items-baseline justify-between gap-4">
               <ItemLink sku={item} onOpen={onOpen} />
-              <span className="shrink-0">{money(checkPrice({ sku: item, qty: 1, ...lens }).tierPrice)}</span>
+              <span className="shrink-0">{unitMoney(checkPrice({ sku: item, qty: 1, ...lens }).tierPrice)}</span>
             </p>
             <p className="mt-0.5 text-small text-pretty text-ink-2">
               <span className="font-medium text-ink">{GRADE_LABEL[grade]}.</span> {note}
@@ -160,7 +160,7 @@ function Asked({ sku, onOpen }: { sku: Sku; onOpen: (skuId: string) => void }) {
           {accountName({ doc: open.doc, open })}
         </OrderLink>
         <span className="block text-small text-ink-2">
-          {count(qty)} {sku.uom}
+          {quantity(qty)} {sku.uom}
           {swap ? (
             <>
               , {swap.gone === "out" ? "went out as" : "in place of"} <ItemLink sku={swap.sku} onOpen={onOpen}>{""}</ItemLink>
@@ -208,7 +208,7 @@ function Buyers({ sku }: { sku: Sku }) {
       <Facts layout="list" className="border-y border-line">
         {buyers.slice(0, 8).map(({ customer, price, daysAgo }) => (
           <Fact key={customer.id} label={<span className="text-body text-ink">{customer.name}</span>}>
-            {money(price)}
+            {unitMoney(price)}
             <span className="text-small text-ink-3">, {plural(daysAgo, "day")} ago</span>
           </Fact>
         ))}
@@ -221,7 +221,7 @@ function Buyers({ sku }: { sku: Sku }) {
 function saleLine(sku: Sku, { tier, rules }: Lens): string {
   const { tierPrice } = checkPrice({ sku, qty: 1, tier, rules });
   const stock = BRANCHES.flatMap(({ id, city }) => (sku.stock[id] > 0 ? [`${count(sku.stock[id])} in ${city}`] : []));
-  return `${sku.brand} ${sku.mpn}, ${sku.description}, ${money(tierPrice)} per ${sku.pack?.label ?? sku.uom}. ${
+  return `${sku.brand} ${sku.mpn}, ${sku.description}, ${unitMoney(tierPrice)} per ${sku.pack?.label ?? sku.uom}. ${
     stock.length > 0 ? `${stock.join(", ")}.` : `Out of stock, ${plural(sku.leadDays, "day")}.`
   }`;
 }

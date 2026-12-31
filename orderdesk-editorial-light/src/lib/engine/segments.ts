@@ -89,6 +89,14 @@ function isHowLong(tokens: Token[]): boolean {
 /** "Smoke detectors, the wired kind with battery backup": says which ones. */
 const saysWhich = ([first, ...rest]: Token[]) => first?.value === "the" && rest.some(({ value }) => /^(?:kind|type|style|version|sort|ones?)$/.test(value));
 
+/** "(we used 40 last month)": where a remark in brackets ends, or -1 when they hold more about the goods. */
+function remarkEnd(tokens: Token[], k: number): number {
+  const length = tokens.slice(k, k + 14).findIndex(({ value }) => value === ")");
+  const inside = tokens.slice(k + 1, k + length);
+  if (length < 0 || inside.some(({ kind }) => kind === "part" || kind === "word")) return -1;
+  return /^(?:we|i|they|you|he|she) (?:\w{1,12} )?(?:used|had|have|bought|ordered|got|took|sent|paid|said|asked)\b/.test(inside.map(({ value }) => value).join(" ")) ? k + length : -1;
+}
+
 /** The three of "4 for each of the three panels". */
 const isOfEach = (tokens: Token[], k: number) => /\b(?:each|every|per|cada|por)(?: (?:of|the|these|those|our|my|all))*$/.test(tokens.slice(Math.max(0, k - 4), k).map(({ value }) => value).join(" "));
 
@@ -278,7 +286,8 @@ export class Grouper {
     if (token.value === "/") return apart && atoms[token.at].gap >= SPACED ? "piece" : null;
     if (token.value === "?" || token.value === "!") return "sentence";
     if (token.value !== "." || !apart || atoms[token.at].gap > TOUCHING) return null;
-    const abbreviated = ABBREVIATED.has(atoms[token.at - 1]?.text ?? "");
+    // The M of "$178/M. Can you" is no "M." for anything.
+    const abbreviated = ABBREVIATED.has(atoms[token.at - 1]?.text ?? "") && atoms[token.at - 2]?.text !== "/";
     const capital = after !== undefined && /[A-Z]/.test(this.reader.raw[after.start]);
     return !abbreviated || (capital && after.gap > SPACED) ? "sentence" : null;
   }
@@ -337,6 +346,7 @@ export class Grouper {
     let sentence = 0;
     let [name, count, part, told] = [-1, -1, -1, -1];
     let echoed = -1;
+    let remark = -1;
     const cut = (opens: boolean, guessed = false) => {
       const last = segments[segments.length - 1];
       if (last.tokens.length > 0 || last.price) segments.push(newSegment(opens, guessed));
@@ -351,6 +361,8 @@ export class Grouper {
         return;
       }
       if (this.claimed(token.at) || token.kind === "skip" || this.startOf(token.at) < echoed) return;
+      if (token.value === "(") remark = Math.max(remark, remarkEnd(all, k));
+      if (k <= remark) return;
       if (token.value === "(") depth++;
       if (token.value === ")") depth = Math.max(0, depth - 1);
       const said = segments[segments.length - 1].tokens;
@@ -409,6 +421,8 @@ export class Grouper {
   private startsAsking(tokens: Token[], k: number): boolean {
     const next = tokens[k + 1];
     if (!STARTS_ASKING.has(tokens[k].value) || !next || !isCount(next) || !this.namesAhead(tokens, k + 1)) return false;
+    // "2 rooftops. Each one needs 4 of these"
+    if (tokens.slice(Math.max(0, k - 4), k).some(({ value }) => /^(?:each|every|cada)$/.test(value))) return false;
     const start = this.startOf(tokens[k].at);
     return !REFUSED.test(this.text.slice(Math.max(0, start - 24), start));
   }

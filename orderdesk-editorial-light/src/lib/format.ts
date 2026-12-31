@@ -22,6 +22,7 @@ const usdCompact = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const upToTwo = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const oneDecimal = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
@@ -29,14 +30,16 @@ const oneDecimal = new Intl.NumberFormat("en-US", {
 
 /** $1,284.50 */
 export const money = (value: number) => usd.format(value);
-/** $18.40, and $0.3127 for wire by the foot, where the fractions of a cent count */
-export const unitCost = (value: number) => (Math.abs(value) < 1 ? usdFine : usd).format(value);
+/** What one of something costs: $18.40, and $1.565 or $0.0745 where the fractions of a cent count */
+export const unitMoney = (value: number) => usdFine.format(value);
 /** $1,285 */
 export const moneyWhole = (value: number) => usdWhole.format(value);
 /** $84.2K */
 export const moneyCompact = (value: number) => usdCompact.format(value);
 /** 1,284 */
 export const count = (value: number) => whole.format(value);
+/** How many of an item: 1,284, and 12.5 of what can be cut */
+export const quantity = (value: number) => upToTwo.format(value);
 /** 12.4 */
 export const decimal = (value: number) => oneDecimal.format(value);
 /** 27.4% from 0.274 */

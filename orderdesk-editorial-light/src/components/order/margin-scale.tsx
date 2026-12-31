@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { money } from "@/lib/format";
+import { unitMoney } from "@/lib/format";
 import type { PriceCheck } from "@/lib/types";
 
 /**
@@ -33,7 +33,7 @@ export function MarginScale({ price, at, className }: { price: PriceCheck; at: n
           <span className="absolute top-4 -translate-x-1/2 text-center leading-4 whitespace-nowrap">
             {label}
             <br />
-            {money(value)}
+            {unitMoney(value)}
           </span>
         </div>
       ))}

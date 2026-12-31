@@ -18,9 +18,10 @@ import {
 import { closeDialog } from "@/components/workbench/bench";
 import { copyText } from "@/components/workbench/copy";
 import { CATEGORIES, TIER_LABEL } from "@/data/categories";
-import { count, longDate, money, percent, plural } from "@/lib/format";
+import { longDate, money, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { Brand, CategoryId, SourcedItem, Uom } from "@/lib/types";
+import { PRICE_FIELD } from "./fields";
 import { asWritten, whatIf, type LineView } from "./line-view";
 
 const UNITS: Record<Uom, string> = {
@@ -44,7 +45,7 @@ function inquiry({ read, line }: LineView, { result }: OpenOrder, brand: Brand, 
     "",
     "Can you quote this for us?",
     "",
-    `Quantity: ${count(line.qty)}`,
+    `Quantity: ${quantity(line.qty)}`,
     `Item, in our customer's words: ${asWritten(read)}`,
     `Deliver to: ${brand.name}, ${brand.address.join(", ")}`,
     ...(needBy ? [`Needed by: ${longDate(needBy)}`] : []),
@@ -124,10 +125,7 @@ function AnswerForm({ draft, onChange }: { draft: Draft; onChange: (change: Part
               id={id}
               value={draft.cost ?? null}
               onChange={(cost) => onChange({ cost: cost ?? undefined })}
-              min={0.01}
-              max={999_999}
-              decimals={2}
-              before="$"
+              {...PRICE_FIELD}
             />
           )}
         </Field>
@@ -226,9 +224,9 @@ export function SourceDialog({ view, order }: { view: LineView; order: OpenOrder
               {sold ? (
                 <Facts layout="list">
                   <Fact label={`Sells at, ${TIER_LABEL[ctx.tier].toLowerCase()} pricing`}>
-                    {money(sold.unitPrice)}, {percent(sold.marginPct)} margin
+                    {unitMoney(sold.unitPrice)}, {percent(sold.marginPct)} margin
                   </Fact>
-                  <Fact label={`Line total for ${count(line.qty)}`}>{money(sold.extended)}</Fact>
+                  <Fact label={`Line total for ${quantity(line.qty)}`}>{money(sold.extended)}</Fact>
                   <Fact label="Printed as">Special order, {plural(item!.leadDays, "day")}</Fact>
                 </Facts>
               ) : (

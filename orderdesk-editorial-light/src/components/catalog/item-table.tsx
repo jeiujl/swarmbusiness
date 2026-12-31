@@ -5,7 +5,7 @@ import { memo, type MouseEvent } from "react";
 import { Th } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
 import { branchName, type CatalogRow, type Lens } from "@/lib/catalog";
-import { count, money, percent, plural } from "@/lib/format";
+import { count, percent, plural, unitMoney } from "@/lib/format";
 import type { ListKeys } from "@/lib/list";
 import { LONG_CELL, LONG_HEAD, LONG_ROW, LongTable } from "./long-table";
 import type { VisibleRows } from "./use-visible-rows";
@@ -92,10 +92,10 @@ const Item = memo(function Item({
         <Elsewhere row={row} />
       </td>
       <td role="cell" className={FIGURE}>
-        {money(sku.cost)}
+        {unitMoney(sku.cost)}
       </td>
       <td role="cell" className={clsx(LONG_CELL, "text-right @max-[60rem]:col-start-2 @max-[60rem]:row-start-1")}>
-        <span className="font-medium">{money(price)}</span>
+        <span className="font-medium">{unitMoney(price)}</span>
         <span className="hidden text-small text-ink-3 @max-[60rem]:inline"> {sku.uom}</span>
       </td>
       <td role="cell" className={clsx(LONG_CELL, "text-small text-ink-3 @max-[60rem]:hidden")}>

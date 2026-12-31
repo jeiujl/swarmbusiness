@@ -589,6 +589,8 @@ export const priceExceptions = pgTable(
     decidedAt: moment("decided_at"),
     granted: money("granted"),
     note: text("note"),
+    /** What the manager saw. Null while it waits. */
+    terms: jsonb("terms").$type<NonNullable<PriceException["terms"]>>(),
     /** Set when a newer ask or another item took its place on the line. */
     supersededAt: moment("superseded_at"),
   },
@@ -659,6 +661,7 @@ export const quoteRevisions = pgTable(
     organizationId: organizationId(),
     quoteId: text("quote_id").notNull(),
     revision: integer("revision").notNull(),
+    formerIds: text("former_ids").array(),
     rfqId: text("rfq_id"),
     sourceTitle: text("source_title").notNull(),
     channel: text("channel").$type<Channel>().notNull(),
@@ -830,6 +833,8 @@ export const erpDeliveries = pgTable(
     attempts: integer("attempts").notNull().default(0),
     /** When to try again. Moved forward before each try, so two workers never send the same one. */
     nextAttemptAt: moment("next_attempt_at"),
+    /** Some try may have reached the ERP without anybody here hearing how it ended. */
+    unsettled: boolean("unsettled").notNull().default(false),
     lastStatus: integer("last_status"),
     lastError: text("last_error"),
     /** The order number the ERP answered with, when it gives one. */

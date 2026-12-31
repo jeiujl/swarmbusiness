@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { count, money } from "@/lib/format";
+import { money, quantity, unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { needsStandIn } from "@/lib/stock";
 import type { WorkingLine } from "@/lib/types";
@@ -11,6 +11,9 @@ const WIDTHS: [RegExp, number][] = [
   [/[a-z]/, 0.41],
   [/./, 0.27],
 ];
+/** Digits after the point of a price for one: 2 in $18.40, 3 in $1.565. */
+export const priceDigits = (price: number): number => unitMoney(price).split(".")[1].length;
+
 /** The warning sign in front of a stock figure, with its gap. */
 const FLAG = 1;
 
@@ -26,10 +29,13 @@ const stockWidth = ({ stock }: WorkingLine): number =>
  */
 export function figureColumns(lines: WorkingLine[]): CSSProperties {
   const widest = (width: (line: WorkingLine) => number) => `${Math.max(0, ...lines.map(width)).toFixed(2)}rem`;
+  const digits = Math.max(2, ...lines.map(({ unitPrice }) => priceDigits(unitPrice)));
   return {
-    "--qty": widest(({ qty, sku }) => widthOf(`${count(qty)} ${sku?.uom ?? ""}`)),
+    "--qty": widest(({ qty, sku }) => widthOf(`${quantity(qty)} ${sku?.uom ?? ""}`)),
     "--stock": widest(stockWidth),
-    "--price": widest(({ unitPrice }) => widthOf(money(unitPrice))),
+    // Every price keeps room for the longest fraction on the order, so the points stay under each other.
+    ...(digits > 2 && { "--price-digits": digits }),
+    "--price": widest(({ unitPrice }) => widthOf(money(unitPrice)) + (digits - 2) * widthOf("0")),
     "--amount": widest(({ extended }) => widthOf(money(extended))),
   } as CSSProperties;
 }

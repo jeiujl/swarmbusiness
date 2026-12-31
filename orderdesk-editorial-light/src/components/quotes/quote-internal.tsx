@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Fact, Facts, Notice, Quoted } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
 import { amount } from "@/lib/export/quote-sheet";
-import { duration, money, percent, percentWhole, plural } from "@/lib/format";
+import { duration, money, percent, percentWhole, plural, unitMoney } from "@/lib/format";
+import { heldAgainst } from "@/lib/pricing";
 import { useDesk } from "@/lib/store";
 import type { Quote, QuoteLine } from "@/lib/types";
 import { requestHref, useRequest } from "./actions";
@@ -16,10 +17,11 @@ const AGAINST = {
 };
 
 /** Where a line's price was held, or let through, in one sentence each. */
-function priceStory({ recovered, recoveredFrom, unitPrice, qty, exception, floorPct }: QuoteLine): string[] {
+function priceStory(line: QuoteLine): string[] {
+  const { recovered, recoveredFrom, exception, floorPct } = line;
   const story: string[] = [];
   if (recovered > 0) {
-    const asked = money(unitPrice - recovered / qty);
+    const asked = unitMoney(heldAgainst(line));
     story.push(`Held against ${AGAINST[recoveredFrom ?? "tier"]}, ${asked}. Kept ${money(recovered)}.`);
   }
   if (exception) {

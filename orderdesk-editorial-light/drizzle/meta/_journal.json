@@ -15,6 +15,20 @@
       "when": 1798197751592,
       "tag": "0001_closed_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798724458508,
+      "tag": "0002_renumbered_and_unsettled",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798724717834,
+      "tag": "0003_exception_terms",
+      "breakpoints": true
     }
   ]
 }

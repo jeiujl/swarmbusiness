@@ -1,0 +1,1 @@
+ALTER TABLE "price_exceptions" ADD COLUMN "terms" jsonb;

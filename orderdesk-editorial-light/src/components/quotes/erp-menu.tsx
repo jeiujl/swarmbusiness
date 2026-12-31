@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Menu, Spinner, toast, type ButtonSize, type ButtonVariant } from "@/components/ui";
 import { ApiError, releaseToErp, useApiStatus } from "@/lib/api-client";
@@ -10,13 +11,22 @@ import { useErpLayouts } from "@/lib/export/layouts";
 import { plural } from "@/lib/format";
 import { useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { giveNumber } from "./actions";
+import { contactOf, giveNumber, isWithCustomer, needsItAgain } from "./actions";
+import { EmailDialog } from "./email-dialog";
+
+/** Quotes that got another number here, with the one the customer knows them by. */
+type Renumbered = Map<Quote, string>;
+
+/** For customers who have a quote under a number that is no longer its own. */
+const stillHas = (renumbered: Renumbered): string[] =>
+  [...renumbered].map(([quote, known]) => `${contactOf(quote)} still has it as ${known}. It is ${quote.id} now.`);
 
 /**
  * Hands quotes straight to the ERP, for a desk with a server behind it. They go
  * one at a time, so each one that arrived is on record whatever the next does.
+ * emailAgain is for a quote its customer has under a number it had before.
  */
-async function sendToErp(quotes: Quote[]) {
+async function sendToErp(quotes: Quote[], emailAgain: (quote: Quote) => void, renumbered: Renumbered = new Map()) {
   const { logQuote } = useDesk.getState();
   const left = new Map(quotes.map((quote) => [quote, ""]));
   /** Quotes whose number somebody else has, with the next free one. */
@@ -36,21 +46,43 @@ async function sendToErp(quotes: Quote[]) {
   }
   const sent = quotes.length - left.size;
   if (left.size === 0) {
-    toast({ title: `${plural(sent, "order")} sent to the ERP` });
+    const [first] = renumbered.keys();
+    toast({
+      title: `${plural(sent, "order")} sent to the ERP`,
+      ...(first && {
+        body: stillHas(renumbered).join(" "),
+        action: { label: `Email it again as ${first.id}`, run: () => emailAgain(first) },
+      }),
+    });
     return;
   }
   const reasons = [...left.values()].filter(Boolean);
   const more = left.size - Math.min(reasons.length, 2);
+  const known = [...taken.keys()].filter(isWithCustomer);
   toast({
     title: sent > 0 ? `${sent} of ${quotes.length} orders sent to the ERP` : "Nothing was sent to the ERP",
-    body: [...reasons.slice(0, 2), more > 0 && `${plural(more, "more order")} did not go either.`].filter(Boolean).join(" "),
+    body: [
+      ...reasons.slice(0, 2),
+      more > 0 && `${plural(more, "more order")} did not go either.`,
+      ...known.map((quote) => needsItAgain(quote, renumbered.get(quote))),
+      ...stillHas(new Map([...renumbered].filter(([quote]) => !taken.has(quote)))),
+    ]
+      .filter(Boolean)
+      .join(" "),
     tone: "check",
     action: {
-      label: taken.size > 0 ? "Renumber and send" : "Try again",
-      run: () =>
-        void sendToErp(
-          [...left.keys()].map((quote) => (taken.has(quote) ? giveNumber(quote, taken.get(quote)!) : quote)),
-        ),
+      label: known.length > 0 ? "Renumber and send to the ERP" : taken.size > 0 ? "Renumber and send" : "Try again",
+      run: () => {
+        const moved = new Map(renumbered);
+        const again = [...left.keys()].map((quote) => {
+          if (!taken.has(quote)) return quote;
+          const now = giveNumber(quote, taken.get(quote)!);
+          moved.delete(quote);
+          if (isWithCustomer(quote)) moved.set(now, renumbered.get(quote) ?? quote.id);
+          return now;
+        });
+        void sendToErp(again, emailAgain, moved);
+      },
     },
   });
 }
@@ -70,7 +102,15 @@ export function ErpMenu({
   const saved = useErpLayouts((s) => s.saved);
   const lastUsed = useErpLayouts((s) => s.lastUsed);
   const { erp: connected } = useApiStatus().features;
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [emailing, setEmailing] = useState<Quote | null>(null);
+  /** On the quote's own page it opens right there. In the list the quote opens first. */
+  const emailAgain = (quote: Quote) => {
+    const href = `/quotes/${quote.id}`;
+    if (window.location.pathname === href) setEmailing(quote);
+    else router.push(href);
+  };
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -79,32 +119,35 @@ export function ErpMenu({
   };
 
   return (
-    <Menu
-      label="ERP file"
-      variant={variant}
-      size={size}
-      className={className}
-      items={[
-        ...(connected
-          ? [{ label: "Send to the ERP", hint: "Through your connection", onSelect: () => void run(() => sendToErp(quotes)) }]
-          : []),
-        ...[...ERP_LAYOUTS, ...saved].map((layout, i) => ({
-          label: layout.label,
-          checked: layout.id === lastUsed,
-          divided: i === 0 ? connected : i === ERP_LAYOUTS.length,
-          onSelect: () => void run(() => downloadErpFile(quotes, layout.id)),
-        })),
-        {
-          label: "Change the columns",
-          hint: "Match your ERP before the first import",
-          divided: true,
-          href: `/quotes/erp-file?quote=${quotes[0]?.id ?? ""}`,
-        },
-      ]}
-    >
-      {busy ? <Spinner /> : null}
-      ERP file
-      <ChevronDown aria-hidden="true" className="-mr-1 size-4 text-current opacity-70" />
-    </Menu>
+    <>
+      <Menu
+        label="ERP file"
+        variant={variant}
+        size={size}
+        className={className}
+        items={[
+          ...(connected
+            ? [{ label: "Send to the ERP", hint: "Through your connection", onSelect: () => void run(() => sendToErp(quotes, emailAgain)) }]
+            : []),
+          ...[...ERP_LAYOUTS, ...saved].map((layout, i) => ({
+            label: layout.label,
+            checked: layout.id === lastUsed,
+            divided: i === 0 ? connected : i === ERP_LAYOUTS.length,
+            onSelect: () => void run(() => downloadErpFile(quotes, layout.id)),
+          })),
+          {
+            label: "Change the columns",
+            hint: "Match your ERP before the first import",
+            divided: true,
+            href: `/quotes/erp-file?quote=${quotes[0]?.id ?? ""}`,
+          },
+        ]}
+      >
+        {busy ? <Spinner /> : null}
+        ERP file
+        <ChevronDown aria-hidden="true" className="-mr-1 size-4 text-current opacity-70" />
+      </Menu>
+      {emailing ? <EmailDialog quote={emailing} open onClose={() => setEmailing(null)} /> : null}
+    </>
   );
 }

@@ -118,22 +118,9 @@ const onPhone = `
 }
 `;
 
-/** For a report shown inside another page, which brings its own background. */
-export const reportSheetCss = (inks: FormInks): string => onPaper(inks) + onPhone;
-
-/** For the HTML file: a white sheet on a grey desk, and plain pages when it is printed. */
-export const reportCss = (inks: FormInks): string => `
-@page{size:letter;margin:.55in ${(SHEET.side / 96).toFixed(3)}in .6in}
-html{background:#eef2f6}
-body{margin:0;padding:24px 0}
-${onPaper(inks)}
-.report{box-shadow:0 0 0 1px rgba(15,23,42,.06),0 2px 6px rgba(15,23,42,.08),0 12px 32px rgba(15,23,42,.08)}
-${onPhone}
-@media screen and (max-width:${SHEET.width}px){html{background:#fff}body{padding:0}.report{box-shadow:none}}
-/* Type and spacing come out at the size they have in the PDF, so both break their pages alike. */
+/** Type and spacing come out at the size they have in the PDF, so both break their pages alike. */
+const onPrint = `
 @media print{
-html{background:none}
-body{padding:0}
 .report{max-width:none;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .report a{text-decoration:none}
 .sheet{--sides:0px;padding:0;zoom:.925}
@@ -147,6 +134,7 @@ body{padding:0}
 .points ul{margin-top:4px;font-size:13px;line-height:17px}
 .points li{margin-top:2px}
 .report table{margin-top:4px}
+.report tfoot{display:table-row-group}
 .report th,.report td{padding-top:5px;padding-bottom:5px;line-height:17px}
 .report thead th{padding-bottom:5px}
 .chart+table{margin-top:24px}
@@ -157,3 +145,18 @@ body{padding:0}
 .report .heading,.about,.report thead{break-after:avoid}
 }
 `;
+
+/** For a report shown inside another page, which brings its own background. */
+export const reportSheetCss = (inks: FormInks): string => onPaper(inks) + onPhone + onPrint;
+
+/** For the HTML file: a white sheet on a grey desk, and plain pages when it is printed. */
+export const reportCss = (inks: FormInks): string => `
+@page{size:letter;margin:.55in ${(SHEET.side / 96).toFixed(3)}in .6in}
+html{background:#eef2f6}
+body{margin:0;padding:24px 0}
+${onPaper(inks)}
+.report{box-shadow:0 0 0 1px rgba(15,23,42,.06),0 2px 6px rgba(15,23,42,.08),0 12px 32px rgba(15,23,42,.08)}
+${onPhone}
+@media screen and (max-width:${SHEET.width}px){html{background:#fff}body{padding:0}.report{box-shadow:none}}
+@media print{html{background:none}body{padding:0}}
+${onPrint}`;

@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { Button, Dialog, Field, Radio, Textarea } from "@/components/ui";
 import type { Ask } from "@/lib/asks";
-import { money, percent } from "@/lib/format";
+import { percent, unitMoney } from "@/lib/format";
 
 /** A no with a word of why, and a price to go on with, so the order does not come to a stop. */
 export function DeclineDialog({
@@ -23,9 +23,9 @@ export function DeclineDialog({
   const [first] = exception.askedBy.split(" ");
 
   const prices = [
-    { price: floorPrice, label: money(floorPrice), hint: `Our floor, ${percent(floorPct)} margin` },
+    { price: floorPrice, label: unitMoney(floorPrice), hint: `Our floor, ${percent(floorPct)} margin` },
     ...(tierPrice > floorPrice
-      ? [{ price: tierPrice, label: money(tierPrice), hint: `Our price for this account, ${percent(targetPct)} margin` }]
+      ? [{ price: tierPrice, label: unitMoney(tierPrice), hint: `Our price for this account, ${percent(targetPct)} margin` }]
       : []),
     { price: null, label: `Leave it to ${first}`, hint: "The line stays open until there is a price" },
   ];
@@ -34,7 +34,7 @@ export function DeclineDialog({
     <Dialog
       open
       onClose={onClose}
-      title={`Decline ${money(exception.price)} for ${line.sku!.mpn}`}
+      title={`Decline ${unitMoney(exception.price)} for ${line.sku!.mpn}`}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>

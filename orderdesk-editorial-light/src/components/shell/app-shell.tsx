@@ -25,7 +25,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(primeDesk, []);
 
   return (
-    <div className="flex h-dvh flex-col lg:flex-row">
+    <div className="flex h-dvh flex-col lg:flex-row print:block print:h-auto">
       <a
         href="#main"
         className="sr-only rounded-control bg-ink px-3.5 py-2 font-medium text-paper focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-10"
@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               "relative w-56 shrink-0 flex-col bg-desk",
               // A line under the tabs, so the one in front can cover it and join the page.
               "after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line",
-              docked ? "hidden" : "hidden lg:flex",
+              docked ? "hidden" : "hidden lg:flex print:hidden",
             )}
           >
             <Rail />
@@ -52,7 +52,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         id="main"
         tabIndex={-1}
         // A field that takes the focus stops above a bar that floats over the end of the page.
-        className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-paper outline-none has-data-floating-bar:scroll-pb-20 max-sm:has-data-floating-bar:scroll-pb-36"
+        // It is what everything on it is placed against, so nothing reaches past it and makes the window scroll.
+        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto bg-paper outline-none has-data-floating-bar:scroll-pb-20 max-sm:has-data-floating-bar:scroll-pb-36"
       >
         {children}
       </main>

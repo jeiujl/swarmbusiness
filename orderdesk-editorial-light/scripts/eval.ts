@@ -1,16 +1,20 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { RFQS } from "@/data/rfqs";
 import { DEMO_BOOK, indexBook } from "@/lib/book";
 import { rfqToDoc } from "@/lib/documents";
 import { runEngine } from "@/lib/engine";
 import { plural, weekdayDate } from "@/lib/format";
 import type { Candidate, OrderLine } from "@/lib/types";
-import { HELD_OUT } from "../tests/fixtures/held-out";
+import { HELD_OUT, type HeldOutRequest } from "../tests/fixtures/held-out";
 import {
   confidentlyWrong,
   HEADER_FIELDS,
   meets,
   scoreCase,
   share,
+  silentMistakes,
   summarise,
   TARGETS,
   type Case,
@@ -30,7 +34,8 @@ import {
  *   npm run eval -- --json             everything, for machines
  *   npm run eval -- --ci               exits 1 when a target is missed
  *   npm run eval -- --now=2027-01-12T10:30   what "today" is; dates in the text depend on it
- *   npm run eval -- --show-held-out    the held-out set in detail. Not for whoever tunes the engine.
+ *   npm run eval -- --show-held-out    the held-out set in detail
+ *   npm run eval -- --show-blind       the blind set in detail. Not for whoever tunes the engine.
  */
 const flags = new Map(
   process.argv.slice(2).map((arg) => {
@@ -38,7 +43,7 @@ const flags = new Map(
     return [name, value.join("=")] as const;
   }),
 );
-const KNOWN = ["failures", "only", "json", "ci", "now", "show-held-out"];
+const KNOWN = ["failures", "only", "json", "ci", "now", "show-held-out", "show-blind"];
 const unknown = [...flags.keys()].filter((name) => !KNOWN.includes(name));
 if (unknown.length > 0) {
   console.error(`Unknown option --${unknown[0]}. Options: ${KNOWN.map((k) => `--${k}`).join(", ")}`);
@@ -50,7 +55,7 @@ const NOW = new Date(flags.get("now") || "2027-01-12T10:30");
 const only = flags.get("only")?.split(",");
 
 /* ------------------------------------------------------------------ */
-/* The two sets                                                        */
+/* The sets                                                            */
 /* ------------------------------------------------------------------ */
 
 const seeded: Case[] = RFQS.map((rfq) => {
@@ -64,7 +69,7 @@ const seeded: Case[] = RFQS.map((rfq) => {
   };
 });
 
-const heldOut: Case[] = HELD_OUT.map((request) => ({
+const toCase = (request: HeldOutRequest): Case => ({
   id: request.id,
   kind: request.channel,
   input: {
@@ -75,7 +80,18 @@ const heldOut: Case[] = HELD_OUT.map((request) => ({
   },
   customerId: request.customerId,
   expected: request.expected,
-}));
+});
+
+const heldOut: Case[] = HELD_OUT.map(toCase);
+
+/** Requests by somebody who has never seen the engine: `export const BLIND: HeldOutRequest[]`. Not everybody has the file. */
+async function blindSet(): Promise<Case[]> {
+  const file = path.join(process.cwd(), "tests/fixtures/blind.ts");
+  if (!existsSync(file)) return [];
+  const { BLIND } = (await import(pathToFileURL(file).href)) as { BLIND?: HeldOutRequest[] };
+  if (!BLIND) throw new Error("tests/fixtures/blind.ts has no BLIND in it");
+  return BLIND.map(toCase);
+}
 
 /* ------------------------------------------------------------------ */
 /* Running                                                             */
@@ -173,7 +189,7 @@ function totals(summary: Summary, scores: CaseScore[]) {
   const row = (label: string, ratio: Ratio, note = "") => [label, note, of(ratio), pct(ratio)];
   const verdict = (label: string) => {
     const target = TARGETS.find((t) => t.label === label)!;
-    const limit = `${target.rule === "under" ? "under" : "at least"} ${target.limit * 100}%`;
+    const limit = { "at-least": `at least ${target.limit * 100}%`, under: `under ${target.limit * 100}%`, none: "none" }[target.rule];
     return `${meets(target, summary) ? "met" : "MISSED"}, target ${limit}`;
   };
   const header = (field: HeaderField) => {
@@ -183,6 +199,7 @@ function totals(summary: Summary, scores: CaseScore[]) {
   table([
     row("Lines found", summary.found, verdict("Lines found")),
     row("False lines", summary.falseLines, verdict("False lines")),
+    row("Wrong with nothing on screen to say so", summary.silent, verdict("Wrong with nothing on screen to say so")),
     row("Right item first", summary.item, verdict("Right item first")),
     row("Right item first or listed", summary.listed),
     row("Right quantity", summary.qty, verdict("Right quantity")),
@@ -265,6 +282,16 @@ function failures(scores: CaseScore[]) {
   if (clean) say("  none");
 }
 
+function silent(scores: CaseScore[]) {
+  const mistakes = scores.map((s) => ({ id: s.id, ...silentMistakes(s) }));
+  const count = mistakes.reduce((sum, { misread, invented }) => sum + misread.length + invented.length, 0);
+  say(`Wrong with nothing on screen to say so: ${count || "none"}`);
+  for (const { id, misread, invented } of mistakes) {
+    for (const line of misread) describe(line, id);
+    for (const line of invented) say(`  ${id}  not a line: ${lineName(line)}`);
+  }
+}
+
 function report(title: string, scores: CaseScore[], detail: boolean): Summary {
   const summary = summarise(scores);
   say(`${title}: ${plural(scores.length, "request")}, ${plural(summary.found.of, "line")}`);
@@ -281,6 +308,7 @@ function report(title: string, scores: CaseScore[], detail: boolean): Summary {
   if (detail) {
     say(`Confident and wrong: ${sure.length || "none"}`);
     for (const { line, id } of sure) describe(line, id);
+    silent(scores);
     const typos = scores.flatMap((s) => s.notInText.map((text) => `  ${s.id}  ${quote(text)}`));
     if (typos.length > 0) say(`Mistakes in the answer key, these words are not in the text:\n${typos.join("\n")}`);
     if (flags.has("failures")) {
@@ -297,42 +325,39 @@ function report(title: string, scores: CaseScore[], detail: boolean): Summary {
 /* ------------------------------------------------------------------ */
 
 const chosen = (cases: Case[]) => (only ? cases.filter((c) => only.includes(c.id)) : cases);
-const seededScores = score(chosen(seeded));
-const heldOutScores = score(chosen(heldOut));
-const [, junkMs] = timed(() => runEngine({ text: junk(), receivedAt: NOW.toISOString() }, DEMO_BOOK));
-const show = flags.has("show-held-out");
 
-if (flags.has("json")) {
-  const summary = summarise(seededScores);
-  console.log(
-    JSON.stringify(
-      {
-        now: NOW.toISOString(),
-        items: DEMO_BOOK.skus.length,
-        indexMs,
-        junkMs,
-        seeded: { summary, requests: seededScores },
-        heldOut: { summary: summarise(heldOutScores), ...(show ? { requests: heldOutScores } : {}) },
-      },
-      null,
-      2,
-    ),
-  );
-} else {
-  say(`Catalog of ${plural(DEMO_BOOK.skus.length, "item")}. Dates are read as if today were ${weekdayDate(NOW)}.`);
-  say(`Index built in ${indexMs.toFixed(0)} ms. 60,000 characters of junk read in ${junkMs.toFixed(0)} ms.`);
-  say();
-  if (seededScores.length > 0) report("Seeded requests", seededScores, true);
-  if (heldOutScores.length > 0) report("Held-out requests", heldOutScores, show);
-  if (heldOut.length === 0) say("Held-out requests: not written yet.");
-  console.log(out.join("\n"));
+async function main() {
+  const blind = await blindSet();
+  const sets = {
+    seeded: { title: "Seeded requests", scores: score(chosen(seeded)), show: true },
+    heldOut: { title: "Held-out requests", scores: score(chosen(heldOut)), show: flags.has("show-held-out") },
+    ...(blind.length > 0 && { blind: { title: "Blind requests", scores: score(chosen(blind)), show: flags.has("show-blind") } }),
+  };
+  const [, junkMs] = timed(() => runEngine({ text: junk(), receivedAt: NOW.toISOString() }, DEMO_BOOK));
+
+  if (flags.has("json")) {
+    const results = Object.entries(sets).map(([name, { scores, show }]) => [name, { summary: summarise(scores), ...(show ? { requests: scores } : {}) }]);
+    console.log(JSON.stringify({ now: NOW.toISOString(), items: DEMO_BOOK.skus.length, indexMs, junkMs, ...Object.fromEntries(results) }, null, 2));
+  } else {
+    say(`Catalog of ${plural(DEMO_BOOK.skus.length, "item")}. Dates are read as if today were ${weekdayDate(NOW)}.`);
+    say(`Index built in ${indexMs.toFixed(0)} ms. 60,000 characters of junk read in ${junkMs.toFixed(0)} ms.`);
+    say();
+    for (const { title, scores, show } of Object.values(sets)) if (scores.length > 0) report(title, scores, show);
+    if (heldOut.length === 0) say("Held-out requests: not written yet.");
+    console.log(out.join("\n"));
+  }
+
+  if (flags.has("ci")) check(sets.seeded.scores);
 }
 
-if (flags.has("ci")) {
-  const summary = summarise(seededScores);
+/** Fails the build when the seeded requests miss a target. */
+function check(scores: CaseScore[]) {
+  const summary = summarise(scores);
   const missed = TARGETS.filter((target) => !meets(target, summary));
-  const badKey = seededScores.some((s) => s.notInText.length > 0);
+  const badKey = scores.some((s) => s.notInText.length > 0);
   if (badKey) console.error("Some expected words are not in the text of their request.");
-  for (const target of missed) console.error(`Missed: ${target.label}, ${pct(target.ratio(summary))}`);
-  if (missed.length > 0 || badKey) process.exit(1);
+  for (const target of missed) console.error(`Missed: ${target.label}, ${target.rule === "none" ? of(target.ratio(summary)) : pct(target.ratio(summary))}`);
+  if (missed.length > 0 || badKey) process.exitCode = 1;
 }
+
+void main();

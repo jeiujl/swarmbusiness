@@ -9,6 +9,23 @@ const EPSILON = 1e-9;
 
 export const roundCents = (value: number): number => Math.round((value + EPSILON) * 100) / 100;
 
+/** What we buy or sell by the hundred or the thousand costs fractions of a cent apiece. */
+export const PRICE_DECIMALS = 4;
+
+/** A unit price that somebody named, or that comes from one: $2,345 a thousand feet is $2.345 a foot. */
+export const roundPrice = (value: number): number =>
+  Math.round((value + EPSILON) * 10 ** PRICE_DECIMALS) / 10 ** PRICE_DECIMALS;
+
+/**
+ * The price a held one was held against. What it was worth is on file to the cent, so
+ * this is the shortest price that is worth exactly that: 11.00, and not 11.0033.
+ */
+export function heldAgainst({ unitPrice, recovered, qty }: { unitPrice: number; recovered: number; qty: number }): number {
+  const about = unitPrice - recovered / qty;
+  const [cents, tenths] = [2, 3].map((digits) => Math.round(about * 10 ** digits) / 10 ** digits);
+  return [cents, tenths].find((price) => roundCents((unitPrice - price) * qty) === recovered) ?? roundPrice(about);
+}
+
 /** Rounds up, so a price derived from a margin never lands under that margin. */
 export const ceilCents = (value: number): number => Math.ceil(value * 100 - 1e-6) / 100;
 
@@ -62,7 +79,7 @@ export function checkPrice({ sku, qty, tier, rules, requested, lastPaid }: Price
 
   const basis: PriceBasis =
     requested != null ? "requested" : lastPaid != null ? "last-paid" : "tier";
-  const offered = roundCents(requested ?? lastPaid ?? tierPrice);
+  const offered = roundPrice(requested ?? lastPaid ?? tierPrice);
 
   const offeredMargin = marginPct(offered, sku.cost);
   const status = marginStatus(offeredMargin, floorPct);

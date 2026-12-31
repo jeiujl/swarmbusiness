@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { MB } from "@/server/http/body";
 import { pictureType } from "@/server/outbound/transcribe";
 import {
   expectProblem,
@@ -108,7 +109,12 @@ describe("copying the text out of a photo", () => {
     expect(big.detail).toContain("7.5 MB");
     expect(service.heard).toHaveLength(0);
     expect((await api.post("/transcribe", photo(sized("\xff\xd8\xff", 7_400_000)))).status).toBe(200);
-    expect((await api.post("/transcribe", photo(sized("%PDF-1.7", 9_000_000), "scan.pdf"))).status).toBe(200);
+    // The form around the file does not count.
+    expect((await api.post("/transcribe", photo(sized("%PDF-1.7", 10 * MB), "scan.pdf"))).status).toBe(200);
+    const scan = expectProblem(await api.post("/transcribe", photo(sized("%PDF-1.7", 10 * MB + 1), "scan.pdf")), 413, "too-large");
+    expect(scan.detail).toContain("10 MB");
+    const far = expectProblem(await api.post("/transcribe", photo(sized("%PDF-1.7", 11 * MB), "scan.pdf")), 413, "too-large");
+    expect(far.detail).toBe("This call accepts up to 10 MB.");
   });
 
   it("names the setting that is wrong, and never passes its value on", async () => {

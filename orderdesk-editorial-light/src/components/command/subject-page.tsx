@@ -19,7 +19,7 @@ import { TIERS, TIER_LABEL } from "@/data/categories";
 import { BRANCHES, BRANCH_BY_ID, PEOPLE } from "@/data/company";
 import { copyText } from "@/lib/download";
 import { downloadErpFile, downloadQuotePdf } from "@/lib/export/downloads";
-import { count, longDate, money, plural, receivedLabel } from "@/lib/format";
+import { count, longDate, money, plural, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { standingLabel, useGoTo, useInbox } from "@/lib/inbox";
 import { checkPrice } from "@/lib/pricing";
@@ -89,7 +89,7 @@ export function useSubjectPage(subject: Subject | null): SubjectPage | null {
                   sku.stock[branch] > 0 ? count(sku.stock[branch]) : "Out",
                 ])}
               />
-              <FactRow name="Price" facts={TIERS.map((tier) => [TIER_LABEL[tier], money(priceFor(tier))])} />
+              <FactRow name="Price" facts={TIERS.map((tier) => [TIER_LABEL[tier], unitMoney(priceFor(tier))])} />
             </dl>
           </>
         ),
@@ -105,7 +105,7 @@ export function useSubjectPage(subject: Subject | null): SubjectPage | null {
             key: "copy-line",
             icon: Copy,
             title: "Copy part number, description and standard price",
-            run: () => copy(`${sku.mpn}, ${sku.description}, ${money(priceFor("standard"))}`, "Item"),
+            run: () => copy(`${sku.mpn}, ${sku.description}, ${unitMoney(priceFor("standard"))}`, "Item"),
           },
           { key: "asked", icon: Inbox, title: "Requests that asked for it", run: () => inbox(sku.mpn) },
         ],

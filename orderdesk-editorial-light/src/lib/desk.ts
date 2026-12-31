@@ -11,6 +11,8 @@ import {
   buildQuote,
   orderContext,
   readiness,
+  termsOf,
+  workingLine,
   workingOrder,
   type Decisions,
   type OrderContext,
@@ -70,6 +72,8 @@ export interface OpenOrder {
   ctx: OrderContext;
   order: WorkingOrder;
   readiness: Readiness;
+  /** Why an approved order may not be shown line for line as it was filed. */
+  filedNote?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -247,7 +251,7 @@ function seedQuoteId(rfq: Rfq): string {
 }
 
 /** Puts the price exceptions already on file onto the lines they are about. */
-function withAsks(before: Decisions, rfq: Rfq, doc: SourceDoc, result: EngineResult): Decisions {
+function withAsks(before: Decisions, rfq: Rfq, { doc, result, ctx }: OpenOrder): Decisions {
   const decisions = { ...before };
   for (const ask of rfq.asks ?? []) {
     const at = doc.text.indexOf(ask.text);
@@ -270,6 +274,7 @@ function withAsks(before: Decisions, rfq: Rfq, doc: SourceDoc, result: EngineRes
               decidedBy: PERSON_BY_ID[ask.answer.by].name,
               decidedAt: new Date(received + 9 * 60_000).toISOString(),
               note: ask.answer.note,
+              terms: termsOf(workingLine(line, { ...before[line.id], price: ask.price }, ctx), ctx),
             }
           : { status: "waiting" }),
       },
@@ -316,20 +321,21 @@ export function seedFor(rfqId: string): Seed | null {
 
   const doc = rfqDoc(rfqId)!;
   const fresh = newWork(DEMO_BOOK, Date.parse(doc.receivedAt));
-  const read = assemble(doc, fresh, DEFAULT_FLOORS, DEMO_BOOK).result;
+  const read = assemble(doc, fresh, DEFAULT_FLOORS, DEMO_BOOK);
   const base = { ...fresh, seconds: rfq.quoted?.handlingSeconds ?? 0 };
 
-  const asks = withAsks({}, rfq, doc, read);
+  const asks = withAsks({}, rfq, read);
   let seed: Seed = {
     work: { ...base, decisions: asks, touches: Object.keys(asks).length },
     quote: null,
   };
   if (rfq.quoted) {
     const by = PERSON_BY_ID[rfq.quoted.by].name;
-    const right = correctionsFor(doc.text, rfq.expected.lines, read.lines, by);
+    const right = correctionsFor(doc.text, rfq.expected.lines, read.result.lines, by);
     const { added } = right;
-    const { result, ctx } = assemble(doc, { ...base, added }, DEFAULT_FLOORS, DEMO_BOOK);
-    const decisions = withAsks(right.decisions, rfq, doc, result);
+    const righted = assemble(doc, { ...base, added }, DEFAULT_FLOORS, DEMO_BOOK);
+    const { result, ctx } = righted;
+    const decisions = withAsks(right.decisions, rfq, righted);
     const touches = Object.keys(decisions).length + added.length;
     const asMeant: EngineResult = {
       ...result,

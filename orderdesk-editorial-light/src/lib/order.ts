@@ -1,15 +1,20 @@
 import { BRANCH_BY_ID, FREIGHT, QUOTE_VALID_DAYS } from "@/data/company";
-import { isAnswered } from "@/lib/added-lines";
+import { isAdded, isAnswered } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
-import { count, daysBetween, money, percent, plural } from "@/lib/format";
+import { applyChange } from "@/lib/decisions";
+import { sells, toSellingUnits } from "@/lib/engine/convert";
+import { unitOf } from "@/lib/engine/units";
+import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { isUnclear } from "@/lib/no-match";
-import { checkPrice, marginPct, marginStatus, roundCents } from "@/lib/pricing";
+import { checkPrice, marginPct, marginStatus, roundCents, roundPrice } from "@/lib/pricing";
 import { checkStock, needsStandIn } from "@/lib/stock";
+import { soldAlike, soldQty } from "@/lib/units-sold";
 import type {
   AccountFlag,
   BranchId,
   Customer,
   EngineResult,
+  ExceptionTerms,
   Issue,
   LineDecision,
   MarginRules,
@@ -67,19 +72,32 @@ export function orderContext(
   };
 }
 
-/** Gives a sourced part the shape of a catalog item, so pricing and quoting treat it alike. */
-export function sourcedSku(lineId: string, item: SourcedItem): Sku {
+/** What our own catalog says one of these costs us, in the unit it is bought in. Null when it is not in there. */
+function costOnFile({ brand, mpn, uom }: SourcedItem, book: BookIndex): number | null {
+  const ours = book.named(brand, mpn);
+  if (!ours) return null;
+  if (ours.uom === uom) return ours.cost;
+  return ours.pack?.unit === uom ? roundPrice(ours.cost / ours.pack.qty) : null;
+}
+
+/**
+ * Gives a sourced part the shape of a catalog item, so pricing and quoting treat it alike.
+ * One that is in our catalog after all goes by the higher of the two costs and by our category:
+ * a cost typed too low would take its floor down with it.
+ */
+export function sourcedSku(lineId: string, item: SourcedItem, book: BookIndex): Sku {
+  const cost = Math.max(item.cost, costOnFile(item, book) ?? 0);
   return {
     id: `SPECIAL-${lineId}`,
     mpn: item.mpn,
     brand: item.brand,
     description: item.description,
     kind: "special order",
-    category: item.category,
+    category: book.named(item.brand, item.mpn)?.category ?? item.category,
     attrs: {},
     uom: item.uom,
-    cost: item.cost,
-    list: item.cost,
+    cost,
+    list: cost,
     stock: { RFD: 0, MSN: 0, DBQ: 0 },
     leadDays: item.leadDays,
     aliases: [],
@@ -98,7 +116,6 @@ function settled(issue: Issue, decision: LineDecision): boolean {
     case "qty-unclear":
       return decision.qty != null || decision.approved === true;
     case "cross-referenced":
-    case "unit-converted":
       return picked;
     default:
       return false;
@@ -109,11 +126,11 @@ function stockIssue(stock: StockCheck, decision: LineDecision): Issue | null {
   if (decision.sourced || !needsStandIn(stock)) return null;
   const severity = decision.acceptShort ? "info" : "stop";
   if (stock.short > 0) {
-    const have = stock.network > 0 ? `${count(stock.network)} on hand` : "None on hand";
+    const have = stock.network > 0 ? `${quantity(stock.network)} on hand` : "None on hand";
     return {
       code: "short-stock",
       severity,
-      message: `${have} across all branches, ${count(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
+      message: `${have} across all branches, ${quantity(stock.short)} short. Vendor lead time is ${plural(stock.etaDays, "day")}.`,
     };
   }
   return {
@@ -123,16 +140,52 @@ function stockIssue(stock: StockCheck, decision: LineDecision): Issue | null {
   };
 }
 
-/** The manager's yes covers this price and anything above it, never less. */
-const covered = (exception: PriceException | undefined, unitPrice: number): boolean =>
-  exception?.status === "approved" &&
-  unitPrice >= (exception.granted ?? exception.price) - 0.005;
+/* ------------------------------------------------------------------ */
+/* What a manager's yes covers                                         */
+/* ------------------------------------------------------------------ */
+
+/** A line at a price, for an account. */
+type Offer = ExceptionTerms & { unitPrice: number };
+
+/** Less than a hundredth of a cent is no difference in price. */
+const SAME = 0.00005;
+
+/** The line as it stands, to keep with a manager's answer. */
+export function termsOf({ sku, qty, price }: WorkingLine, { customer }: Pick<OrderContext, "customer">): ExceptionTerms | undefined {
+  if (!sku || !price) return undefined;
+  return { skuId: sku.id, qty, cost: price.cost, floorPrice: price.floorPrice, customerId: customer?.id ?? null };
+}
+
+/**
+ * Why a yes does not cover a line, in plain words, or null when it does. It covers the
+ * item, count, cost, floor and account the manager saw, and anything better for us.
+ */
+function beyond(exception: PriceException, now: Offer): string | null {
+  const { terms, decidedBy } = exception;
+  const price = exception.granted ?? exception.price;
+  const allowed = `${decidedBy} allowed ${unitMoney(price)}`;
+  if (terms && now.skuId !== terms.skuId) return `${allowed} for another item.`;
+  if (terms && now.customerId !== terms.customerId) return `${allowed} for another account.`;
+  if (now.unitPrice < price - SAME) return `${allowed}. This is ${unitMoney(now.unitPrice)}.`;
+  if (!terms) return null;
+  if (now.qty > terms.qty) return `${allowed} for ${quantity(terms.qty)}. This is ${quantity(now.qty)}.`;
+  if (now.cost > terms.cost + SAME) return `${allowed} when it cost us ${unitMoney(terms.cost)}. It now costs ${unitMoney(now.cost)}.`;
+  if (now.floorPrice > terms.floorPrice + SAME) return `${allowed} when our floor was ${unitMoney(terms.floorPrice)}. It is now ${unitMoney(now.floorPrice)}.`;
+  return null;
+}
+
+/** Why the yes on file no longer covers this line. Null when it does, and when there is none. */
+export function outgrown(line: WorkingLine, exception: PriceException | undefined, ctx: Pick<OrderContext, "customer">): string | null {
+  const terms = termsOf(line, ctx);
+  return terms && exception?.status === "approved" ? beyond(exception, { ...terms, unitPrice: line.unitPrice }) : null;
+}
 
 function marginIssue(
   unitPrice: number,
   margin: number,
   price: PriceCheck,
   exception: PriceException | undefined,
+  offer: Offer,
 ): Issue | null {
   const status = marginStatus(margin, price.floorPct);
   if (status === "healthy") return null;
@@ -152,10 +205,11 @@ function marginIssue(
     return {
       code: "awaiting-approval",
       severity: "stop",
-      message: `${gap} ${exception.askedBy} asked a manager to approve ${money(unitPrice)}.`,
+      message: `${gap} ${exception.askedBy} asked a manager to approve ${unitMoney(unitPrice)}.`,
     };
   }
-  if (exception && covered(exception, unitPrice)) {
+  const why = exception?.status === "approved" ? beyond(exception, offer) : null;
+  if (exception?.status === "approved" && why === null) {
     return {
       code: status,
       severity: "info",
@@ -165,8 +219,83 @@ function marginIssue(
   const answer =
     exception?.status === "declined"
       ? ` Declined by ${exception.decidedBy}${exception.note ? `: ${exception.note}` : "."}`
-      : "";
+      : why
+        ? ` ${why}`
+        : "";
   return { code: status, severity: "stop", message: `${gap}${answer}` };
+}
+
+/* ------------------------------------------------------------------ */
+/* Another item than the one we matched                                */
+/* ------------------------------------------------------------------ */
+
+/** What they wrote, in the units of one item. */
+interface Asked {
+  qty: number;
+  /** Price they named. Null when it was for something sold in another unit. */
+  requested: number | null;
+  issues: Issue[];
+}
+
+/** "2 rolls of 250 ft" and "2 boxes of 10": the size of what they counted. */
+function sizesIn({ text, start, parts }: OrderLine["source"]) {
+  const words = (kind: "item" | "qty") =>
+    parts.filter((part) => part.kind === kind).map((part) => text.slice(part.start - start, part.end - start)).join(" ");
+  const size = (found: RegExpExecArray | null) => (found ? Number(found[1]) : null);
+  return {
+    length: size(/(?<![\d./])(\d{2,4})[\s-]?(?:ft|feet|foot)\b/i.exec(words("item"))),
+    inEach: size(/\bof\s+(\d{1,4})\b/i.exec(words("qty"))),
+  };
+}
+
+/** A price that is not for a foot, a roll or a thousand, but for whatever they were counting. */
+const NAMES_A_UNIT = /(?:\/|\bper\s|\ban?\s)\s*(?!ea\b|each\b|pcs?\b|piece\b)[a-z\d]|\d\s*[mc]\b/i;
+
+const forOneOfThem = ({ source: { text, start, parts } }: OrderLine): boolean =>
+  !parts.some(({ kind, start: from, end }) => kind === "price" && NAMES_A_UNIT.test(text.slice(from - start, end - start)));
+
+/**
+ * The count and the price of a line for the item it has now. Both belong to the
+ * item and unit they were written for, so another one that is sold differently is
+ * counted again from what they wrote, and keeps no price that was not for it.
+ */
+function askedOf(line: OrderLine, matched: Sku | null, sku: Sku): Asked {
+  const { written, issues } = line;
+  if (matched && (sku.id === matched.id || soldAlike(matched, sku))) return { qty: line.qty, requested: line.requestedPrice, issues };
+  if (written.qty === null) return { qty: line.qty, requested: null, issues };
+
+  const unit = written.unit ? unitOf(written.unit) : null;
+  const { inEach, ...said } = sizesIn(line.source);
+  // A line added by hand is for the very roll that was picked then.
+  const length = said.length ?? (isAdded(line) && matched?.pack?.unit === "FT" ? matched.pack.qty : null);
+  const into = (item: Sku) => toSellingUnits(item, written.qty!, unit, length, inEach);
+  const { qty, conversion, rounded, doubt } = into(sku);
+  const unclear = sells(sku, unit)
+    ? doubt
+    : `They asked for ${quantity(written.qty)} ${written.unit}, and we do not sell this by the ${unit === "FT" ? "foot" : "pound"}. How many do they need?`;
+
+  const before = matched && into(matched).doubt;
+  const kept = issues.filter(({ code, message }) => code !== "unit-converted" && !(code === "qty-unclear" && (unclear || message === before)));
+  if (unclear) kept.push({ code: "qty-unclear", severity: "stop", message: unclear });
+  else if (conversion) kept.push({ code: "unit-converted", severity: rounded ? "check" : "info", message: `${conversion}.` });
+  // Nothing matched, so the price is still as they wrote it. It holds for the pieces they counted.
+  const holds = !matched && !unclear && !conversion && forOneOfThem(line);
+  return { qty, requested: holds ? line.requestedPrice : null, issues: kept };
+}
+
+/** The item a line has after these choices. */
+const itemOn = (line: OrderLine, { skuId, sourced }: LineDecision, book: BookIndex): Sku | null =>
+  sourced ? sourcedSku(line.id, sourced, book) : (book.sku(skuId) ?? book.sku(line.match?.skuId));
+
+/**
+ * Adds a person's choice to what was decided on a line. A count typed for one
+ * item does not pass to another that is sold in another unit.
+ */
+export function decided(line: OrderLine, before: LineDecision | undefined, change: LineDecision, book: BookIndex): LineDecision {
+  const after = applyChange(before, change);
+  if (before?.qty == null || "qty" in change) return after;
+  const [from, to] = [itemOn(line, before, book), itemOn(line, after, book)];
+  return from && to && !soldAlike(from, to) ? { ...after, qty: undefined } : after;
 }
 
 export function workingLine(
@@ -176,10 +305,10 @@ export function workingLine(
 ): WorkingLine {
   const matched = ctx.book.sku(line.match?.skuId);
   const sourced = decision.sourced ?? null;
-  const sku = sourced
-    ? sourcedSku(line.id, sourced)
-    : (ctx.book.sku(decision.skuId) ?? matched);
-  const qty = decision.qty ?? line.qty;
+  const sku = itemOn(line, decision, ctx.book);
+  const asked = sku ? askedOf(line, matched, sku) : { qty: line.qty, requested: null, issues: line.issues };
+  const wanted = decision.qty ?? asked.qty;
+  const qty = sku ? soldQty(sku.uom, wanted) : wanted;
 
   const base = {
     id: line.id,
@@ -190,7 +319,7 @@ export function workingLine(
     band: line.band,
     removed: decision.removed === true,
   };
-  const issues = line.issues.filter((issue) => !settled(issue, decision));
+  const issues = asked.issues.filter((issue) => !settled(issue, decision));
 
   if (!sku) {
     return {
@@ -215,16 +344,17 @@ export function workingLine(
     qty,
     tier: ctx.tier,
     rules: ctx.rules,
-    requested: line.requestedPrice,
+    requested: asked.requested,
     lastPaid: ctx.customer?.lastPaid[sku.id]?.price,
   });
 
-  const unitPrice = decision.price ?? price.offered;
+  const unitPrice = decision.price == null ? price.offered : roundPrice(decision.price);
   const margin = marginPct(unitPrice, sku.cost);
 
   const shortage = stockIssue(stock, decision);
   if (shortage) issues.push(shortage);
-  const thin = marginIssue(unitPrice, margin, price, decision.exception);
+  const offer = { skuId: sku.id, qty, cost: sku.cost, floorPrice: price.floorPrice, customerId: ctx.customer?.id ?? null, unitPrice };
+  const thin = marginIssue(unitPrice, margin, price, decision.exception, offer);
   if (thin) issues.push(thin);
 
   const wasShort = price.status === "below-floor" || price.status === "below-cost";
@@ -269,8 +399,9 @@ export function orderTotals(
   const { freight, freightLabel } = sold.length
     ? freightFor(subtotal, result)
     : { freight: 0, freightLabel: "" };
-  const { salesTax } = BRANCH_BY_ID[customer?.branch ?? "RFD"];
-  const tax = customer?.taxExempt ? 0 : roundCents(subtotal * salesTax);
+  const { salesTax, taxesDelivery } = BRANCH_BY_ID[customer?.branch ?? "RFD"];
+  const taxed = roundCents(subtotal + (taxesDelivery ? freight : 0));
+  const tax = customer?.taxExempt ? 0 : roundCents(taxed * salesTax);
   return {
     lines: sold.length,
     subtotal,
@@ -323,7 +454,7 @@ export function recommendedDecision(
   decision: LineDecision = {},
   ctx: OrderContext,
 ): LineDecision {
-  const next: LineDecision = { ...decision };
+  let next: LineDecision = { ...decision };
   let current = workingLine(line, next, ctx);
   if (!current.sku) return next;
 
@@ -331,7 +462,7 @@ export function recommendedDecision(
     const offer = line.substitute;
     // The offer is for the item we matched, whether or not someone confirmed that match.
     const asMatched = next.skuId == null || next.skuId === line.match?.skuId;
-    if (offer && !offer.blocked && asMatched) next.skuId = offer.skuId;
+    if (offer && !offer.blocked && asMatched) next = { ...decided(line, next, { skuId: offer.skuId }, ctx.book), price: next.price, exception: next.exception };
     else next.acceptShort = true;
     current = workingLine(line, next, ctx);
     // A stand-in that is itself short is quoted at its lead time.
@@ -399,7 +530,7 @@ export function availabilityLabel(stock: StockCheck): string {
     case "transfer":
       return `In stock, ships in ${plural(stock.etaDays, "day")}`;
     case "partial":
-      return `${stock.network} now, ${stock.short} in ${plural(stock.etaDays, "day")}`;
+      return `${quantity(stock.network)} now, ${quantity(stock.short)} in ${plural(stock.etaDays, "day")}`;
     case "backorder":
       return `Ships in ${plural(stock.etaDays, "day")}`;
   }
@@ -417,7 +548,8 @@ function toQuoteLine(
   // Confirming our match by hand does not change that they named another maker's number.
   const asMatched = decision.skuId == null || decision.skuId === original?.id;
   const crossed = asMatched && !line.sourced ? source.crossedFrom : null;
-  const allowed = covered(decision.exception, line.unitPrice) ? decision.exception! : null;
+  const { exception } = decision;
+  const allowed = exception?.status === "approved" && outgrown(line, exception, ctx) === null ? exception : null;
   const substitution: QuoteLine["substitution"] = line.substituted
     ? {
         kind: "stand-in",

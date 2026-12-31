@@ -92,13 +92,13 @@ remove removed removing rent rental rented repair repaired repairs repeat replie
 representative request requested requesting requests require required requirement requirements requires resale research reserve reserved
 resident residential residents resolve resolved resource respect respetar respond response responsibility responsible rest restaurant
 restaurants restock result results resume retail retire return returned returning returns revenue review reviewed reviewing revise revised
-revision rich ride right rights rise risk river road roads role roof roofers room rooms rough route routine rude ruin rule rules run running
+revision rich ride right rights rise risk river road roads role roof roofers rooftop rooftops room rooms rough route routine rude ruin rule rules run running
 rush rusted sabado sabe saber safely said sake sale sales salesman salesperson sample samples satisfied saturday save saved saves saving savings
 saw say says schedule scheduled schedules scheduling scheme school schools scope score scrap script se sea season seat second secret secure
 see seek seems seen selected selecting selection sell seller selling sells sending sends senior senor sense sensitive sent sep separate separately
 sept september serious seriously serve served service services serving session setting settings settle setup several severe shape share
 shared sharing she shelf shelves shes shift shifts shipment shipments shipped shipping ships shock shoot shop shopping short shortage
-shortly shot should shouldnt shout show showed showing shown shows shutdown shutting si sick side sidewalk sido siempre signature signed
+shortly shot should shouldnt shout show showed showing shown shows shut shutdown shutting si sick side sidewalk sido siempre signature signed
 significant simple simpler simply sin since sir sister sit site sites sits sitting situation skip slightly slow slowly small smooth smoothly
 sobre social software sold solo solution solutions somebody somehow someone something sometimes somewhat somewhere somos son song soon
 sooner sorry sort sorta soul sounds source sources south soy space spare speak speaking special specialist specially specials specific

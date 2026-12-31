@@ -63,6 +63,9 @@ const TRIED = 6;
 const PLAIN = 90;
 /** Nobody buys breakers by the foot. */
 const WRONG_UNIT = 25;
+/** A bare number in front of the goods is how many, and this is what a reading loses that makes it part of the name. */
+const LEADING = 82;
+const ROBBED = 25;
 
 /** Numbers that stand where a count would. */
 const LIKELY = 60;
@@ -124,7 +127,10 @@ export class Weigher {
       // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name.
       const figureOnly = ask.words.every(({ role }) => role === "number");
       const quality = figureOnly ? Math.min(answer.quality, 20) : answer.quality;
-      const worth = option.prior * FORM + quality * SENSE - misfit;
+      // "2 thermostats" are two of them, though one of ours has 2H/2C on it. "2 wire romex" goes by that name.
+      const { hit, alias } = answer.match?.comparison ?? {};
+      const robbed = option.qty === null && readings[0].prior >= LEADING && ask.hasNoun && !hit && !alias ? ROBBED : 0;
+      const worth = option.prior * FORM + quality * SENSE - misfit - robbed;
       if (!best || worth > best.worth) best = { ranges, reading: option, price, item, tokens: words, ask, answer, loan, worth, rival: null };
       if (option.prior >= PLAIN && quality >= 80 && !misfit) break;
     }

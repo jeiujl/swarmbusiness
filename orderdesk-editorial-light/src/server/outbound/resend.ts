@@ -144,10 +144,13 @@ const ReceivedAttachment = z.object({
 });
 export type ReceivedAttachment = z.output<typeof ReceivedAttachment>;
 
-export const receivedAttachments = async (id: string, signal?: AbortSignal): Promise<ReceivedAttachment[]> => {
-  const path = `/emails/receiving/${encodeURIComponent(id)}/attachments?limit=100`;
-  return (await resend(path, z.object({ data: z.array(ReceivedAttachment) }), { signal })).data;
-};
+const AttachmentList = z.object({ data: z.array(ReceivedAttachment), has_more: z.boolean().nullish() });
+
+/** The most the service lists at once. */
+export const MOST_LISTED = 100;
+
+export const receivedAttachments = (id: string, signal?: AbortSignal): Promise<z.output<typeof AttachmentList>> =>
+  resend(`/emails/receiving/${encodeURIComponent(id)}/attachments?limit=${MOST_LISTED}`, AttachmentList, { signal });
 
 /** The bytes of an attachment, from the signed address that came with it. */
 export async function download(

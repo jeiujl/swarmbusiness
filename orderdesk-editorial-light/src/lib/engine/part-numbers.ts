@@ -144,7 +144,6 @@ export class PartNumbers {
     return this.exact.has(key);
   }
 
-
   /** Whether any number begins like this. */
   begins(start: string): boolean {
     return this.sorted[seek(this.sorted, start)]?.startsWith(start) ?? false;

@@ -7,6 +7,7 @@ import {
   meets,
   pair,
   scoreCase,
+  silentMistakes,
   summarise,
   TARGETS,
   type Case,
@@ -164,6 +165,37 @@ describe("marking a line", () => {
     expect(confidentlyWrong(one({}, { sku: "B", band: "low" }))).toBe(false);
     expect(confidentlyWrong(one({}, {}))).toBe(false);
   });
+
+  it("holds a wrong count against it as much as a wrong item", () => {
+    expect(confidentlyWrong(one({}, { qty: 6 }))).toBe(true);
+    expect(confidentlyWrong(one({}, { qty: 6, band: "check" }))).toBe(false);
+  });
+});
+
+describe("mistakes nobody is told about", () => {
+  const body = "4 AAA\nsuite 210 BLVD";
+  const quiet = (more: Partial<OrderLine> & { sku?: string | null }, extra: OrderLine[] = []) => {
+    const { misread, invented } = silentMistakes(run(body, [{ text: "4 AAA", skuId: "A", qty: 4 }], [read(body, "4 AAA", more), ...extra]));
+    return [misread.length, invented.length];
+  };
+  const issue = (severity: "check" | "info") => ({ code: "qty-unclear" as const, severity, message: "" });
+
+  it("are wrong items and wrong counts with nothing to look at", () => {
+    expect(quiet({})).toEqual([0, 0]);
+    expect(quiet({ sku: "B" })).toEqual([1, 0]);
+    expect(quiet({ qty: 6 })).toEqual([1, 0]);
+  });
+
+  it("are none once the line asks for a look, and a note in passing is no such thing", () => {
+    expect(quiet({ qty: 6, issues: [issue("check")] })).toEqual([0, 0]);
+    expect(quiet({ sku: "B", band: "check" })).toEqual([0, 0]);
+    expect(quiet({ qty: 6, issues: [issue("info")] })).toEqual([1, 0]);
+  });
+
+  it("are also lines nobody asked for", () => {
+    expect(quiet({}, [read(body, "210 BLVD", { sku: "B" })])).toEqual([0, 1]);
+    expect(quiet({}, [read(body, "210 BLVD", { sku: "B", band: "low" })])).toEqual([0, 0]);
+  });
 });
 
 describe("the header", () => {
@@ -201,6 +233,7 @@ describe("totals", () => {
       qty: { right: 2, of: 3 },
     });
     expect(summary.bands.high).toEqual({ right: 1, of: 2 });
+    expect(summary.silent).toEqual({ right: 1, of: 3 });
     expect(TARGETS.filter((t) => meets(t, summary))).toEqual([]);
   });
 

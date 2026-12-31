@@ -16,6 +16,7 @@ import { money, percent } from "@/lib/format";
 import { useDesk, useMe } from "@/lib/store";
 import type { LineDecision } from "@/lib/types";
 import { leaveOff, pickItem, resetLine } from "./actions";
+import { PRICE_FIELD, qtyField } from "./fields";
 import { GUTTER, Unfold } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { ItemSearch } from "./item-search";
@@ -129,8 +130,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
               data-autofocus={field === "qty" || undefined}
               value={qty}
               onChange={setQty}
-              min={1}
-              max={99_999}
+              {...qtyField(line.sku!.uom)}
               after={line.sku!.uom}
             />
           )}
@@ -143,11 +143,7 @@ function Figures({ view, field, onDone }: { view: LineView; field: EditField; on
               data-autofocus={field === "price" || undefined}
               value={unitPrice}
               onChange={setTyped}
-              min={0.01}
-              max={999_999}
-              step={0.05}
-              decimals={2}
-              before="$"
+              {...PRICE_FIELD}
             />
           )}
         </Field>

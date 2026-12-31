@@ -1,4 +1,4 @@
-import type { LineDecision, Person, PriceException } from "@/lib/types";
+import type { ExceptionTerms, LineDecision, Person, PriceException } from "@/lib/types";
 
 /**
  * How a choice changes a line, and how a price exception is asked and answered.
@@ -28,15 +28,16 @@ export interface Ask {
   reason: string;
 }
 
-/** Asks a manager to allow a price under the floor. A manager's own ask is granted at once. */
+/** Asks a manager to allow a price under the floor. A manager's own ask is granted at once, on the terms it has now. */
 export function askedException(
   person: Pick<Person, "name" | "role">,
   { price, reason }: Ask,
   at: string,
+  terms?: ExceptionTerms,
 ): PriceException {
   const ask = { price, reason, askedBy: person.name, askedAt: at };
   return person.role === "manager"
-    ? { ...ask, status: "approved", decidedBy: person.name, decidedAt: at }
+    ? { ...ask, status: "approved", decidedBy: person.name, decidedAt: at, terms }
     : { ...ask, status: "waiting" };
 }
 
@@ -47,12 +48,13 @@ export interface Answer {
   note?: string;
 }
 
-/** Puts a manager's answer on the line. A yes also sets the price that was allowed. */
+/** Puts a manager's answer on the line, with what they saw. A yes also sets the price that was allowed. */
 export function answeredDecision(
   decision: LineDecision & { exception: PriceException },
   { approved, granted, note }: Answer,
   by: string,
   at: string,
+  terms?: ExceptionTerms,
 ): LineDecision {
   const exception: PriceException = {
     ...decision.exception,
@@ -61,6 +63,7 @@ export function answeredDecision(
     decidedAt: at,
     granted,
     note,
+    terms,
   };
   return {
     ...decision,

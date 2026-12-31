@@ -2,28 +2,31 @@
 
 import { Button, KeyHint, LinkButton } from "@/components/ui";
 import { askAbout, editLine } from "@/components/workbench/bench";
-import { money, percent, percentWhole, plural } from "@/lib/format";
+import { money, percent, percentWhole, plural, unitMoney } from "@/lib/format";
+import { outgrown } from "@/lib/order";
 import { useDesk, useMe } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
 import type { Issue } from "@/lib/types";
 import { holdPrice, withdrawAsk } from "./actions";
 import { IssueFrame } from "./issue-frame";
-import { MarginFigure } from "./line-figures";
+import { MarginFigure, UnitPrice } from "./line-figures";
 import { whatIf, type LineView } from "./line-view";
 
 /** Where the thin price came from, and what it runs into. */
 function reasonFor({ line, decision, ctx }: LineView): string {
   const { price, unitPrice, sku } = line;
   const { exception } = decision;
-  const asked = money(unitPrice);
+  const asked = unitMoney(unitPrice);
   const limit =
     unitPrice < price!.cost
-      ? `It costs us ${money(price!.cost)}.`
-      : `Our floor is ${money(price!.floorPrice)}, ${percentWhole(price!.floorPct)} margin.`;
+      ? `It costs us ${unitMoney(price!.cost)}.`
+      : `Our floor is ${unitMoney(price!.floorPrice)}, ${percentWhole(price!.floorPct)} margin.`;
   if (exception?.status === "declined") {
     const why = exception.note ? `: ${exception.note}` : ".";
-    return `${exception.decidedBy} declined ${money(exception.price)}${why}`;
+    return `${exception.decidedBy} declined ${unitMoney(exception.price)}${why}`;
   }
+  const lapsed = outgrown(line, exception, ctx);
+  if (lapsed) return `${lapsed} ${limit}`;
   if (decision.price != null) return `You priced it at ${asked}. ${limit}`;
   if (price!.basis === "requested") return `They asked for ${asked}. ${limit}`;
   const paid = ctx.customer?.lastPaid[sku!.id];
@@ -52,7 +55,7 @@ export function PriceQuestion({ view, issue }: { view: LineView; issue: Issue })
             Keeps {money(held.extended - line.extended)}
           </span>
           <span className="text-right font-medium [grid-area:price] @max-[37rem]/order:hidden">
-            {money(held.unitPrice)}
+            <UnitPrice price={held.unitPrice} />
           </span>
           <span className="text-right font-medium [grid-area:amount]">{money(held.extended)}</span>
           <span className="text-right text-small text-ink-2 [grid-area:margin]">
@@ -63,7 +66,7 @@ export function PriceQuestion({ view, issue }: { view: LineView; issue: Issue })
       actions={
         <>
           <Button size="sm" onClick={() => holdPrice(view)}>
-            Hold at {money(price.recommended)}
+            Hold at {unitMoney(price.recommended)}
             <KeyHint keys="a" />
           </Button>
           <Button
@@ -89,7 +92,7 @@ export function WaitingQuestion({ view }: { view: LineView }) {
   const answer = useDesk((s) => s.answerException);
   const { line, docId, n } = view;
   const { askedBy, reason } = view.decision.exception!;
-  const asked = money(line.unitPrice);
+  const asked = unitMoney(line.unitPrice);
 
   return (
     <IssueFrame

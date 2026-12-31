@@ -81,6 +81,8 @@ const COUNTING = new Set(["need", "want", "get", "just", "only", "send", "take",
 const AFTER_ONE = new Set(["with", "that", "for", "in", "on", "is", "and", "or", "from", "to", "at", "you", "we", "i"]);
 
 /** Letters a count may run straight on from: "x12", "qty4". */
+/** Two or three rows of a short list, in atoms. */
+const NEARBY = 12;
 const COUNT_MARKS = new Set(["x", "qty", "cant", "ea", "pcs", "of", "need"]);
 
 /** Families people spell out in front of the number: "homeline 220". */
@@ -195,6 +197,7 @@ export class Reader {
     const phrase = phraseAt(atoms, at, atoms.length);
     if (phrase) return this.meaningful(at, phrase.next, phrase.means);
     const figure = figureAt(atoms, at, raw);
+    if (figure && this.countsSpacedPart(at)) return this.make("number", at, at + 1, { means: [numberKey(atoms[at].text)], n: Number(atoms[at].text) });
     if (figure) return this.number(at, figure);
     return atoms[at].kind === "word" ? this.word(at) : this.make("sign", at, at + 1);
   }
@@ -248,6 +251,15 @@ export class Reader {
     return this.make("number", at, measured ? next + 1 : next, { means, value, n, spoken, loose, unit, unitNext: next + 1 });
   }
 
+  /** "2 A 48" at the start of a row are two A48 belts, and not 2 amps. */
+  private countsSpacedPart(at: number): boolean {
+    const { atoms, raw } = this;
+    const [before, number, letter] = [atoms[at - 1], atoms[at], atoms[at + 1]];
+    if (letter?.kind !== "word" || letter.text.length > 1 || letter.gap !== SPACED || raw[letter.start] === letter.text || !/^(?:[2-9]|1[0-2]?)$/.test(number.text)) return false;
+    const opens = !before || number.gap >= NEW_ROW || /^(?:[,;&]|and)$/.test(before.text);
+    return opens && atoms[at + 2]?.kind === "number" && atoms[at + 2].gap === SPACED && this.exactPart(at + 1) !== null;
+  }
+
   /** "one 5462", "2 ea 5462": how many has been said, so the next figure is what they want. */
   private isCounted(at: number): boolean {
     const { atoms } = this;
@@ -265,8 +277,22 @@ export class Reader {
     const { atoms } = this;
     const jugs = (k: number) => near(atoms[k], SPACED) && unitOf(atoms[k].text) === "CYL";
     const behind = atoms[at - 1]?.text === "of" ? at - 2 : at - 1;
-    const told = jugs(behind) || (jugs(next) && atoms[at - 1]?.kind === "number");
+    const told = jugs(behind) || (jugs(next) && atoms[at - 1]?.kind === "number") || this.isBesideGas(at, next, value);
     return told ? gasOf(value) : null;
+  }
+
+  /** "410a x4", and on the next row "404 x2": a number that opens its row under the name of another one. */
+  private isBesideGas(at: number, next: number, value: string): boolean {
+    const { atoms } = this;
+    const opens = at === 0 || atoms[at].gap >= NEW_ROW;
+    const counted = /^(?:[x:-]|qty)$/.test(atoms[next]?.text ?? "") || atoms[next]?.kind === "number";
+    if (!opens || !counted || gasOf(value) === null) return false;
+    const from = Math.max(0, at - NEARBY);
+    return atoms.slice(from, next + NEARBY).some((atom, k) => {
+      if (/^(?:freon|refrigerants?|refrigerante)$/.test(atom.text)) return true;
+      const letter = atoms[from + k + 1];
+      return from + k !== at && atom.kind === "number" && atom.text.length === 3 && near(letter, TOUCHING) && /^[a-c]$/.test(letter.text) && gasOf(atom.text) !== null;
+    });
   }
 
   /** "the stem mount one", "the big one for the lobby". */
@@ -397,7 +423,8 @@ export class Reader {
     const written = this.written(at, end);
     const key = bare(written);
     if (!/\d/.test(key) || !/[A-Z]/.test(key)) return null;
-    if (this.readsCleanly(at, end)) return null;
+    // "1451-W2" reads as figures too, and is a number with two of its signs the wrong way round.
+    if (this.readsCleanly(at, end)) return /\d-[a-z]\d/i.test(written) ? this.damagedPart(at, end) : null;
     const code = codeKey(written);
     if (book.answers(code)) return this.make("code", at, end, { value: written, means: [code] });
     return this.restoredFigure(at, end) ?? this.damagedPart(at, end) ?? this.make("code", at, end, { value: written });

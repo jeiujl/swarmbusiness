@@ -9,7 +9,7 @@ import { quoteFileName } from "@/lib/export/filenames";
 import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { useBook, useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { giveNumber, markSent, recordEmail, useRequest } from "./actions";
+import { giveNumber, isWithCustomer, markSent, needsItAgain, recordEmail, useRequest } from "./actions";
 
 const ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
@@ -45,6 +45,8 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
   const [text, setText] = useState(() => quoteMessage(quote, brand));
   const [busy, setBusy] = useState<"send" | "draft" | null>(null);
   const [failure, setFailure] = useState<ApiError | null>(null);
+  /** The number the customer knows the quote by, also after it got another one here. */
+  const [known] = useState(() => (isWithCustomer(quote) ? quote.id : null));
 
   const list = addresses(to);
   const wrong = list.find((address) => !ADDRESS.test(address));
@@ -123,12 +125,12 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
           action={
             failure.nextId ? (
               <Button size="sm" onClick={() => sendAs(failure.nextId!)}>
-                Renumber and send
+                {known ? "Renumber and send it again" : "Renumber and send"}
               </Button>
             ) : undefined
           }
         >
-          {failure.message}
+          {[failure.message, failure.nextId && known && needsItAgain(quote, known)].filter(Boolean).join(" ")}
         </Notice>
       ) : null}
       {canSend ? null : (

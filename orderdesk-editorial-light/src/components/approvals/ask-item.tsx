@@ -3,25 +3,31 @@
 import clsx from "clsx";
 import { useState } from "react";
 import { needLabel } from "@/components/inbox/words";
+import { PRICE_FIELD } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
 import { OrderLink } from "@/components/shell/order-link";
 import { Button, buttonClass, Change, Fact, Facts, Field, KeyHint, NumberInput, Popover } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
-import { allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
-import { count, money, percent, plural, receivedLabel } from "@/lib/format";
+import { accountFor, allowedPrice, askAt, earlierAsks, tally, type Ask } from "@/lib/asks";
+import { money, percent, plural, quantity, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
+import { roundCents, roundPrice } from "@/lib/pricing";
 import { useMe } from "@/lib/store";
 import { PriceLadder } from "./price-ladder";
 
-export const accountOf = ({ open }: Ask): string => accountName({ doc: open.doc, open });
+export const accountOf = (ask: Ask): string => accountFor(ask)?.name ?? accountName({ doc: ask.open.doc, open: ask.open });
 
-const roundCents = (value: number) => Math.round(value * 100) / 100;
+/** Halfway in whole cents, unless the two are less than that apart. */
+function halfway(from: number, to: number): number {
+  const cents = roundCents((from + to) / 2);
+  return cents > from && cents < to ? cents : roundPrice((from + to) / 2);
+}
 
 /** What came of an answered ask: "Approved $7.60", "Declined". */
 export function outcomeOf({ exception }: Ask): string {
   const allowed = allowedPrice(exception);
-  return allowed === null ? "Declined" : `Approved ${money(allowed)}`;
+  return allowed === null ? "Declined" : `Approved ${unitMoney(allowed)}`;
 }
 
 /** How often this account has asked, and what came of it. */
@@ -49,7 +55,7 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
             <li key={each.id} className="px-4 py-3">
               <p className="flex justify-between gap-4">
                 <span className="font-medium">
-                  {each.line.sku?.mpn} at {money(each.exception.price)}
+                  {each.seen.sku.mpn} at {unitMoney(each.exception.price)}
                 </span>
                 <span className="text-small text-ink-3">{now ? receivedLabel(each.exception.askedAt, now) : null}</span>
               </p>
@@ -69,7 +75,7 @@ function AskedBefore({ ask, asks }: { ask: Ask; asks: Ask[] }) {
 function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) => void }) {
   const { exception, line } = ask;
   const floor = line.price!.floorPrice;
-  const [price, setPrice] = useState<number | null>(roundCents((exception.price + floor) / 2));
+  const [price, setPrice] = useState<number | null>(halfway(exception.price, floor));
   const at = price === null ? null : askAt(ask, price);
   return (
     <form
@@ -79,7 +85,7 @@ function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) =
         if (price !== null) onApprove(price);
       }}
     >
-      <Field label="Approve at" hint={`They asked for ${money(exception.price)}. Our floor is ${money(floor)}.`}>
+      <Field label="Approve at" hint={`They asked for ${unitMoney(exception.price)}. Our floor is ${unitMoney(floor)}.`}>
         {(id, aria) => (
           <NumberInput
             id={id}
@@ -87,11 +93,7 @@ function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) =
             data-autofocus
             value={price}
             onChange={setPrice}
-            min={0.01}
-            max={999_999}
-            step={0.05}
-            decimals={2}
-            before="$"
+            {...PRICE_FIELD}
           />
         )}
       </Field>
@@ -103,7 +105,7 @@ function OtherPrice({ ask, onApprove }: { ask: Ask; onApprove: (price: number) =
         </Facts>
       ) : null}
       <Button type="submit" variant="primary" disabled={price === null}>
-        {price === null ? "Approve" : `Approve ${money(price)}`}
+        {price === null ? "Approve" : `Approve ${unitMoney(price)}`}
       </Button>
     </form>
   );
@@ -124,14 +126,14 @@ function Figures({ ask, asks }: { ask: Ask; asks: Ask[] }) {
         <span className="block text-small text-ink-2">{customer ? `${TIER_LABEL[tier]} pricing` : "No account on file"}</span>
       </Fact>
       <Fact label="Quantity">
-        {count(line.qty)} {line.sku!.uom}
+        {quantity(line.qty)} {line.sku!.uom}
       </Fact>
       <Fact label="Given up against the floor">
         <span className="font-medium">{money(asked.givenUp)}</span>
       </Fact>
       {exception.price < cost ? (
         <Fact label="Lost on every one">
-          <span className="font-medium text-stop">{money(cost - exception.price)}</span>
+          <span className="font-medium text-stop">{unitMoney(cost - exception.price)}</span>
         </Fact>
       ) : null}
       <Fact label="Margin on the line">
@@ -206,7 +208,7 @@ export function AskItem({
             data-list-item={ask.id}
             className="rounded-tag text-left text-pretty hover:text-carbon touch:-my-2 touch:inline-block touch:py-2"
           >
-            {mine ? "You ask" : `${exception.askedBy} asks`} to sell {sku!.mpn} at {money(exception.price)}
+            {mine ? "You ask" : `${exception.askedBy} asks`} to sell {sku!.mpn} at {unitMoney(exception.price)}
           </OrderLink>
         </h2>
         <p className="mt-1">
@@ -225,7 +227,7 @@ export function AskItem({
                 className={current ? "border border-transparent" : ROOM_FOR_KEY}
                 onClick={() => onApprove(ask)}
               >
-                Approve {money(exception.price)}
+                Approve {unitMoney(exception.price)}
                 {current ? <KeyHint keys="y" onInk /> : null}
               </Button>
               <Popover
@@ -256,7 +258,7 @@ export function AskItem({
             </>
           ) : mine ? (
             <Button onClick={() => onWithdraw(ask, price!.recommended)}>
-              Sell at {money(price!.recommended)} instead
+              Sell at {unitMoney(price!.recommended)} instead
             </Button>
           ) : null}
           <OrderLink doc={open.doc} className={buttonClass(manager || mine ? "quiet" : "secondary")}>

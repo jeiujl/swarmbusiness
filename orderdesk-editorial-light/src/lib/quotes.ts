@@ -1,3 +1,4 @@
+import { clockTime, count, shortDate } from "@/lib/format";
 import type { Quote, QuoteStatus } from "@/lib/types";
 
 /** Where a quote stands today, read from what has happened to it. */
@@ -18,6 +19,24 @@ export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
   lost: "Lost",
   expired: "Expired",
 };
+
+/** Has the customer got this quote as it is now? An earlier revision they were sent is not it. */
+export function seenByCustomer({ events }: Quote): boolean {
+  const filed = events.findLastIndex(({ kind }) => kind === "approved" || kind === "revised");
+  return events.slice(filed + 1).some(({ kind }) => kind === "sent" || kind === "won" || kind === "lost");
+}
+
+/** What to say where an ERP file is made for orders that already went that way, in this revision or an earlier one. */
+export function orderWrittenBefore(quotes: Quote[]): string | null {
+  const written = quotes.flatMap(({ events }) => events.findLast(({ kind }) => kind === "released") ?? []);
+  if (written.length === 0) return null;
+  if (quotes.length === 1) {
+    const [{ at }] = written;
+    return `Already written on ${shortDate(at)}, ${clockTime(at)}. This one replaces it.`;
+  }
+  const these = written.length === quotes.length ? "All of these orders were" : `${count(written.length)} of these orders ${written.length === 1 ? "was" : "were"}`;
+  return `${these} already written. This file replaces ${written.length === 1 ? "it" : "them"}.`;
+}
 
 /** Has this revision been written to the ERP import file? */
 export function isReleased(quote: Quote): boolean {

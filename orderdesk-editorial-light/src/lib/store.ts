@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { create } from "zustand";
-import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { DEFAULT_BRAND, PEOPLE, PERSON_BY_ID } from "@/data/company";
 import { nextAddedId, type AddedLine } from "@/lib/added-lines";
 import { DEMO_BOOK, type BookIndex } from "@/lib/book";
@@ -24,9 +24,11 @@ import {
   type OpenOrder,
   type Work,
 } from "@/lib/desk";
+import { asFiled } from "@/lib/filed";
 import { useNow } from "@/lib/hooks";
-import { approveAll, buildQuote, canApprove, recommendedDecision } from "@/lib/order";
+import { approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
 import type { Repeated } from "@/lib/repeat";
+import { keepSame, sharedStorage } from "@/lib/saved";
 import type {
   Brand,
   CategoryId,
@@ -47,9 +49,10 @@ export type { FloorOverrides, OpenOrder, Work } from "@/lib/desk";
  * One store for the whole desk.
  *
  * Saved in this browser: pasted documents, the decisions people made, filed
- * quotes, margin floors, branding and inbox views. In memory: what is on the
- * workbench right now, a morning run in progress, and the catalog in use.
- * Everything else is derived in desk.ts.
+ * quotes, margin floors, branding and inbox views. Every tab shares it: see
+ * catchUp. In memory, and each tab's own: what is on the workbench right now, a
+ * morning run in progress, and the catalog in use. Everything else is derived
+ * in desk.ts.
  *
  * Every action on an order takes the document id first, because several orders
  * can be in progress at once.
@@ -249,43 +252,95 @@ export const docOf = (state: Pick<Saved, "docs">, docId: string): SourceDoc | nu
 export const workOf = (state: Pick<Saved, "work">, docId: string): Work | null =>
   state.work[docId] ?? seedFor(docId)?.work ?? null;
 
+/** What a manager sees on one line of an order. */
+const termsOn = (open: OpenOrder | null, lineId: string) => {
+  const line = open?.order.lines.find(({ id }) => id === lineId);
+  return line && termsOf(line, open!.ctx);
+};
+
 /** The parts of the desk an order is worked out from. */
-export type OrderInputs = Pick<DeskState, "docs" | "work" | "floors" | "book">;
+export type OrderInputs = Pick<DeskState, "docs" | "work" | "floors" | "book" | "quotes">;
 
 /**
  * Any document as an order, opened or not. Returns the same object until
- * something about that order changes. Browser only: call it from event handlers,
- * effects, or behind useNow.
+ * something about that order changes. An approved one shows what is on its quote.
+ * Browser only: call it from event handlers, effects, or behind useNow.
  */
 export function openOrder(state: OrderInputs, docId: string): OpenOrder | null {
   const doc = docOf(state, docId);
   if (!doc) return null;
-  return assemble(doc, workOf(state, docId) ?? unopened(state.book), state.floors, state.book);
+  const work = workOf(state, docId) ?? unopened(state.book);
+  const open = assemble(doc, work, state.floors, state.book);
+  return work.approved ? asFiled(open, filedFrom(state, docId, work.quoteId)) : open;
 }
 
-/** Pages are prerendered in Node, where there is no localStorage to speak of. */
-const nowhere: StateStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+/** The quote an order was filed as. Seeds nobody has touched have theirs on the side. */
+const filedFrom = ({ quotes }: Pick<Saved, "quotes">, docId: string, quoteId: string | null): Quote | null => {
+  const seeded = seedFor(docId)?.quote;
+  return quotes.find(({ id }) => id === quoteId) ?? (seeded?.id === quoteId ? seeded : null) ?? null;
+};
 
-function thisBrowser(): StateStorage {
-  if (typeof window === "undefined") return nowhere;
-  // Reading this throws when storage is blocked; persist then works from memory.
-  const { localStorage } = window;
+/* ------------------------------------------------------------------ */
+/* What every tab shares                                               */
+/* ------------------------------------------------------------------ */
+
+const KEY = "orderdesk-pro";
+
+const savedPart = ({ docs, work, quotes, events, renumbered, floors, brand, personId, views }: Saved): Saved => ({
+  docs,
+  work,
+  quotes,
+  events,
+  renumbered,
+  floors,
+  brand,
+  personId,
+  views,
+});
+
+const shared = sharedStorage<Saved>(KEY);
+
+/**
+ * Takes over what is saved. Whatever is the same stays the same object, and the
+ * document this tab has open stays, also when another tab has dropped it.
+ */
+function takeOver(saved: Partial<Saved>, now: DeskState): DeskState {
+  const next = { ...now, ...keepSame(savedPart(now), { ...savedPart(now), ...saved }) };
+  const open = next.docId && !next.docs.some(({ id }) => id === next.docId) ? now.docs.find(({ id }) => id === next.docId) : null;
+  if (!open) return next;
+  const work = now.work[open.id];
   return {
-    getItem: (key) => localStorage.getItem(key),
-    removeItem: (key) => localStorage.removeItem(key),
-    setItem: (key, value) => {
-      try {
-        localStorage.setItem(key, value);
-      } catch {
-        // Storage is full. The session carries on; it just will not be remembered.
-      }
-    },
+    ...next,
+    docs: [open, ...next.docs],
+    work: work && !work.approved && !next.work[open.id] ? { ...next.work, [open.id]: work } : next.work,
   };
+}
+
+/**
+ * Reads the saved desk again when another tab has changed it. It runs before
+ * every action, so nothing is decided, numbered or saved from an old copy.
+ */
+export function catchUp() {
+  if (!shared.isBehind()) return;
+  const { personId } = useDesk.getState();
+  void useDesk.persist.rehydrate();
+  // Who is signed in is each tab's own while it is open: nobody turns into someone else mid-order.
+  if (useDesk.getState().personId !== personId) useDesk.setState({ personId });
+  shared.settle(savedPart(useDesk.getState()));
 }
 
 export const useDesk = create<DeskState>()(
   persist(
-    (set, get) => {
+    (write, read) => {
+      const get = () => {
+        catchUp();
+        return read();
+      };
+      const set = (next: Partial<DeskState>) => {
+        catchUp();
+        write(next);
+      };
+
       /** Applies a change to one order's work, unless it is already filed. */
       const change = (docId: string, update: (open: OpenOrder) => Partial<Work> | null) => {
         const { run, work: all, ...state } = get();
@@ -322,9 +377,11 @@ export const useDesk = create<DeskState>()(
       };
 
       const decideLine = (docId: string, lineId: string, line: LineDecision) =>
-        change(docId, ({ work: { decisions } }) => ({
-          decisions: { ...decisions, [lineId]: applyChange(decisions[lineId], line) },
-        }));
+        change(docId, ({ result, ctx, work: { decisions } }) => {
+          const read = result.lines.find(({ id }) => id === lineId);
+          const next = read ? decided(read, decisions[lineId], line, ctx.book) : applyChange(decisions[lineId], line);
+          return { decisions: { ...decisions, [lineId]: next } };
+        });
 
       /** share is this order's part of time spent on several at once. */
       const file = (docId: string, share?: number): Quote | null => {
@@ -339,7 +396,7 @@ export const useDesk = create<DeskState>()(
         const earlier = quoteOnFile(state, work.quoteId);
         const clock = spend(work, approvedAt.getTime());
         const seconds = share === undefined ? clock.seconds : work.seconds + share;
-        const quote = buildQuote(result, signed, ctx, {
+        const built = buildQuote(result, signed, ctx, {
           id: earlier?.id ?? nextQuoteId([...state.quotes.map((q) => q.id), ...Object.keys(state.renumbered)]),
           revision: (earlier?.revision ?? 0) + 1,
           doc,
@@ -349,6 +406,7 @@ export const useDesk = create<DeskState>()(
           touches: work.touches + 1,
           history: earlier?.events,
         });
+        const quote = earlier?.formerIds ? { ...built, formerIds: earlier.formerIds } : built;
         const events = { ...state.events };
         delete events[quote.id]; // Folded into the quote's own history above.
         set({
@@ -395,12 +453,12 @@ export const useDesk = create<DeskState>()(
           });
         },
 
-        advance: () => set({ stage: Math.min(STAGES.length, get().stage + 1) }),
-        skip: () => set({ stage: STAGES.length }),
-        close: () => set(EMPTY_BENCH),
+        advance: () => write({ stage: Math.min(STAGES.length, read().stage + 1) }),
+        skip: () => write({ stage: STAGES.length }),
+        close: () => write(EMPTY_BENCH),
 
         setActiveLine: (activeLineId) => {
-          if (get().activeLineId !== activeLineId) set({ activeLineId });
+          if (read().activeLineId !== activeLineId) write({ activeLineId });
         },
 
         restart: (docId) => {
@@ -473,13 +531,16 @@ export const useDesk = create<DeskState>()(
         setCustomer: (docId, customerId) => change(docId, () => ({ customerId })),
 
         askException: (docId, lineId, ask) => {
-          const exception = askedException(personOf(get()), ask, new Date().toISOString());
+          const state = get();
+          const terms = termsOn(openOrder(state, docId), lineId);
+          const exception = askedException(personOf(state), ask, new Date().toISOString(), terms);
           decideLine(docId, lineId, { price: ask.price, exception });
         },
 
         answerException: (docId, lineId, answer) => {
           const { name } = personOf(get());
-          change(docId, ({ work: { decisions, seconds, activeAt } }) => {
+          change(docId, (open) => {
+            const { decisions, seconds, activeAt } = open.work;
             const decision = decisions[lineId];
             if (!decision?.exception) return null;
             const { exception } = decision;
@@ -487,7 +548,7 @@ export const useDesk = create<DeskState>()(
             return {
               decisions: {
                 ...decisions,
-                [lineId]: answeredDecision({ ...decision, exception }, answer, name, at),
+                [lineId]: answeredDecision({ ...decision, exception }, answer, name, at, termsOn(open, lineId)),
               },
               // The wait for a manager is not time anyone spent on the order.
               seconds,
@@ -552,7 +613,10 @@ export const useDesk = create<DeskState>()(
           const work = seeded ? { [quote.rfqId!]: seeded, ...state.work } : state.work;
           const { [quoteId]: happened, ...events } = state.events;
           set({
-            quotes: [{ ...quote, id }, ...state.quotes.filter((q) => q !== quote)],
+            quotes: [
+              { ...quote, id, formerIds: [...(quote.formerIds ?? []), quoteId] },
+              ...state.quotes.filter((q) => q !== quote),
+            ],
             events: happened ? { ...events, [id]: happened } : events,
             renumbered: {
               ...Object.fromEntries(Object.entries(state.renumbered).map(([old, known]) => [old, now(known)])),
@@ -607,33 +671,55 @@ export const useDesk = create<DeskState>()(
       };
     },
     {
-      name: "orderdesk-pro",
+      name: KEY,
       version: 1,
-      storage: createJSONStorage(thisBrowser),
-      partialize: ({ docs, work, quotes, events, renumbered, floors, brand, personId, views }): Saved => ({
-        docs,
-        work,
-        quotes,
-        events,
-        renumbered,
-        floors,
-        brand,
-        personId,
-        views,
-      }),
+      storage: shared.storage,
+      partialize: (state) => savedPart(state),
+      merge: (saved, now) => takeOver((saved ?? {}) as Partial<Saved>, now),
     },
   ),
 );
+
+/** Answers from before their terms were kept get them from the line as it stands. */
+function writeTerms() {
+  const state = useDesk.getState();
+  const work = { ...state.work };
+  for (const [docId, own] of Object.entries(work)) {
+    const bare = Object.entries(own.decisions).filter(([, { exception }]) => exception && exception.status !== "waiting" && !exception.terms);
+    if (bare.length === 0) continue;
+    const open = openOrder(state, docId);
+    const decisions = { ...own.decisions };
+    for (const [lineId, decision] of bare) {
+      decisions[lineId] = { ...decision, exception: { ...decision.exception!, terms: termsOn(open, lineId) } };
+    }
+    work[docId] = { ...own, decisions };
+  }
+  if (Object.keys(work).some((docId) => work[docId] !== state.work[docId])) useDesk.setState({ work });
+}
+
+if (typeof window !== "undefined") {
+  shared.settle(savedPart(useDesk.getState()));
+  writeTerms();
+  window.addEventListener("storage", ({ key }) => {
+    if (key === KEY) catchUp();
+  });
+  // A tab in the background may have been asleep when the others saved.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") catchUp();
+  });
+}
 
 /**
  * Runs a change to some orders and returns how to take it back, for the Undo on
  * a toast. An order that someone has worked on since is left as it is.
  */
 export function undoable(docIds: string[], change: () => void): () => void {
+  catchUp();
   const before = useDesk.getState().work;
   change();
   const after = useDesk.getState().work;
   return () => {
+    catchUp();
     const work = { ...useDesk.getState().work };
     for (const id of docIds) {
       if (work[id] !== after[id]) continue;
@@ -680,11 +766,12 @@ export function useOrder(docId?: string): OpenOrder | null {
   const work = useDesk((s) => s.work);
   const floors = useDesk((s) => s.floors);
   const book = useDesk((s) => s.book);
+  const quotes = useDesk((s) => s.quotes);
   const now = useNow();
   const id = docId ?? onBench;
   return useMemo(
-    () => (id && now ? openOrder({ docs, work, floors, book }, id) : null),
-    [id, now, docs, work, floors, book],
+    () => (id && now ? openOrder({ docs, work, floors, book, quotes }, id) : null),
+    [id, now, docs, work, floors, book, quotes],
   );
 }
 

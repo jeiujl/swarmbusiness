@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { Search, X } from "lucide-react";
 import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { PriceLadder } from "@/components/approvals/price-ladder";
+import { PRICE_FIELD, qtyField } from "@/components/order/fields";
 import { asWritten, type LineView } from "@/components/order/line-view";
 import { Landing } from "@/components/shell/task";
 import { writeBack } from "@/components/workbench/bench";
@@ -11,7 +12,7 @@ import { announce, Button, Fact, Facts, Kbd, KeyHint, NumberInput, Quoted, TextI
 import { BRANCHES } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { useCommands, type Command } from "@/lib/commands";
-import { count, money, percent, plural, weekdayDate } from "@/lib/format";
+import { count, percent, plural, quantity, unitMoney, weekdayDate } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { accountName } from "@/lib/inbox-filters";
 import { ASK_REASONS } from "@/lib/labels";
@@ -66,7 +67,7 @@ function WhereItIs({ view: { line, ctx } }: { view: LineView }) {
           {count(sku!.stock[id])}
         </Fact>
       ))}
-      <Fact label="They want">{count(line.qty)}</Fact>
+      <Fact label="They want">{quantity(line.qty)}</Fact>
       <Fact label="From the vendor">{plural(sku!.leadDays, "day")}</Fact>
       {stock!.meetsNeedBy === null ? null : (
         <Fact label="Needed in">{ctx.needByDays! <= 0 ? "Today" : plural(ctx.needByDays!, "day")}</Fact>
@@ -120,11 +121,7 @@ function TypedChoice({
           id={fieldId}
           value={value}
           onChange={setValue}
-          min={isPrice ? 0.01 : 1}
-          max={999_999}
-          step={isPrice ? 0.05 : 1}
-          decimals={isPrice ? 2 : 0}
-          before={isPrice ? "$" : undefined}
+          {...(isPrice ? PRICE_FIELD : qtyField(view!.line.sku?.uom))}
           after={isPrice ? undefined : view!.line.sku?.uom}
           onKeyDown={(event) => {
             if (event.key === "Escape") event.currentTarget.blur();
@@ -288,7 +285,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
       ) : null}
       <Landing key={asking ? "why" : past ? "again" : "question"} className={clsx(view ? "mt-3" : "mt-6")}>
         {asking
-          ? `Why sell at ${money(asking.act.do === "ask" ? asking.act.price : 0)}?`
+          ? `Why sell at ${unitMoney(asking.act.do === "ask" ? asking.act.price : 0)}?`
           : past
             ? "How many of each this time?"
             : title}

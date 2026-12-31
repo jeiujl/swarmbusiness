@@ -240,14 +240,28 @@ export interface Summary {
   inventedPrices: number;
   header: Record<HeaderField, { stated: Ratio; invented: number }>;
   bands: Record<ConfidenceBand, Ratio>;
+  /** Lines returned that are wrong or invented while nothing on screen asks anybody to look. */
+  silent: Ratio;
   /** Lines only the contractor can settle, by what the engine did with them. */
   ambiguous: { stopped: number; glance: number; waved: number };
   untested: number;
 }
 
-/** A line the engine was sure about and got wrong: the worst thing this product can do. */
-export const confidentlyWrong = (line: LineScore) =>
-  line.got?.band === "high" && (line.item === "wrong" || line.item === "listed");
+const isWrong = ({ item, qty }: LineScore) => item === "wrong" || item === "listed" || qty === false;
+
+/** A line the engine was sure about and got wrong, by its item or by its count. */
+export const confidentlyWrong = (line: LineScore) => line.got?.band === "high" && isWrong(line);
+
+/** Nothing on screen asks anybody to look at the line. A note in passing does not count. */
+const isQuiet = ({ band, issues }: OrderLine) => band === "high" && issues.every(({ severity }) => severity === "info");
+
+/** Wrong with nothing to say so: the worst thing this product can do. */
+export function silentMistakes({ lines, extra }: CaseScore): { misread: LineScore[]; invented: OrderLine[] } {
+  return {
+    misread: lines.filter((line) => line.got !== null && isQuiet(line.got) && isWrong(line)),
+    invented: extra.filter(isQuiet),
+  };
+}
 
 const ratio = <T>(items: T[], right: (item: T) => boolean): Ratio => ({
   right: items.filter(right).length,
@@ -259,6 +273,7 @@ export function summarise(scores: CaseScore[]): Summary {
   const tested = lines.filter((l) => l.item !== "untested");
   const extra = scores.reduce((sum, s) => sum + s.extra.length, 0);
   const found = ratio(lines, (l) => l.got != null);
+  const silent = scores.map(silentMistakes).reduce((sum, { misread, invented }) => sum + misread.length + invented.length, 0);
   const priced = tested.filter((l) => l.expected.requestedPrice != null);
   const unclear = tested.filter((l) => l.got && l.expected.traits?.includes("ambiguous"));
   const band = (id: ConfidenceBand) =>
@@ -286,6 +301,7 @@ export function summarise(scores: CaseScore[]): Summary {
       }),
     ) as Summary["header"],
     bands: { high: band("high"), check: band("check"), low: band("low"), none: band("none") },
+    silent: { right: silent, of: found.right + extra },
     ambiguous: {
       stopped: unclear.filter((l) => l.got!.band === "low" || l.got!.band === "none").length,
       glance: unclear.filter((l) => l.got!.band === "check").length,
@@ -304,8 +320,8 @@ export interface Target {
   ratio: (summary: Summary) => Ratio;
   /** As a fraction. */
   limit: number;
-  /** at-least for shares that should be high, under for shares that should be low. */
-  rule: "at-least" | "under";
+  /** at-least for shares that should be high, under for shares that should be low, none for what must never happen. */
+  rule: "at-least" | "under" | "none";
 }
 
 export const share = ({ right, of }: Ratio, empty = 1) => (of > 0 ? right / of : empty);
@@ -316,10 +332,17 @@ export const TARGETS: Target[] = [
   { label: "Right item first", ratio: (s) => s.item, limit: 0.95, rule: "at-least" },
   { label: "Right quantity", ratio: (s) => s.qty, limit: 0.97, rule: "at-least" },
   { label: "Right when confidence is 90 or more", ratio: (s) => s.bands.high, limit: 0.98, rule: "at-least" },
+  { label: "Wrong with nothing on screen to say so", ratio: (s) => s.silent, limit: 0, rule: "none" },
 ];
 
 export function meets(target: Target, summary: Summary): boolean {
-  return target.rule === "at-least"
-    ? share(target.ratio(summary)) >= target.limit
-    : share(target.ratio(summary), 0) < target.limit;
+  const got = target.ratio(summary);
+  switch (target.rule) {
+    case "at-least":
+      return share(got) >= target.limit;
+    case "under":
+      return share(got, 0) < target.limit;
+    case "none":
+      return got.right === 0;
+  }
 }

@@ -52,6 +52,15 @@ describe("giving a quote another number", () => {
     expect(desk().renumber(moved.id, seed.id)!.id).not.toBe(seed.id);
   });
 
+  it("keeps the numbers it had before, also on the next revision", () => {
+    const { docId, quote } = file();
+    expect(quote).not.toHaveProperty("formerIds");
+    desk().renumber(quote.id, "Q-10500");
+    expect(desk().renumber("Q-10500", "Q-10501")).toMatchObject({ formerIds: [quote.id, "Q-10500"] });
+    desk().revise(docId);
+    expect(desk().approveOrder(docId)).toMatchObject({ id: "Q-10501", revision: 2, formerIds: [quote.id, "Q-10500"] });
+  });
+
   it("follows into orders that repeat it", () => {
     const { quote } = file();
     const again = "doc-again";

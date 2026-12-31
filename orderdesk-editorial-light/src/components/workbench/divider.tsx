@@ -53,7 +53,7 @@ export function Divider() {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) splitAt(event);
       }}
       onLostPointerCapture={(event) => saveSplit(splitAt(event))}
-      className="group/divider z-3 hidden w-3 translate-x-1/2 cursor-col-resize touch-none justify-self-end outline-offset-0 select-none [grid-area:source] lg:block"
+      className="group/divider z-3 hidden print:hidden w-3 translate-x-1/2 cursor-col-resize touch-none justify-self-end outline-offset-0 select-none [grid-area:source] lg:block"
     >
       <span className="mx-auto block h-full w-px bg-line transition-colors group-hover/divider:w-0.5 group-hover/divider:bg-line-2 group-active/divider:w-0.5 group-active/divider:bg-edge" />
     </div>

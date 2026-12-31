@@ -7,18 +7,19 @@ import { FilterButton, type FilterOption } from "@/components/filters/filter-but
 import { OrderLink } from "@/components/shell/order-link";
 import { Button, EmptyState, Menu, Td, Th, toast } from "@/components/ui";
 import {
+  accountFor,
   accountKey,
   allowedPrice,
   ANSWERED_DEFAULTS,
   answerKind,
   askAgain,
-  askAt,
   filterAnswered,
   tally,
+  underFloor,
   type AnsweredFilters,
   type Ask,
 } from "@/lib/asks";
-import { count, money, receivedLabel } from "@/lib/format";
+import { money, quantity, receivedLabel, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo } from "@/lib/inbox";
 import { useMe } from "@/lib/store";
@@ -72,7 +73,7 @@ function Filters({
         label="Account"
         options={optionsOf(without("account"), "Any", (ask) => [
           accountKey(ask),
-          ask.open.order.customer?.name ?? "No account on file",
+          accountFor(ask)?.name ?? "No account on file",
         ])}
         value={filters.account}
         onChange={(account) => onChange({ account })}
@@ -98,7 +99,7 @@ function Filters({
 
 /** Who it was for and why, in its own column or, where there is no room for one, under the answer. */
 function Request({ ask, withItem = false, className }: { ask: Ask; withItem?: boolean; className?: string }) {
-  const { line, exception } = ask;
+  const { seen, exception } = ask;
   return (
     <span className={className}>
       <OrderLink doc={ask.open.doc} className="rounded-tag text-left font-medium hover:text-carbon hover:underline">
@@ -109,8 +110,8 @@ function Request({ ask, withItem = false, className }: { ask: Ask; withItem?: bo
       </span>
       {withItem ? (
         <span className="mt-1.5 block text-small text-pretty text-ink-2">
-          {count(line.qty)} {line.sku?.uom} {line.sku?.mpn} at {money(exception.price)}, floor{" "}
-          {money(line.price?.floorPrice ?? 0)}
+          {quantity(seen.qty)} {seen.sku.uom} {seen.sku.mpn} at {unitMoney(exception.price)}, floor{" "}
+          {unitMoney(seen.floorPrice)}
         </span>
       ) : null}
     </span>
@@ -129,8 +130,8 @@ function Row({ ask }: { ask: Ask }) {
   const now = useNow();
   const me = useMe();
   const goTo = useGoTo();
-  const { exception, line, open } = ask;
-  const { sku, price } = line;
+  const { exception, seen, open } = ask;
+  const { sku, qty, floorPrice } = seen;
   const declined = exception.status === "declined";
   const Icon = declined ? CircleX : CircleCheck;
   const can = me.role === "manager" && !open.work.approved && !open.work.setAside;
@@ -154,24 +155,24 @@ function Row({ ask }: { ask: Ask }) {
         <Request ask={ask} />
       </Td>
       <Td className="py-2.5 align-top @max-[60rem]:hidden">
-        <span className="block font-medium">{sku?.mpn}</span>
+        <span className="block font-medium">{sku.mpn}</span>
         <span className="block text-small text-ink-2">
-          {count(line.qty)} {sku?.uom}
+          {quantity(qty)} {sku.uom}
         </span>
       </Td>
       <Td align="right" className="py-2.5 align-top @max-[60rem]:hidden">
-        {money(exception.price)}
-        <span className="block text-small whitespace-nowrap text-ink-2">Floor {money(price?.floorPrice ?? 0)}</span>
+        {unitMoney(exception.price)}
+        <span className="block text-small whitespace-nowrap text-ink-2">Floor {unitMoney(floorPrice)}</span>
       </Td>
       <Td align="right" className="py-2.5 align-top @max-[60rem]:hidden">
-        {allowed === null ? <span className="text-ink-3">None</span> : money(askAt(ask, allowed).givenUp)}
+        {allowed === null ? <span className="text-ink-3">None</span> : money(underFloor(seen, allowed))}
       </Td>
       <Td align="right" className="py-2.5 align-top whitespace-nowrap text-ink-2 @max-[60rem]:hidden">
         {now && exception.decidedAt ? receivedLabel(exception.decidedAt, now) : null}
       </Td>
       <Td align="right" className="py-1.5 align-top">
         <Menu
-          label={`More about ${sku?.mpn} for ${accountOf(ask)}`}
+          label={`More about ${sku.mpn} for ${accountOf(ask)}`}
           icon={<Ellipsis className="size-4" />}
           align="end"
           variant="quiet"
@@ -185,7 +186,7 @@ function Row({ ask }: { ask: Ask }) {
               onSelect: () => {
                 const undo = askAgain(ask);
                 toast({
-                  title: `${sku?.mpn} at ${money(exception.price)} waits for an answer again`,
+                  title: `${sku.mpn} at ${unitMoney(exception.price)} waits for an answer again`,
                   tone: "neutral",
                   action: { label: "Undo", run: undo },
                 });

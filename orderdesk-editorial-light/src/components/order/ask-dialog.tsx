@@ -15,11 +15,12 @@ import {
 } from "@/components/ui";
 import { closeDialog } from "@/components/workbench/bench";
 import { PEOPLE } from "@/data/company";
-import { money, percent } from "@/lib/format";
+import { money, percent, unitMoney } from "@/lib/format";
 import { ASK_REASONS } from "@/lib/labels";
 import { orderTotals } from "@/lib/order";
 import { useDesk, useMe, type OpenOrder } from "@/lib/store";
 import type { WorkingLine } from "@/lib/types";
+import { PRICE_FIELD } from "./fields";
 import { asWritten, whatIf, type LineView } from "./line-view";
 import { MarginScale } from "./margin-scale";
 
@@ -83,11 +84,11 @@ export function AskDialog({
     const { decide, askException } = useDesk.getState();
     if (clears) {
       decide(docId, line.id, { price, exception: undefined });
-      announce(`Line ${n} is priced at ${money(price)}`);
+      announce(`Line ${n} is priced at ${unitMoney(price)}`);
     } else {
       const words = [reason === OTHER ? "" : reason, detail.trim()].filter(Boolean).join(". ");
       askException(docId, line.id, { price, reason: words });
-      announce(manager ? `${money(price)} approved on line ${n}` : `${decider.name} has been asked about line ${n}`);
+      announce(manager ? `${unitMoney(price)} approved on line ${n}` : `${decider.name} has been asked about line ${n}`);
     }
     closeDialog();
   };
@@ -124,11 +125,7 @@ export function AskDialog({
                 data-autofocus
                 value={price}
                 onChange={setPrice}
-                min={0.01}
-                max={999_999}
-                step={0.05}
-                decimals={2}
-                before="$"
+                {...PRICE_FIELD}
               />
             )}
           </Field>

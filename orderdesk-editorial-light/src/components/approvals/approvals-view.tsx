@@ -15,7 +15,7 @@ import {
   type Ask,
 } from "@/lib/asks";
 import { useCommands, type Command } from "@/lib/commands";
-import { money } from "@/lib/format";
+import { money, unitMoney } from "@/lib/format";
 import { useFilters, useNow } from "@/lib/hooks";
 import { useGoTo } from "@/lib/inbox";
 import { useListKeys } from "@/lib/list";
@@ -31,7 +31,7 @@ function approve(ask: Ask, price?: number) {
   const granted = price === undefined || price === ask.exception.price ? undefined : price;
   const undo = answerAsk(ask, { approved: true, granted });
   toast({
-    title: `Approved ${money(granted ?? ask.exception.price)} for ${accountOf(ask)}`,
+    title: `Approved ${unitMoney(granted ?? ask.exception.price)} for ${accountOf(ask)}`,
     body: `${firstName(ask.exception.askedBy)} can go on with the order.`,
     action: { label: "Undo", run: undo },
   });
@@ -40,11 +40,11 @@ function approve(ask: Ask, price?: number) {
 function decline(ask: Ask, note: string | undefined, hold: number | undefined) {
   const undo = answerAsk(ask, { approved: false, note }, hold);
   toast({
-    title: `Declined ${money(ask.exception.price)} for ${accountOf(ask)}`,
+    title: `Declined ${unitMoney(ask.exception.price)} for ${accountOf(ask)}`,
     body:
       hold === undefined
         ? `The line goes back to ${firstName(ask.exception.askedBy)}.`
-        : `${ask.line.sku!.mpn} goes out at ${money(hold)}.`,
+        : `${ask.line.sku!.mpn} goes out at ${unitMoney(hold)}.`,
     action: { label: "Undo", run: undo },
   });
 }
@@ -52,7 +52,7 @@ function decline(ask: Ask, note: string | undefined, hold: number | undefined) {
 function takeBack(ask: Ask, hold: number) {
   const undo = withdraw(ask, hold);
   toast({
-    title: `${ask.line.sku!.mpn} is back at ${money(hold)}`,
+    title: `${ask.line.sku!.mpn} is back at ${unitMoney(hold)}`,
     body: `${MANAGER.name} no longer has to answer.`,
     action: { label: "Undo", run: undo },
   });
@@ -93,7 +93,7 @@ function Waiting({ waiting, asks }: { waiting: Ask[]; asks: Ask[] }) {
   useCommands(
     useMemo((): Command[] => {
       if (!manager || !current) return [];
-      const about = `${current.line.sku!.mpn} at ${money(current.exception.price)}`;
+      const about = `${current.line.sku!.mpn} at ${unitMoney(current.exception.price)}`;
       return [
         { id: "approvals.approve", label: `Approve ${about}`, group: "Approvals", keys: "y", run: () => approve(current) },
         {

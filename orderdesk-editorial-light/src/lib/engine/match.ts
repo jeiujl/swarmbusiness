@@ -48,6 +48,23 @@ const VERSION = { ahead: 3, fit: 0.88, unsure: 0.6 };
 /** "HOM120, 2 pole" is a riddle, and HOM220 is worth a look. */
 const SISTER = { behind: 1.5, fit: 0.6 };
 
+/** What it is worth when two words in a row stand in the description just so. */
+const IN_A_ROW = 5;
+
+/** "multi mount": pairs of describing words that were written side by side. */
+function pairsOf({ words }: Ask): string[] {
+  const told = words.map(({ role, token }) => (role === "feature" ? token : null));
+  return told.flatMap((token, k) => {
+    const next = told[k + 1];
+    return token?.value && next?.value && token.next === next.at ? [`${token.value} ${next.value}`] : [];
+  });
+}
+
+const saysSo = (item: Item, pairs: string[]) => {
+  const said = ` ${item.sku.description.toLowerCase()} `;
+  return pairs.filter((pair) => said.includes(` ${pair} `)).length;
+};
+
 export class Matcher {
   private readonly points: Float32Array;
   /** The last word that gave an item points, so that no word counts twice. */
@@ -160,9 +177,11 @@ export class Matcher {
 
   private fresh(ask: Ask): Answer {
     const { items } = this.index;
+    const pairs = pairsOf(ask);
     let compared = this.candidates(ask).map((position) => {
       const comparison = compare(items[position], position, ask);
       if (this.bought.has(items[position].sku.id)) comparison.score += 1.5;
+      comparison.score += IN_A_ROW * saysSo(items[position], pairs);
       return comparison;
     });
     if (compared.length === 0) return NOTHING;

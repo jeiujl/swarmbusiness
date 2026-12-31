@@ -114,9 +114,11 @@ const SEQUENCE_MS = 900;
 function chordOf(event: KeyboardEvent): string {
   const key = event.key === " " ? "space" : event.key.toLowerCase();
   const named = key.length > 1;
+  // Many keyboards type "[" and "]" with Option or AltGr, which Windows reports as Ctrl and Alt together.
+  const typedWithAlt = event.altKey && !named && !/[\p{L}\d]/u.test(key);
   return [
-    (event.metaKey || event.ctrlKey) && "mod",
-    event.altKey && "alt",
+    (event.metaKey || (event.ctrlKey && !typedWithAlt)) && "mod",
+    event.altKey && !typedWithAlt && "alt",
     // "?" already says shift was held.
     event.shiftKey && (named || /[a-z]/.test(key)) && "shift",
     key,

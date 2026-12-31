@@ -145,10 +145,12 @@ const FULL_EXCEPTION: Full<PriceException> = {
   decidedAt: "2026-12-01T10:05:00.000Z",
   granted: 7.5,
   note: "This job only.",
+  terms: { skuId: "SQD-QO120", qty: 12.5, cost: 6.0123, floorPrice: 7.6, customerId: "C-1" },
 };
 
 const FULL_QUOTE: Full<Quote> = {
   id: "Q-77",
+  formerIds: ["Q-75", "Q-76"],
   revision: 1,
   rfqId: "rfq-1",
   sourceTitle: "Panel swap",

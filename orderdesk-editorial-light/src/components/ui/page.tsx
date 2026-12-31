@@ -16,7 +16,7 @@ export function Page({
   className?: string;
 }) {
   return (
-    <div className={clsx("mx-auto w-full max-w-[1360px] px-5 pt-8 pb-16 sm:px-8 lg:px-10", className)}>
+    <div className={clsx("mx-auto w-full max-w-[1360px] px-5 pt-8 pb-16 sm:px-8 lg:px-10 print:p-0", className)}>
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="min-w-0">
           <h1 className="text-title font-semibold text-balance">{title}</h1>

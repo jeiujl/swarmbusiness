@@ -1,3 +1,4 @@
+import { unitWord } from "@/lib/engine/units";
 import { substituteFor } from "@/lib/engine/substitutes";
 import type { OrderContext } from "@/lib/order";
 import type { EngineResult, OrderLine, Span } from "@/lib/types";
@@ -31,7 +32,7 @@ function toOrderLine(added: AddedLine, text: string, noSubs: boolean, ctx: Order
     id,
     source: { start, end, text: text.slice(start, end), parts: span ? [{ ...span, kind: "item" }] : [] },
     qty,
-    written: { qty, unit: null },
+    written: { qty, unit: sku ? unitWord(sku.uom, qty) : null },
     conversion: null,
     requestedPrice,
     match: sku ? { skuId, confidence: 100, method: "part-number", evidence: [from ? `On ${from}, added by ${by}` : `Added by ${by}`] } : null,

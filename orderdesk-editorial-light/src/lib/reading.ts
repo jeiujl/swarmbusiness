@@ -88,6 +88,7 @@ export function useOpenOrders(docIds: string[], whenIdle = false): (OpenOrder | 
   const work = useDesk((s) => s.work);
   const floors = useDesk((s) => s.floors);
   const book = useDesk((s) => s.book);
+  const quotes = useDesk((s) => s.quotes);
   const now = useNow();
   const known = useSyncExternalStore(
     subscribe,
@@ -97,13 +98,13 @@ export function useOpenOrders(docIds: string[], whenIdle = false): (OpenOrder | 
 
   useEffect(() => {
     if (!now) return;
-    const state = { docs, work, floors, book };
+    const state = { docs, work, floors, book, quotes };
     const unread = docIds.filter((id) => !alreadyRead(state, id));
     return unread.length > 0 ? readAhead(unread, whenIdle) : undefined;
-  }, [docIds, docs, work, floors, book, now, whenIdle]);
+  }, [docIds, docs, work, floors, book, quotes, now, whenIdle]);
 
   return useMemo(() => {
-    const state = { docs, work, floors, book };
+    const state = { docs, work, floors, book, quotes };
     return docIds.map((id) => (now && known(state, id) ? openOrder(state, id) : null));
-  }, [docIds, docs, work, floors, book, now, known]);
+  }, [docIds, docs, work, floors, book, quotes, now, known]);
 }

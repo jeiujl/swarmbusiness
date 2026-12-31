@@ -1,8 +1,9 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote, QuoteEvent } from "@/lib/types";
 import type { Db } from "@/server/db/client";
 import { eventToRow, quoteFromRows, quoteToRows } from "@/server/db/map";
+import { TO_CHANGE } from "@/server/db/locks";
 import {
   erpDeliveries,
   organizations,
@@ -30,7 +31,10 @@ export function whyNotToRelease(quote: Quote, revision: number): string | null {
   return settledStatus(quote) === "lost" ? "the quote was marked as lost" : null;
 }
 
-/** Whatever still waits for the ERP stays here. A try that is running finds out by itself. */
+/**
+ * Whatever still waits for the ERP stays here. A try nobody has heard the end of
+ * stays as it is: the ERP may have the order, and erp.ts finds out.
+ */
 async function stopDeliveries(tx: Db, organizationId: string, quote: Quote): Promise<void> {
   const waiting = await tx
     .select({ id: erpDeliveries.id, revision: erpDeliveries.revision })
@@ -40,6 +44,8 @@ async function stopDeliveries(tx: Db, organizationId: string, quote: Quote): Pro
         eq(erpDeliveries.organizationId, organizationId),
         eq(erpDeliveries.quoteId, quote.id),
         eq(erpDeliveries.status, "pending"),
+        eq(erpDeliveries.unsettled, false),
+        isNotNull(erpDeliveries.lastError),
       ),
     );
   for (const { id, revision } of waiting) {
@@ -61,7 +67,7 @@ async function holdNextNumber(tx: Db, organizationId: string): Promise<number> {
     .select({ next: organizations.nextQuoteNumber })
     .from(organizations)
     .where(eq(organizations.id, organizationId))
-    .for("update");
+    .for(TO_CHANGE);
   const isTaken = async (number: number) => {
     const [found] = await tx
       .select({ id: quotes.id })
@@ -187,15 +193,21 @@ export async function readQuote(
   return { ...current, quote: { ...quoteFromRows(row, lines, []), events: current.quote.events }, revisions };
 }
 
-/** Holds a quote until the transaction ends, so that what happens to it happens in order. */
-export async function holdQuote(tx: Db, organizationId: string, quoteId: string): Promise<Quote> {
+/** Holds a quote that may be on file, and reads it. */
+async function holdIfOnFile(tx: Db, organizationId: string, quoteId: string) {
   const [held] = await tx
     .select({ id: quotes.id })
     .from(quotes)
     .where(and(eq(quotes.organizationId, organizationId), eq(quotes.id, quoteId)))
-    .for("update");
+    .for(TO_CHANGE);
+  return held ? (await readQuotes(tx, organizationId, [quoteId]))[0] : null;
+}
+
+/** Holds a quote until the transaction ends, so that what happens to it happens in order. */
+export async function holdQuote(tx: Db, organizationId: string, quoteId: string): Promise<Quote> {
+  const held = await holdIfOnFile(tx, organizationId, quoteId);
   if (!held) throw notFound("quote");
-  return (await readQuote(tx, organizationId, quoteId)).quote;
+  return held.quote;
 }
 
 /** Adds to a quote's history. The quote has to be held. */
@@ -321,11 +333,15 @@ async function managersNamedBy({ organization, key }: Desk["caller"], tx: Db): P
 export async function storeQuote(
   { db: tx, caller, desk }: Pick<Desk, "db" | "caller" | "desk">,
   given: Quote,
-): Promise<{ stored: "new" | "revised" | "updated" | "unchanged"; detail: CheckedQuote["detail"] }> {
+): Promise<{ stored: "new" | "revised" | "updated" | "unchanged"; detail: CheckedQuote["detail"] & { formerly?: string[] } }> {
   checkSums(given);
   const organizationId = caller.organization.id;
   const quote = signedBy(caller, asStored(organizationId, { ...given, sourceTitle: oneLine(given.sourceTitle) }));
   const { id } = quote;
+  const formerNumbers = (...all: string[]) => {
+    const others = [...new Set(all)].filter((number) => number !== id);
+    return others.length > 0 ? others : undefined;
+  };
 
   // Everyone who files under a number goes through this row, so they take turns.
   const next = await holdNextNumber(tx, organizationId);
@@ -338,14 +354,16 @@ export async function storeQuote(
   await countOnFrom(tx, organizationId, number);
 
   const file = async (wanted: Quote, earlier: Quote | null) => {
-    const checked = checkFigures(wanted, earlier, await desk(), caller, await managersNamedBy(caller, tx));
+    const formerly = formerNumbers(...(earlier?.formerIds ?? []), ...(wanted.formerIds ?? []));
+    const told = { ...wanted, formerIds: formerly };
+    const checked = checkFigures(told, earlier, await desk(), caller, await managersNamedBy(caller, tx));
     await fileQuote(tx, organizationId, asStored(organizationId, checked.quote), {
       eventsOnFile: earlier?.events.length ?? 0,
     });
-    return checked.detail;
+    return { ...checked.detail, ...(formerly && { formerly }) };
   };
 
-  const [onFile] = await readQuotes(tx, organizationId, [id]);
+  const onFile = await holdIfOnFile(tx, organizationId, id);
   if (!onFile) return { stored: "new", detail: await file(quote, null) };
 
   /** For somebody else's quote under this number. Ours goes on under the next one. */

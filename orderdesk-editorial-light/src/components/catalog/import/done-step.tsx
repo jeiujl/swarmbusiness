@@ -6,7 +6,7 @@ import { OrderLink } from "@/components/shell/order-link";
 import { Landing, Step, StepBody } from "@/components/shell/task";
 import { Button, Change, KeyHint, LinkButton, Progress, Quoted } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
-import { count, moneyWhole, money, percent, plural } from "@/lib/format";
+import { count, money, moneyWhole, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { impactOfCosts, type CostImpact, type MovedLine } from "@/lib/impact";
 import { openIds, runHref } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
@@ -54,9 +54,9 @@ function Lines({ label, lines, children }: { label: string; lines: MovedLine[]; 
             {entries.map((entry) => (
               <li key={entry.key} className="flex flex-wrap items-baseline justify-between gap-x-6">
                 <p className="min-w-0 truncate">
-                  <span className="text-ink-2">{count(entry.line.qty)}</span>{" "}
+                  <span className="text-ink-2">{quantity(entry.line.qty)}</span>{" "}
                   <span className="font-medium">{entry.line.sku!.mpn}</span>{" "}
-                  <span className="text-ink-2">at {money(entry.line.unitPrice)}</span>
+                  <span className="text-ink-2">at {unitMoney(entry.line.unitPrice)}</span>
                 </p>
                 {children(entry)}
               </li>
@@ -93,13 +93,14 @@ function Effects({ impact }: { impact: CostImpact }) {
             {plural(orders, "open order")} now {orders === 1 ? "has" : "have"} a price under the floor
           </h3>
           <Lines label="Prices under the floor" lines={stopped}>
-            {({ was, short, line }) => (
-              <p className="flex items-baseline gap-x-6 text-right">
+            {({ was, short, line, lapsed }) => (
+              <div className="flex flex-wrap items-baseline justify-end gap-x-6 text-right">
                 <Change from={percent(was)} to={percent(line.marginPct)} />
                 <span className="text-small text-ink-2 @min-[48rem]:w-44">
                   Floor {percent(line.price!.floorPct)}, {money(short)} short
                 </span>
-              </p>
+                {lapsed ? <p className="w-full text-small text-check">{lapsed}</p> : null}
+              </div>
             )}
           </Lines>
         </section>

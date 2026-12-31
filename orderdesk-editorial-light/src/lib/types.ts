@@ -556,6 +556,16 @@ export interface EngineResult {
 /* What a person decides                                               */
 /* ------------------------------------------------------------------ */
 
+/** The line as it stood when a manager answered. A yes covers this, and nothing worse for us. */
+export interface ExceptionTerms {
+  skuId: string;
+  qty: number;
+  cost: number;
+  floorPrice: number;
+  /** Null for a sale to nobody on file. */
+  customerId: string | null;
+}
+
 /** A price under the floor needs a manager. This is the ask, and later the answer. */
 export interface PriceException {
   /** Unit price asked for. */
@@ -570,6 +580,8 @@ export interface PriceException {
   /** What the manager allowed, when it differs from the price asked for. */
   granted?: number;
   note?: string;
+  /** What the manager saw. Absent while it waits. */
+  terms?: ExceptionTerms;
 }
 
 /** A part we do not carry, priced from a vendor's answer and sold as a special order. */
@@ -726,6 +738,8 @@ export type QuoteStatus = "open" | "sent" | "won" | "lost" | "expired";
 export interface Quote {
   /** "Q-10432" */
   id: string;
+  /** Numbers it had before it was renumbered, oldest first. The customer may still have it under one of them. */
+  formerIds?: string[];
   /** 1 when first filed. Revising a quote keeps its number and raises this. */
   revision: number;
   rfqId: string | null;

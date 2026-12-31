@@ -26,7 +26,7 @@ const SIDES: { value: Bench["side"]; label: string }[] = [
 function SideSwitch({ docId }: { docId: string | null }) {
   const side = useBench((s) => s.side);
   return (
-    <div className="flex items-center gap-3 border-b border-line bg-desk px-2 py-1.5 [grid-area:switch] lg:hidden">
+    <div className="flex items-center gap-3 border-b border-line bg-desk px-2 py-1.5 [grid-area:switch] lg:hidden print:hidden">
       <RequestSteps docId={docId} />
       <Segmented
         label="Show"
@@ -64,7 +64,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
       style={{ "--split": `${split}%` } as CSSProperties}
       className={clsx(
         "relative grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] [grid-template-areas:'switch'_'pane'_'bar']",
-        "lg:grid-cols-[minmax(20rem,var(--split))_minmax(27.5rem,1fr)] lg:grid-rows-[minmax(0,1fr)_auto] lg:[grid-template-areas:'source_order'_'source_bar']",
+        "print:block print:h-auto lg:grid-cols-[minmax(20rem,var(--split))_minmax(27.5rem,1fr)] lg:grid-rows-[minmax(0,1fr)_auto] lg:[grid-template-areas:'source_order'_'source_bar']",
       )}
     >
       {open ? <BenchCommands open={open} stage={stage} /> : null}
@@ -76,7 +76,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
         data-tour={TOUR.source}
         className={clsx(
           "@container/source flex min-h-0 min-w-0 flex-col bg-desk [grid-area:pane] lg:[grid-area:source]",
-          side === "order" && "max-lg:hidden",
+          side === "order" && "max-lg:not-print:hidden",
         )}
       >
         <SourcePane sheet={sheet} open={open} stage={stage} />
@@ -87,7 +87,7 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
         data-pane="order"
         className={clsx(
           "min-h-0 min-w-0 overflow-y-auto bg-paper [grid-area:pane] lg:[grid-area:order]",
-          side === "document" && "max-lg:hidden",
+          side === "document" && "max-lg:not-print:hidden",
         )}
       >
         {open ? <OrderPane open={open} stage={stage} /> : <OrderSkeleton />}

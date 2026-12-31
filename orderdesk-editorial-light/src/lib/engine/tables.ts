@@ -6,7 +6,8 @@ import type { Span } from "@/lib/types";
 
 /** Finds tables, however they are drawn: tabs, pipes, commas or columns lined up with spaces. */
 
-export type Role = "qty" | "unit" | "part" | "item" | "price" | "note" | "skip";
+/** "rival" is a second column of bare numbers, with nothing to say which of the two counts. */
+export type Role = "qty" | "rival" | "unit" | "part" | "item" | "price" | "note" | "skip";
 
 export interface Cell extends Span {
   /** Atoms in the cell. */
@@ -29,7 +30,7 @@ export interface Table {
 
 export type Block = { table: Table } | { rows: TextRow[] };
 
-const HEADINGS: Record<Role, string> = {
+const HEADINGS: Record<Exclude<Role, "rival">, string> = {
   qty: "qty,quantity,qnty,quan,order qty,qty ordered,qty req,qty reqd,qty req'd,qty needed,qty need,req qty,ord qty,qty ord,count,cant,cantidad,needed,req,reqd,how many,ordered,no. req'd,pcs,order,to order,buy,reorder,cases,boxes,rolls,pieces,cartons,bags,sticks",
   unit: "uom,u/m,um,unit,units,unit of measure,unit of meas,u of m,unidad",
   part: "part,part #,part no,part no.,part num,part number,part numbers,p/n,pn,item #,item no,item no.,item number,catalog,catalog #,catalog no,catalog no.,catalog number,cat,cat #,cat no,cat no.,cat. no.,model,model #,model no,model number,mfr #,mfg #,mfr part,mfg part,mfr part #,mfg part #,mfr part no,mfg part no,mfr p/n,mfg p/n,sku,sku #,stock #,stock no,item code,vendor part,vendor part #,numero de parte,no. de parte,parte",
@@ -93,6 +94,13 @@ function lined(atoms: Atom[], row: TextRow): Span[] {
     else cells.push({ start: atoms[at].start, end: atoms[at].end });
   }
   return cells;
+}
+
+/** 1, 2, 3 or 010, 020, 030, with rows left out or not. */
+function areLineNumbers(numbers: number[]): boolean {
+  const [first] = numbers;
+  if (numbers.length < 2 || !numbers.every((number, i) => i === 0 || number > numbers[i - 1])) return false;
+  return numbers.every((number, i) => number === first * (i + 1)) ? [1, 10, 100].includes(first) : numbers.every((number) => number > 0 && number % 10 === 0);
 }
 
 export class TableFinder {
@@ -220,7 +228,7 @@ export class TableFinder {
       const cells = this.split(row, mark);
       // A sentence under the table ends it.
       if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t"))) break;
-      taken.push({ row, cells: mark ? this.byOrder(cells, columns) : this.byPlace(cells, columns, row) });
+      taken.push({ row, cells: mark || cells.length === columns.length ? this.byOrder(cells, columns) : this.byPlace(cells, columns, row) });
     }
     if (taken.length === 0) return null;
     this.demote(taken);
@@ -276,12 +284,13 @@ export class TableFinder {
 
   /** A column headed ITEM that only counts the rows is a line number. */
   private demote(rows: TableRow[]) {
-    const numbers = rows.map(({ cells }) => (cells[0] ? Number(this.words(cells[0]).replace(/[.)]$/, "")) : NaN));
-    // 1, 2, 3 or 010, 020, 030.
-    const counting = rows.length > 1 && [1, 10, 100].includes(numbers[0]) && numbers.every((number, i) => number === numbers[0] * (i + 1));
-    if (!counting || rows.every(({ cells }) => cells.filter((cell) => cell.role === "qty").length === 0)) return;
+    const numbers = rows.map(({ cells }) => (cells[0] ? this.numberIn(cells[0]) : NaN));
+    if (!areLineNumbers(numbers) || rows.every(({ cells }) => cells.filter((cell) => cell.role === "qty").length === 0)) return;
     if (rows.every(({ cells }) => cells.some((cell, c) => c > 0 && cell.role === "qty"))) for (const { cells } of rows) cells[0].role = "skip";
   }
+
+  /** "3." and "3)" are line numbers, too. */
+  private numberIn = (cell: Span) => Number(this.words(cell).replace(/[.)]$/, ""));
 
   /** Rows of three or more cells with one column of plain numbers, and no header to say so. */
   private unheaded(rows: TextRow[], i: number, mark: Mark | null, width: number): { table: Table; rows: number } | null {
@@ -296,8 +305,8 @@ export class TableFinder {
     }
     if (split.length < (mark === "," ? 3 : 2)) return null;
     const share = (c: number, pattern: RegExp) => split.filter((cells) => pattern.test(this.words(cells[c]))).length / split.length;
-    const columns = split[0].map((_, c) => {
-      const isCounting = split.length > 2 && split.every((cells, r) => Number(this.words(cells[c]).replace(/[.)]$/, "")) === r + 1);
+    const columns = split[0].map((_, c): { role: Role } => {
+      const isCounting = split.length > 2 && split.every((cells, r) => this.numberIn(cells[c]) === r + 1);
       const role: Role =
         isCounting && c === 0 ? "skip"
         : share(c, /^\$ ?[\d,.]{1,12}$|^\d{1,6}\.\d{2}$/) > 0.7 ? "price"
@@ -306,10 +315,15 @@ export class TableFinder {
         : "item";
       return { role };
     });
-    // One count at most. A second column of numbers is a price or a total.
-    const counts = columns.filter((column) => column.role === "qty");
+    let counts = columns.filter((column) => column.role === "qty");
     if (counts.length === 0) return null;
-    for (const extra of counts.slice(1)) extra.role = "skip";
+    // "10 | QO120 | 4 | EA": a purchase order numbers its lines by tens.
+    if (counts.length > 1 && counts[0] === columns[0] && areLineNumbers(split.map((cells) => this.numberIn(cells[0])))) {
+      columns[0].role = "skip";
+      counts = counts.slice(1);
+    }
+    const beside = counts.find((column) => [-1, 1].some((step) => columns[columns.indexOf(column) + step]?.role === "unit"));
+    for (const extra of counts) if (extra !== (beside ?? counts[0])) extra.role = beside ? "skip" : "rival";
     const prices = columns.filter((column) => column.role === "price");
     for (const extra of prices.slice(1)) extra.role = "skip";
     return { table: { header: null, rows: split.map((cells, r) => ({ row: rows[i + r], cells: this.byOrder(cells, columns) })) }, rows: split.length };

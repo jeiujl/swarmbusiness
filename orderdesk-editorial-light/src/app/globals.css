@@ -336,3 +336,126 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * High contrast: the browser brings its own few colours and drops every background. What a colour
+ * said is said with those few, so the drawings and controls here take them too.
+ */
+@media (forced-colors: active) {
+  :root {
+    --color-paper: Canvas;
+    --color-desk: Canvas;
+    --color-well: Canvas;
+    --color-ink: CanvasText;
+    --color-ink-2: CanvasText;
+    --color-ink-3: CanvasText;
+    --color-line: GrayText;
+    --color-line-2: GrayText;
+    --color-edge: CanvasText;
+    --color-carbon: LinkText;
+    --color-good: CanvasText;
+    --color-check: CanvasText;
+    --color-stop: CanvasText;
+  }
+
+  input:is([type="checkbox"], [type="radio"], [type="range"]),
+  input:is([type="checkbox"], [type="radio"]) ~ *,
+  [role="switch"] {
+    forced-color-adjust: none;
+  }
+
+  /* The one that is chosen, among links, tabs and options. */
+  :is(a, button, [role="option"]):is(
+      [aria-current]:not([aria-current="false"]),
+      [aria-pressed="true"],
+      [aria-selected="true"]
+    ) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+
+    & * {
+      color: inherit;
+    }
+  }
+
+  /* The line in hand, and its words in the document. */
+  [data-active] {
+    outline: 2px dashed Highlight;
+  }
+
+  .marker,
+  .marker-line {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
+
+  :focus-visible {
+    outline: 3px solid CanvasText;
+  }
+}
+
+/*
+ * The browser's own Print: the page as a document, from its first line to its last, without the
+ * ways around it. Buttons and bars leave by themselves (print:hidden).
+ */
+@page {
+  size: letter;
+  margin: 0.5in;
+}
+
+/* The sheets have margins of their own. A report's are the ones its HTML file has. */
+@page quote {
+  margin: 0;
+}
+@page report {
+  margin: 0.55in 0.625in 0.6in;
+}
+
+@media print {
+  dialog,
+  nav,
+  .toasts,
+  .soft-edge,
+  [role="toolbar"],
+  [role="search"],
+  [role="tablist"],
+  input[type="range"] {
+    display: none !important;
+  }
+
+  /* Nothing scrolls on paper. */
+  #main,
+  #main :is([class*="overflow-auto"], [class*="overflow-x-auto"], [class*="overflow-y-auto"]) {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  #main :is(li, tr, h2, h3, svg, figure) {
+    break-inside: avoid;
+  }
+
+  #main :is(h2, h3) {
+    break-after: avoid;
+  }
+
+  /* On a page that holds a sheet, the sheet is all there is to print. */
+  #main:has(.print-sheet) :not(:has(.print-sheet), .print-sheet, .print-sheet *) {
+    display: none !important;
+  }
+
+  #main :has(.print-sheet) {
+    display: block !important;
+    height: auto !important;
+    margin: 0 !important;
+    border: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+  }
+
+  .print-sheet {
+    max-width: none !important;
+    box-shadow: none !important;
+  }
+}

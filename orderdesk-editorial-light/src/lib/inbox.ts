@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import { RFQS } from "@/data/rfqs";
 import { findRfq } from "@/lib/documents";
-import { daysBetween, money, percent } from "@/lib/format";
+import { daysBetween, percent, unitMoney } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { readinessLabel } from "@/lib/labels";
 import { quotable } from "@/lib/order";
@@ -96,7 +96,7 @@ export function standingDetail({ standing, open }: Pick<InboxRow, "standing" | "
       return lineList(lines, readiness.lineIds);
     case "waiting": {
       const line = lines.find((l) => l.id === readiness.lineIds[0])!;
-      return `${money(line.unitPrice)} for ${line.sku!.mpn}`;
+      return `${unitMoney(line.unitPrice)} for ${line.sku!.mpn}`;
     }
     case "empty":
       return null;

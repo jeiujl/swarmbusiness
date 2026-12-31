@@ -28,7 +28,34 @@ export interface Answer {
   bytes: Uint8Array<ArrayBuffer>;
 }
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The call never got as far as the service, so the service cannot have acted on it. */
+export class NeverArrived extends ApiProblem {}
+
+/** What the system says when there was no connection to send anything over. */
+const NO_CONNECTION = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+const BROKEN_OFF = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+
+function unanswered(service: string, timeoutMs: number, error: unknown): ApiProblem {
+  const { name, cause } = error instanceof Error ? error : { name: "", cause: null };
+  if (name === "TimeoutError") {
+    return new ApiProblem("service-unreachable", `${service} did not answer within ${timeoutMs / 1000} seconds.`);
+  }
+  const code = String((cause as { code?: unknown } | null | undefined)?.code);
+  const Kind = NO_CONNECTION.has(code) ? NeverArrived : ApiProblem;
+  return new Kind(
+    "service-unreachable",
+    BROKEN_OFF.has(code) ? `${service} broke off without an answer.` : `${service} could not be reached.`,
+  );
+}
+
+export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Statuses that say "not now" rather than "no". */
 export const isPassing = (status: number): boolean =>
@@ -67,13 +94,7 @@ async function once({
     const reading = collect(response.body, maxBytes);
     bytes = statusIsEnough ? ((await reading.catch(() => null)) ?? new Uint8Array(0)) : await reading;
   } catch (error) {
-    const late = error instanceof Error && error.name === "TimeoutError";
-    throw new ApiProblem(
-      "service-unreachable",
-      late
-        ? `${service} did not answer within ${timeoutMs / 1000} seconds.`
-        : `${service} could not be reached.`,
-    );
+    throw unanswered(service, timeoutMs, error);
   }
   if (!bytes) {
     throw new ApiProblem("service-refused", `${service} sent more than ${sizeLabel(maxBytes)}.`);
@@ -90,8 +111,8 @@ export async function call(outgoing: Outgoing): Promise<Answer> {
       answer = await once(outgoing);
       if (!isPassing(answer.status) || attempt >= retries || signal?.aborted) return answer;
     } catch (error) {
-      const unanswered = error instanceof ApiProblem && error.code === "service-unreachable";
-      if (!unanswered || attempt >= retries || signal?.aborted) throw error;
+      const silent = error instanceof ApiProblem && error.code === "service-unreachable";
+      if (!silent || attempt >= retries || signal?.aborted) throw error;
     }
     await pause(waitFor(answer, attempt));
   }

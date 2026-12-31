@@ -2,11 +2,12 @@
 
 import clsx from "clsx";
 import { useCallback, useMemo, useState } from "react";
+import { qtyField } from "@/components/order/fields";
 import { ItemName } from "@/components/order/item-name";
 import { whatIf, type LineView } from "@/components/order/line-view";
 import { Button, KeyHint, NumberInput, Th } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
-import { count, money, plural } from "@/lib/format";
+import { money, plural, quantity } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import type { PastOrder, Repeated } from "@/lib/repeat";
 
@@ -74,14 +75,14 @@ export function RepeatForm({
         <tbody>
           {rows.map(({ sku, had, qty, after }, i) => (
             <tr key={`${sku.id}:${i}`} className="[&>td]:border-b [&>td]:border-line [&>td]:py-2 [&>td]:align-top">
-              <td className="pt-3.5! pr-4 text-right text-ink-2">{count(had)}</td>
+              <td className="pt-3.5! pr-4 text-right text-ink-2">{quantity(had)}</td>
               <td>
                 <NumberInput
                   aria-label={`How many ${sku.mpn}`}
                   value={qty}
                   onChange={(value) => setCounts(counts.map((before, at) => (at === i ? value : before)))}
+                  {...qtyField(sku.uom)}
                   min={0}
-                  max={99_999}
                   after={sku.uom}
                   className={clsx(qty !== had && "[&_input]:border-carbon [&_input]:font-medium [&_input]:text-carbon")}
                 />

@@ -1,6 +1,6 @@
 import { datesIn, isoOf, type DateWords } from "@/lib/engine/dates";
 import { placesIn } from "@/lib/engine/places";
-import type { TextRow } from "@/lib/engine/rows";
+import { isPlate, type TextRow } from "@/lib/engine/rows";
 import { trimSpan } from "@/lib/engine/text";
 import type { Extracted, Span } from "@/lib/types";
 
@@ -28,6 +28,8 @@ interface Page {
   today: Date;
   /** Whether a part number of ours stands there. */
   isPart?: (span: Span) => boolean;
+  /** Where goods with a count start in a row, or null. `loose` when a plain description is enough. */
+  orderIn?: (span: Span, loose: boolean) => number | null;
 }
 
 /** Runs a pattern over one row and hands back positions in the document. */
@@ -71,16 +73,21 @@ const NOT_A_JOB = /^(?:plan room|web|ftp|bid|this|that|a|an|same|next|new|big|sm
 
 const tidy = (value: string) => value.replace(/\s{1,40}/g, " ").replace(/[\s,.;:-]{1,10}$/, "").trim();
 
-function readJob({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+const NEEDS_IT = /[\s,.:;-]{0,4}\b(?:needs?|wants?|gets?|takes?|requires?)\s{0,4}$/i;
+
+function readJob({ raw, orderIn }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
   for (const [pattern, whole] of [[JOB_LABEL, true], [JOB_INLINE, false], [FOR_THE_JOB, false]] as const) {
     for (const row of rows) {
       for (const found of inRow(row, pattern)) {
         const at = found.start + found[0].indexOf(found[1]);
-        const span = trimSpan(raw, { start: at, end: at + found[1].length });
+        // "Job #2231 needs 4 of these": the name ends where the order starts.
+        const order = whole ? (orderIn?.({ start: at, end: row.end }, false) ?? null) : null;
+        const end = order === null ? at + found[1].length : at + raw.slice(at, order).replace(NEEDS_IT, "").length;
+        const span = trimSpan(raw, { start: at, end });
         const value = tidy(raw.slice(span.start, span.end));
         if (value.length < 3 || NOT_A_JOB.test(value.toLowerCase()) || !/[a-z]{3}/i.test(value)) continue;
         const kept = { start: span.start, end: span.start + raw.slice(span.start, span.end).trimEnd().length };
-        return { value: { value, span: kept }, claim: whole ? row : { start: found.start, end: found.start + found[0].length } };
+        return { value: { value, span: kept }, claim: whole ? { start: row.start, end: order ?? row.end } : { start: found.start, end: found.start + found[0].length } };
       }
     }
   }
@@ -115,6 +122,8 @@ function scoreOf(text: string, row: TextRow, date: DateWords): number {
   const wanted = WANTED.test(lead) || WANTED.test(rest);
   if (FOR_AN_ANSWER.test(before)) return 0;
   if (OTHER_DATE.test(before) && !/\b(?:need|deliver|requir|on ?site)[a-z]{0,3}\b[^.;]{0,30}$/.test(before)) return 0;
+  // "Orders for shipment before March 15 will be honored at current pricing" announces, and asks for nothing.
+  if (/^[^.;]{0,20}\b(?:will be honou?red|at (?:the )?(?:current|old|new|today's) pric)/.test(after)) return 0;
   if (/^(?:'s)? (?:order|invoice|quote|delivery was|shipment|call|meeting)\b/.test(after) || /\bfrom $/.test(before)) return 0;
   if (/^[^.;]{0,20}(?:needed|required|delivery|due|ship)[^.;]{0,14}[:\t]\s{0,20}$/.test(before)) return 4;
   if (SIZE.test(text.slice(date.start, date.end))) return DEADLINE.test(before) && ENDS_THERE.test(after) ? 3 : 0;
@@ -205,6 +214,15 @@ function readDelivery(rows: TextRow[]): "delivery" | "will-call" {
 const LABELLED =
   /^\W{0,3}(?:attn|attention|contact|phone|tel|fax|cell|e-?mail|terms|account|acct|customer|cust|company|vendor|supplier|buyer|requested by|requestor|requester|ordered by|quote(?: (?:due|by|no|number|to))?|rfq|rfp|bid|proposal|page|date|address|bill to|sold to|tax|freight|fob|f\.o\.b|payment|deliver(?:y|ies)?|required|needed|need by|location|building|salesperson|sales rep|rep|ship via|shipping|reference|ref|po|p\.o\.|purchase order|job|project|site|subject|re|due|closing|cc|from|to|prepared by|approved by|department|dept|cost code|valid|subtotal|total|notes?)\b[^:\t\d]{0,24}(?::|#|\t)/;
 
+/** Labels that may have the order itself behind them, and those of them that announce it. */
+const BEFORE_AN_ORDER = /^\W{0,3}(?:attn|attention|contact|to|from|p\.?o\.?|purchase order|ref|reference|job|project|site|location|building|notes?|(needed|required|need by|quote|rfq|bid|proposal|deliver(?:y|ies)?))\b/;
+
+/** "Needed: 4 QO120" is an order with a label in front, and only the label is no part of it. */
+function labelOf(row: TextRow, text: string, { orderIn }: Page): Span {
+  const label = BEFORE_AN_ORDER.exec(text);
+  return { start: row.start, end: (label && orderIn?.(row, label[1] !== undefined)) ?? row.end };
+}
+
 /** The head of a printed form, where the labels stand side by side: "P.O. NO.  44712    DATE  01/12/27". */
 const FORM_LABEL =
   /(?<![a-z])(?:p\.?o\.? ?(?:no|num|number|#)|purchase order|(?:order|req|requisition|quote|rfq|cust|customer|vendor|job|acct|account) ?(?:no|num|number|#)|date|dept|department|buyer|requested by|ordered by|approved(?: by)?|(?:needed|required|due) by|ship (?:to|via)|terms|attn|f\.?o\.?b|phone|fax|page)(?![a-z])/g;
@@ -217,6 +235,9 @@ const isFormHead = ({ text }: TextRow) => {
 const NEVER_A_LINE =
   /\b(?:page|sheet|sht\.?) \d{1,3} of \d{1,3}\b|\bnet \d{2}\b|\b(?:drawings?|dwgs?\.?|sheets?) (?:no\.? |# ?)?[a-z]{1,2}-?\d{1,3}(?:\.\d{1,3})?(?: (?:thru|through|to|and|&|-) [a-z]{1,2}-?\d{1,3}(?:\.\d{1,3})?)?(?:,? rev(?:ision)?\.? ?[a-z\d]{1,2}\b)?/g;
 
+/** What a nameplate says that no item of ours answers to, unless the model is one: "MOD K55HXNFB-9527", "SER A08", "INS B". */
+const OFF_THE_PLATE = /\b(?:mod(?:el)?|ser(?:ial)?|ins|amb|sfa?|[flr][lr]a|a|hz)(?: ?no\.?)?[ :\t]{1,8}([a-z\d][a-z\d.\/-]{0,24})|\b(?:mfr|encl|rot)\b/g;
+
 /** Reads the header out of the rows of the messages that count. */
 export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const po = readPo(page, rows);
@@ -226,8 +247,15 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const claims: Span[] = [po?.claim, job?.claim, shipTo?.claim, ...(needBy?.claims ?? [])].filter((span) => span != null);
   for (const row of rows) {
     const printed = asPrinted(row);
-    if (LABELLED.test(printed.text) || isFormHead(printed)) claims.push({ start: row.start, end: row.end });
+    if (isFormHead(printed)) claims.push({ start: row.start, end: row.end });
+    else if (LABELLED.test(printed.text)) claims.push(labelOf(row, printed.text, page));
     claims.push(...placesIn(row, page.isPart));
+    if (isPlate(row)) {
+      for (const found of inRow(row, OFF_THE_PLATE)) {
+        const end = found.start + found[0].length;
+        if (!found[1] || !page.isPart?.(tailSpan(found, found[1]))) claims.push({ start: found.start, end });
+      }
+    }
     for (const found of inRow(row, NEVER_A_LINE)) claims.push({ start: found.start, end: found.start + found[0].length });
   }
   return {

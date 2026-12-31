@@ -1,5 +1,7 @@
 import type { Price } from "@/lib/engine/prices";
 import { unitWord, type Unit } from "@/lib/engine/units";
+import { roundPrice } from "@/lib/pricing";
+import { isCut, soldQty } from "@/lib/units-sold";
 import type { Sku } from "@/lib/types";
 
 /** Turns what they counted into what we sell: 200 ft of conduit into 20 sticks, $0.19 a foot into $95 a reel. */
@@ -39,7 +41,13 @@ function into(sku: Sku, count: number, size: number, said: string): Converted {
   };
 }
 
-const plain = (qty: number): Converted => ({ qty: Math.max(1, Math.ceil(qty - 1e-6)), conversion: null, rounded: false, doubt: null });
+/** Wire is cut to the length they asked for. Anything else comes whole, and too many is better than too few. */
+const plain = (sku: Sku, qty: number): Converted => ({
+  qty: soldQty(sku.uom, isCut(sku.uom) ? qty : Math.ceil(qty - 1e-6)),
+  conversion: null,
+  rounded: false,
+  doubt: null,
+});
 
 /** One pair of these is one of them. */
 const IS_A_PAIR = /\b(?:GLASSES|GOGGLES|PLIERS|STRIPPERS?|CUTTERS?|SNIPS)\b/i;
@@ -63,45 +71,43 @@ export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length:
   const feet = pack?.unit === "FT" ? pack.qty : uom === "FT" ? 1 : null;
   switch (unit) {
     case "FT":
-      if (uom === "FT") return plain(qty);
-      return feet ? into(sku, qty, feet, `${grouped(qty)} ft`) : plain(1);
+      if (uom === "FT") return plain(sku, qty);
+      return feet ? into(sku, qty, feet, `${grouped(qty)} ft`) : plain(sku, 1);
     case "LB": {
       const weight = sku.attrs.weightLb;
-      return weight && uom !== "LB" ? into(sku, qty, weight, `${grouped(qty)} lb`) : plain(qty);
+      return weight && uom !== "LB" ? into(sku, qty, weight, `${grouped(qty)} lb`) : plain(sku, qty);
     }
     case "RL":
     case "STICK": {
       const wanted = unitWord(unit, qty);
       // "2 rolls of 250 ft" of something we keep on 500 ft reels.
       if (length && feet && length !== feet) return into(sku, qty * length, feet, `${tidy(qty)} ${wanted} of ${length} ft`);
-      if (uom === "FT") return { ...plain(qty), doubt: `They asked for ${tidy(qty)} ${wanted}, and we sell this by the foot. How long is ${qty === 1 ? "it" : "each"}?` };
-      return plain(qty);
+      if (uom === "FT") return { ...plain(sku, qty), doubt: `They asked for ${tidy(qty)} ${wanted}, and we sell this by the foot. How long is ${qty === 1 ? "it" : "each"}?` };
+      return plain(sku, qty);
     }
     case "BX":
     case "CS":
     case "BG":
     case "PK": {
       if (pack?.unit === "EA" && inEach && inEach !== pack.qty) return into(sku, qty * inEach, pack.qty, `${tidy(qty)} ${unitWord(unit, qty)} of ${inEach}`);
-      if (pack || uom === unit || uom === "RL") return plain(qty);
-      if (inEach) return { ...plain(qty * inEach), conversion: `${tidy(qty)} ${unitWord(unit, qty)} of ${inEach} is ${tidy(qty * inEach)}` };
+      if (pack || uom === unit || uom === "RL") return plain(sku, qty);
+      if (inEach) return { ...plain(sku, qty * inEach), conversion: `${tidy(qty)} ${unitWord(unit, qty)} of ${inEach} is ${tidy(qty * inEach)}` };
       const each = unitWord(unit, 1);
-      return { ...plain(qty), doubt: `They asked for ${tidy(qty)} ${unitWord(unit, qty)}, and we sell these one at a time. How many are in their ${each}?` };
+      return { ...plain(sku, qty), doubt: `They asked for ${tidy(qty)} ${unitWord(unit, qty)}, and we sell these one at a time. How many are in their ${each}?` };
     }
     case "PR":
-      if (uom === "PR" || IS_A_PAIR.test(sku.description)) return plain(qty);
-      return pack?.unit === "EA" ? into(sku, qty * 2, pack.qty, `${tidy(qty)} ${unitWord("PR", qty)}`) : { ...plain(qty * 2), conversion: `${tidy(qty)} ${unitWord("PR", qty)} is ${tidy(qty * 2)}` };
+      if (uom === "PR" || IS_A_PAIR.test(sku.description)) return plain(sku, qty);
+      return pack?.unit === "EA" ? into(sku, qty * 2, pack.qty, `${tidy(qty)} ${unitWord("PR", qty)}`) : { ...plain(sku, qty * 2), conversion: `${tidy(qty)} ${unitWord("PR", qty)} is ${tidy(qty * 2)}` };
     default: {
       if (pack?.unit === "EA") return into(sku, qty, pack.qty, `${grouped(qty)} ${unitWord("EA", qty)}`);
       if (uom === "RL" && feet && unit === null && qty >= FEET_FROM) return into(sku, qty, feet, `${grouped(qty)} ft`);
-      return plain(qty);
+      return plain(sku, qty);
     }
   }
 }
 
 /** How far a price is from anything we would ever charge. */
 const strangeness = (price: number, sku: Sku) => Math.abs(Math.log(price / Math.sqrt(sku.cost * sku.list)));
-
-const cents = (n: number) => Math.round(n * 100) / 100;
 
 /** A named price for one selling unit. */
 export function pricePerSellingUnit(sku: Sku, { value, per }: Price): number {
@@ -110,18 +116,18 @@ export function pricePerSellingUnit(sku: Sku, { value, per }: Price): number {
   const closest = (...options: number[]) => options.reduce((a, b) => (strangeness(b, sku) < strangeness(a, sku) ? b : a));
   switch (per) {
     case "FT":
-      return cents(pack?.unit === "FT" ? value * pack.qty : value);
+      return roundPrice(pack?.unit === "FT" ? value * pack.qty : value);
     case "THOUSAND":
-      return cents((value / 1000) * inside);
+      return roundPrice((value / 1000) * inside);
     case "HUNDRED":
-      return cents((value / 100) * inside);
+      return roundPrice((value / 100) * inside);
     case "LB":
-      return cents(uom === "LB" ? value : value * (sku.attrs.weightLb ?? 1));
+      return roundPrice(uom === "LB" ? value : value * (sku.attrs.weightLb ?? 1));
     case "EA":
     case null:
       // "12.50 ea" on three boxes is for the box. "0.12 ea" is for one of the hundred.
-      return cents(pack && uom !== "FT" ? closest(value, value * pack.qty) : value);
+      return roundPrice(pack && uom !== "FT" ? closest(value, value * pack.qty) : value);
     default:
-      return cents(value);
+      return roundPrice(value);
   }
 }

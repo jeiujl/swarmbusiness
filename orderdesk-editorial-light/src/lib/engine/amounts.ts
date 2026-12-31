@@ -65,7 +65,7 @@ const isAside = (token: Token) => token.kind === "unknown" && token.value.length
 const isBare = (token: Token) => token.kind === "number" && !Number.isNaN(token.n);
 const isCount = (token: Token) => isBare(token) && Number.isInteger(token.n) && token.n > 0 && token.n < 200_000;
 /** Lengths and weights are counts only when nothing better is in sight. */
-const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
+export const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
 export const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
 
 const reading = (prior: number, qty: number | null, unit: Unit | null, used: [number, number][], more: Partial<Reading> = {}): Reading => ({
@@ -120,6 +120,21 @@ class Counter {
     return k <= this.first && this.tokens.slice(0, k).every((t) => isMark(t) || t.kind === "unit" || isAside(t));
   }
 
+  /** "I'm in the mechanical room and what I need is, let's see, two taco 007s": only small talk since the need. */
+  private followsNeed(k: number): boolean {
+    const said = this.tokens.slice(0, k);
+    const need = said.findLastIndex(({ value }) => /^(?:need|needs|want|wants)$/.test(value));
+    return need >= 0 && said.length - need > 1 && said.slice(need).every((token) => isMark(token) || token.kind === "chat");
+  }
+
+  /** "1 for truck 2, 25 for truck 5": each of the counts goes somewhere else. */
+  private isPortion = (k: number): boolean => isCount(this.tokens[k]) && /^(?:for|to|at|para)$/.test(this.value(k + 1));
+
+  /** "Each floor gets 4 of these". */
+  private isShare(k: number): boolean {
+    return /\b(?:each|every|cada)(?: \w{1,15}){0,3} (?:gets?|needs?|takes?|has|requires?|lleva|necesita)$/.test(this.tokens.slice(Math.max(0, k - 5), k).map(({ value }) => value).join(" "));
+  }
+
   private trails(k: number, next: number): boolean {
     return k >= this.last || this.tokens.slice(Math.max(next, k + 1)).every((t) => isMark(t) || t.kind === "unit");
   }
@@ -134,6 +149,9 @@ class Counter {
     while (LINKS.has(this.value(after))) after++;
     const before = this.value(k - 1);
     if ((isNotForSale(this.value(after)) && !isGoods(this.tokens[after])) || WHOSE.has(before)) return true;
+    // "4 units, each unit gets 2 of these"
+    const group = this.value(after);
+    if (GROUPS.has(group) && this.tokens.slice(after).some(({ value }, i) => /^(?:each|every|per|cada)$/.test(value) && singular(this.value(after + i + 1)) === singular(group))) return true;
     // "the 1900 block of Auburn"
     if (this.value(after) === "block" && this.value(after + 1) === "of") return true;
     // "I'll be by around 10"
@@ -155,9 +173,11 @@ class Counter {
     const { tokens } = this;
     const before = this.value(k - 1);
     const label = before === ":" || before === "=" || before === "." || before === "#" ? this.value(k - 2) : before;
-    if (this.isDenied(k)) return NEVER;
+    // "Each one gets 4 of these"
+    if (this.isDenied(k) || (tokens[k].spoken && tokens[k].n === 1 && EACH.has(before))) return NEVER;
     if (tokens.slice(next + 1, next + 3).some((other, i) => isCount(other) && this.isDenied(next + 1 + i))) return 100;
     if (QUANTITY_WORDS.has(label) || QUANTITY_WORDS.has(this.value(next))) return 100;
+    if (k > this.first && this.isPortion(k) && tokens.some((_, i) => i !== k && this.isPortion(i))) return 62;
     if (this.countsNothing(k, next, unit) || this.isEitherSupply(k, next)) return NEVER;
     const leads = this.leads(k);
     const trails = this.trails(k, next);
@@ -184,6 +204,9 @@ class Counter {
       const [behind, after] = [tokens[k - 1], tokens[next]];
       // "Phase two, it's thirty six of the 2x2 panels."
       if (this.value(next) === "of" && after && !after.unit) return COUNTED + 2;
+      if (this.followsNeed(k) || this.isShare(k)) return 80 - doubt;
+      // "QO120: 4 now, 6 next week", "QO120 in 10, 50 and 100"
+      if (tokens.slice(0, k).some(({ kind, value }) => kind === "part" || value === ":") && tokens.slice(next).every((other) => isMark(other) || other.kind === "chat" || isCount(other))) return 62 - doubt;
       // "The big fan takes two B68s."
       if (after?.kind === "part" && tokens[k].n < 100 && behind?.kind !== "word") return COUNTED + 2;
       // "BAL-EM3558T    2", and the description on the row below.
@@ -235,14 +258,18 @@ class Counter {
   private denial(): { range: [number, number]; words: string } | null {
     const k = this.tokens.findIndex((token, i) => i > 1 && isCount(token) && this.isDenied(i));
     if (k < 0) return null;
-    const from = this.value(k - 1) === "not" ? k - 1 : k - 2;
+    const from = this.deniedFrom(k);
     return { range: [this.tokens[from].at, this.tokens[k].next], words: `not ${this.value(k)}` };
   }
 
-  /** "Not 10", "instead of 10". */
-  private isDenied(k: number): boolean {
-    return this.value(k - 1) === "not" || (k > 1 && /^(?:instead of|rather than)$/.test(`${this.value(k - 2)} ${this.value(k - 1)}`));
+  /** "Not 10", "instead of the 10": where the words start that take a number back, or -1. */
+  private deniedFrom(k: number): number {
+    const before = /^(?:the|those|my)$/.test(this.value(k - 1)) ? k - 1 : k;
+    if (this.value(before - 1) === "not") return before - 1;
+    return before > 1 && /^(?:instead of|rather than)$/.test(`${this.value(before - 2)} ${this.value(before - 1)}`) ? before - 2 : -1;
   }
+
+  private isDenied = (k: number): boolean => this.deniedFrom(k) >= 0;
 
   /** The 10 of "x 10, sorry 12": a count taken back at once, with nothing but small words up to the new one. */
   private takenBack(k: number): { range: [number, number]; words: string } | null {
@@ -326,7 +353,7 @@ class Counter {
         else if (leads && !isMeasure(token.unit) && (article < k || of) && token.unit !== "EA") found.push(reading(76, 1, token.unit, [this.around(article, next)]));
         return;
       }
-      const single = /^(?:a|an|another|una?)$/.test(token.value) && leads && this.tokens[k + 1] && !isMark(this.tokens[k + 1]);
+      const single = /^(?:a|an|another|una?)$/.test(token.value) && leads && this.tokens[k + 1] && !isMark(this.tokens[k + 1]) && !isCount(this.tokens[k + 1]);
       if (single) found.push(reading(45, 1, null, [this.around(k, k + 1)]));
     });
     return found;

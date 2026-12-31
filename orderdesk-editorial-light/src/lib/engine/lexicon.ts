@@ -136,7 +136,7 @@ groundrod: ground rod, ground rods, grnd rod
 acorn: acorns, acorn clamp, ground rod clamp
 strut: unistrut, kindorf, uni strut, superstrut, strut channel, channel strut
 springnut: spring nut, spring nuts, strut nut, strut nuts, channel nut, channel nuts
-threadedrod: threaded rod, all thread, allthread, thread rod, redi rod, varilla roscada, varilla
+threadedrod: threaded rod, all thread, allthread, thread rod, redi rod, varilla roscada, varilla, rod, rods
 beamclamp: beam clamp, beam clamps
 capacitor: capacitors, cap, caps, capasitor, capasitors, capacitator, capaciter, capcitor, capacitador, condensador, condensadores, capacitores
 endcap: end cap, end caps, pipe cap
@@ -315,7 +315,6 @@ kit: kits
 /** Nouns people swap freely. An item called one of them also answers to the others. */
 export const LOOSE_NOUNS = `
 wire: cable cord
-threadedrod: rod
 fanblade: blade
 cable: wire
 cord: cable wire

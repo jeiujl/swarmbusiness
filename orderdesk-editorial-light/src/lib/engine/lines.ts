@@ -4,7 +4,7 @@ import type { CatalogIndex } from "@/lib/engine/book-index";
 import { completed, underHeading } from "@/lib/engine/borrow";
 import { takesBackItself, type Change, type Changeable } from "@/lib/engine/changes";
 import type { Matcher } from "@/lib/engine/match";
-import { forAll, oneOf, severalIn, sparesIn, type Several } from "@/lib/engine/multiples";
+import { forAll, moreIn, oneOf, severalIn, sparesIn, strayIn, withSpares, type Several } from "@/lib/engine/multiples";
 import { names, Weigher, without, type Piece } from "@/lib/engine/pieces";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { TextRow } from "@/lib/engine/rows";
@@ -35,8 +35,15 @@ export type Found =
   | { change: Change }
   /** Goods they speak of without a count: "they have hom120 at 4.55". `asks` when it would do as a line by itself. */
   | { mention: Draft; asks: boolean }
-  /** A count of something named elsewhere: "need 12 of those", "and 12 rolls". */
-  | { count: Draft };
+  /** A count nobody can place: "and another 6 for Elm". */
+  | { stray: number }
+  /** Goods they do not ask for here, and may go on to ask for: "we have 3 QO120 left". */
+  | { talk: Draft }
+  /**
+   * A count of something named elsewhere: "need 12 of those", "and 12 rolls". `shown` when the thing is in
+   * a picture or in their hand, `points` when at least some word stands for it.
+   */
+  | { count: Draft; points: boolean; shown: boolean };
 
 /** A price or a count that was said somewhere else on the page has no place in the line it is for. */
 export const elsewhere = (price: Price): Price => ({ ...price, used: [0, 0] });
@@ -56,6 +63,9 @@ const ALL = /\b(?:everything|all of (?:it|them|these|those)|the whole (?:list|or
 const LABELLED = 100;
 /** Known well enough to be a line next to the thing it goes with: "handy boxes with duplex covers". */
 const COMPANION = 60;
+const POINTS = /^(?:these|those|this|that)$/;
+const SHOWN = /\b(?:pics?|pictures?|photos?|images?|attached|attachment)\b/i;
+const IT_IS = /^(?:it'?s|they'?re|es)$/;
 
 export class LineFinder {
   private readonly stretches: StretchFinder;
@@ -105,7 +115,7 @@ export class LineFinder {
   private multiply() {
     const { several } = this;
     // "Three panels" with so much for each of them is no order for panels.
-    const isTheGroup = ({ piece }: Draft) => several !== null && piece.ranges.some(([from, to]) => from <= several.at && several.at < to) && piece.ask.parts.length === 0;
+    const isTheGroup = ({ piece }: Draft) => several !== null && piece.reading.used.some(([from, to]) => from <= several.at && several.at < to) && piece.ask.parts.length === 0;
     if (this.found.some((one) => "draft" in one && one.draft.per === several?.word && !isTheGroup(one.draft))) {
       this.found = this.found.filter((one) => !("draft" in one) || !isTheGroup(one.draft));
     }
@@ -230,6 +240,8 @@ export class LineFinder {
     if (this.reader.atoms[to - 1].text === ":") return true;
     const tokens = groups.flatMap((group) => group.tokens);
     const isRemark = this.isRemark(groups);
+    // "Typing this with gloves on." is a sentence, and heads nothing.
+    if (!isRemark && this.reader.atoms[to - 1].text === "." && tokens.filter(({ kind }) => kind === "chat").length > 1) return false;
     if (!isRemark && groups.some((group) => group.asked)) return false;
     if (prose || tokens.length > 5 || tokens.some((token) => token.kind === "part" || token.kind === "number") || !tokens.some(tells)) return false;
     const below = this.reader.tokens(next.from, next.to);
@@ -249,7 +261,9 @@ export class LineFinder {
     read.forEach((one, i) => {
       if (one.group.cue) return;
       const beside = [read[i - 1], read[i + 1]].filter((other) => other?.group.sentence === one.group.sentence).map((other) => other.piece);
-      one.piece = completed(one.piece, { colon: this.about(one.group.heading), heading: this.heading, beside, above: this.pieces() }, this.weigher, prose);
+      // "THHN is at $178/M. Can you do 4 reels black?"
+      const priced = read.slice(0, i).filter(({ group, piece }) => group.price && group.sentence !== one.group.sentence && countedBy(piece) < HINTED);
+      one.piece = completed(one.piece, { colon: this.about(one.group.heading), heading: this.heading, beside, above: [...this.pieces(), ...priced.map(({ piece }) => piece)] }, this.weigher, prose);
     });
     const pieces = this.accompanied(read, prose);
 
@@ -268,6 +282,17 @@ export class LineFinder {
         this.found.push({ change: { cue: group.cue, piece, back, all } });
         continue;
       }
+      const spared = this.lastDraft();
+      const more = moreIn(group.tokens);
+      if (more !== null && spared && spared.place >= this.place - 1) {
+        spared.piece = { ...spared.piece, reading: withSpares(spared.piece.reading, more) };
+        continue;
+      }
+      const stray = strayIn(group.tokens);
+      if (stray !== null && spared?.place === this.place) {
+        this.found.push({ stray });
+        continue;
+      }
       const before = group.along ? pieces[i - 1]?.piece.reading : this.echoed(group);
       const asks = before ? group.asked !== false : asksFor(piece, group, prose) && !(titled && this.isTitle({ group, piece }));
       idle = names(piece) && !asks;
@@ -282,12 +307,15 @@ export class LineFinder {
         if (last && last.place >= this.place - 1) last.piece = { ...last.piece, price: last.piece.price ?? (last.place === this.place ? group.price : elsewhere(group.price)) };
       } else if (!counted && prose && names(piece) && (group.price || (!asks && group.asked !== false && this.isClear(piece)))) {
         this.found.push({ mention: this.draft(piece), asks });
+      } else if (group.asked === false && this.isClear(piece)) {
+        this.found.push({ talk: this.draft(piece) });
       } else if (asks) {
         const as = before && piece.reading.qty === null && before.qty !== null ? { changed: `${group.echo === null ? "No count of their own" : "Counted by the line before it"}, so ${before.qty} of these${group.echo === null ? " as well" : ""}.` } : {};
         this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group, groups, prose), ...as }) });
         kept++;
-      } else if (countedBy(piece) >= FIRM && !names(piece) && (group.asked === true || piece.reading.prior >= LABELLED)) {
-        this.found.push({ count: this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." }) });
+      } else if (countedBy(piece) >= FIRM && !names(piece) && (group.asked === true || piece.reading.prior >= LABELLED || this.isAfterTalk())) {
+        const count = this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." });
+        this.found.push({ count, points: group.tokens.some(({ value }) => POINTS.test(value)), shown: SHOWN.test(this.written(group)) });
       }
     }
     return kept;
@@ -306,7 +334,8 @@ export class LineFinder {
   }
 
   /** What the count of a group is for one of: "each unit gets 4 of these, 12 of those". */
-  private perOne({ tokens, sentence }: Group, groups: Group[], prose: boolean): string | null {
+  private perOne(one: Group, groups: Group[], prose: boolean): string | null {
+    const { tokens, sentence } = one;
     const known = severalIn(tokens) ?? this.several;
     const own = oneOf(tokens, known);
     // "One alarm per unit. We would also like 2 boxes of batteries.": the next sentence is about all of it again.
@@ -315,8 +344,14 @@ export class LineFinder {
     else if (prose && !groups.some((group) => group.sentence === sentence && oneOf(group.tokens, known))) this.per = null;
     if (this.per || !known) return this.per;
     // "4 QO120 and 2 QO230 for each of the three panels": the end of the sentence holds for its start.
-    const later = groups.filter((group) => group.sentence === sentence).map((group) => oneOf(group.tokens, known)).find((one) => one?.forAll);
-    return later?.word ?? null;
+    const later = groups.slice(groups.indexOf(one) + 1).filter((group) => group.sentence === sentence).map((group) => oneOf(group.tokens, known));
+    return later.find((per) => per?.forAll)?.word ?? null;
+  }
+
+  /** "Last time we got 50 QO120, this time 12" */
+  private isAfterTalk(): boolean {
+    const last = this.found.at(-1);
+    return last !== undefined && "talk" in last && last.talk.place === this.place;
   }
 
   /** Known for what it is without a count. */
@@ -371,14 +406,29 @@ export class LineFinder {
 
   /** "24 filters, 20x20x1" and "20 filters 20x20x1. They want MERV 13.": a size or a rating, and nothing that is one. */
   private described(first: Weighed, second: Weighed, prose: boolean): Weighed | null {
-    if (first.group.cue || second.group.cue || first.group.counts < FIRM || second.group.along || second.group.price) return null;
-    const { number, noun, detail, strange } = evidenceOf(second.piece);
-    const own = evidenceOf(first.piece);
-    if (number || noun || !detail || strange.length > 0 || countedBy(second.piece) >= HINTED || !own.noun) return null;
+    if (this.isNamedNext(first, second)) return second;
+    // "They want MERV 13. 24 filters, 20x20x1" says it the other way round.
+    const [goods, detail] = first.group.counts >= FIRM || second.group.counts < FIRM ? [first, second] : [second, first];
+    // "The contactor is welded shut. It's a 3 pole 40 amp with a 24 volt coil."
+    const itIs = goods === first && IT_IS.test(second.group.tokens[0].value);
+    if (first.group.cue || second.group.cue || (goods.group.counts < FIRM && !itIs) || goods.group.along || detail.group.along || detail.group.price) return null;
+    const said = evidenceOf(detail.piece);
+    const own = evidenceOf(goods.piece);
+    if (said.number || detail.piece.ask.hasNoun || !said.detail || said.strange.length > 0 || countedBy(detail.piece) > (itIs ? HINTED : 0) || !own.noun) return null;
     const whole = this.together(first, second, prose);
+    if (itIs && first.group.asked === false) whole.group.asked = null;
     const sure = whole.piece.answer.match?.confidence ?? 0;
     // Without a size of its own it is this one or none.
-    return sure > (own.figure ? (first.piece.answer.match?.confidence ?? 0) : 0) ? whole : null;
+    return sure > (own.figure ? (goods.piece.answer.match?.confidence ?? 0) : 0) ? whole : null;
+  }
+
+  /** "Do you have a multimeter in stock? The Fluke 116.": what the second one is called says it all. */
+  private isNamedNext({ group, piece }: Weighed, { piece: next }: Weighed): boolean {
+    const nouns = next.ask.parts.length > 0 ? next.answer.match?.item.nouns : undefined;
+    const { number, detail } = evidenceOf(piece);
+    if (!nouns || number || detail || group.cue || group.price || countedBy(piece) > HINTED) return false;
+    const said = group.tokens.filter((token) => isNoun(token, this.index));
+    return said.length > 0 && said.every((token) => token.means.some((m) => nouns.has(m)));
   }
 
   private together({ group: before }: Weighed, { group }: Weighed, prose: boolean): Weighed {
@@ -431,9 +481,17 @@ export class LineFinder {
       }
       const inWords = price ? null : this.priceIn(ranges);
       const piece = this.weigher.weigh(inWords ? without(ranges, [inWords.used]) : ranges, price ?? inWords, { reading: quantity ?? NO_QUANTITY });
-      last = this.draft(underHeading(piece, this.heading, this.weigher), { notes });
+      const line = underHeading(piece, this.heading, this.weigher);
+      last = this.draft({ ...line, rival: this.rivalIn(cells, line.reading) }, { notes });
       this.found.push({ draft: last });
     }
+  }
+
+  /** What a second column of numbers says when it could be the counts as well. */
+  private rivalIn(cells: Cell[], { qty }: Reading): number | null {
+    const cell = cells.find(({ role }) => role === "rival");
+    const other = cell && this.reader.tokens(cell.from, cell.to).find((token) => token.kind === "number");
+    return other && other.n !== qty ? other.n : null;
   }
 
   /** What the count column says: a reading, nought, or nothing. */

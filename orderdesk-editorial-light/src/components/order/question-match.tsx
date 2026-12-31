@@ -5,7 +5,7 @@ import { Reply, Search, Truck } from "lucide-react";
 import { useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
 import { editLine, findSource, writeBack } from "@/components/workbench/bench";
-import { money } from "@/lib/format";
+import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { pastOrders } from "@/lib/repeat";
@@ -13,6 +13,7 @@ import { useDesk, useOrder, useQuotes } from "@/lib/store";
 import type { Candidate, Issue, Sku } from "@/lib/types";
 import { candidatesOn, choicesOn, leaveOff, pickItem } from "./actions";
 import { differences } from "./attributes";
+import { qtyField } from "./fields";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { whatIf, type LineView } from "./line-view";
@@ -69,7 +70,7 @@ export function Candidates({
               <span className="flex flex-col items-end gap-0.5 text-small whitespace-nowrap">
                 <ConfidenceBadge confidence={candidate.confidence} band={band(candidate.confidence)} />
                 <span className={clsx(as.stock!.short > 0 ? "text-check" : "text-ink-2")}>
-                  {stockLabel(as.stock!)}, {money(as.unitPrice)}
+                  {stockLabel(as.stock!)}, {unitMoney(as.unitPrice)}
                 </span>
               </span>
             </button>
@@ -208,8 +209,7 @@ export function QuantityQuestion({ view, issue }: { view: LineView; issue: Issue
               aria-label={`Quantity on line ${n}`}
               value={qty}
               onChange={setQty}
-              min={1}
-              max={99_999}
+              {...qtyField(line.sku?.uom)}
               after={line.sku?.uom}
               className="w-28"
             />

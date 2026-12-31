@@ -89,11 +89,10 @@ ${columns}
 .ask{display:flex;padding:${ROW.pad}pt 0 0 var(--at);border-bottom:${ROW.rule}pt solid ${inks.hairline}}
 .ask>p:first-child{flex:none;width:var(--item);padding-right:${GUTTER}pt}
 .ask>p+p{color:${INK2}}
-.closing{display:flex;justify-content:space-between;padding-top:${CLOSING.gap}pt}
-.notes{width:${CLOSING.notes}pt;color:${INK2}}
+.closing{display:grid;grid-template-columns:minmax(0,1fr) ${CLOSING.totals}pt;column-gap:${GUTTER}pt;padding-top:${CLOSING.gap}pt}
+.notes{white-space:normal;color:${INK2}}
 .notes .strong{color:#0f172a}
 .notes p+p{margin-top:${CLOSING.noteGap}pt}
-.totals{width:${CLOSING.totals}pt}
 .totals>div{display:flex;justify-content:space-between;height:${CLOSING.totalsLine}pt}
 .totals dt{color:${INK2}}
 .totals .total{height:${CLOSING.totalLine}pt;margin-top:${CLOSING.totalGap}pt;padding-top:5pt;border-top:${LETTERHEAD.rule}pt solid ${inks.accent};color:${inks.strong};font-size:12pt;line-height:15pt;font-weight:600}
@@ -143,8 +142,7 @@ const onPhone = (inks: FormInks) => `
 .skipped h2{height:auto;padding:16px 0 4px}
 .ask{display:block;height:auto!important;padding:10px 0}
 .ask>p:first-child{width:auto;padding:0}
-.closing{flex-direction:column-reverse;gap:16px;padding-top:12px}
-.notes,.totals{width:auto}
+.closing{display:flex;flex-direction:column-reverse;gap:16px;padding-top:12px}
 .notes p+p{margin-top:6px}
 .totals>div{height:auto;padding:2px 0}
 .totals .total{height:auto;margin-top:6px;padding-top:10px;font-size:18px;line-height:24px}

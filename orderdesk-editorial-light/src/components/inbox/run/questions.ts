@@ -4,10 +4,10 @@ import { asWritten, linesOf, questionsOn, whatIf, type LineView, type Question }
 import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
-import { count, money, percent, plural, shortDate, weekdayDate } from "@/lib/format";
+import { percent, plural, quantity, shortDate, unitMoney, weekdayDate } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
 import { fitsSeveral, noMatchOf } from "@/lib/no-match";
-import { quotable, workingLine } from "@/lib/order";
+import { outgrown, quotable, workingLine } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { needsStandIn } from "@/lib/stock";
 import type { OpenOrder } from "@/lib/store";
@@ -204,19 +204,21 @@ function priceWording({ line, decision, ctx }: LineView): Wording {
   const { price, unitPrice, sku } = line;
   const { exception } = decision;
   const { cost, floorPrice, floorPct, basis } = price!;
-  const limit = `Our floor is ${money(floorPrice)}, ${percent(floorPct)} margin.`;
-  const detail = unitPrice < cost ? `It costs us ${money(cost)}. ${limit}` : limit;
+  const limit = `Our floor is ${unitMoney(floorPrice)}, ${percent(floorPct)} margin.`;
+  const detail = unitPrice < cost ? `It costs us ${unitMoney(cost)}. ${limit}` : limit;
   if (exception?.status === "declined") {
     return {
-      title: `${exception.decidedBy} declined ${money(exception.price)}`,
+      title: `${exception.decidedBy} declined ${unitMoney(exception.price)}`,
       detail: exception.note ? `"${exception.note}" ${limit}` : limit,
     };
   }
-  if (decision.price != null) return { title: `It was priced at ${money(unitPrice)}`, detail };
-  if (basis === "requested") return { title: `They want ${sku!.mpn} at ${money(unitPrice)}`, detail };
+  const lapsed = outgrown(line, exception, ctx);
+  if (lapsed) return { title: lapsed, detail };
+  if (decision.price != null) return { title: `It was priced at ${unitMoney(unitPrice)}`, detail };
+  if (basis === "requested") return { title: `They want ${sku!.mpn} at ${unitMoney(unitPrice)}`, detail };
   const paid = ctx.customer?.lastPaid[sku!.id];
   const ago = paid ? `, ${plural(paid.daysAgo, "day")} ago` : "";
-  return { title: `${sku!.mpn} would go out at ${money(unitPrice)}`, detail: `That is what they last paid${ago}. ${detail}` };
+  return { title: `${sku!.mpn} would go out at ${unitMoney(unitPrice)}`, detail: `That is what they last paid${ago}. ${detail}` };
 }
 
 /** The question in words: what is the matter, and what there is to know about it. quotes are all that were filed. */
@@ -253,8 +255,8 @@ export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quot
         return { title: `${mpn} is out`, detail: `No branch has any. The vendor takes ${wait}.` };
       }
       return {
-        title: `${mpn} is ${count(short)} short`,
-        detail: `All branches together have ${count(network)} of the ${count(line!.qty)}. The vendor takes ${wait} for the rest.`,
+        title: `${mpn} is ${quantity(short)} short`,
+        detail: `All branches together have ${quantity(network)} of the ${quantity(line!.qty)}. The vendor takes ${wait} for the rest.`,
       };
     }
     case "price":
@@ -262,8 +264,8 @@ export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quot
     case "allow": {
       const { askedBy, reason } = view!.decision.exception!;
       return {
-        title: `${askedBy} asks to sell ${line!.sku!.mpn} at ${money(line!.unitPrice)}`,
-        detail: `"${reason}" Our floor is ${money(line!.price!.floorPrice)}, ${percent(line!.price!.floorPct)} margin.`,
+        title: `${askedBy} asks to sell ${line!.sku!.mpn} at ${unitMoney(line!.unitPrice)}`,
+        detail: `"${reason}" Our floor is ${unitMoney(line!.price!.floorPrice)}, ${percent(line!.price!.floorPct)} margin.`,
       };
     }
     case "no-match":
@@ -291,10 +293,10 @@ export function briefOf({ kind, view }: RunQuestion): string {
     case "quantity":
       return "How many";
     case "stock":
-      return line!.stock!.short > 0 ? `${line!.sku!.mpn}, ${count(line!.stock!.short)} short` : `${line!.sku!.mpn} is late`;
+      return line!.stock!.short > 0 ? `${line!.sku!.mpn}, ${quantity(line!.stock!.short)} short` : `${line!.sku!.mpn} is late`;
     case "price":
     case "allow":
-      return `${money(line!.unitPrice)}, floor ${money(line!.price!.floorPrice)}`;
+      return `${unitMoney(line!.unitPrice)}, floor ${unitMoney(line!.price!.floorPrice)}`;
     case "no-match":
       return "No match";
     case "empty":
@@ -419,7 +421,7 @@ function unclearChoices({ open, view }: RunQuestion): Choice[] {
 
 /** "4 C240A, 6 TRCFD505 and 3 more" */
 function brief(items: PastOrder["items"], most = 6): string {
-  const named = items.slice(0, most).map(({ sku, qty }) => `${count(qty)} ${sku.mpn}`);
+  const named = items.slice(0, most).map(({ sku, qty }) => `${quantity(qty)} ${sku.mpn}`);
   const more = items.length - named.length;
   return more > 0 ? `${named.join(", ")} and ${more} more` : named.join(", ");
 }
@@ -445,10 +447,10 @@ function quantityChoices({ line, read }: LineView): Choice[] {
   const unit = line.sku?.uom ?? "";
   const set = (qty: number, why: string): Choice => ({
     id: `qty:${qty}`,
-    label: `${count(qty)} ${unit}`.trim(),
+    label: `${quantity(qty)} ${unit}`.trim(),
     why,
     act: { do: "decide", change: { qty } },
-    said: `${count(qty)} ${unit}`.trim(),
+    said: `${quantity(qty)} ${unit}`.trim(),
   });
   const { written } = read;
   return [
@@ -470,12 +472,12 @@ function lateChoice(view: LineView): Choice {
       short === 0
         ? `Send it in ${wait}`
         : network > 0
-          ? `Send ${count(network)} now and ${count(short)} in ${wait}`
-          : `Send all ${count(qty)} in ${wait}`,
+          ? `Send ${quantity(network)} now and ${quantity(short)} in ${wait}`
+          : `Send all ${quantity(qty)} in ${wait}`,
     why: "The quote says when it ships.",
     after: whatIf(view, { acceptShort: true }),
     act: { do: "decide", change: { acceptShort: true } },
-    said: short === 0 ? `Ships in ${wait}` : network > 0 ? `${count(short)} ship later` : `Ships in ${wait}`,
+    said: short === 0 ? `Ships in ${wait}` : network > 0 ? `${quantity(short)} ship later` : `Ships in ${wait}`,
   };
 }
 
@@ -507,12 +509,12 @@ function hold(view: LineView, price: number): Choice {
   const after = whatIf(view, { price, exception: undefined });
   return {
     id: price === floorPrice ? "floor" : "usual",
-    label: `Hold at ${money(price)}`,
+    label: `Hold at ${unitMoney(price)}`,
     why: price === floorPrice ? "Our floor for this account." : "Our price for this account today.",
     after,
     keeps: after.extended - view.line.extended,
     act: { do: "decide", change: { price, exception: undefined } },
-    said: `Held at ${money(price)}`,
+    said: `Held at ${unitMoney(price)}`,
   };
 }
 
@@ -520,7 +522,7 @@ function priceChoices(view: LineView, me: Pick<Person, "role">): Choice[] {
   const { line, decision } = view;
   const { tierPrice, floorPrice, recommended } = line.price!;
   const other = recommended === floorPrice ? tierPrice : floorPrice;
-  const asked = money(line.unitPrice);
+  const asked = unitMoney(line.unitPrice);
   const manager = isManager(me);
   return [
     hold(view, recommended),
@@ -544,7 +546,7 @@ function priceChoices(view: LineView, me: Pick<Person, "role">): Choice[] {
 function allowChoices(view: LineView): Choice[] {
   const { line } = view;
   const { recommended } = line.price!;
-  const asked = money(line.unitPrice);
+  const asked = unitMoney(line.unitPrice);
   return [
     {
       id: "allow",
@@ -557,9 +559,9 @@ function allowChoices(view: LineView): Choice[] {
     {
       ...hold(view, recommended),
       id: "decline",
-      label: `Decline, and hold at ${money(recommended)}`,
+      label: `Decline, and hold at ${unitMoney(recommended)}`,
       act: { do: "answer", answer: { approved: false }, hold: recommended },
-      said: `Declined, held at ${money(recommended)}`,
+      said: `Declined, held at ${unitMoney(recommended)}`,
     },
     { id: "type", label: "Approve another price", act: { do: "type", what: "price" }, said: "" },
   ];
@@ -622,9 +624,9 @@ export function typedChoice({ kind, view }: RunQuestion, value: number | null, m
   if (kind === "quantity") {
     return {
       id: "type",
-      label: `Set ${count(value)}`,
+      label: `Set ${quantity(value)}`,
       act: { do: "decide", change: { qty: value } },
-      said: `${count(value)} ${view.line.sku?.uom ?? ""}`.trim(),
+      said: `${quantity(value)} ${view.line.sku?.uom ?? ""}`.trim(),
     };
   }
   const price = view.line.price!;
@@ -633,27 +635,27 @@ export function typedChoice({ kind, view }: RunQuestion, value: number | null, m
   if (kind === "allow" && value < price.floorPrice) {
     return {
       ...base,
-      label: `Approve ${money(value)}`,
+      label: `Approve ${unitMoney(value)}`,
       act: { do: "answer", answer: { approved: true, granted: value } },
-      said: `Approved ${money(value)}`,
+      said: `Approved ${unitMoney(value)}`,
     };
   }
   if (value >= price.floorPrice) {
     return {
       ...base,
-      label: `Use ${money(value)}`,
+      label: `Use ${unitMoney(value)}`,
       act:
         kind === "allow"
           ? { do: "answer", answer: { approved: false }, hold: value }
           : { do: "decide", change: { price: value, exception: undefined } },
-      said: `Priced at ${money(value)}`,
+      said: `Priced at ${unitMoney(value)}`,
     };
   }
   return {
     ...base,
-    label: isManager(me) ? `Approve ${money(value)}` : `Ask for ${money(value)}`,
+    label: isManager(me) ? `Approve ${unitMoney(value)}` : `Ask for ${unitMoney(value)}`,
     act: { do: "ask", price: value },
-    said: isManager(me) ? `Approved ${money(value)}` : `Asked for ${money(value)}`,
+    said: isManager(me) ? `Approved ${unitMoney(value)}` : `Asked for ${unitMoney(value)}`,
   };
 }
 

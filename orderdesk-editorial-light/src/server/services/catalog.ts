@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { CATEGORY_BY_ID } from "@/data/categories";
+import type { BookIndex } from "@/lib/book";
 import { daysBetween } from "@/lib/format";
 import {
   checkPriceFile,
@@ -37,6 +38,7 @@ import { same } from "@/server/same";
 import type { Change } from "@/server/services/audit";
 import { readCustomers, readItems, writeCustomers, writeItems, writeRules } from "@/server/services/book";
 import { changeDesk, type Desk } from "@/server/services/desk";
+import { partOf } from "@/server/services/on-file";
 
 /**
  * Keeping the catalog, the accounts, the margin rules and the people up to date.
@@ -72,8 +74,8 @@ const refuse = (errors: FieldError[]): void => {
 };
 
 /**
- * A floor is a cost, a category and a tier. A rep who could change one of them
- * would need no manager. A key that names nobody is a program, such as the sync
+ * A floor is what an item costs, its category and a tier. A rep who could change
+ * one of them, or turn the item into another one, would need no manager. A key that names nobody is a program, such as the sync
  * with the ERP, and goes by its scopes alone.
  */
 function refuseRep({ caller }: Desk, errors: FieldError[]): void {
@@ -178,11 +180,29 @@ function strangeSubstitutes(wanted: Sku[], known: (id: string) => boolean): Fiel
   );
 }
 
+/** A cost is for one part in one unit, and it has the floor of one category. All of that together is what a floor rests on. */
+const UNDER_THE_FLOOR = ["cost", "category", "uom", "pack", "mpn", "brand", "description"] as const;
+
 /** What a new or changed item does to the floors. */
 function movesOfFloor(before: Sku | null, after: Sku, path: string): FieldError[] {
   if (!before) return [{ path, message: "Can only be added by a manager" }];
-  const fields = (["cost", "category"] as const).filter((field) => before[field] !== after[field]);
+  const fields = UNDER_THE_FLOOR.filter((field) => !same(before[field], after[field]));
   return fields.map((field) => ({ path: `${path}.${field}`, message: "Can only be changed by a manager" }));
+}
+
+/** One part is one item. With two there would be two costs for it, and two floors to choose from. */
+function twins(wanted: { sku: Sku; path: string }[], book: BookIndex): FieldError[] {
+  const coming = new Map(wanted.map(({ sku }) => [sku.id, sku]));
+  const taken = new Map<string, Sku>();
+  for (const sku of book.skus) if (!coming.has(sku.id)) taken.set(partOf(sku), sku);
+  return wanted.flatMap(({ sku, path }): FieldError[] => {
+    const before = book.sku(sku.id);
+    const other = taken.get(partOf(sku));
+    taken.set(partOf(sku), sku);
+    // Two that were on file before this was checked can still get another price.
+    if (!other || (before && partOf(before) === partOf(sku))) return [];
+    return [{ path, message: `${other.brand} ${other.mpn} is on file already, as ${other.id}` }];
+  });
 }
 
 export async function changeItems(desk: Desk, changes: ItemChange[], dryRun: boolean): Promise<ItemsReceipt> {
@@ -194,6 +214,7 @@ export async function changeItems(desk: Desk, changes: ItemChange[], dryRun: boo
       changes.map((change) => withItemChange(book.sku(change.id), change)),
     );
     refuse(strangeSubstitutes(wanted, (id) => book.sku(id) !== null));
+    refuse(twins(wanted.map((sku, i) => ({ sku, path: `items[${i}].mpn` })), book));
     refuseRep(desk, wanted.flatMap((sku, i) => movesOfFloor(book.sku(sku.id), sku, `items[${i}]`)));
     const { save, ...counts } = compareItems(desk, book.sku, wanted);
     if (!dryRun) await save();
@@ -251,6 +272,7 @@ export async function importPriceFile(
 
     const good = rows.filter((row) => row.problem === null);
     refuseRep(desk, good.flatMap(({ row, after }) => movesOfFloor(book.sku(after!.id), after!, `row ${row}`)));
+    refuse(twins(good.map(({ row, after }) => ({ sku: after!, path: `row ${row}` })), book));
     const { save, ...counts } = compareItems(desk, book.sku, good.map((row) => row.after!));
     if (!dryRun) await save();
     return {
@@ -467,7 +489,9 @@ export async function changePeople(desk: Desk, wanted: Person[]): Promise<Person
   const organizationId = desk.caller.organization.id;
   refuseRepeats("people", wanted.map((person) => person.id));
   const before = new Map((await listPeople(desk)).map((person) => [person.id, person]));
-  const changed = wanted.filter((person) => !same(before.get(person.id), person));
+  const changed = wanted
+    .filter((person) => !same(before.get(person.id), person))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const person of changed) {
     const { id, ...rest } = person;
     await desk.db

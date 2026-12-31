@@ -22,12 +22,14 @@ export interface Branch {
   phone: string;
   /** State and local sales tax together, where the branch is. */
   salesTax: number;
+  /** The state taxes the delivery charge together with the goods, on the seller's own truck too. */
+  taxesDelivery: boolean;
 }
 
 export const BRANCHES: Branch[] = [
-  { id: "RFD", city: "Rockford", state: "IL", phone: "815-555-0140", salesTax: 0.0875 },
-  { id: "MSN", city: "Madison", state: "WI", phone: "608-555-0172", salesTax: 0.055 },
-  { id: "DBQ", city: "Dubuque", state: "IA", phone: "563-555-0118", salesTax: 0.07 },
+  { id: "RFD", city: "Rockford", state: "IL", phone: "815-555-0140", salesTax: 0.0875, taxesDelivery: false },
+  { id: "MSN", city: "Madison", state: "WI", phone: "608-555-0172", salesTax: 0.055, taxesDelivery: true },
+  { id: "DBQ", city: "Dubuque", state: "IA", phone: "563-555-0118", salesTax: 0.07, taxesDelivery: false },
 ];
 
 export const BRANCH_BY_ID = Object.fromEntries(BRANCHES.map((b) => [b.id, b])) as Record<

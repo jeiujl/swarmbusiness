@@ -106,10 +106,21 @@ function parseNumber(text: string): number | null {
   return /^-?(\d+\.?\d*|\.\d+)$/.test(bare) ? Number(bare) : null;
 }
 
+const digitsOf = (step: number): number => String(step).split(".")[1]?.length ?? 0;
+
+const roundTo = (value: number, digits: number): number => Math.round((value + 1e-9) * 10 ** digits) / 10 ** digits;
+
+/** 18.4 as "18.40", and 1.565 as it is where that many digits are allowed. */
+function tidy(value: number, least: number, most: number): string {
+  const own = String(roundTo(value, most)).split(".")[1]?.length ?? 0;
+  return value.toFixed(Math.min(most, Math.max(least, own)));
+}
+
 /**
  * A number someone types. Reports every change that reads as a number within the
  * limits, and null when the field is empty, so what depends on it stays live.
- * Up and Down change it by one step.
+ * What is typed beyond the last digit that counts is rounded: at once in what is
+ * reported, and in the field when it is left. Up and Down change it by one step.
  */
 export function NumberInput({
   value,
@@ -118,6 +129,7 @@ export function NumberInput({
   max = Infinity,
   step = 1,
   decimals = 0,
+  maxDecimals = Math.max(decimals, digitsOf(step)),
   className,
   before,
   after,
@@ -133,10 +145,12 @@ export function NumberInput({
     step?: number;
     /** Digits after the point when the field is at rest. */
     decimals?: number;
+    /** Digits that count. The ones beyond decimals only show when they are there. */
+    maxDecimals?: number;
   }) {
   // While someone types, their own text stands; otherwise the value is shown tidied up.
   const [draft, setDraft] = useState<string | null>(null);
-  const atRest = value == null ? "" : value.toFixed(decimals);
+  const atRest = value == null ? "" : tidy(value, decimals, maxDecimals);
   const typed = draft == null ? null : parseNumber(draft);
   const invalid = draft != null && draft.trim() !== "" && (typed == null || typed < min || typed > max);
 
@@ -144,7 +158,7 @@ export function NumberInput({
     setDraft(text);
     if (text.trim() === "") return onChange(null);
     const next = parseNumber(text);
-    if (next != null && next >= min && next <= max) onChange(next);
+    if (next != null && next >= min && next <= max) onChange(Math.min(max, Math.max(min, roundTo(next, maxDecimals))));
   };
 
   return (
@@ -153,7 +167,7 @@ export function NumberInput({
       aria-valuenow={value ?? undefined}
       aria-valuemin={Number.isFinite(min) ? min : undefined}
       aria-valuemax={Number.isFinite(max) ? max : undefined}
-      inputMode={decimals > 0 ? "decimal" : "numeric"}
+      inputMode={maxDecimals > 0 ? "decimal" : "numeric"}
       autoComplete="off"
       {...props}
       before={before}
@@ -171,7 +185,7 @@ export function NumberInput({
         if (direction) {
           event.preventDefault();
           const next = Math.max(min, Math.min(max, (value ?? 0) + direction * step));
-          commit(next.toFixed(Math.max(decimals, String(step).split(".")[1]?.length ?? 0)));
+          commit(tidy(next, decimals, maxDecimals));
         }
         onKeyDown?.(event);
       }}
@@ -201,7 +215,7 @@ export function SearchInput({
   };
 
   return (
-    <div className={clsx("relative", className)}>
+    <div className={clsx("relative print:hidden", className)}>
       <Search
         aria-hidden="true"
         className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3"
@@ -275,7 +289,7 @@ function Choice({
       className={clsx(
         "inline-flex cursor-pointer items-start gap-2.5 has-disabled:cursor-not-allowed has-disabled:text-ink-3",
         // The box is small; the place to click is not.
-        hideLabel ? "-m-2 p-2 touch:-m-3 touch:p-3" : "touch:min-h-10 touch:py-2.5",
+        hideLabel ? "-m-2 p-2 touch:-m-3 touch:p-3 print:invisible" : "touch:min-h-10 touch:py-2.5",
         className,
       )}
     >

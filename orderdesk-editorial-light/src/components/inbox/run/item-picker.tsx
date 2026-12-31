@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ItemName } from "@/components/order/item-name";
 import { itemWords, type LineView } from "@/components/order/line-view";
 import { Dialog, SearchList } from "@/components/ui";
-import { money } from "@/lib/format";
+import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { searchItems } from "@/lib/search";
 import { pick, type Choice } from "./questions";
@@ -65,7 +65,7 @@ function Search({ view, onPick }: { view: LineView; onPick: (choice: Choice) => 
             {via ? <span className="block text-small text-ink-2">Found as {via}</span> : null}
           </span>
           <span className="shrink-0 text-right text-small">
-            <span className="block">{money(choice.after!.unitPrice)}</span>
+            <span className="block">{unitMoney(choice.after!.unitPrice)}</span>
             <span className={choice.after!.stock!.short > 0 ? "text-check" : "text-ink-2"}>
               {stockLabel(choice.after!.stock!)}
             </span>

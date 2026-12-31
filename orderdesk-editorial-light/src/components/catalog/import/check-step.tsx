@@ -8,7 +8,7 @@ import { Button, Checkbox, EmptyState, KeyHint, Tabs, Th } from "@/components/ui
 import { useCommands, type Command } from "@/lib/commands";
 import { toCsv, UTF8_BOM, type Column } from "@/lib/csv";
 import { download } from "@/lib/download";
-import { count, percent, plural, unitCost } from "@/lib/format";
+import { count, percent, plural, unitMoney } from "@/lib/format";
 import { useListKeys } from "@/lib/list";
 import { BIG_MOVE, type PriceChange, type PriceRow, type PriceTable } from "@/lib/price-file";
 import { LONG_CELL, LONG_HEAD, LONG_HEAD_HEIGHT, LONG_ROW, LongTable } from "../long-table";
@@ -120,10 +120,10 @@ function CheckRow({
         </span>
       </td>
       <td role="cell" className={clsx(FIGURE, "text-ink-2 @max-[60rem]:hidden")}>
-        {before ? unitCost(before.cost) : null}
+        {before ? unitMoney(before.cost) : null}
       </td>
       <td role="cell" className={clsx(FIGURE, "@max-[60rem]:col-start-3 @max-[60rem]:row-start-1")}>
-        {after && after.cost !== before?.cost ? <span className="font-medium">{unitCost(after.cost)}</span> : null}
+        {after && after.cost !== before?.cost ? <span className="font-medium">{unitMoney(after.cost)}</span> : null}
         {move === null ? null : (
           <span className="ml-1.5 hidden text-small text-ink-2 @max-[60rem]:inline">{signed(move)}</span>
         )}

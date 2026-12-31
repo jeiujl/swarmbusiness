@@ -1,8 +1,8 @@
 import type { BookIndex } from "@/lib/book";
 import { floorKey, type FloorChange } from "@/lib/floors";
 import { accountName } from "@/lib/inbox-filters";
-import { workingOrder } from "@/lib/order";
-import { marginPct, marginStatus, priceForMargin, roundCents } from "@/lib/pricing";
+import { outgrown, workingOrder } from "@/lib/order";
+import { heldAgainst, marginPct, marginStatus, priceForMargin, roundCents } from "@/lib/pricing";
 import type { OpenOrder } from "@/lib/store";
 import type { CategoryId, IssueCode, MarginRules, Quote, Tier, WorkingLine } from "@/lib/types";
 
@@ -59,6 +59,8 @@ export interface MovedLine {
   was: number;
   /** What raising it to the floor is worth. */
   short: number;
+  /** Why a manager's yes no longer covers it: "Dale Brandt allowed $44.50 when it cost us $39.60. ..." */
+  lapsed: string | null;
 }
 
 export interface CostImpact {
@@ -85,7 +87,8 @@ export function impactOfCosts(before: Snapshot, orders: (OpenOrder | null)[]): C
       const then = before.get(key);
       if (!then || !line.sku || line.removed) continue;
       const short = roundCents(((line.price?.floorPrice ?? 0) - line.unitPrice) * line.qty);
-      const entry: MovedLine = { key, open, line, was: then.marginPct, short };
+      const lapsed = outgrown(line, open.work.decisions[line.id]?.exception, open.ctx);
+      const entry: MovedLine = { key, open, line, was: then.marginPct, short, lapsed };
       if (!then.skuId) impact.found.push(entry);
       if (isStopped(line) && !then.stopped) impact.stopped.push(entry);
       if (then.stopped && !isStopped(line)) impact.freed += 1;
@@ -166,7 +169,7 @@ export function soldSince(quotes: Quote[], since: Date, rules: MarginRules, book
               cost,
               price: unitPrice,
               marginPct: marginPct(unitPrice, cost),
-              asked: recovered > 0 ? roundCents(unitPrice - recovered / qty) : null,
+              asked: recovered > 0 ? heldAgainst(line) : null,
               floorPct: line.floorPct ?? rules[category].floor[tier],
               allowed: line.exception !== undefined,
             },

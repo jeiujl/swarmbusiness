@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { sha256 } from "@/server/crypto";
 import type { Db } from "@/server/db/client";
+import { TO_CHANGE } from "@/server/db/locks";
 import { apiKeys, people } from "@/server/db/schema";
 import type { Scope } from "@/server/domain";
 import { invalid } from "@/server/http/body";
@@ -64,7 +65,7 @@ export async function revokeKey(desk: Desk, id: string): Promise<void> {
     throw new ApiProblem("key-in-use", "This call was made with the key it wants to revoke.");
   }
   const mine = and(eq(apiKeys.organizationId, desk.caller.organization.id), eq(apiKeys.id, id));
-  const [key] = await desk.db.select().from(apiKeys).where(mine).for("update");
+  const [key] = await desk.db.select().from(apiKeys).where(mine).for(TO_CHANGE);
   if (!key) throw notFound("key");
   if (key.revokedAt) return;
   await desk.db.update(apiKeys).set({ revokedAt: desk.now }).where(mine);

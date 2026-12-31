@@ -1,8 +1,8 @@
-import type { CatalogIndex } from "@/lib/engine/book-index";
 import { readingsOf } from "@/lib/engine/amounts";
+import type { CatalogIndex } from "@/lib/engine/book-index";
 import { cueIn } from "@/lib/engine/changes";
+import { isPlate, type TextRow } from "@/lib/engine/rows";
 import { GOES_ON } from "@/lib/engine/segments";
-import type { TextRow } from "@/lib/engine/rows";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { isCount, namesGoods, spokenWords, tells } from "@/lib/engine/traits";
@@ -90,7 +90,9 @@ export class StretchFinder {
     const stretches: Shape[] = [];
     for (let i = 0; i < shapes.length; ) {
       let end = i + 1;
-      while (end < shapes.length && !shapes[end].opens) end++;
+      // "This is off the nameplate:" and a blank row before what it says.
+      const isBelow = (k: number) => isPlate(shapes[k].row) && /:$/.test(shapes[k - 1].row.text);
+      while (end < shapes.length && (!shapes[end].opens || isBelow(end))) end++;
       stretches.push(...this.joined(shapes.slice(i, end)));
       i = end;
     }
@@ -133,7 +135,8 @@ export class StretchFinder {
     const counted = tokens.some((token) => isCount(token) || token.unit === "FT");
     return {
       row, from, to: row.to, opens: row.opens, indent: row.indent,
-      prose: spoken > 2 || (spoken > 1 && row.text.length > 30),
+      // "Typing this with gloves on."
+      prose: spoken > 2 || (spoken > 1 && row.text.length > 30) || (!counted && row.text.endsWith(".") && tokens.filter(({ kind }) => kind === "chat").length > 2),
       marked: from > row.from,
       counts: starts(first) || (first?.kind === "unit" && starts(second)),
       counted,
@@ -171,6 +174,7 @@ export class StretchFinder {
   }
 
   private continues(current: Shape, last: Shape, next: Shape): boolean {
+    if (isPlate(next.row)) return current.names || isPlate(last.row);
     if (next.marked || SPEAKS_OF_ALL.test(next.row.text) || (cueIn(next.row.text) !== null && !OPEN_END.has(this.reader.atoms[last.to - 1].text))) return false;
     if (current.lone && next.names && !next.counted) return !GOES_ON.has(this.reader.atoms[next.row.from].text);
     if (next.lone) return current.names && !current.counted;

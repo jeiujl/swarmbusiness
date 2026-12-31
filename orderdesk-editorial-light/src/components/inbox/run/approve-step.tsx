@@ -6,7 +6,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Landing, Step } from "@/components/shell/task";
 import { Button, Checkbox, KeyHint, LinkButton, Quoted, Td, Th } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
-import { count, money, percent, plural } from "@/lib/format";
+import { money, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { useGoTo } from "@/lib/inbox";
 import { accountName } from "@/lib/inbox-filters";
 import { isUnclear } from "@/lib/no-match";
@@ -25,7 +25,7 @@ function noteOn(line: WorkingLine): string | null {
   if (line.sourced) return "Special order";
   if (line.recovered > 0) return `Held, keeps ${money(line.recovered)}`;
   if (line.substituted) return "Substitute";
-  if (line.stock && line.stock.short > 0) return `${count(line.stock.short)} ship later`;
+  if (line.stock && line.stock.short > 0) return `${quantity(line.stock.short)} ship later`;
   return null;
 }
 
@@ -47,7 +47,7 @@ function Lines({ open }: { open: OpenOrder }) {
         .filter((line) => !line.removed)
         .map((line) => (
           <li key={line.id} className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-small">
-            <span className="text-right text-ink-2">{line.sku ? count(line.qty) : null}</span>
+            <span className="text-right text-ink-2">{line.sku ? quantity(line.qty) : null}</span>
             {line.sku ? (
               <span title={`${line.sku.mpn} ${line.sku.description}`} className="truncate @max-[40rem]:whitespace-normal">
                 <span className="font-medium">{line.sku.mpn}</span>{" "}
@@ -283,7 +283,7 @@ export function ApproveStep({ sorted }: { sorted: Sorted }) {
           orders={waiting}
           detail={({ readiness, order }) => {
             const line = readiness.kind === "waiting" ? order.lines.find(({ id }) => id === readiness.lineIds[0]) : null;
-            return line?.sku ? `${money(line.unitPrice)} for ${line.sku.mpn}` : null;
+            return line?.sku ? `${unitMoney(line.unitPrice)} for ${line.sku.mpn}` : null;
           }}
           action={(order) =>
             me.role === "manager" ? (

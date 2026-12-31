@@ -5,7 +5,7 @@ import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { ItemName } from "@/components/order/item-name";
 import { ConfidenceBadge, Kbd } from "@/components/ui";
-import { money, percent } from "@/lib/format";
+import { money, percent, unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import type { WorkingLine } from "@/lib/types";
 import type { Choice } from "./questions";
@@ -33,7 +33,7 @@ function Figures({ after, showStock }: { after: WorkingLine; showStock: boolean 
           {stock && !sourced ? stockLabel(stock) : null}
         </span>
       ) : null}
-      <span className="text-body font-medium text-ink">{money(unitPrice)}</span>
+      <span className="text-body font-medium text-ink">{unitMoney(unitPrice)}</span>
       <span className={clsx(under && "text-check")}>
         {percent(marginPct)}
         <span className="sr-only @max-[36rem]:not-sr-only"> margin</span>

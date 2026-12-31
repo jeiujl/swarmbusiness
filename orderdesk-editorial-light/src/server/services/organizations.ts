@@ -8,6 +8,7 @@ import { runEngine } from "@/lib/engine";
 import type { Brand, MarginRules, Person } from "@/lib/types";
 import type { Db } from "@/server/db/client";
 import { documentToRow, personToRow } from "@/server/db/map";
+import { TO_CHANGE } from "@/server/db/locks";
 import { documents, inboundAddresses, orders, organizations, people } from "@/server/db/schema";
 import { newId } from "@/server/ids";
 import { same } from "@/server/same";
@@ -55,7 +56,7 @@ export async function readOrganization({ db, caller }: Desk): Promise<Organizati
 /** Quotes print what is on file when they are printed, so a new logo shows on earlier quotes too. */
 export async function changeBrand(desk: Desk, change: Partial<Brand>): Promise<OrganizationOnFile> {
   const { id } = desk.caller.organization;
-  const [row] = await desk.db.select().from(organizations).where(eq(organizations.id, id)).for("update");
+  const [row] = await desk.db.select().from(organizations).where(eq(organizations.id, id)).for(TO_CHANGE);
   const brand: Brand = { ...row.brand, ...change };
   const changed = (Object.keys(brand) as (keyof Brand)[]).filter((field) => !same(row.brand[field], brand[field]));
   if (changed.length > 0) {

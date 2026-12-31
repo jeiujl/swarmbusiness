@@ -3,7 +3,7 @@
 import { RepeatForm } from "@/components/inbox/run/repeat-form";
 import { Dialog, KeyHint, Quoted } from "@/components/ui";
 import { closeDialog, repeatFrom } from "@/components/workbench/bench";
-import { count, money, plural, weekdayDate } from "@/lib/format";
+import { money, plural, quantity, weekdayDate } from "@/lib/format";
 import { pastOrders, type PastOrder } from "@/lib/repeat";
 import { useQuotes, type OpenOrder } from "@/lib/store";
 import { repeatOrder } from "./actions";
@@ -13,7 +13,7 @@ import type { LineView } from "./line-view";
 const NAMED = 5;
 
 function itemsOf({ items }: PastOrder): string {
-  const named = items.slice(0, NAMED).map(({ sku, qty }) => `${count(qty)} ${sku.mpn}`);
+  const named = items.slice(0, NAMED).map(({ sku, qty }) => `${quantity(qty)} ${sku.mpn}`);
   const rest = items.length - named.length;
   return rest > 0 ? `${named.join(", ")} and ${rest} more` : named.join(", ");
 }

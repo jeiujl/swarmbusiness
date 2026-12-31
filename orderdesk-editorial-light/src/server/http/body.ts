@@ -15,6 +15,8 @@ export interface Parsed<T> {
 
 export interface BodyReader<T> {
   maxBytes: number;
+  /** What may come around that, such as the parts of a form. It is not counted against whoever sends it. */
+  room?: number;
   /** An absent body is fine. */
   optional: boolean;
   /** By media type, for the OpenAPI document. */
@@ -57,11 +59,17 @@ export async function collect(
   return bytes;
 }
 
-async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+const tooLarge = (maxBytes: number) =>
+  new ApiProblem("too-large", `This call accepts up to ${sizeLabel(maxBytes)}.`);
+
+async function readBytes(
+  request: Request,
+  { maxBytes, room = 0 }: Pick<BodyReader<unknown>, "maxBytes" | "room">,
+): Promise<Uint8Array<ArrayBuffer>> {
   const announced = Number(request.headers.get("content-length") ?? 0);
-  const bytes = announced > maxBytes ? null : await collect(request.body, maxBytes);
+  const bytes = announced > maxBytes + room ? null : await collect(request.body, maxBytes + room);
   if (bytes) return bytes;
-  throw new ApiProblem("too-large", `This call accepts up to ${sizeLabel(maxBytes)}.`);
+  throw tooLarge(maxBytes);
 }
 
 /** ["lines", 0, "qty"] as "lines[0].qty" */
@@ -213,6 +221,9 @@ export interface Upload<F> {
   fields: F;
 }
 
+/** For the boundaries of a form, the name of the file and the fields beside it. */
+const FORM_ROOM = 64 * KB;
+
 /** One file, sent the way a web form sends it, with some text fields beside it. */
 export function upload<S extends z.ZodObject>(
   fields: S,
@@ -221,6 +232,7 @@ export function upload<S extends z.ZodObject>(
   const file = z.file().meta({ description: "The file itself" });
   return {
     maxBytes,
+    room: FORM_ROOM,
     optional: false,
     content: { "multipart/form-data": { schema: z.strictObject({ file, ...fields.shape }) } },
     async parse(bytes, _mediaType, contentType) {
@@ -236,6 +248,7 @@ export function upload<S extends z.ZodObject>(
           errors: [{ path: "file", message: "A file that is not empty is needed" }],
         });
       }
+      if (file.size > maxBytes) throw tooLarge(maxBytes);
       const rest = [...form.entries()].filter(([name]) => name !== "file");
       // The boundary between parts differs every time a form is sent, so the
       // parts are compared, not the bytes around them.
@@ -274,6 +287,7 @@ export function oneOf<K extends Kinds>(kinds: K): BodyReader<OneOf<K>> {
   const readers = Object.entries(kinds);
   return {
     maxBytes: Math.max(...readers.map(([, reader]) => reader.maxBytes)),
+    room: Math.max(...readers.map(([, { room = 0 }]) => room)),
     optional: false,
     content: Object.assign({}, ...readers.map(([, reader]) => reader.content)),
     async parse(bytes, mediaType, contentType, headers) {
@@ -289,7 +303,7 @@ export async function readBody<T>(request: Request, reader: BodyReader<T>): Prom
   const contentType = request.headers.get("content-type") ?? "";
   const mediaType = contentType.split(";")[0].trim().toLowerCase();
   const accepted = Object.keys(reader.content);
-  const bytes = await readBytes(request, reader.maxBytes);
+  const bytes = await readBytes(request, reader);
   if (bytes.length === 0 && !reader.optional) {
     throw new ApiProblem("malformed-request", `This call needs a body: ${accepted.join(" or ")}.`);
   }

@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { inTransaction, type Db } from "@/server/db/client";
+import { TO_CHANGE } from "@/server/db/locks";
 import { organizations } from "@/server/db/schema";
 import type { Caller } from "@/server/http/auth";
 import { auditor, type Auditor } from "@/server/services/audit";
@@ -51,7 +52,7 @@ export async function changeDesk<T>(
     .select({ deskVersion: organizations.deskVersion })
     .from(organizations)
     .where(eq(organizations.id, id))
-    .for("update");
+    .for(TO_CHANGE);
   const { changed, answer } = await change(await loadBook(db, { id, ...held }, now));
   if (changed) {
     // Every order and every cached book is checked against this number.

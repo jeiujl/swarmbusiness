@@ -2,11 +2,13 @@
 
 import { useMemo } from "react";
 import { RFQS } from "@/data/rfqs";
+import type { BookIndex } from "@/lib/book";
 import type { Answer } from "@/lib/decisions";
 import { orderTotals, workingLine } from "@/lib/order";
+import { roundCents } from "@/lib/pricing";
 import { useOpenOrders } from "@/lib/reading";
 import { undoable, useDesk, type OpenOrder } from "@/lib/store";
-import type { PriceException, WorkingLine } from "@/lib/types";
+import type { Customer, PriceException, Sku, WorkingLine } from "@/lib/types";
 
 /** Requests to sell under the floor, gathered from every order on the desk. */
 
@@ -18,6 +20,24 @@ export interface Ask {
   open: OpenOrder;
   line: WorkingLine;
   exception: PriceException;
+  /** The item, count, cost and floor the manager saw. While nobody has answered: how the line stands. */
+  seen: Seen;
+}
+
+export interface Seen {
+  sku: Sku;
+  qty: number;
+  cost: number;
+  floorPrice: number;
+}
+
+/** An answer is about the line it was given on, whatever has become of that line since. */
+export function seenOn(line: WorkingLine, exception: PriceException, book: BookIndex): Seen | null {
+  const terms = exception.status === "waiting" ? undefined : exception.terms;
+  const sku = terms && terms.skuId !== line.sku?.id ? (book.sku(terms.skuId) ?? line.sku) : line.sku;
+  if (!sku || !(terms || line.price)) return null;
+  const { cost, floorPrice } = terms ?? line.price!;
+  return { sku, qty: terms?.qty ?? line.qty, cost, floorPrice };
 }
 
 /**
@@ -32,7 +52,9 @@ export function asksOn(open: OpenOrder): Ask[] {
       const stands = line.issues.some((issue) => issue.code === "awaiting-approval");
       if (!stands || line.removed || open.work.setAside) return [];
     }
-    return [{ id: `${open.doc.id}:${line.id}`, docId: open.doc.id, lineId: line.id, open, line, exception }];
+    const seen = seenOn(line, exception, open.ctx.book);
+    if (!seen) return [];
+    return [{ id: `${open.doc.id}:${line.id}`, docId: open.doc.id, lineId: line.id, open, line, exception, seen }];
   });
 }
 
@@ -87,7 +109,7 @@ export interface AtPrice {
 }
 
 /** The line and its order with this line at another price. */
-export function askAt({ open, line }: Ask, price: number): AtPrice {
+export function askAt({ open, line, seen }: Ask, price: number): AtPrice {
   const { result, order, ctx, work } = open;
   const read = result.lines.find(({ id }) => id === line.id)!;
   const at = workingLine(read, { ...work.decisions[line.id], price, exception: undefined }, ctx);
@@ -95,12 +117,11 @@ export function askAt({ open, line }: Ask, price: number): AtPrice {
   return {
     line: at,
     orderMarginPct: orderTotals(lines, result, order.customer).marginPct,
-    givenUp: underFloor(line, price),
+    givenUp: underFloor(seen, price),
   };
 }
 
-const underFloor = ({ price, qty }: WorkingLine, at: number): number =>
-  Math.max(0, Math.round((price!.floorPrice - at) * qty * 100) / 100);
+export const underFloor = ({ floorPrice, qty }: Seen, at: number): number => Math.max(0, roundCents((floorPrice - at) * qty));
 
 /** What a manager allowed: the price asked for, or another one. Null for a no, and while it waits. */
 export const allowedPrice = ({ status, granted, price }: PriceException): number | null =>
@@ -116,10 +137,10 @@ export interface Tally {
 
 export function tally(asks: Ask[]): Tally {
   const counted: Tally = { asked: asks.length, approved: 0, declined: 0, givenUp: 0 };
-  for (const { exception, line } of asks) {
+  for (const { exception, seen } of asks) {
     if (exception.status === "approved") counted.approved += 1;
     if (exception.status === "declined") counted.declined += 1;
-    if (exception.status !== "declined") counted.givenUp += underFloor(line, allowedPrice(exception) ?? exception.price);
+    if (exception.status !== "declined") counted.givenUp += underFloor(seen, allowedPrice(exception) ?? exception.price);
   }
   return counted;
 }
@@ -166,8 +187,14 @@ export type AnswerKind = "as-asked" | "another-price" | "declined";
 export const answerKind = ({ status, granted, price }: PriceException): AnswerKind =>
   status === "declined" ? "declined" : granted !== undefined && granted !== price ? "another-price" : "as-asked";
 
+/** The account the answer was for, also when the order has gone to another one since. */
+export function accountFor({ open, exception: { status, terms } }: Ask): Customer | null {
+  if (status === "waiting" || !terms) return open.order.customer;
+  return terms.customerId === open.order.customer?.id ? open.order.customer : open.ctx.book.customer(terms.customerId);
+}
+
 /** Account id for filtering. Orders without an account share one. */
-export const accountKey = ({ open }: Ask): string => open.order.customer?.id ?? "none";
+export const accountKey = (ask: Ask): string => accountFor(ask)?.id ?? "none";
 
 /** Answered asks that pass the filters. leaveOut skips one of them, to count what its choices would show. */
 export function filterAnswered(

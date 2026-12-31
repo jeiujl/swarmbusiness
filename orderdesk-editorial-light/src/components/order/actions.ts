@@ -10,7 +10,7 @@ import {
   withoutRow,
 } from "@/components/workbench/bench";
 import { isAdded } from "@/lib/added-lines";
-import { money, plural } from "@/lib/format";
+import { money, plural, unitMoney } from "@/lib/format";
 import { noMatchOf } from "@/lib/no-match";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { useDesk, type OpenOrder } from "@/lib/store";
@@ -76,7 +76,7 @@ export function holdPrice(view: LineView) {
   const { price } = view.line;
   if (!price) return;
   const { recommended } = price;
-  decide(view, { price: recommended, exception: undefined }, `Line ${view.n} held at ${money(recommended)}`);
+  decide(view, { price: recommended, exception: undefined }, `Line ${view.n} held at ${unitMoney(recommended)}`);
 }
 
 export const withdrawAsk = (view: LineView) =>

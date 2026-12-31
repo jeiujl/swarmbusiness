@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, KeyHint } from "@/components/ui";
-import { money, plural } from "@/lib/format";
+import { money, plural, quantity } from "@/lib/format";
 import { GRADE_LABEL } from "@/lib/labels";
 import { availabilityLabel } from "@/lib/order";
 import { TOUR } from "@/lib/tour";
@@ -9,7 +9,7 @@ import type { Issue, SubstituteOffer, WorkingLine } from "@/lib/types";
 import { shipLate, takeSubstitute } from "./actions";
 import { IssueFrame } from "./issue-frame";
 import { ItemName } from "./item-name";
-import { MarginFigure, StockFigure } from "./line-figures";
+import { MarginFigure, StockFigure, UnitPrice } from "./line-figures";
 import { whatIf, type LineView } from "./line-view";
 
 /** The stand-in in the same columns as the line it would replace. */
@@ -20,11 +20,13 @@ function Substitute({ offer, line }: { offer: SubstituteOffer; line: WorkingLine
         <ItemName item={line.sku!} />
       </div>
       <span className="truncate text-small font-medium [grid-area:words]">{GRADE_LABEL[offer.grade]}</span>
-      <span className="text-right [grid-area:qty]">{line.qty}</span>
+      <span className="text-right [grid-area:qty]">{quantity(line.qty)}</span>
       <span className="text-small [grid-area:stock]">
         <StockFigure line={line} />
       </span>
-      <span className="text-right [grid-area:price]">{money(line.unitPrice)}</span>
+      <span className="text-right [grid-area:price]">
+        <UnitPrice price={line.unitPrice} />
+      </span>
       <span className="text-right font-medium [grid-area:amount]">{money(line.extended)}</span>
       <span className="text-right text-small text-ink-2 [grid-area:margin]">
         <MarginFigure line={line} />

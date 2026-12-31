@@ -7,7 +7,7 @@ import { useId, type ReactNode } from "react";
 import { Progress } from "@/components/ui";
 import { CATEGORY_BY_ID, TIER_LABEL } from "@/data/categories";
 import { floorLabel, type FloorChange } from "@/lib/floors";
-import { count, money, percent, plural } from "@/lib/format";
+import { money, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { moneyIn, type Impact, type Shift } from "@/lib/impact";
 import { useGoTo } from "@/lib/inbox";
 
@@ -35,7 +35,7 @@ function Row({ shift, stops }: { shift: Shift; stops: boolean }) {
     <>
       <span className="block truncate font-medium group-hover/open:text-carbon group-hover/open:underline">{customer}</span>
       <span className="block truncate text-small text-ink-2">
-        {count(qty)} {item} at {money(price)}
+        {quantity(qty)} {item} at {unitMoney(price)}
       </span>
     </>
   );

@@ -1,3 +1,4 @@
+import { GROUPS } from "@/lib/engine/amounts";
 import type { Piece } from "@/lib/engine/pieces";
 import { isSize } from "@/lib/engine/numbers";
 import type { Group } from "@/lib/engine/segments";
@@ -19,7 +20,7 @@ const TALKING = oneOf(
   "(?<!(?:number|model|part|#) )(?:you|they|you guys|driver) gave", "(?:sent|shipped|charged|billed) (?:me|us)",
   "wrong", "return(?:s|ing|ed)?(?! air| grill| duct| bend| vent)", "(?:send|sending|take|taking|bring|bringing) (?:[a-z0-9]{1,12} ){0,3}back", "rma",
   "credit(?:s|ed|ing)?(?! card)", "refund(?:ed)?", "invoiced?", "statement", "already (?:have|has|got|ordered|installed|bought)",
-  "ha(?:ve|s) plenty", "still (?:ha(?:ve|s)|waiting)", "(?:we|i) (?:have|had|got) \\d{1,4}", "on hand", "on the truck", "on file", "not needed",
+  "ha(?:ve|s) plenty", "still (?:ha(?:ve|s)|waiting)", `(?:we|i) (?:have|had|got) \\d{1,4}(?! (?:${[...GROUPS].join("|")})\\b)`, "on hand", "on the truck", "on file", "not needed",
   "(?:ordered|bought|used|installed|purchased|picked up) (?:last|yesterday|on|in|\\d|the|some|from|these|those)",
   "tripp(?:ed|ing|s)", "blew", "burn(?:t|ed)", "fried", "failed", "cooked", "crushed", "damaged", "dented", "broken", "broke", "missing", "defective",
   "short(?:ed)? (?:on|me|us|by)", "(?:is|are|was|were|went) (?:bad|shot|dead|down|out|toast|short|junk|leaking|gone)", "work(?:s|ed) (?:great|fine|good|well)",

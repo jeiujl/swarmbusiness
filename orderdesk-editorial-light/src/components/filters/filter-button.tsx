@@ -28,7 +28,7 @@ export function Trigger({ label, chosen }: { label: string; chosen: string | nul
 
 export const triggerClass = (set: boolean) =>
   clsx(
-    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-small whitespace-nowrap transition-colors touch:h-10",
+    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-small whitespace-nowrap transition-colors touch:h-10 print:hidden",
     set ? "border-ink-3 bg-paper text-ink-2" : "border-line-2 bg-paper text-ink-2 hover:border-edge hover:text-ink",
   );
 

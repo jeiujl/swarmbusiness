@@ -79,3 +79,49 @@ test("releasing goes on under the next free number as well", async ({ desk, page
   expect(sent.map(({ path }) => path)).toEqual([`/api/v1/quotes/${now}/release`]);
   await expect(desk.main.getByRole("heading", { level: 1 }).first()).toHaveText(`Quote ${now}`);
 });
+
+test.describe("a quote the customer has already", () => {
+  async function markedAsSent(desk: Desk, page: Page): Promise<string> {
+    const old = await openFiledQuote(desk, page);
+    await page.getByRole("button", { name: "Mark as sent" }).click();
+    await expect(desk.main).toContainText("Sent to the customer");
+    return old;
+  }
+  /** Who has it, under which number, and that they need it again. */
+  const has = (old: string) => new RegExp(`has this quote as ${old}\\. Under a new number`);
+
+  test("is sent to them again once the order went to the ERP under another number", async ({ desk, page }) => {
+    const { sent } = await withSomebodyFaster(page);
+    await desk.goWithKey("/");
+    const old = await markedAsSent(desk, page);
+    await page.getByRole("button", { name: startsWith("ERP file") }).click();
+    await page.getByRole("menuitem", { name: startsWith("Send to the ERP") }).click();
+    const refused = desk.toast("Nothing was sent to the ERP");
+    await expect(refused).toContainText(has(old));
+    await refused.getByRole("button", { name: "Renumber and send to the ERP" }).click();
+
+    const done = desk.toast("1 order sent to the ERP");
+    const [now] = /Q-\d+/.exec(page.url())!;
+    await expect(done).toContainText(`still has it as ${old}`);
+    await done.getByRole("button", { name: `Email it again as ${now}` }).click();
+    const dialog = desk.dialog(`Email quote ${now}`);
+    await dialog.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(sent.map(({ path }) => path)).toEqual([`/api/v1/quotes/${now}/release`, `/api/v1/quotes/${now}/send`]);
+  });
+
+  test("says so in the email dialog as well", async ({ desk, page }) => {
+    const { sent } = await withSomebodyFaster(page);
+    await desk.goWithKey("/");
+    const old = await markedAsSent(desk, page);
+    await page.getByRole("button", { name: "More to do with this quote" }).click();
+    await page.getByRole("menuitem", { name: "Email it again" }).click();
+    const dialog = desk.dialog(startsWith("Email quote"));
+    await dialog.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText(has(old));
+    await dialog.getByRole("button", { name: "Renumber and send it again" }).click();
+    await expect(dialog).toBeHidden();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).not.toContain(old);
+  });
+});

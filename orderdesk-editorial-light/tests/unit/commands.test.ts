@@ -89,6 +89,23 @@ describe("sequences", () => {
   });
 });
 
+describe("keyboards from elsewhere", () => {
+  it("knows a bracket that takes Option or AltGr to type", () => {
+    const next = bind({ keys: "]" });
+    press("]", { altKey: true });
+    press("]", { ctrlKey: true, altKey: true });
+    expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves Alt with a letter or a figure alone", () => {
+    const accept = bind({ keys: "a" });
+    const first = bind({ keys: "1" });
+    press("a", { altKey: true });
+    press("1", { altKey: true });
+    expect([accept.mock.calls.length, first.mock.calls.length]).toEqual([0, 0]);
+  });
+});
+
 describe("where the key was pressed", () => {
   it("leaves plain letters alone while someone types, but not shortcuts with Ctrl", () => {
     const letter = bind({ keys: "x" });

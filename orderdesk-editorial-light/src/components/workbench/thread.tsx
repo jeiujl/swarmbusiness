@@ -261,7 +261,7 @@ export function Thread({ frame }: { frame: RefObject<HTMLDivElement | null> }) {
   }, [frame]);
 
   return (
-    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-3 hidden size-full overflow-hidden lg:block">
+    <svg aria-hidden="true" className="print:hidden pointer-events-none absolute inset-0 z-3 hidden size-full overflow-hidden lg:block">
       <g
         ref={group}
         opacity={0}

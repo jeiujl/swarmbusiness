@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { TIER_LABEL } from "@/data/categories";
 import { BRANCH_BY_ID } from "@/data/company";
-import { money } from "@/lib/format";
+import { money, unitMoney } from "@/lib/format";
 import { standingLabel, useGoTo, useInbox, type InboxRow } from "@/lib/inbox";
 import { stockLabel } from "@/lib/labels";
 import { checkPrice } from "@/lib/pricing";
@@ -61,7 +61,7 @@ export function useThings() {
         end: (
           <>
             <span className="w-24 text-right max-sm:hidden">{stockLabel(stock)}</span>
-            <span className="w-20 text-right text-ink">{money(price.recommended)}</span>
+            <span className="w-20 text-right text-ink">{unitMoney(price.recommended)}</span>
           </>
         ),
         subject: { kind: "item", id: sku.id },

@@ -49,7 +49,7 @@ export function ReportsFrame({
           />
           <section aria-label="Save or print" className="max-sm:w-full @min-[1040px]:mt-7">
             <h2 className="mb-3 text-lead font-semibold @max-[1040px]:hidden">Save or print</h2>
-            <div className="grid grid-cols-2 gap-2 sm:@max-[1040px]:flex @min-[1040px]:grid-cols-[auto_auto] @min-[1040px]:[&>button]:px-2">
+            <div className="grid grid-cols-2 gap-2 sm:@max-[1040px]:flex @min-[1040px]:flex @min-[1040px]:flex-wrap @min-[1040px]:[&>button]:min-w-[7.625rem] @min-[1040px]:[&>button]:flex-1 @min-[1040px]:[&>button]:px-2">
               <ReportFiles report={report} />
             </div>
           </section>

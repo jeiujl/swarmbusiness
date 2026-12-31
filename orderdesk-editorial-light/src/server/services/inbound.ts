@@ -10,6 +10,7 @@ import { newId } from "@/server/ids";
 import { errorFields, log } from "@/server/log";
 import {
   download,
+  MOST_LISTED,
   receivedAttachments,
   receivedEmail,
   type ReceivedAttachment,
@@ -17,7 +18,7 @@ import {
 } from "@/server/outbound/resend";
 import { deskOn } from "@/server/services/desk";
 import { filed, MOST_CHARACTERS, readFile } from "@/server/services/intake";
-import { fileDocument, WHOLE_MESSAGE } from "@/server/services/orders";
+import { ALL_ATTACHMENTS, fileDocument, MORE_ATTACHMENTS, WHOLE_MESSAGE } from "@/server/services/orders";
 
 /**
  * Mail from contractors. One message becomes one request: what they wrote,
@@ -44,7 +45,7 @@ export const PATIENCE = {
 
 const MOST_ATTACHMENTS = 10;
 const MOST_BYTES = 15 * MB;
-/** The names of the attachments and what is wrong with them take room too. */
+/** The names of the attachments take room too. */
 const MOST_IN_ALL = MOST_CHARACTERS - 30_000;
 /** Of the message itself, so that something is left for a list that came with it. */
 const MOST_IN_BODY = 400_000;
@@ -66,8 +67,8 @@ interface Attached {
   filename: string;
   text: string;
   scan: boolean;
-  /** Why there is no text: in a few words for the request itself, and in full. */
-  unread: { brief: string; reason: string } | null;
+  /** Why there is no text. */
+  unread: string | null;
 }
 
 const isOrnament = ({ content_type, content_disposition, size }: ReceivedAttachment) =>
@@ -100,25 +101,28 @@ function reasonFor(error: unknown, { mayWait }: Reading, late: boolean): string 
 async function readAttachments(reading: Reading): Promise<Attached[]> {
   const { emailId, receivedAt, signal } = reading;
   const files: Attached[] = [];
-  const passOver = (filename: string, brief: string, reason: string) =>
-    void files.push({ filename, text: "", scan: false, unread: { brief, reason } });
+  const passOver = (filename: string, reason: string) =>
+    void files.push({ filename, text: "", scan: false, unread: reason });
 
   let all: ReceivedAttachment[];
+  let hasMore: boolean;
   try {
-    all = (await receivedAttachments(emailId, signal)).filter((a) => !isOrnament(a));
+    const listed = await receivedAttachments(emailId, signal);
+    all = listed.data.filter((a) => !isOrnament(a));
+    hasMore = listed.has_more === true;
   } catch (error) {
-    passOver("All attachments", "we could not fetch them", reasonFor(error, reading, signal.aborted));
+    passOver(ALL_ATTACHMENTS, reasonFor(error, reading, signal.aborted));
     return files;
   }
   let { room } = reading;
   for (const [i, attachment] of all.entries()) {
     const filename = oneLine(storable(attachment.filename ?? "")).slice(0, 200) || `Attachment ${i + 1}`;
     if (i >= MOST_ATTACHMENTS) {
-      passOver(filename, "too many files", `Only the first ${MOST_ATTACHMENTS} attachments are read.`);
+      passOver(filename, `Only the first ${MOST_ATTACHMENTS} attachments are read.`);
       continue;
     }
     if ((attachment.size ?? 0) > MOST_BYTES) {
-      passOver(filename, "too large", `It is larger than ${MOST_BYTES / MB} MB.`);
+      passOver(filename, `It is larger than ${MOST_BYTES / MB} MB.`);
       continue;
     }
     const time = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE.file)]);
@@ -127,19 +131,20 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
       const type = attachment.content_type ?? "";
       const result = await readFile(new File([bytes], filename, { type }), receivedAt, time);
       if (!result.ok) {
-        if (time.aborted) passOver(filename, "no time", reasonFor(null, reading, true));
-        else passOver(filename, result.scan ? "a picture" : "we cannot open it", result.reason);
+        if (time.aborted) passOver(filename, reasonFor(null, reading, true));
+        else passOver(filename, result.reason);
       } else if (result.doc.text.length > room) {
         const most = MOST_CHARACTERS.toLocaleString("en-US");
-        passOver(filename, "too long", `With it, the request would be longer than ${most} characters.`);
+        passOver(filename, `With it, the request would be longer than ${most} characters.`);
       } else {
         room -= result.doc.text.length;
         files.push({ filename, text: result.doc.text, scan: result.scan, unread: null });
       }
     } catch (error) {
-      passOver(filename, time.aborted ? "no time" : "we could not fetch it", reasonFor(error, reading, time.aborted));
+      passOver(filename, reasonFor(error, reading, time.aborted));
     }
   }
+  if (hasMore) passOver(MORE_ATTACHMENTS, `The message has more than the ${MOST_LISTED} that were listed.`);
   return files;
 }
 
@@ -220,7 +225,7 @@ export async function receiveEmail(
   });
   const read = files.filter((file) => !file.unread);
   const unread = files.flatMap((file) =>
-    file.unread ? [{ filename: file.filename, reason: file.unread.reason }] : [],
+    file.unread ? [{ filename: file.filename, reason: file.unread }] : [],
   );
   if (body.length < written.length) {
     const most = MOST_IN_BODY.toLocaleString("en-US");
@@ -234,13 +239,8 @@ export async function receiveEmail(
   const dmarc = email.authentication?.dmarc;
   const senderVerified = dmarc === "pass" ? true : dmarc === "fail" ? false : null;
 
-  const text = mailText(
-    body,
-    files.map(({ filename, text, unread }) => ({
-      filename: unread ? `${filename} (not read: ${unread.brief})` : filename,
-      text,
-    })),
-  );
+  // A file nobody read is not in here, not even by its name: the engine would take that for a line.
+  const text = mailText(body, read);
 
   const made: Received["documents"] = [];
   for (const organization of missing) {

@@ -1,7 +1,6 @@
 import { isAdded, type AddedLine } from "@/lib/added-lines";
-import { applyChange } from "@/lib/decisions";
-import { count, money, plural } from "@/lib/format";
-import { availabilityLabel, workingLine, type OrderContext } from "@/lib/order";
+import { money, plural, quantity, unitMoney } from "@/lib/format";
+import { availabilityLabel, decided, outgrown, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
 import type { Issue, IssueCode, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
 
@@ -47,7 +46,7 @@ export function linesOf({ doc, result, work, order, ctx }: OpenOrder): LineView[
 
 /** The line as it would be after one more choice. Nothing is recorded. */
 export const whatIf = ({ read, decision, ctx }: LineView, change: LineDecision): WorkingLine =>
-  workingLine(read, applyChange(decision, change), ctx);
+  workingLine(read, decided(read, decision, change, ctx.book), ctx);
 
 /** How many of what, in the words they typed, on one line. Leaves out their prices and asides. */
 export function asWritten({ source: { start, text, parts } }: OrderLine): string {
@@ -133,8 +132,11 @@ export interface Settled {
 function itemSettled(view: LineView): string | null {
   const { read, line, decision, ctx } = view;
   if (line.sourced) {
-    const { vendor, leadDays } = line.sourced;
-    return `Special order from ${vendor}, ${plural(leadDays, "day")}.`;
+    const { vendor, leadDays, cost } = line.sourced;
+    const ours = line.sku!.cost;
+    // Whoever typed the cost may be a digit short, so the dearer of the two sets the floor.
+    const rests = ours > cost ? ` We have it on file at ${unitMoney(ours)}, so the floor rests on that and not on ${unitMoney(cost)}.` : "";
+    return `Special order from ${vendor}, ${plural(leadDays, "day")}.${rests}`;
   }
   if (!decision.skuId) return null;
   const matched = ctx.book.sku(read.match?.skuId);
@@ -142,33 +144,34 @@ function itemSettled(view: LineView): string | null {
   if (decision.skuId === matched.id) return "You confirmed this item.";
   if (!line.substituted) return `Changed from ${matched.mpn}.`;
   const { stock } = workingLine(read, { qty: decision.qty }, ctx);
-  const why = stock!.short > 0 ? `which is ${count(stock!.short)} short` : "which would come too late";
+  const why = stock!.short > 0 ? `which is ${quantity(stock!.short)} short` : "which would come too late";
   return `In place of ${matched.mpn}, ${why}.`;
 }
 
-function priceSettled({ line, decision }: LineView): string | null {
+function priceSettled({ line, decision, ctx }: LineView): string | null {
   const { price, unitPrice, recovered } = line;
   const { exception } = decision;
   if (!price || decision.price == null) return null;
   if (exception?.status === "approved" && unitPrice < price.floorPrice) {
-    return `${exception.decidedBy} approved ${money(unitPrice)}: ${exception.reason}`;
+    if (outgrown(line, exception, ctx)) return null;
+    return `${exception.decidedBy} approved ${unitMoney(unitPrice)}: ${exception.reason}`;
   }
   if (unitPrice < price.floorPrice) return null;
   if (recovered > 0) {
     const against =
       price.basis === "requested"
-        ? `they asked for ${money(price.offered)}`
-        : `they last paid ${money(price.offered)}`;
-    return `Held at ${money(unitPrice)}, ${against}. Keeps ${money(recovered)}.`;
+        ? `they asked for ${unitMoney(price.offered)}`
+        : `they last paid ${unitMoney(price.offered)}`;
+    return `Held at ${unitMoney(unitPrice)}, ${against}. Keeps ${money(recovered)}.`;
   }
   return unitPrice === price.offered
     ? null
-    : `Price set to ${money(unitPrice)}. It was ${money(price.offered)}.`;
+    : `Price set to ${unitMoney(unitPrice)}. It was ${unitMoney(price.offered)}.`;
 }
 
 /** Every choice made on the line, each with the way back. */
 export function settledOn(view: LineView): Settled[] {
-  const { read, line, decision } = view;
+  const { line, decision } = view;
   if (line.removed) return [];
   const settled: Settled[] = [];
 
@@ -177,8 +180,9 @@ export function settledOn(view: LineView): Settled[] {
     const undo = { skuId: undefined, sourced: undefined, approved: undefined };
     settled.push({ id: "item", text: item, undo });
   }
-  if (decision.qty != null && decision.qty !== read.qty) {
-    const text = `Quantity changed from ${count(read.qty)} to ${count(decision.qty)}.`;
+  const before = decision.qty == null ? line.qty : whatIf(view, { qty: undefined }).qty;
+  if (before !== line.qty) {
+    const text = `Quantity changed from ${quantity(before)} to ${quantity(line.qty)}.`;
     settled.push({ id: "quantity", text, undo: { qty: undefined, approved: undefined } });
   }
   if (decision.acceptShort && line.stock && line.issues.some((i) => i.code === "short-stock" || i.code === "late")) {

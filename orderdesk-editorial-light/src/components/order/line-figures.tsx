@@ -3,9 +3,10 @@ import { Ban, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/ui";
 import { BRANCHES } from "@/data/company";
-import { count, money, percent } from "@/lib/format";
+import { count, percent, unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import type { WorkingLine } from "@/lib/types";
+import { priceDigits } from "./figure-columns";
 
 /** The figures of a line, each with the detail behind it a hover away. */
 
@@ -18,6 +19,16 @@ function Flagged({ tone, children }: { tone: "check" | "stop"; children: ReactNo
     <span className={clsx("inline-flex items-baseline gap-1 font-medium", tone === "stop" ? "text-stop" : "text-check")}>
       <Icon aria-hidden="true" className="size-3 shrink-0 self-center" />
       {children}
+    </span>
+  );
+}
+
+/** The price of one, with room after it for the longest fraction on the order. */
+export function UnitPrice({ price }: { price: number }) {
+  const own = priceDigits(price);
+  return (
+    <span className="whitespace-nowrap" style={{ paddingRight: `calc((var(--price-digits, ${own}) - ${own}) * 1ch)` }}>
+      {unitMoney(price)}
     </span>
   );
 }
@@ -46,7 +57,7 @@ export function MarginFigure({ line }: { line: WorkingLine }) {
   if (!price) return null;
   const label = percent(marginPct);
   return (
-    <Tooltip text={`Cost ${money(price.cost)}, floor ${percent(price.floorPct)}, target ${percent(price.targetPct)}`}>
+    <Tooltip text={`Cost ${unitMoney(price.cost)}, floor ${percent(price.floorPct)}, target ${percent(price.targetPct)}`}>
       <span className="inline-block">
         {open(line, "below-cost", "below-floor") ? (
           <Flagged tone={marginPct < 0 ? "stop" : "check"}>{label}</Flagged>

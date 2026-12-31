@@ -6,7 +6,7 @@ import Link from "next/link";
 import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button, IconButton, Quoted, Skeleton } from "@/components/ui";
 import { editLine, selectLine, show, turnTo, useBench } from "@/components/workbench/bench";
-import { money, count } from "@/lib/format";
+import { money, quantity, unitMoney } from "@/lib/format";
 import { isUnclear } from "@/lib/no-match";
 import { useDesk } from "@/lib/store";
 import { leaveOff, putBack, toggleAccepted } from "./actions";
@@ -14,7 +14,7 @@ import { GUTTER } from "./issue-frame";
 import { ItemName } from "./item-name";
 import { LineEditor } from "./line-editor";
 import { LineAnswers } from "./line-answers";
-import { MarginFigure, StockFigure } from "./line-figures";
+import { MarginFigure, StockFigure, UnitPrice } from "./line-figures";
 import { asWritten, cannotAccept, questionsOn, type LineView } from "./line-view";
 import { MatchDetails } from "./match-details";
 
@@ -253,7 +253,7 @@ export const LineRow = memo(function LineRow({
             className={clsx("whitespace-nowrap [grid-area:qty]", FIGURE)}
           >
             <Land value={line.qty} turn={turn}>
-              {count(line.qty)}
+              {quantity(line.qty)}
               {sku ? <span className="text-micro text-ink-3"> {sku.uom}</span> : null}
             </Land>
           </EditableFigure>
@@ -270,14 +270,14 @@ export const LineRow = memo(function LineRow({
         {priced && sku && !line.removed ? (
           <>
             <EditableFigure
-              label={`Unit price ${money(line.unitPrice)} on line ${n}, edit`}
+              label={`Unit price ${unitMoney(line.unitPrice)} on line ${n}, edit`}
               onEdit={() => editLine(line.id, "price")}
               locked={locked}
               tabIndex={tabIndex}
               className={clsx("[grid-area:price]", FIGURE)}
             >
               <Land value={line.unitPrice} turn={turn}>
-                {money(line.unitPrice)}
+                <UnitPrice price={line.unitPrice} />
               </Land>
             </EditableFigure>
             <span className="text-right font-medium [grid-area:amount]">

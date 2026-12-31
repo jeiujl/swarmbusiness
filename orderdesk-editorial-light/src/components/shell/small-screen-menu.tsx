@@ -10,7 +10,7 @@ import { Rail } from "./rail";
 /** Stands in for the rail when there is no room for it. */
 export function TopBar() {
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-desk px-2 lg:hidden">
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-desk px-2 lg:hidden print:hidden">
       <IconButton
         label="Menu"
         icon={<MenuIcon className="size-5" />}

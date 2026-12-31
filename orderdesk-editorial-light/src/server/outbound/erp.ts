@@ -3,7 +3,7 @@ import { hmacSha256 } from "@/server/crypto";
 import { env } from "@/server/env";
 import { KB } from "@/server/http/body";
 import { ApiProblem } from "@/server/http/problem";
-import { call, isPassing, jsonOf, quoted } from "@/server/outbound/http";
+import { call, isPassing, jsonOf, NeverArrived, quoted } from "@/server/outbound/http";
 
 /**
  * The hand-off to the ERP: one signed POST per quote revision.
@@ -19,10 +19,13 @@ export const signature = (secret: string, timestamp: number, body: string): stri
 
 export type Handoff =
   | { kind: "delivered"; status: number; reference: string | null }
-  /** Not now. Worth trying again later. */
-  | { kind: "later"; status: number | null; error: string }
+  /** Not now. Worth trying again later. unsure where the ERP may have taken it in all the same. */
+  | { kind: "later"; status: number | null; error: string; unsure: boolean }
   /** No. The same body will get the same answer. */
   | { kind: "refused"; status: number; error: string };
+
+/** What a gateway says when it lost the ERP on the way. The other statuses are the ERP's own word that it has nothing. */
+const LOST_ON_THE_WAY = [502, 504];
 
 /** An ERP may answer with its own order number. */
 const Accepted = z.object({ reference: z.coerce.string().max(200) });
@@ -53,11 +56,13 @@ export async function handOff(delivery: { id: string; event: string; body: strin
       const accepted = Accepted.safeParse(jsonOf(answer));
       return { kind: "delivered", status, reference: accepted.success ? quoted(accepted.data.reference) : null };
     }
-    if (isPassing(status)) return { kind: "later", status, error: `The ERP answered ${status}.` };
+    if (isPassing(status)) {
+      return { kind: "later", status, error: `The ERP answered ${status}.`, unsure: LOST_ON_THE_WAY.includes(status) };
+    }
     return { kind: "refused", status, error: `The ERP answered ${status}.` };
   } catch (error) {
     if (error instanceof ApiProblem && error.code === "service-unreachable") {
-      return { kind: "later", status: null, error: error.detail };
+      return { kind: "later", status: null, error: error.detail, unsure: !(error instanceof NeverArrived) };
     }
     throw error;
   }

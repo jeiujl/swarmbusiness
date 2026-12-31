@@ -31,5 +31,5 @@ export function ReportPaper({ html }: { html: string }) {
     return () => element.removeEventListener("click", follow);
   }, [host, router]);
 
-  return <div ref={host} className="mx-auto w-full max-w-[816px] rounded-sheet bg-paper shadow-paper" />;
+  return <div ref={host} className="print-sheet [page:report] mx-auto w-full max-w-[816px] rounded-sheet bg-paper shadow-paper" />;
 }

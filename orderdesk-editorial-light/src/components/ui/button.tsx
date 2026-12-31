@@ -10,7 +10,7 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger";
 export type ButtonSize = "sm" | "md";
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-ink text-paper hover:bg-ink/88 active:bg-ink",
+  primary: "bg-ink text-paper hover:bg-ink/88 active:bg-ink forced-colors:border",
   secondary: "border border-line-2 bg-paper text-ink hover:border-edge hover:bg-desk active:bg-well",
   quiet: "text-ink-2 hover:bg-well hover:text-ink active:bg-line",
   danger: "border border-stop-line bg-paper text-stop hover:bg-stop-wash active:bg-stop-line/60",
@@ -32,7 +32,7 @@ export function buttonClass(
 ) {
   return clsx(
     "inline-flex shrink-0 items-center justify-center rounded-control font-medium whitespace-nowrap",
-    "transition-colors duration-150 select-none",
+    "transition-colors duration-150 select-none print:hidden",
     OFF,
     VARIANT[variant],
     SIZE[size],
@@ -121,7 +121,7 @@ export function IconButton({
         className={clsx(
           "inline-flex shrink-0 items-center justify-center rounded-control text-ink-2 touch:size-10",
           size === "sm" ? "size-7" : "size-8",
-          "transition-colors duration-150 hover:bg-well hover:text-ink active:bg-line",
+          "transition-colors duration-150 hover:bg-well hover:text-ink active:bg-line print:hidden",
           OFF,
           className,
         )}

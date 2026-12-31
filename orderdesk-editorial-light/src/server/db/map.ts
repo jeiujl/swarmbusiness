@@ -370,6 +370,7 @@ export const exceptionToRow = (
   decidedAt: exception.decidedAt ? new Date(exception.decidedAt) : null,
   granted: exception.granted === undefined ? null : dollars(exception.granted),
   note: exception.note ?? null,
+  terms: exception.terms ?? null,
   supersededAt: null,
 });
 
@@ -384,6 +385,7 @@ export const exceptionFromRow = (row: ExceptionRow): PriceException => ({
     decidedAt: row.decidedAt && iso(row.decidedAt),
     granted: row.granted,
     note: row.note,
+    terms: row.terms,
   }),
 });
 
@@ -478,6 +480,7 @@ export function quoteToRows(organizationId: string, quote: Quote) {
   const key = { organizationId, quoteId: quote.id, revision: quote.revision };
   const revision: RevisionRow = {
     ...key,
+    formerIds: quote.formerIds ?? null,
     rfqId: quote.rfqId,
     sourceTitle: quote.sourceTitle,
     channel: quote.channel,
@@ -526,6 +529,7 @@ export const quoteFromRows = (
   events: EventRow[],
 ): Quote => ({
   id: row.quoteId,
+  ...present({ formerIds: row.formerIds }),
   revision: row.revision,
   rfqId: row.rfqId,
   sourceTitle: row.sourceTitle,

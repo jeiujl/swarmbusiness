@@ -43,6 +43,8 @@ interface Mail {
   attachments?: Attached[];
   /** What the service answers in place of the list of attachments. */
   listStatus?: number;
+  /** The service has more attachments than it lists. */
+  hasMore?: boolean;
 }
 
 let server: TestServer;
@@ -80,7 +82,7 @@ beforeAll(async () => {
         content_disposition: disposition ?? "attachment",
         download_url: `${mail.url}/files/${id}/${i}?signature=x`,
       }));
-      return { body: { object: "list", has_more: false, data } };
+      return { body: { object: "list", has_more: message.hasMore ?? false, data } };
     }
     const [, from, at] = /^\/files\/([^/]+)\/(\d+)\?/.exec(path) ?? [];
     const file = box.get(from)?.attachments?.[Number(at)];
@@ -139,6 +141,7 @@ interface OnFile {
 const read = async ({ body }: Answer<Receipt>) =>
   (await shop.api.get<OnFile>(`/documents/${body.documents[0].id}`)).body;
 interface Order {
+  id: string;
   customer: object;
   warnings: string[];
   lines: { qty: number; sku: { mpn: string } | null }[];
@@ -246,7 +249,7 @@ describe("a message", () => {
     const { document, message } = await read(answer);
     expect(document).toMatchObject({
       channel: "email",
-      text: "Need these by Friday, list in the photo.\n\nIMG_2231.jpg (not read: a picture)",
+      text: "Need these by Friday, list in the photo.",
     });
     expect(document.attachment).toBeUndefined();
     expect(message!.unread).toEqual([
@@ -327,7 +330,7 @@ describe("a message that is hard to take in", () => {
     );
     expect(answer.status).toBe(200);
     const { document, message } = await read(answer);
-    expect(document.text).toBe("Two lists.\n\ngone.pdf (not read: we could not fetch it)\n\nlist.txt\n8 QO230");
+    expect(document.text).toBe("Two lists.\n\nlist.txt\n8 QO230");
     expect(message!.unread).toEqual([
       { filename: "gone.pdf", reason: "The email service refused the call (status 404). It said: Not found." },
     ]);
@@ -341,7 +344,38 @@ describe("a message that is hard to take in", () => {
     expect((await read(answer)).message!.unread).toEqual([
       { filename: "All attachments", reason: "The email service refused the call (status 422). It said: Not found." },
     ]);
+    expect((await orderOf(answer)).warnings).toEqual([
+      "None of the attachments were read. The email service refused the call (status 422). It said: Not found.",
+    ]);
     expect(await linesOf(answer)).toEqual(["4 QO120"]);
+  });
+
+  it("says when there are more attachments than the service lists", async () => {
+    const answer = await deliver(received(putIn({ text: "4 QO120", attachments: [FINE], hasMore: true })));
+    expect((await read(answer)).message!.unread).toEqual([
+      { filename: "More attachments", reason: "The message has more than the 100 that were listed." },
+    ]);
+    expect((await orderOf(answer)).warnings).toEqual([
+      "More attachments were not read. The message has more than the 100 that were listed.",
+    ]);
+  });
+
+  it("never brings the name of a file nobody read onto the quote", async () => {
+    const names = ["10 QO230 drawing.pdf", "photo 5 QO120.jpg"];
+    const attachments = [
+      { filename: names[0], content: "x", status: 404 },
+      { ...FINE, filename: names[1], type: "image/jpeg", content: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]) },
+    ];
+    const answer = await deliver(received(putIn({ text: "4 QO120", attachments })));
+    expect(await linesOf(answer)).toEqual(["4 QO120"]);
+    const { document, message } = await read(answer);
+    expect(document.text).toBe("4 QO120");
+    expect(message!.unread.map(({ filename }) => filename)).toEqual(names);
+    const { id, warnings } = await orderOf(answer);
+    expect(warnings).toHaveLength(2);
+    const approved = await shop.api.post<{ quote: object }>(`/orders/${id}/approve`);
+    expect(approved.status).toBe(201);
+    for (const name of names) expect(JSON.stringify(approved.body.quote)).not.toContain(name);
   });
 
   it("is worth another try while the service may only be busy, and filed without the file after that", async () => {
@@ -366,7 +400,7 @@ describe("a message that is hard to take in", () => {
     expect(answer.status).toBe(200);
     const { document, message } = await read(answer);
     expect(document.text).toContain("a.txt\nPlease quote");
-    expect(document.text).toContain("b.txt (not read: too long)");
+    expect(document.text).not.toContain("b.txt");
     expect(document.text).toContain("list.txt\n8 QO230");
     expect(message!.unread).toEqual([
       { filename: "b.txt", reason: "With it, the request would be longer than 500,000 characters." },

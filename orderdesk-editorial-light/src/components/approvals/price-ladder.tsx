@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { useWidth } from "@/components/charts";
-import { money } from "@/lib/format";
+import { unitMoney } from "@/lib/format";
 import type { PriceCheck } from "@/lib/types";
 
 /** Room a label needs, and how far a row of them keeps from the ends. */
@@ -75,7 +75,7 @@ export function PriceLadder({
       style={{ left: at }}
     >
       {label}
-      <span className={clsx("text-small text-ink", strong && "font-semibold")}>{money(value)}</span>
+      <span className={clsx("text-small text-ink", strong && "font-semibold")}>{unitMoney(value)}</span>
     </span>
   );
 

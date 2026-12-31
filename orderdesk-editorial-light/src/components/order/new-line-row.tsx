@@ -87,7 +87,7 @@ export function NewLineRow({ open: { doc, ctx }, picked }: { open: OpenOrder; pi
             ) : null}
             <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
               <Field label="Quantity" className="w-24">
-                {(id, aria) => <NumberInput id={id} {...aria} value={qty} onChange={setQty} min={1} max={99_999} />}
+                {(id, aria) => <NumberInput id={id} {...aria} value={qty} onChange={setQty} min={0.01} max={99_999} maxDecimals={2} />}
               </Field>
               <div className="flex min-w-72 flex-1 flex-col gap-1.5">
                 <span aria-hidden="true" className="text-small font-medium">

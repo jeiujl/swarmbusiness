@@ -1,3 +1,4 @@
+import { isMeasure } from "@/lib/engine/amounts";
 import { countedBy, evidenceOf } from "@/lib/engine/asking";
 import type { Loan, Piece, Weigher } from "@/lib/engine/pieces";
 import type { Token } from "@/lib/engine/tokens";
@@ -39,12 +40,14 @@ const statedBy = (tokens: Token[]) => new Set(tokens.flatMap((token) => [...stat
  */
 function wordsOf(giver: Piece, taker: Piece): Token[] {
   const own = statedBy(taker.tokens);
-  const numbered = taker.tokens.some((token) => token.kind === "number");
+  // The 90 of "6 90s" is a bend, and the size is still missing.
+  const numbered = taker.tokens.some((token) => token.kind === "number" && !token.means.includes("elbow"));
+  const inSticks = taker.reading.unit === "STICK";
   const states = (token: Token) => [...stated(token).keys()].some((name) => own.has(name));
   const lent = giver.ask.words.filter(({ token, role }) => {
     switch (role) {
       case "noun":
-        return !taker.ask.hasNoun;
+        return !taker.ask.hasNoun && !inSticks;
       case "feature":
         return !taker.tokens.some((other) => other.means.some((m) => token.means.includes(m)));
       case "brand":
@@ -57,9 +60,13 @@ function wordsOf(giver: Piece, taker: Piece): Token[] {
         return false;
     }
   });
-  return [...new Set(lent.map(({ token }) => token))];
+  const tokens = [...new Set(lent.map(({ token }) => token))];
+  // "40 sticks of 1/2" under EMT fittings is the pipe, whatever the rows above it are.
+  const [first] = giver.tokens;
+  return inSticks && !taker.ask.hasNoun && tokens.length > 0 ? [...tokens, { ...first, kind: "word", means: SOLD_IN_STICKS, value: "", hits: [], n: NaN }] : tokens;
 }
 
+const SOLD_IN_STICKS = ["conduit", "pipe", "threadedrod", "strut"];
 const CARRIED = ["family", "material", "stranding"] as const;
 
 /** What an item we already know says about the ones around it: "4 QO120 and 2 30 amps". */
@@ -105,8 +112,14 @@ function meantBy(piece: Piece, loans: Loan[], weigh: (loan: Loan) => Piece): Pie
   return null;
 }
 
+/** "300 connectors, 4 reels black": what comes on a reel has nothing to do with what is counted by the piece. */
+const isOtherGoods = (one: Piece, other: Piece): boolean => {
+  const [a, b] = [one, other].map(({ reading }) => (reading.qty === null || (reading.unit && isMeasure(reading.unit)) ? null : reading.unit === "RL"));
+  return a !== null && b !== null && a !== b;
+};
+
 function loansFor(piece: Piece, { beside, above }: Neighbours): Loan[] {
-  const loans = beside.flatMap((other) => loanFrom(other, piece, "the same sentence", TRUST.sentence));
+  const loans = beside.filter((other) => !isOtherGoods(piece, other)).flatMap((other) => loanFrom(other, piece, "the same sentence", TRUST.sentence));
   if (countedBy(piece) === 0) return loans;
   const nouns = piece.answer.match?.item.nouns ?? piece.answer.others[0]?.item.nouns ?? new Set<string>();
   const alike = above.findLast((other) => [...(other.answer.match?.item.nouns ?? [])].some((noun) => nouns.has(noun)));

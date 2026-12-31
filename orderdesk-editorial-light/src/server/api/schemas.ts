@@ -420,6 +420,20 @@ export const EngineResult = z
 /* What people decide                                                  */
 /* ------------------------------------------------------------------ */
 
+const ExceptionTerms = z
+  .strictObject({
+    skuId: id,
+    qty: z.number().positive(),
+    cost: Amount,
+    floorPrice: Amount,
+    customerId: id.nullable(),
+  })
+  .meta({
+    id: "ExceptionTerms",
+    description:
+      "The line as the manager saw it. The yes stands for this item and account, for no more of it, and while neither the cost nor the floor goes up. After that the line has to be asked about again.",
+  });
+
 export const PriceException = z
   .strictObject({
     price: Amount.positive(),
@@ -431,6 +445,7 @@ export const PriceException = z
     decidedAt: Moment.optional(),
     granted: Amount.positive().optional().meta({ description: "What the manager allowed, when it is another price" }),
     note: z.string().optional(),
+    terms: ExceptionTerms.optional(),
   })
   .meta({ id: "PriceException", description: "A price under the floor, and what a manager said about it" });
 
@@ -618,6 +633,12 @@ export const QuoteId = z
 export const Quote = z
   .strictObject({
     id: QuoteId,
+    formerIds: z
+      .array(QuoteId)
+      .min(1)
+      .max(20)
+      .optional()
+      .meta({ description: "Numbers it had before somebody else turned out to have them, oldest first" }),
     revision: z.number().int().positive().max(1000),
     rfqId: id.nullable(),
     sourceTitle: block(400),
