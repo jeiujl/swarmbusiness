@@ -38,7 +38,7 @@ test("a question of theirs opens the reply with it", async ({ desk }) => {
   await section(desk).getByRole("button", { name: "Write back" }).click();
   const message = desk.page.getByRole("dialog").getByRole("textbox", { name: "Message" });
   await expect(message).toBeFocused();
-  await expect(message).toHaveValue(/You asked: "what did we pay for the c230a last time"\s+You paid \$15\.47/);
+  await expect(message).toHaveValue(/You asked: “what did we pay for the c230a last time”\s+You paid \$15\.47/);
 });
 
 test("the words and the place they stand in light each other", async ({ desk, page }) => {

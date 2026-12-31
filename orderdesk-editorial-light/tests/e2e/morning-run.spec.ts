@@ -183,15 +183,14 @@ test("Enter does not answer for a manager, and says so", async ({ desk, page }) 
 });
 
 test("an account on credit hold is not ticked, and goes out once somebody ticks it", async ({ desk, page }) => {
-  await runOf(desk, "RFQ-2030,RFQ-2036");
-  await desk.press("shift+a");
-  await expect(page.getByRole("dialog")).toContainText("No quantity given, so this is set to 1.");
-  await page.getByRole("dialog").getByRole("button", { name: startsWith("Accept ") }).click();
-  await desk.main.getByRole("button", { name: /^(Go to approval|Approve the \d+)/ }).click();
+  // A text somebody dictated, with nothing in it to ask about.
+  await runOf(desk, "RFQ-2030");
   const held = page.getByRole("table", { name: "Orders ready to approve" }).getByRole("row").filter({ hasText: "On credit hold" });
   await expect(held.getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByRole("button", { name: startsWith("Approve 0 orders") })).toBeDisabled();
   await held.getByRole("checkbox").check();
-  await expect(held.getByRole("checkbox")).toBeChecked();
+  await page.getByRole("button", { name: startsWith("Approve 1 order") }).click();
+  await expect(heading(desk, "1 quote filed in")).toBeVisible();
 });
 
 test("what an account writes without parts stays in the inbox, and is not swept up with the rest", async ({ desk, page }) => {

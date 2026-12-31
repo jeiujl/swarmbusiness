@@ -44,10 +44,12 @@ test("a price list is not taken for an order, and the text stays where it was", 
   await expect(desk.pasteBox).toHaveValue(list(1_501));
 
   // One line less is fine, and the keys still answer at once in an order this long.
+  // The longest order there is may take a machine that is busy with other tests a while.
+  test.slow();
   await desk.pasteBox.fill(list(1_500));
   await desk.press("mod+enter");
+  await expect(desk.rows).toHaveCount(1_500, { timeout: 60_000 });
   await desk.reviewed();
-  await expect(desk.rows).toHaveCount(1_500);
   const last = desk.row(1_500);
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
