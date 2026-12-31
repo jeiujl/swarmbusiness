@@ -27,9 +27,8 @@ export function decisionsFor(
 
   if (verb === "settle") {
     const state = readiness(order);
-    if (state.kind === "waiting") {
-      return order.lines.filter(({ id }) => state.lineIds.includes(id)).flatMap(hold);
-    }
+    const waiting = state.kind === "waiting" ? state.lineIds : state.kind === "fixes" ? state.waiting : [];
+    if (waiting.length > 0) return order.lines.filter(({ id }) => waiting.includes(id)).flatMap(hold);
     if (state.kind !== "look") return [];
     return state.lineIds.map((id) => {
       const read = result.lines.find((line) => line.id === id)!;

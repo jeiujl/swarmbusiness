@@ -139,7 +139,7 @@ describe("two tabs, two people", () => {
   it("files several orders in one go", async () => {
     const { desk } = await openTab();
     const written = writes();
-    const quotes = desk().approveMany(["RFQ-2041", "RFQ-2043"], 60);
+    const quotes = desk().approveMany(["RFQ-2041", "RFQ-2046"], 60);
     expect(quotes).toHaveLength(2);
     expect(new Set(quotes.map(({ id }) => id)).size).toBe(2);
     expect(written()).toBe(1);

@@ -560,7 +560,7 @@ export const Readiness = z
   .discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("ready") }),
     z.strictObject({ kind: z.literal("partial"), lineIds: z.array(z.string()), toAsk: Count }),
-    z.strictObject({ kind: z.literal("fixes"), count: Count }),
+    z.strictObject({ kind: z.literal("fixes"), count: Count, waiting: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("look"), lineIds: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("waiting"), lineIds: z.array(z.string()) }),
     z.strictObject({ kind: z.literal("empty") }),
@@ -568,7 +568,7 @@ export const Readiness = z
   .meta({
     id: "Readiness",
     description:
-      "ready, partial and fixes can be approved: approving accepts the open fixes. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means a person has to check those lines, waiting that a manager has to answer, empty that there is nothing to sell.",
+      "ready, partial and fixes can be approved: approving accepts the open fixes. Only when fixes names lines under waiting does a manager have to answer those first. partial means those lines have no item. They hold nothing up, and the quote lists them under notQuoted: toAsk of them do not say which item they mean, and we do not carry the others. look means that which item or how many is not certain on those lines, so a person has to say yes to them (approved: true on the line) or change them. waiting means that a manager has to answer, empty that there is nothing to sell.",
   });
 
 /** What was read and what people decided, at today's stock and prices. */

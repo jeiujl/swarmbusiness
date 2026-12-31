@@ -1,18 +1,19 @@
 "use client";
 
 import clsx from "clsx";
-import { Reply, Search, Truck } from "lucide-react";
+import { Check, Reply, Search, Truck } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button, ConfidenceBadge, KeyHint, NumberInput } from "@/components/ui";
 import { editLine, findSource, writeBack } from "@/components/workbench/bench";
 import { unitMoney } from "@/lib/format";
 import { stockLabel } from "@/lib/labels";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
+import { doubtsOn } from "@/lib/order";
 import { pastOrders } from "@/lib/repeat";
 import { useDesk, useOrder, useQuotes } from "@/lib/store";
 import { useTyped } from "@/lib/typed";
 import type { Candidate, Issue, Sku } from "@/lib/types";
-import { candidatesOn, choicesOn, leaveOff, pickItem } from "./actions";
+import { candidatesOn, choicesOn, confirmLine, leaveOff, pickItem } from "./actions";
 import { differences } from "./attributes";
 import { qtyField } from "./fields";
 import { IssueFrame } from "./issue-frame";
@@ -127,6 +128,43 @@ export function MatchQuestion({ view, issue }: { view: LineView; issue: Issue })
         <Candidates view={view} candidates={candidates} numbered />
       </div>
     </IssueFrame>
+  );
+}
+
+/** Read, and not certain. One yes settles it, and the ways to change it stand beside it. */
+export function CheckQuestion({ view, issue }: { view: LineView; issue: Issue }) {
+  const { line, n } = view;
+  const codes = doubtsOn(line).map(({ code }) => code);
+  return (
+    <IssueFrame
+      tone="ask"
+      title={issue.message}
+      actions={
+        <>
+          <Button
+            size="sm"
+            data-confirm
+            aria-label={`Yes, line ${n} is right`}
+            icon={<Check className="size-3.5" />}
+            onClick={() => confirmLine(view)}
+          >
+            Yes, that is right
+            <KeyHint keys="a" />
+          </Button>
+          {codes.includes("low-confidence") ? (
+            <Button size="sm" variant="quiet" aria-label={`Another item on line ${n}`} onClick={() => editLine(line.id, "item")}>
+              Another item
+            </Button>
+          ) : null}
+          {codes.some((code) => code !== "low-confidence") ? (
+            <Button size="sm" variant="quiet" aria-label={`Another quantity on line ${n}`} onClick={() => editLine(line.id, "qty")}>
+              Another quantity
+            </Button>
+          ) : null}
+          <AskWriter n={n} />
+        </>
+      }
+    />
   );
 }
 

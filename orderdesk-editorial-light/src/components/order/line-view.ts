@@ -1,6 +1,6 @@
 import { isAdded, type AddedLine } from "@/lib/added-lines";
 import { money, plural, quantity, unitMoney } from "@/lib/format";
-import { availabilityLabel, decided, outgrown, workingLine, type OrderContext } from "@/lib/order";
+import { availabilityLabel, decided, doubtsOn, outgrown, workingLine, type OrderContext } from "@/lib/order";
 import type { OpenOrder } from "@/lib/store";
 import type { Issue, IssueCode, LineDecision, MatchMethod, OrderLine, WorkingLine } from "@/lib/types";
 
@@ -77,7 +77,15 @@ export const METHOD_LABEL: Record<MatchMethod, string> = {
 /* What still needs an answer                                          */
 /* ------------------------------------------------------------------ */
 
-export type Question = "match" | "no-match" | "quantity" | "stock" | "price" | "waiting";
+export type Question =
+  | "match"
+  | "no-match"
+  | "quantity"
+  /** Read, and not certain. A yes settles it. */
+  | "check"
+  | "stock"
+  | "price"
+  | "waiting";
 
 const QUESTION: Partial<Record<IssueCode, Question>> = {
   "no-match": "no-match",
@@ -96,17 +104,22 @@ export interface OpenQuestion {
 }
 
 /** Which item, then how many, then whether we have it, then at what price. */
-const ORDER: Question[] = ["no-match", "match", "quantity", "stock", "price", "waiting"];
+const ORDER: Question[] = ["no-match", "match", "quantity", "check", "stock", "price", "waiting"];
+
+/** Until these are answered, stock and price may be for the wrong item or count. */
+const FIRST: Question[] = ["no-match", "match", "check"];
 
 export function questionsOn({ line }: LineView): OpenQuestion[] {
   if (line.removed) return [];
-  const open = line.issues
-    .filter((issue) => issue.severity === "stop" && QUESTION[issue.code])
-    .map((issue) => ({ kind: QUESTION[issue.code]!, issue }))
-    .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
-  // Stock and price of an item that may be the wrong one are not worth asking about yet.
-  const unsure = open.some(({ kind }) => kind === "match" || kind === "no-match");
-  return unsure ? open.filter(({ kind }) => kind !== "stock" && kind !== "price") : open;
+  const [doubt, ...more] = doubtsOn(line);
+  const open: OpenQuestion[] = [
+    ...line.issues
+      .filter((issue) => issue.severity === "stop" && QUESTION[issue.code])
+      .map((issue) => ({ kind: QUESTION[issue.code]!, issue })),
+    // One yes answers all of them, so they are one question.
+    ...(doubt ? [{ kind: "check" as const, issue: { ...doubt, message: [doubt, ...more].map(({ message }) => message).join(" ") } }] : []),
+  ].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  return open.some(({ kind }) => FIRST.includes(kind)) ? open.filter(({ kind }) => kind !== "stock" && kind !== "price") : open;
 }
 
 /** Codes with a place of their own in the row or in the settled lines. */
@@ -116,7 +129,7 @@ const SHOWN_ELSEWHERE: IssueCode[] = ["near-floor", "short-stock", "late", "belo
 export const notesOn = ({ line }: LineView): Issue[] =>
   line.removed
     ? []
-    : line.issues.filter((i) => i.severity !== "stop" && !SHOWN_ELSEWHERE.includes(i.code));
+    : line.issues.filter((i) => i.severity === "info" && !SHOWN_ELSEWHERE.includes(i.code));
 
 /* ------------------------------------------------------------------ */
 /* What was answered                                                   */

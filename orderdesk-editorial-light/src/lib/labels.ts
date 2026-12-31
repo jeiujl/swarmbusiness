@@ -41,10 +41,10 @@ export function nextStepLabel(readiness: Readiness, order: WorkingOrder): string
       return `Approve without ${more.length > 0 ? `${more.length + 1} lines` : `line ${at + 1}`}`;
     }
     case "fixes":
-      return `Accept ${plural(readiness.count, "fix", "fixes")} and approve`;
+      return `Accept ${plural(readiness.count, "fix", "fixes")}${readiness.waiting.length > 0 ? "" : " and approve"}`;
     case "look": {
       const at = order.lines.findIndex((l) => l.id === readiness.lineIds[0]);
-      return `Review line ${at + 1}`;
+      return `Check line ${at + 1}`;
     }
     case "waiting":
       return "Waiting on a manager";

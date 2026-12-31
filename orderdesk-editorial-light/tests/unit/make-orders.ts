@@ -128,7 +128,7 @@ export function makeOrder(id: string, spec: OrderSpec = {}): OpenOrder {
         ? [{ code: "no-match", severity: "stop", message: "Nothing in the catalog matches." }]
         : band === "high"
           ? []
-          : [{ code: "low-confidence", severity: "stop", message: "Check that this is the right item." }];
+          : [{ code: "low-confidence", severity: band === "check" ? "check" : "stop", message: "Check that this is the right item." }];
     return {
       id: `L${i + 1}`,
       source: { start, end: start + texts[i].length, text: texts[i], parts: [] },

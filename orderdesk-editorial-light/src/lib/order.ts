@@ -110,12 +110,20 @@ function settled(issue: Issue, decision: LineDecision): boolean {
       return picked || decision.approved === true;
     case "qty-unclear":
       return decision.qty != null || decision.approved === true;
+    case "duplicate":
+      return picked || decision.qty != null || decision.approved === true;
     case "cross-referenced":
       return picked;
     default:
       return false;
   }
 }
+
+/** A count that was rounded wants a yes. After that it is only worth knowing. */
+const asSeen = (issue: Issue, { qty, approved }: LineDecision): Issue =>
+  issue.code === "unit-converted" && issue.severity === "check" && (qty != null || approved === true)
+    ? { ...issue, severity: "info" }
+    : issue;
 
 function stockIssue(stock: StockCheck, decision: LineDecision): Issue | null {
   if (decision.sourced || !needsStandIn(stock)) return null;
@@ -267,8 +275,10 @@ const itemOn = (line: OrderLine, { skuId, sourced }: LineDecision, book: BookInd
  */
 export function decided(line: OrderLine, before: LineDecision | undefined, change: LineDecision, book: BookIndex): LineDecision {
   const after = applyChange(before, change);
+  const [from, to] = [itemOn(line, before ?? {}, book), itemOn(line, after, book)];
+  // Saying that it is the item we had takes nothing back that was agreed for it.
+  if (from && from.id === to?.id && !before?.sourced && !after.sourced) return { ...before, ...change };
   if (before?.qty == null || "qty" in change) return after;
-  const [from, to] = [itemOn(line, before, book), itemOn(line, after, book)];
   return from && to && !soldAlike(from, to) ? { ...after, qty: undefined } : after;
 }
 
@@ -293,7 +303,7 @@ export function workingLine(
     band: line.band,
     removed: decision.removed === true,
   };
-  const issues = asked.issues.filter((issue) => !settled(issue, decision));
+  const issues = asked.issues.filter((issue) => !settled(issue, decision)).map((issue) => asSeen(issue, decision));
 
   if (!sku) {
     return {
@@ -453,11 +463,24 @@ export function recommendedDecision(
 const stops = (line: WorkingLine, ...codes: Issue["code"][]) =>
   line.issues.some((i) => i.severity === "stop" && codes.includes(i.code));
 
+/** What was read on a line and is not certain. A person says yes to it, or changes it. */
+export const doubtsOn = ({ issues }: Pick<WorkingLine, "issues">): Issue[] =>
+  issues.filter(({ severity }) => severity === "check");
+
+/** "Yes, that is right": settles everything on a line that was read and is not certain. */
+export const confirmation = (line: WorkingLine): LineDecision => ({
+  approved: true,
+  ...(doubtsOn(line).some(({ code }) => code !== "low-confidence") ? { qty: line.qty } : null),
+});
+
 /** Lines that have no item and still want an answer: to source, or to ask about. */
 export function withoutItem({ lines }: Pick<WorkingOrder, "lines">): WorkingLine[] {
   const sold = quotable(lines);
   return lines.filter((l) => !l.sku && !l.removed && !isAnswered(l, sold));
 }
+
+const isWaiting = (line: WorkingLine) => stops(line, "awaiting-approval");
+const hasFix = (line: WorkingLine) => !line.ready && !isWaiting(line);
 
 export function readiness(order: WorkingOrder): Readiness {
   const lines = quotable(order.lines);
@@ -466,18 +489,32 @@ export function readiness(order: WorkingOrder): Readiness {
   // "2 of these, see pic" is an order as soon as somebody finds out what it is.
   if (lines.length === 0 && unclear.length > 0) return { kind: "look", lineIds: unclear.map((l) => l.id) };
   if (lines.length === 0) return { kind: "empty" };
-  const look = lines.filter((l) => stops(l, "low-confidence", "qty-unclear"));
+  const look = lines.filter((l) => stops(l, "low-confidence", "qty-unclear") || doubtsOn(l).length > 0);
   if (look.length > 0) return { kind: "look", lineIds: look.map((l) => l.id) };
-  const waiting = lines.filter((l) => stops(l, "awaiting-approval"));
-  if (waiting.length > 0) return { kind: "waiting", lineIds: waiting.map((l) => l.id) };
-  const open = lines.filter((l) => !l.ready);
-  if (open.length > 0) return { kind: "fixes", count: open.length };
+  const waiting = lines.filter(isWaiting).map((l) => l.id);
+  const fixes = lines.filter(hasFix);
+  if (fixes.length > 0) return { kind: "fixes", count: fixes.length, waiting };
+  if (waiting.length > 0) return { kind: "waiting", lineIds: waiting };
   if (bare.length === 0) return { kind: "ready" };
   return { kind: "partial", lineIds: bare.map((l) => l.id), toAsk: unclear.length };
 }
 
 /** Nobody has to look at anything first. */
-export const canApprove = ({ kind }: Readiness): boolean => kind === "ready" || kind === "partial" || kind === "fixes";
+export const canApprove = (state: Readiness): boolean =>
+  state.kind === "ready" || state.kind === "partial" || (state.kind === "fixes" && state.waiting.length === 0);
+
+/** Accepts the open recommendations and nothing else. What a manager has to answer stays as it is. */
+export function acceptFixes({ lines }: WorkingOrder, result: EngineResult, decisions: Decisions, ctx: OrderContext): Decisions {
+  const open = new Set(quotable(lines).filter(hasFix).map((line) => line.id));
+  return {
+    ...decisions,
+    ...Object.fromEntries(
+      result.lines
+        .filter(({ id }) => open.has(id))
+        .map((line) => [line.id, { ...recommendedDecision(line, decisions[line.id], ctx), approved: true }]),
+    ),
+  };
+}
 
 /** Accepts every open recommendation and signs off every line that can be sold. */
 export function approveAll(

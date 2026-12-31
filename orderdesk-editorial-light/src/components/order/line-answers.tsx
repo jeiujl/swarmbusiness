@@ -3,7 +3,7 @@ import { useDesk } from "@/lib/store";
 import { dropLine, undoRepeat } from "./actions";
 import { QuietLine, TextButton } from "./issue-frame";
 import { notesOn, questionsOn, settledOn, type LineView, type OpenQuestion, type Settled } from "./line-view";
-import { MatchQuestion, NoMatchQuestion, QuantityQuestion } from "./question-match";
+import { CheckQuestion, MatchQuestion, NoMatchQuestion, QuantityQuestion } from "./question-match";
 import { PriceQuestion, WaitingQuestion } from "./question-price";
 import { StockQuestion } from "./question-stock";
 
@@ -15,6 +15,8 @@ function Question({ view, question: { kind, issue } }: { view: LineView; questio
       return <MatchQuestion view={view} issue={issue} />;
     case "quantity":
       return <QuantityQuestion view={view} issue={issue} />;
+    case "check":
+      return <CheckQuestion view={view} issue={issue} />;
     case "stock":
       return <StockQuestion view={view} issue={issue} />;
     case "price":

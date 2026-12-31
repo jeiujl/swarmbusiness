@@ -4,6 +4,7 @@ import {
   closeDialog,
   focusSoon,
   keepInView,
+  onRow,
   repeatFrom,
   rowOf,
   selectLine,
@@ -14,6 +15,7 @@ import { isAdded } from "@/lib/added-lines";
 import { plural, unitMoney } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
 import { noMatchOf } from "@/lib/no-match";
+import { confirmation, doubtsOn } from "@/lib/order";
 import { pastOrders, type PastOrder, type Repeated } from "@/lib/repeat";
 import { openOrder, useDesk, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
@@ -24,9 +26,12 @@ import { cannotAccept, linesOf, questionsOn, type LineView } from "./line-view";
 /** What a person can do to a line. Buttons and shortcuts call the same functions. */
 
 const decide = ({ docId, line }: LineView, change: LineDecision, said: string) => {
-  useDesk.getState().decide(docId, line.id, change);
+  onRow(line.id, () => useDesk.getState().decide(docId, line.id, change));
   announce(said);
 };
+
+/** Settles what was read and not certain. A fix the line needs as well is asked about next. */
+export const confirmLine = (view: LineView) => decide(view, confirmation(view.line), `Line ${view.n} is right`);
 
 /** Takes the recommended fix, if there is one, and signs the line off. */
 export function acceptLine(view: LineView) {
@@ -34,7 +39,8 @@ export function acceptLine(view: LineView) {
   const line = now && linesOf(now).find(({ line }) => line.id === view.line.id);
   if (!line || cannotAccept(line)) return;
   if (questionsOn(line).length > questionsOn(view).length) return selectLine(view.line.id, { focus: true });
-  useDesk.getState().approveLine(view.docId, view.line.id);
+  if (doubtsOn(line.line).length > 0 && !line.line.ready) return confirmLine(line);
+  onRow(view.line.id, () => useDesk.getState().approveLine(view.docId, view.line.id));
   announce(`Line ${view.n} accepted`);
 }
 
@@ -70,7 +76,7 @@ export const canReset = (view: LineView): boolean => isTouched(view) || isAdded(
 export function resetLine(view: LineView) {
   if (view.repeats) return undoRepeat(view);
   if (!isTouched(view) && isAdded(view.read)) return dropLine(view);
-  useDesk.getState().resetLine(view.docId, view.line.id);
+  onRow(view.line.id, () => useDesk.getState().resetLine(view.docId, view.line.id));
   announce(`Line ${view.n} is back to how it ${isAdded(view.read) ? "was added" : "was read"}`);
 }
 
@@ -157,6 +163,12 @@ function showNewQuestion(before: OpenOrder, now: OpenOrder) {
   if (raised) selectLine(raised.line.id, { focus: true });
 }
 
+/** Goes to a line that is not certain. Where a yes is all it takes, the keyboard is on it. */
+function checkLine(lineId: string) {
+  selectLine(lineId, { focus: true });
+  rowOf(lineId)?.querySelector<HTMLElement>("[data-confirm]")?.focus({ preventScroll: true });
+}
+
 /** The one button that moves the order forward, and what mod+enter does. */
 export function nextStep(before: OpenOrder) {
   const now = withTyped(before.doc.id);
@@ -170,6 +182,11 @@ export function nextStep(before: OpenOrder) {
     case "ready":
     case "partial":
     case "fixes": {
+      if (readiness.kind === "fixes" && readiness.waiting.length > 0) {
+        useDesk.getState().acceptFixes(doc.id);
+        announce(`${plural(readiness.count, "fix", "fixes")} accepted. The rest waits for a manager.`);
+        return;
+      }
       if (!useDesk.getState().approveOrder(doc.id)) return;
       clearBench();
       // Its heading says what happened, so nothing else has to.
@@ -177,6 +194,7 @@ export function nextStep(before: OpenOrder) {
       return;
     }
     case "look":
+      return checkLine(readiness.lineIds[0]);
     case "waiting":
       return selectLine(readiness.lineIds[0], { focus: true });
     case "empty":

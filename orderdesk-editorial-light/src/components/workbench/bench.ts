@@ -135,6 +135,16 @@ export const focusSoon = (selector: string) =>
 export const focusAddLine = () =>
   document.querySelector<HTMLElement>("[data-add-line]")?.focus({ preventScroll: true });
 
+/** Runs a change that can take the pressed button away with it. The keyboard then stays on the line. */
+export function onRow(lineId: string, change: () => void) {
+  const inside = rowOf(lineId)?.contains(document.activeElement);
+  change();
+  if (!inside) return;
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) rowOf(lineId)?.focus({ preventScroll: true });
+  });
+}
+
 /** Runs a change that takes a row away, and leaves the keyboard on the row beside it. */
 export function withoutRow(lineId: string, change: () => void) {
   const row = rowOf(lineId);

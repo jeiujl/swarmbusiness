@@ -125,7 +125,7 @@ desk /documents -F file=@public/rfqs/BOM_1162_revC.pdf |
 {
   "account": "Wexler Controls",
   "lines": 8,
-  "nextStep": "Review line 8"
+  "nextStep": "Check line 8"
 }
 ```
 
@@ -168,8 +168,8 @@ desk /orders/$ORDER/exceptions -H "$JSON" \
 
 ```json
 {
-  "label": "Waiting on a manager",
-  "nextStep": "Waiting on a manager"
+  "label": "1 fix",
+  "nextStep": "Accept 1 fix"
 }
 ```
 

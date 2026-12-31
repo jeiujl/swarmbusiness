@@ -1,6 +1,6 @@
 import { candidatesOn } from "@/components/order/actions";
 import { differences } from "@/components/order/attributes";
-import { asWritten, linesOf, questionsOn, whatIf, type LineView, type Question } from "@/components/order/line-view";
+import { asWritten, linesOf, questionsOn, whatIf, type LineView, type OpenQuestion, type Question } from "@/components/order/line-view";
 import { writerOf } from "@/components/order/reply";
 import { PEOPLE } from "@/data/company";
 import type { Answer } from "@/lib/decisions";
@@ -96,7 +96,7 @@ export interface RunAnswer {
 /* Finding the questions                                               */
 /* ------------------------------------------------------------------ */
 
-const KIND_OF: Record<Question, RunKind> = {
+const KIND_OF: Record<Exclude<Question, "check">, RunKind> = {
   match: "match",
   "no-match": "no-match",
   quantity: "quantity",
@@ -106,7 +106,9 @@ const KIND_OF: Record<Question, RunKind> = {
 };
 
 /** A line without an item is one of four things, and each is asked about in its own way. */
-function kindOf({ read }: LineView, question: Question): RunKind {
+function kindOf({ read }: LineView, { kind: question, issue }: OpenQuestion): RunKind {
+  // Not certain: of the item, or of how many.
+  if (question === "check") return issue.code === "low-confidence" ? "match" : "quantity";
   if (question !== "no-match") return KIND_OF[question];
   const why = noMatchOf(read);
   if (fitsSeveral(read)) return "match";
@@ -130,7 +132,7 @@ export function openQuestions(open: OpenOrder, me: Pick<Person, "role">): RunQue
   if (open.result.lines.length === 0) return [ask(open, null, "empty", null)];
   return linesOf(open).flatMap((view) => {
     const next = questionsOn(view).find(({ kind }) => kind !== "waiting" || isManager(me));
-    return next ? [ask(open, view, kindOf(view, next.kind), next.issue)] : [];
+    return next ? [ask(open, view, kindOf(view, next), next.issue)] : [];
   });
 }
 
@@ -149,7 +151,7 @@ function answered(open: OpenOrder, answer: RunAnswer): RunQuestion[] {
   if (lineId === null) return [{ ...base, view: null, issue: null }];
   const view = viewBefore(open, lineId, answer.before);
   if (!view) return [];
-  const issue = questionsOn(view).find((question) => kindOf(view, question.kind) === kind)?.issue ?? null;
+  const issue = questionsOn(view).find((question) => kindOf(view, question) === kind)?.issue ?? null;
   return [{ ...base, view, issue }];
 }
 
@@ -227,7 +229,7 @@ export function wordingOf({ kind, view, issue, open }: RunQuestion, quotes: Quot
   switch (kind) {
     case "match":
       return {
-        title: candidatesOn(view!).length > 1 ? "Which of these is it?" : "Is it this one?",
+        title: candidatesOn(view!).length > 1 && issue?.severity !== "check" ? "Which of these is it?" : "Is it this one?",
         detail: issue?.message ?? null,
       };
     case "unsaid":

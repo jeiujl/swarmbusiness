@@ -27,7 +27,7 @@ import {
 } from "@/lib/desk";
 import { asFiled } from "@/lib/filed";
 import { useNow } from "@/lib/hooks";
-import { approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
+import { acceptFixes, approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
 import { reachesCustomer, seenByCustomer } from "@/lib/quotes";
 import type { Repeated } from "@/lib/repeat";
 import { box, keepSame, sharedStorage } from "@/lib/saved";
@@ -178,6 +178,9 @@ interface Actions {
   /** Asks a manager to allow a price under the floor. A manager's own ask is granted at once. */
   askException: (docId: string, lineId: string, ask: Ask) => void;
   answerException: (docId: string, lineId: string, answer: Answer) => void;
+
+  /** Takes every fix that is open, and leaves what a manager has to answer. */
+  acceptFixes: (docId: string) => void;
 
   /* Filing */
 
@@ -600,6 +603,9 @@ export const useDesk = create<DeskState>()(
             const decision = recommendedDecision(line, work.decisions[lineId], ctx);
             return { decisions: { ...work.decisions, [lineId]: { ...decision, approved: true } } };
           }),
+
+        acceptFixes: (docId) =>
+          change(docId, ({ order, result, work, ctx }) => ({ decisions: acceptFixes(order, result, work.decisions, ctx) })),
 
         setCustomer: (docId, customerId) => change(docId, () => ({ customerId })),
 

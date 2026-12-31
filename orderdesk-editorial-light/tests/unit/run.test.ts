@@ -203,7 +203,7 @@ describe("answering", async () => {
   });
 
   it("records the answer on the order and moves to the next question", () => {
-    const id = put("5 PLAIN1\n600 SHORT1", { L1: { price: 11 } });
+    const id = put("5 PLAIN1\n60 SHORT1", { L1: { price: 11 } });
     session.begin([id]);
     const [stock, price] = list();
     expect([stock.kind, price.kind]).toEqual(["stock", "price"]);
@@ -213,7 +213,7 @@ describe("answering", async () => {
     expect(take(price, "floor")).toBe(true);
     expect(openOf(id).readiness.kind).toBe("ready");
     expect(session.useSession.getState().at).toBeNull();
-    expect(list().map((q) => q.answer?.said)).toEqual(["598 ship later", "Held at $12.35"]);
+    expect(list().map((q) => q.answer?.said)).toEqual(["58 ship later", "Held at $12.35"]);
   });
 
   it("changes an answer without leaving a trace of the first one", () => {
@@ -226,7 +226,7 @@ describe("answering", async () => {
   });
 
   it("takes back what followed from an answer that is changed", () => {
-    const id = put("600 SHORT1", { L1: { price: 5 } });
+    const id = put("60 SHORT1", { L1: { price: 5 } });
     session.begin([id]);
     take(list()[0], "late");
     take(unanswered(list())[0], "floor");

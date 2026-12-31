@@ -464,7 +464,7 @@ export type IssueCode =
 
 export interface Issue {
   code: IssueCode;
-  /** stop: a person must decide. check: worth a look. info: for the record. */
+  /** stop: a person must decide. check: a person says yes to it, or changes it. info: for the record. */
   severity: "stop" | "check" | "info";
   message: string;
 }
@@ -697,9 +697,9 @@ export type Readiness =
   | { kind: "ready" }
   /** The rest is settled, and these lines have no item: to source, or to ask about. The quote can go out and says so. */
   | { kind: "partial"; lineIds: string[]; toAsk: number }
-  /** Every open item has a recommended fix: accept them all and approve. */
-  | { kind: "fixes"; count: number }
-  /** A person has to look at these lines first. */
+  /** Every open item has a recommended fix: accept them all and approve. While a manager has lines, the approval waits for those. */
+  | { kind: "fixes"; count: number; waiting: string[] }
+  /** A person has to look at these lines first: which item or how many is not certain. */
   | { kind: "look"; lineIds: string[] }
   /** Nothing left for the rep: a manager has to answer these price exceptions. */
   | { kind: "waiting"; lineIds: string[] }

@@ -6,7 +6,7 @@ import { Button, KeyHint, LinkButton, Skeleton } from "@/components/ui";
 import { PEOPLE } from "@/data/company";
 import { money, percent } from "@/lib/format";
 import { nextStepLabel } from "@/lib/labels";
-import { approveAll, quotable, workingOrder } from "@/lib/order";
+import { acceptFixes, approveAll, quotable, workingOrder } from "@/lib/order";
 import { useSettling } from "@/lib/settling";
 import { useMe, type OpenOrder } from "@/lib/store";
 import { TOUR } from "@/lib/tour";
@@ -44,14 +44,13 @@ function Totals({ totals }: { totals: OrderTotals }) {
 }
 
 /** What the order comes to once every recommended fix is taken: the thing the button agrees to. */
-function useFixedTotals({ result, work, ctx, readiness }: OpenOrder): OrderTotals | null {
-  return useMemo(
-    () =>
-      readiness.kind === "fixes"
-        ? workingOrder(result, approveAll(result, work.decisions, ctx), ctx).totals
-        : null,
-    [readiness, result, work.decisions, ctx],
-  );
+function useFixedTotals({ order, result, work, ctx, readiness }: OpenOrder): OrderTotals | null {
+  return useMemo(() => {
+    if (readiness.kind !== "fixes") return null;
+    const { decisions } = work;
+    const after = readiness.waiting.length > 0 ? acceptFixes(order, result, decisions, ctx) : approveAll(result, decisions, ctx);
+    return workingOrder(result, after, ctx).totals;
+  }, [order, readiness, result, work, ctx]);
 }
 
 /** In a narrow pane it takes no more room than the button above it. */

@@ -87,6 +87,8 @@ export function Split({ sheet, open }: { sheet: SheetDoc; open: OpenOrder | null
         data-pane="order"
         className={clsx(
           "min-h-0 min-w-0 overflow-y-auto bg-paper [grid-area:pane] lg:[grid-area:order]",
+          // Clear of the headings above and the soft edge below, which both lie over the lines.
+          "scroll-pt-9 scroll-pb-7",
           side === "document" && "max-lg:not-print:hidden",
         )}
       >

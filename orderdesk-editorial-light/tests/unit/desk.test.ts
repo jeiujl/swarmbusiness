@@ -86,7 +86,7 @@ describe("prices under the floor", () => {
     expect(o.lines[0].unitPrice).toBe(11);
     expect(o.lines[0].issues).toMatchObject([{ code: "below-floor", severity: "stop" }]);
     expect(o.lines[0].price?.recommended).toBe(13.52); // 10 / (1 - 0.26), rounded up
-    expect(readiness).toEqual({ kind: "fixes", count: 1 });
+    expect(readiness).toEqual({ kind: "fixes", count: 1, waiting: [] });
   });
 
   it("files at the recommended price in one click and counts what it recovered", () => {
@@ -198,7 +198,7 @@ describe("stock and special orders", () => {
 
 describe("lines added by hand", () => {
   it("become a line like any other, where their words stand", () => {
-    const text = "2 PLAIN1\nand the usual twelve\n4 PLAIN1";
+    const text = "2 PLAIN1\nand the usual twelve\n4 SHORT1";
     const id = put(text);
     const start = text.indexOf("the usual");
     const line = desk().addLine(id, { skuId: "TST-LOWPRICE", qty: 12, span: { start, end: start + 16 } })!;
