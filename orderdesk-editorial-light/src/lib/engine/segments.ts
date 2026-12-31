@@ -3,6 +3,7 @@ import { isDetail } from "@/lib/engine/ask";
 import { hasItsOwn, moodOf, speaksOfTheShop } from "@/lib/engine/asking";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { CUE_START, cueIn, SAYS_SHOULD, type Cue } from "@/lib/engine/changes";
+import { countsPlainly } from "@/lib/engine/strangers";
 import { NO_GOODS, startsTakingBack } from "@/lib/engine/taking-back";
 import { isSize } from "@/lib/engine/numbers";
 import { pricedAt } from "@/lib/engine/price-breaks";
@@ -347,6 +348,8 @@ export class Grouper {
     const lengths = [group, more].filter(({ tokens }) => tokens.some((token) => token.unit === "FT")).length;
     // "The 50 amp is fried and so is the range outlet": two things went.
     if (more.another) return false;
+    // "4 QO120 and a door closer": nothing in it is a word of the trade, and it is another thing.
+    if (group.names && countsPlainly(more.tokens)) return false;
     if (!more.tokens.some(speaks)) return !twice || lengths === 1;
     if (!group.tokens.some((token) => speaks(token) || isCount(token))) return true;
     if (group.names && saysWhich(more.tokens)) return true;
@@ -497,7 +500,15 @@ export class Grouper {
         if (!price.mention) segments[segments.length - 1].price ??= price;
         return;
       }
-      if (this.claimed(token.at) || token.kind === "skip" || this.startOf(token.at) < echoed) return;
+      if (this.claimed(token.at) || token.kind === "skip" || this.startOf(token.at) < echoed) {
+        // "4 QO120 for Friday. Also need a motor": the day was read together with its period.
+        if (depth === 0 && !whole && this.breaksAt(all, k) === "sentence") {
+          cut(true);
+          sentence = k + 1;
+          refusing = false;
+        }
+        return;
+      }
       if (token.value === "(") remark = Math.max(remark, remarkEnd(all, k));
       if (k <= remark) return;
       // "4 QO120 not QO230" is one thing.

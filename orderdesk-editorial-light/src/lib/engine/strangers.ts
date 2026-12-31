@@ -4,8 +4,10 @@ import { compare } from "@/lib/engine/compare";
 import { NEW_ROW, type Atom } from "@/lib/engine/text";
 import type { Piece } from "@/lib/engine/pieces";
 import type { Range } from "@/lib/engine/segments";
+import { NO_GOODS } from "@/lib/engine/taking-back";
 import type { Token } from "@/lib/engine/tokens";
 import { isCount, isNoun } from "@/lib/engine/traits";
+import { isEveryday, isFiller, isNotForSale } from "@/lib/engine/words";
 
 /**
  * Goods we do not carry. Nothing in "3 ton goodman condenser" is known to us, so
@@ -28,8 +30,53 @@ const NOT_GOODS = new Set(
   call calls callback email emails text question questions answer answers reply response thing things option options list lists page pages line lines item items
   time times people person mile miles percent east west north south invoice invoices statement receipt credit credits refund signature po number numbers
   breakdown total discount deal favor hand help ride lift update eta date freight shipping tracking submittal submittals manual manuals literature
-  warranty permit inspection approval confirmation availability info information service break certificate certificates cert certs`.split(/\s+/),
+  warranty permit inspection approval confirmation availability info information service break certificate certificates cert certs coi w9
+  account accounts appointment meeting visit order orders ticket tickets form forms contract contracts note notes link shout holler buzz pop rush hurry favour
+  signature decision decisions schedule deadline forklift liftgate rep reps customer customers friend friends buddy boss neighbor contractor contractors company
+  companies while way chance reason must side sides remodel party somebody someone anybody anyone everybody everyone nobody`.split(/\s+/),
 );
+
+/** The "time" of "time clock" is no word by itself. */
+const isNoGoods = ({ value, kind, at, next }: Token) => NOT_GOODS.has(value) && !(kind === "word" && next - at > 1);
+/** Everyday words that name no thing, or not by themselves: "a new one", "2 more", "a little early". */
+const SAYS_LITTLE = new Set(
+  `new used old other another different second third last next first good better best great big small bigger smaller little few lot lots bit bunch lil quick nice
+  extra whole real same single simple regular normal usual more less much many most per each every ago again early late later soon sooner away together instead
+  only just maybe tight thanks thank apiece today tonight tomorrow yesterday morning afternoon evening`.split(/\s+/),
+);
+/** One of the everyday words that make a name together: "a door closer", "trash bags". */
+const isPlainThing = ({ kind, value }: Token) => kind === "chat" && value.length > 2 && isEveryday(value) && !isFiller(value) && !SAYS_LITTLE.has(value);
+/** Where the name of a thing stops in a sentence. */
+const GOES_ON = new Set("for para because since so if when where but please pls plz thanks asap by before this that would will is are was were has have it on in at to from with of and or no not y o about over until".split(" "));
+
+/** Whether some words behind an "a" or a figure name a thing the way anybody would: "door closer for the shop". */
+function namesPlainly(tokens: Token[], fewest: number): boolean {
+  const end = tokens.findIndex((token, k) => token.kind === "sign" || GOES_ON.has(token.value) || (k > 0 && tokens[k - 1].next < token.at));
+  const said = (end < 0 ? tokens : tokens.slice(0, end)).filter((token) => isGoods(token) || isPlainThing(token) || token.unit !== null);
+  const head = said.at(-1);
+  if (!head || said.length < fewest || said.some(isNoGoods) || NO_GOODS.test(head.value) || isNotForSale(head.value) || isNotForSale(`${head.value}s`)) return false;
+  return said.some((token) => isGoods(token) || isPlainThing(token));
+}
+
+/** The same for words that count it: "and a door closer", "2 step ladders". In a list "trash bags - 2" does, too. */
+export function countsPlainly(tokens: Token[], listed = false): boolean {
+  const from = tokens.findIndex(({ value, kind }) => kind !== "sign" && !OPENERS.has(value));
+  if (from < 0) return false;
+  const [first, rest] = [tokens[from], tokens.slice(from + 1)];
+  // "For a customer" asks for none. "Looking for a ladder" does.
+  if (ARTICLES.has(first.value)) return !(tokens[from - 1]?.value === "for" && tokens[from - 2]?.value !== "looking") && namesPlainly(rest, 1);
+  if (isCount(first)) return first.n < TOO_MANY && namesPlainly(rest, 2);
+  // "Van 2" has no mark in front of its figure.
+  const last = tokens.length - 1;
+  return listed && last > from + 1 && isCount(tokens[last]) && /^(?:[-\u2013\u2014:(x*]|qty)$/.test(tokens[last - 1].value) && namesPlainly(tokens.slice(from, last - 1), 1);
+}
+
+/** What goods come in, and what people buy by that name as well: "a bucket", "coil - 2". */
+const CONTAINER = /^(?:buckets?|pails?|coils?|box(?:es)?|cans?|drums?|bags?|reels?|spools?)$/;
+function countsContainer(tokens: Token[]): boolean {
+  const said = tokens.filter(({ value, kind }) => kind !== "sign" && !OPENERS.has(value));
+  return said.length === 2 && said.some(({ value }) => CONTAINER.test(value)) && said.some((token) => ARTICLES.has(token.value) || isCount(token));
+}
 
 /**
  * Whether some words open the way goods are asked for: a figure, and right behind
@@ -41,7 +88,7 @@ export const asksForThing = ([figure, ...rest]: Token[]): boolean => figure !== 
 /** Whether the first word that is no size and no container names a thing: "pallet of ice melt", "100 gallon propane tank". */
 function opensWithThing(tokens: Token[]): boolean {
   for (const [k, token] of tokens.entries()) {
-    if (NOT_GOODS.has(token.value)) return false;
+    if (isNoGoods(token)) return false;
     // "One tube" of what stands before it is no thing by itself.
     if (token.unit !== null || token.kind === "unit" || token.kind === "fact" || token.kind === "number" || token.value === "of") continue;
     // "2 pallets of ice melt": what stands in front of "of" is only what it comes in.
@@ -113,7 +160,7 @@ export function wantsThing(tokens: Token[], { asked = false, listed = false }: S
   if (asksForThing(rest) || ((asked || listed) && ARTICLES.has(rest[0].value) && opensWithThing(rest.slice(1)))) return true;
   // "Plywood 4 sheets": a list may say it the other way round. "Suite 4" is where it goes.
   const count = rest.findIndex(isCount);
-  return listed && count > 0 && count === rest.length - 2 && isThing(rest[0]) && isThing(rest[count + 1]) && !rest.some(({ value }) => NOT_GOODS.has(value));
+  return listed && count > 0 && count === rest.length - 2 && isThing(rest[0]) && isThing(rest[count + 1]) && !rest.some(isNoGoods);
 }
 
 /** Whether some words count one thing that neither the trade nor the catalog knows: "an EMT bender", and not "matched" or "size large". */
@@ -151,7 +198,9 @@ export function idleTail({ tokens, ask, answer }: Pick<Piece, "tokens" | "ask" |
   const useful = Math.max(0, ...ask.words.flatMap(({ token }, k) => (verdicts[k] === "matches" || verdicts[k] === "covers" ? [token.at] : [])));
   const from = tokens.findIndex((token, k) => k > 0 && token.at > useful && isParted(tokens, k, atoms));
   if (from < 0) return null;
-  const tail = tokens.slice(from).filter(({ value }) => !OPENERS.has(value) && !NOT_GOODS.has(value));
+  const behind = tokens.slice(from);
+  if (countsPlainly(behind)) return [tokens[from].at, tokens[tokens.length - 1].next];
+  const tail = behind.filter((token) => !OPENERS.has(token.value) && !isNoGoods(token));
   const last = tail.findLast((token) => isGoods(token) || ((token.kind === "unknown" || token.kind === "code") && token.value.length === 2));
   // "Kyle A: who needs what" goes on with somebody else.
   const isLabel = last !== undefined && [0, 1].some((k) => atoms[last.next + k]?.text === ":");
@@ -182,7 +231,10 @@ export function mayBeGoods(tokens: Token[], { asked = false, listed = false, bes
   const said = tokens.filter(({ kind }) => kind !== "sign" && kind !== "skip");
   const from = said.findIndex(({ value }) => !OPENERS.has(value));
   const [first, ...rest] = from < 0 ? [] : said.slice(from);
-  if (!first || said.some(({ value }) => NOT_GOODS.has(value) || /^(?:who|what|when|where|why|how)$/.test(value))) return false;
+  if (!first || said.some(({ value }) => /^(?:who|what|when|where|why|how)$/.test(value))) return false;
+  // "And a door closer", "need a step ladder": nothing in it is a word of the trade.
+  if ((asked || listed) && (countsPlainly(tokens, listed) || (listed && countsContainer(tokens)))) return true;
+  if (said.some(isNoGoods)) return false;
   const [thing, after] = ARTICLES.has(first.value) ? rest : [first, rest[0]];
   // "Rick, I need": they speak to him.
   const names = thing !== undefined && isGoods(thing) && !(after && OPENERS.has(after.value) && after.value !== "and");

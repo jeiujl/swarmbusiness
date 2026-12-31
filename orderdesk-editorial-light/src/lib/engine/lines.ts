@@ -9,7 +9,7 @@ import { names, Weigher, without, type Piece } from "@/lib/engine/pieces";
 import { pricesIn, type Price } from "@/lib/engine/prices";
 import type { TextRow } from "@/lib/engine/rows";
 import { FIRM, Grouper, headsOthers, isNextNumber, NOW, type Group, type Range } from "@/lib/engine/segments";
-import { countsStranger, describes, strangerIn, wantsThing } from "@/lib/engine/strangers";
+import { countsPlainly, countsStranger, describes, strangerIn, wantsThing } from "@/lib/engine/strangers";
 import { SPEAKS_OF_ALL, StretchFinder, type Stretch } from "@/lib/engine/stretches";
 import { headsList, isUnseen, leadsIn } from "@/lib/engine/taking-back";
 import { TableFinder, type Cell, type Table, type TableRow } from "@/lib/engine/tables";
@@ -627,8 +627,8 @@ export class LineFinder {
     // "10 QO120, an EMT bender": more words hardly lower the score of a part number, whatever they say.
     if (countsStranger(group.tokens) && !describes(group.tokens, piece.answer.match.item, this.index, this.reader.atoms)) return false;
     if (group.guessed) return before.counts >= FIRM;
-    // "4 QO120 and a 40 amp two pole": an article opens the next thing.
-    if (before.counts >= FIRM && ONE_OF.test(group.tokens[0]?.value ?? "") && group.tokens.some(speaksOfGoods)) return false;
+    // "4 QO120 and a 40 amp two pole", "and a door closer": an article opens the next thing.
+    if (before.counts >= FIRM && ((ONE_OF.test(group.tokens[0]?.value ?? "") && group.tokens.some(speaksOfGoods)) || countsPlainly(group.tokens))) return false;
     if (isNextNumber(before.tokens, group.tokens)) return false;
     const parts = group.tokens.filter((token) => token.kind === "part");
     // "10 siemens 20a singles. q120": the number of what was just asked for.

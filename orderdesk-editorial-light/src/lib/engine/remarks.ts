@@ -278,7 +278,8 @@ export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, leftO
   const remarks: Remark[] = [];
   const add = (topic: RemarkTopic, span: Span, more: Partial<Remark> = {}) => {
     const { start, end } = trimmed(raw, span);
-    if (end - start < 4 || remarks.some((other) => overlaps(other, { start, end }))) return;
+    // A "mop" and a "fan" are goods all the same.
+    if (end - start < (topic === "goods" ? 2 : 4) || remarks.some((other) => overlaps(other, { start, end }))) return;
     remarks.push({ start, end: Math.min(end, start + LONGEST), topic, ...more });
   };
   const sources = lines.map((line) => ({ line, ...line.source })).sort((a, b) => a.start - b.start);

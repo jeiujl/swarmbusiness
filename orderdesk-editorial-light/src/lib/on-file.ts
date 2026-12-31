@@ -2,6 +2,7 @@ import type { BookIndex } from "@/lib/book";
 import { bare as bareText } from "@/lib/engine/text";
 import { roundPrice } from "@/lib/pricing";
 import type { Sku, Uom } from "@/lib/types";
+import { byUnit } from "@/lib/units-sold";
 
 /**
  * Whether a part somebody writes down is one of ours. The browser and the server
@@ -88,7 +89,7 @@ export const withoutCost = (found: OnFile[]): OnFile | null => found.find(({ cos
 
 /** What to say about a part we have, by a unit our file has no cost for. */
 export const needsOwnUnit = ({ item }: OnFile): string =>
-  `Our file has ${item.brand} ${item.mpn} by ${item.uom}. Give what it costs by ${item.uom}`;
+  `Our file has ${item.brand} ${item.mpn} ${byUnit(item.uom)}. Give what it costs ${byUnit(item.uom)}`;
 
 /** The same for whoever may not go on with it. A manager may know that it is another maker's part. */
 export const leftToManager = (found: OnFile): string =>

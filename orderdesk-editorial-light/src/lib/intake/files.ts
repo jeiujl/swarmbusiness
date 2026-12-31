@@ -7,6 +7,7 @@ import { MOST_PAGES, readPdf } from "@/lib/intake/pdf";
 import { mailText, type CameAlong } from "@/lib/intake/pasted";
 import { isWorkbook, rowsText, workbookRows } from "@/lib/intake/xlsx";
 import { Zip, ZipError } from "@/lib/intake/zip";
+import { isPriceList, MORE_ROWS } from "@/lib/too-long";
 
 /** Finds out what a file is, going by what is in it before its name, and reads it. */
 
@@ -113,6 +114,8 @@ export const looksLikeLogo = (name: string, size: number): boolean => DECORATION
 
 async function cameAlong({ name, bytes, inline }: MailFile, depth: number): Promise<CameAlong> {
   const read = depth > 2 ? damaged : await readFile(bytes, name, depth + 1);
+  // The price list that came along must not keep the order in the message from being read.
+  if (!isRefusal(read) && isPriceList(read.text)) return { filename: name, unread: { why: MORE_ROWS, decoration: false } };
   if (!isRefusal(read) && read.text.trim()) return { filename: name, text: read.text };
   const { brief: why } = isRefusal(read) ? read : textless;
   return { filename: name, unread: { why, decoration: inline && why === A_PICTURE && looksLikeLogo(name, bytes.length) } };

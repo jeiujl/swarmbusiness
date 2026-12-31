@@ -206,7 +206,7 @@ export class Reader {
     const named = namedFactAt(atoms, at) ?? stagesAt(atoms, at) ?? plugShapeAt(atoms, at);
     if (named) return this.make(named.means.length > 0 ? "fact" : "skip", at, named.next, { means: named.means });
     const phrase = phraseAt(atoms, at, atoms.length);
-    if (phrase && !this.runsIntoPart(at, phrase.next)) return this.meaningful(at, phrase.next, phrase.means);
+    if (phrase && !this.runsIntoPart(at, phrase.next) && !this.countsPhrase(at, phrase.next)) return this.meaningful(at, phrase.next, phrase.means);
     const figure = figureAt(atoms, at, raw);
     if (figure && this.countsSpacedPart(at)) return this.make("number", at, at + 1, { means: [numberKey(atoms[at].text)], n: Number(atoms[at].text) });
     if (figure) return this.number(at, figure);
@@ -217,6 +217,12 @@ export class Reader {
   private runsIntoPart(at: number, next: number): boolean {
     const after = this.atoms[next];
     return after?.kind === "number" && near(after, TOUCHING) && this.atoms[next - 1].gap === SPACED && next - 1 > at && (this.exactPart(next - 1)?.next ?? 0) > next;
+  }
+
+  /** The "1" of "1 hole saw" and "1 time clock" counts them. It makes no one-hole saw, and no one-time clock. */
+  private countsPhrase(at: number, next: number): boolean {
+    const { atoms } = this;
+    return /^(?:\d+|one|two)$/.test(atoms[at].text) && near(atoms[at + 1], SPACED) && (phraseAt(atoms, at + 1, atoms.length)?.next ?? 0) > next;
   }
 
   /** The 12 of "12A48": twelve belts, sooner than 12 amps and a 48. */

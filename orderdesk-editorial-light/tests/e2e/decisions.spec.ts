@@ -192,7 +192,7 @@ test("a part we have on file by another unit is for a manager to buy in, and the
   await dialog.getByRole("combobox", { name: "Category" }).selectOption({ index: 1 });
   await dialog.getByRole("spinbutton", { name: "Our cost" }).fill("1.00");
   await dialog.getByRole("spinbutton", { name: "Lead time" }).fill("9");
-  await expect(dialog).toContainText(/by CYL\. If this is another part, a manager can file it\./);
+  await expect(dialog).toContainText(/by the cylinder\. If this is another part, a manager can file it\./);
   await expect(dialog.getByRole("button", { name: "Add to the order" })).toBeDisabled();
   if (process.env.SHOTS) {
     for (const width of [1440, 390]) {

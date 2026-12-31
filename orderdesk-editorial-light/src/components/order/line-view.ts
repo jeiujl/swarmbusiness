@@ -132,7 +132,9 @@ function tookBack({ how, text }: LeftOff, at: number[]): string {
   const which = at.length === 1 ? "it" : at.length <= 4 ? atLines(at) : `${at.length} lines`;
   if (how === "taken-back") return `They took ${which} back`;
   if (EMPTY_BOX.test(text)) return at.length === 1 ? "They left its box empty" : `They left the boxes of ${which} empty`;
-  return CROSSED_OUT.test(text) ? `They crossed ${which} out` : `They marked ${which}`;
+  if (CROSSED_OUT.test(text)) return `They crossed ${which} out`;
+  // "Cancel" beside a line is a mark, and "we have one, never mind" is something they say.
+  return /\p{L}\W+\p{L}/u.test(text) ? `They wrote beside ${which}` : `They marked ${which}`;
 }
 
 /** The same with their words behind it, where there are any. */

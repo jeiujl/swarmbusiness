@@ -58,9 +58,10 @@ describe("a line they took back, on the order", () => {
       const leftOff = by(text, 40, "marked");
       return takenOn(order([PLAIN, ...Array.from({ length: times }, () => ({ leftOff }))]), 2)!.title;
     };
-    expect(["- NO", "(on hold)", "[ ]", "\u2610", "( )", "~~2 PLAIN2~~", "\u2717"].map((text) => marked(text))).toEqual([
+    expect(["- NO", "(on hold)", "(we have one, never mind)", "[ ]", "\u2610", "( )", "~~2 PLAIN2~~", "\u2717"].map((text) => marked(text))).toEqual([
       "They marked it",
-      "They marked it",
+      "They wrote beside it",
+      "They wrote beside it",
       "They left its box empty",
       "They left its box empty",
       "They left its box empty",

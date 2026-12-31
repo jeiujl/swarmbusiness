@@ -302,7 +302,7 @@ describe("an item on a quote", () => {
       expect(cheap.detail).toContain(FLOOR);
     }
     const unit = expectProblem(await store(ana, draftQuote("Q-6306", { line: { ...boughtIn, uom: "EA" } })), 422, "validation-failed");
-    expect(unit.errors![0]).toEqual({ path: "lines[0].uom", message: "Our file has Honeywell R410A25 by CYL. Give what it costs by CYL. If this is another part, a manager can file it" });
+    expect(unit.errors![0]).toEqual({ path: "lines[0].uom", message: "Our file has Honeywell R410A25 by the cylinder. Give what it costs by the cylinder. If this is another part, a manager can file it" });
 
     const { status, body } = await store(ana, draftQuote("Q-6306", { line: { ...boughtIn, unitPrice: 260 } }));
     expect(status).toBe(201);

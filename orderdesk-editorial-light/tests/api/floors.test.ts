@@ -276,7 +276,7 @@ describe("a part bought in under one of our numbers", () => {
   it("is refused without a cost by the unit asked, whatever cheaper number of ours stands beside it", async () => {
     const { mpn, brand } = REFRIGERANT;
     const both = `${mpn} ${BREAKER.mpn}`;
-    const message = `Our file has ${brand} ${mpn} by CYL. Give what it costs by CYL. If this is another part, a manager can file it`;
+    const message = `Our file has ${brand} ${mpn} by the cylinder. Give what it costs by the cylinder. If this is another part, a manager can file it`;
     const quote = draftQuote("Q-5970", { line: boughtIn({ mpn: both, uom: "EA", unitPrice: 9 }) });
     expect(expectProblem(await store(ana, quote), 422, "validation-failed").errors).toEqual([{ path: "lines[0].uom", message }]);
     const order = await handIn(ana, "9 zz-flange-77x");
@@ -357,7 +357,7 @@ describe("a part bought in under one of our numbers", () => {
   });
 
   it("needs a cost by our unit where the pack does not tell, or a manager who knows better", async () => {
-    const message = "Our file has Southwire 22964158 by RL. Give what it costs by RL. If this is another part, a manager can file it";
+    const message = "Our file has Southwire 22964158 by the roll. Give what it costs by the roll. If this is another part, a manager can file it";
     const quote = draftQuote("Q-5940", { line: boughtIn({ mpn: WIRE.mpn, brand: WIRE.brand, uom: "CS", cost: 10, unitPrice: 90 }) });
     expect(expectProblem(await store(ana, quote), 422, "validation-failed").errors).toEqual([{ path: "lines[0].uom", message }]);
     expect((await store(lou, quote)).status).toBe(201);
@@ -424,7 +424,7 @@ describe("a manager's yes on a quote", () => {
     const { body } = await ana.get<OrderBody>(`/orders/${order.id}`);
     await lou.put("/items", { items: [{ id: BREAKER.id, uom: "EA" }] });
     expect(body.lines[0].ready).toBe(false);
-    expect(JSON.stringify(body.lines[0].issues)).toContain("Lou Becker allowed $7.00 by EA. This is by CS.");
+    expect(JSON.stringify(body.lines[0].issues)).toContain("Lou Becker allowed $7.00 by the piece. This is by the case.");
   });
 });
 

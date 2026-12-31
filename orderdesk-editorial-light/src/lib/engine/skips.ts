@@ -2,7 +2,7 @@ import type { Atom } from "@/lib/engine/text";
 import type { Span } from "@/lib/types";
 
 /** What may follow "another guy". A "shop vac" and a "time clock" are goods, and so is "another" of them. */
-const GOES_ON = String.raw`(?= (?:will|is|was|has|had|got|did|does|would|can|could|may|might|on|with|for|to|than|who|that|came|took|from|and|or|instead|if|when|but|then|in|at|we|i|they|he|she)\b| ?(?:$|[.,;:!?)\n]))`;
+const GOES_ON = String.raw`(?= (?:will|is|was|has|had|got|did|does|would|can|could|may|might|on|with|for|to|than|who|that|came|took|from|and|or|instead|if|when|but|then|in|at|we|i|they|he|she|you|it|there|over|by|out|up|down|around|about|coming|going|later|before|after|so|today|tonight|tomorrow|next|this|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b| ?(?:$|[.,;:!?)\n]))`;
 
 /**
  * Finds what is never part of an item: mail and web addresses, file names,
@@ -29,7 +29,14 @@ const PATTERNS = [
   /(?<![\d/.])\d{1,3}(?:st|nd|rd|th)(?![a-z])/g,
   // "The GC went another way", "one way or another", "another guy will pick it up": nothing to count.
   /(?<![a-z\d-])one way or (?:another|the other)(?![a-z\d-])/g,
-  new RegExp(`(?<![a-z\\d-])another (?:way|route|direction|guy|person|contractor|company|supplier|vendor|distributor|shop|store|outfit|day|time|week|month)${GOES_ON}`, "g"),
+  // What they work on. A "remodel box" is something else.
+  /(?<![a-z\d-])(?:kitchen|bath|bathroom|basement|house|home|office|store|school|garage|attic|tenant|an?|the|our|their|this) remodel(?= ?(?:$|[.,;:!?)\n]|(?:on|at|in|for|and|so|next|this|job|project|over)\b))/g,
+  // No lead for a roof.
+  /(?<![a-z\d-])lead ?times?(?![a-z\d-])/g,
+  // "One last thing", "have a good one"
+  /(?<![a-z\d-])(?:one|1) (?:(?:more|last|other|final|quick|small|little) ){1,2}(?:thing|question|favou?r|request|note)(?![a-z\d-])/g,
+  /(?<![a-z\d-])have an? (?:good|great|nice|safe|awesome|blessed) (?:one|day|night|evening|weekend|week|holiday)(?![a-z\d-])/g,
+  new RegExp(`(?<![a-z\\d-])another (?:way|route|direction|guy|person|driver|truck|crew|tech|customer|contractor|company|supplier|vendor|distributor|shop|store|outfit|day|time|week|month|question|order|quote|request|job|project|site|delivery|trip|call|email|thing|reason)${GOES_ON}`, "g"),
 ];
 
 const ADDRESS_CHARACTER = /[\w.+-]/;

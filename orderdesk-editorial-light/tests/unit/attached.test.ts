@@ -73,6 +73,13 @@ describe("a file nobody can read", () => {
     expect(linesOf(read(doc))).toEqual(["4 SQD-QO120", "rest of list.wps: We could not read rest of list.wps, a .wps file. The order may be in it."]);
   });
 
+  it("may be a price list nobody could go through, and does not keep the order from being read", async () => {
+    const prices = Array.from({ length: 1_501 }, (_, i) => `QO${i},${i}.50`).join("\n");
+    const doc = await opened("4 QO120, our prices are attached", [{ name: "prices.csv", type: "text/csv", holds: prices }]);
+    expect(doc.text).toContain("[Attached: prices.csv, not read: more than 1,500 rows]");
+    expect(linesOf(read(doc))).toEqual(["4 SQD-QO120", "prices.csv: We could not read prices.csv, more than 1,500 rows. The order may be in it."]);
+  });
+
   it("is no part of the signature it follows", async () => {
     const { ignored } = read(await opened("4 QO120\n\nThanks\nMike", [{ name: "po.xls", holds: OLD_EXCEL }]));
     expect(ignored).toHaveLength(1);

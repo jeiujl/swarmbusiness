@@ -1,5 +1,6 @@
 import { quantity, unitMoney } from "@/lib/format";
 import type { ExceptionTerms } from "@/lib/types";
+import { byUnit } from "@/lib/units-sold";
 
 /**
  * What a manager's yes to a price under the floor covers: the line the manager saw,
@@ -28,7 +29,7 @@ export function beyond({ by, price, seen }: { by: string; price: number; seen?: 
   const allowed = `${by} allowed ${unitMoney(price)}`;
   if (seen && (now.skuId !== seen.skuId || now.part !== seen.part)) return `${allowed} for another item.`;
   if (seen && now.customerId !== seen.customerId) return `${allowed} for another account.`;
-  if (seen?.uom !== undefined && now.uom !== seen.uom) return `${allowed} by ${seen.uom}. This is by ${now.uom}.`;
+  if (seen?.uom !== undefined && now.uom !== seen.uom) return `${allowed} ${byUnit(seen.uom)}. This is ${now.uom ? byUnit(now.uom) : "by another unit"}.`;
   if (now.unitPrice < price - SAME) return `${allowed}. This is ${unitMoney(now.unitPrice)}.`;
   if (!seen) return null;
   if (now.qty > seen.qty) return `${allowed} for ${quantity(seen.qty)}. This is ${quantity(now.qty)}.`;

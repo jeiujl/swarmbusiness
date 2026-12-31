@@ -242,6 +242,24 @@ leakdetector: leak detector, leak detect, bubble solution, bubbles
 markingpaint: marking paint, marking spray, inverted paint, upside down paint, inverted marking paint
 absorbent: oil dry, floor dry, kitty litter
 flashlight: flashlights, flash light
+doorcloser: door closer, door closers
+doorstop: door stop, door stops, doorstops
+doorsweep: door sweep, door sweeps
+doorbell: door bell, door bells, doorbells, door chime, door chimes
+trashbag: trash bag, trash bags, garbage bag, garbage bags, can liner, can liners, bolsas de basura
+worklight: work light, work lights, worklights, shop light, shop lights, drop light, drop lights, string lights, stringer lights
+headlamp: head lamp, head lamps, headlamps, head light, head lights
+nightlight: night light, night lights
+ladder: ladders, step ladder, step ladders, stepladder, stepladders, extension ladder, extension ladders, escalera, escaleras
+firstaid: first aid, first aid kit, first aid kits, first aid box
+windowunit: window unit, window units, window ac, window air conditioner, window air conditioners, window shaker, window shakers
+housewrap: house wrap, tyvek
+roofjack: roof jack, roof jacks, roof boot, roof boots, pipe boot, pipe boots, roof flashing
+floorregister: floor register, floor registers, wall register, wall registers, ceiling register, ceiling registers
+weatherhead: weather head, weather heads, weatherheads, service head, service heads, service entrance head
+epoxy: cold weld, jb weld, j b weld, epoxies
+tiewire: tie wire, tie wires, rebar wire
+pullstring: pull string, pull strings, pull line, jet line, mule tape
 compressor: compressors
 adapter: adapters, adaptor, adaptors, adptr, adaptador
 male: mip, mnpt, mpt, macho
