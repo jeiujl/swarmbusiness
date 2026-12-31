@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Quote } from "@/lib/types";
+import { quoteWith } from "./saved-fixtures";
+
+/** The desk as a browser keeps it: what is read back after a reload, in another tab, and when it is damaged. */
+
+const KEY = "orderdesk-pro";
+
+/** What a browser gives a page to remember things with. full: it takes nothing more. */
+function box() {
+  const held = new Map<string, string>();
+  const state = { full: false };
+  return {
+    state,
+    held,
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, text: string) => {
+      if (state.full) throw new DOMException("full", "QuotaExceededError");
+      held.set(key, text);
+    },
+    removeItem: (key: string) => void held.delete(key),
+  };
+}
+
+let local: ReturnType<typeof box>;
+
+/** Opens the app in a tab. The same session box again is a reload. */
+async function openTab(session = box()) {
+  vi.stubGlobal("window", { localStorage: local, sessionStorage: session, addEventListener: () => {} });
+  vi.stubGlobal("document", { addEventListener: () => {}, visibilityState: "visible" });
+  vi.resetModules();
+  const [store, saved] = await Promise.all([import("@/lib/store"), import("@/lib/saved")]);
+  return { ...store, ...saved, session, desk: store.useDesk.getState };
+}
+
+const put = (state: unknown, version = 1) => local.setItem(KEY, JSON.stringify({ state, version }));
+const kept = () => JSON.parse(local.getItem(KEY)!).state;
+
+beforeEach(() => {
+  local = box();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const PASTED = {
+  id: "paste-1",
+  origin: "paste",
+  channel: "email",
+  title: "Need parts",
+  from: null,
+  receivedAt: "2027-01-12T10:00:00.000Z",
+  text: "12 ea QO120",
+};
+const WORK = { decisions: { L1: { qty: 3 } }, seconds: 4, activeAt: 1, touches: 1, quoteId: null, approved: false, bookVersion: "demo" };
+
+describe("what is saved may be damaged, or come from an older version", () => {
+  it.each([
+    ["not JSON", "{oops"],
+    ["no state", '{"state":null,"version":1}'],
+    ["nothing in its fields", '{"state":{"work":null,"docs":null,"quotes":null,"events":null,"brand":null},"version":1}'],
+    ["text where lists belong", '{"state":{"work":"x","docs":"y","quotes":7,"views":{},"floors":[]},"version":1}'],
+  ])("opens a clean desk when there is %s", async (_, text) => {
+    local.setItem(KEY, text);
+    const { desk, openOrder } = await openTab();
+    expect(desk()).toMatchObject({ docs: [], work: {}, quotes: [], events: {}, floors: {}, views: [] });
+    expect(desk().brand.name).not.toBe("");
+    expect(openOrder(desk(), "RFQ-2041")).not.toBeNull();
+  });
+
+  it("drops the entries it cannot read and keeps the ones beside them", async () => {
+    const good = quoteWith("Q-10440");
+    put({
+      docs: [{ id: "paste-2", title: "x" }, PASTED, null],
+      work: { "RFQ-2041": {}, "RFQ-2042": null, "paste-1": WORK, "RFQ-2043": { ...WORK, decisions: { L1: { qty: "lots" }, L2: { qty: 2 } } } },
+      quotes: [{ id: "Q-10432" }, good],
+      events: { "Q-10440": [{ kind: "sent", at: "2027-01-12T10:00:00.000Z", by: "Renee" }, { kind: "eaten" }], "Q-1": 4 },
+      floors: { wire: { key: 12, contract: "a" }, nonsense: { key: 1 } },
+      brand: { name: "Ours", accent: 5 },
+      personId: "nobody",
+      views: [{ id: "v1", name: "Rush", query: "rush=yes" }, { id: "v2" }],
+    });
+    const { desk, personOf, openOrder } = await openTab();
+    expect(desk().docs.map(({ id }) => id)).toEqual(["paste-1"]);
+    expect(desk().work["paste-1"]).toEqual(WORK);
+    expect(desk().work["RFQ-2043"].decisions).toEqual({ L2: { qty: 2 } });
+    expect(desk().quotes).toEqual([good]);
+    expect(desk().events).toEqual({ "Q-10440": [{ kind: "sent", at: "2027-01-12T10:00:00.000Z", by: "Renee" }] });
+    expect(desk().floors).toEqual({ wire: { key: 12 } });
+    expect(desk().brand).toMatchObject({ name: "Ours", accent: "#3450b5" });
+    expect(desk().views.map(({ id }) => id)).toEqual(["v1"]);
+    expect(personOf(desk()).name).not.toBe("");
+    for (const id of ["RFQ-2041", "RFQ-2042", "RFQ-2043", "paste-1"]) expect(openOrder(desk(), id)).not.toBeNull();
+  });
+
+  it("keeps what an older version saved", async () => {
+    put({ docs: [PASTED], work: { "paste-1": WORK }, quotes: [] }, 0);
+    const { desk } = await openTab();
+    expect(desk().work["paste-1"].decisions).toEqual({ L1: { qty: 3 } });
+  });
+
+  it("opens an order again when the quote it was filed as is gone", async () => {
+    put({ work: { "RFQ-2041": { ...WORK, approved: true, quoteId: "Q-10444" } } });
+    const { desk, openOrder } = await openTab();
+    expect(openOrder(desk(), "RFQ-2041")!.work).toMatchObject({ approved: false, quoteId: null });
+  });
+});
+
+describe("a browser that cannot remember", () => {
+  it("says so once something would have been saved, and carries on", async () => {
+    const { desk, useRemembering } = await openTab();
+    expect(useRemembering.getState().noRoom).toBe(false);
+    local.state.full = true;
+    desk().decide("RFQ-2041", "L1", { qty: 9 });
+    expect(desk().work["RFQ-2041"].decisions.L1.qty).toBe(9);
+    expect(useRemembering.getState().noRoom).toBe(true);
+  });
+
+  it("works where storage is blocked", async () => {
+    const blocked = { addEventListener: () => {} };
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(blocked, name, { get: () => { throw new DOMException("denied", "SecurityError"); } });
+    }
+    vi.stubGlobal("window", blocked);
+    vi.stubGlobal("document", { addEventListener: () => {} });
+    vi.resetModules();
+    const { useDesk } = await import("@/lib/store");
+    const { useRemembering } = await import("@/lib/saved");
+    useDesk.getState().decide("RFQ-2041", "L1", { qty: 9 });
+    expect(useDesk.getState().work["RFQ-2041"].decisions.L1.qty).toBe(9);
+    expect(useRemembering.getState().noRoom).toBe(true);
+  });
+});
+
+describe("a desk to play on", () => {
+  const mine = () => put({ work: { "RFQ-2049": WORK }, quotes: [quoteWith("Q-10440")] });
+
+  it("leaves the saved desk alone, also when the tab is closed in the middle", async () => {
+    mine();
+    const before = kept();
+    const { desk, playOnCopy } = await openTab();
+    playOnCopy();
+    desk().decide("RFQ-2049", "L1", { removed: true });
+    desk().decide("RFQ-2050", "L1", { qty: 5 });
+    expect(kept()).toEqual(before);
+    // A new tab knows nothing of it.
+    const next = await openTab();
+    expect(Object.keys(next.desk().work)).toEqual(["RFQ-2049"]);
+    expect(next.desk().work["RFQ-2049"]).toEqual(WORK);
+  });
+
+  it("goes on after a reload, and gives the desk back with what other tabs did meanwhile", async () => {
+    mine();
+    const first = await openTab();
+    first.playOnCopy();
+    first.desk().decide("RFQ-2050", "L1", { qty: 5 });
+
+    const other = await openTab();
+    other.desk().decide("RFQ-2041", "L1", { qty: 8 });
+
+    const again = await openTab(first.session);
+    expect(again.desk().work["RFQ-2050"].decisions.L1.qty).toBe(5);
+    expect(again.desk().work["RFQ-2041"]).toBeUndefined();
+    again.backToOwn();
+    expect(Object.keys(again.desk().work).sort()).toEqual(["RFQ-2041", "RFQ-2049"]);
+    expect(again.desk().quotes.map((quote: Quote) => quote.id)).toEqual(["Q-10440"]);
+    again.desk().decide("RFQ-2049", "L2", { qty: 2 });
+    expect(Object.keys(kept().work).sort()).toEqual(["RFQ-2041", "RFQ-2049"]);
+  });
+
+  it("gives back a desk that nothing had been saved on", async () => {
+    const first = await openTab();
+    first.playOnCopy();
+    first.desk().decide("RFQ-2050", "L1", { qty: 5 });
+    const again = await openTab(first.session);
+    again.backToOwn();
+    expect(again.desk().work).toEqual({});
+    expect(local.getItem(KEY)).toBeNull();
+  });
+
+  it("forgets the real desk too when the demo is reset", async () => {
+    mine();
+    const { desk, playOnCopy, backToOwn } = await openTab();
+    playOnCopy();
+    desk().resetDemo();
+    backToOwn();
+    expect(desk()).toMatchObject({ work: {}, quotes: [] });
+    expect((await openTab()).desk().quotes).toEqual([]);
+  });
+});

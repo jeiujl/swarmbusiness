@@ -32,6 +32,11 @@ const oneDecimal = new Intl.NumberFormat("en-US", {
 export const money = (value: number) => usd.format(value);
 /** What one of something costs: $18.40, and $1.565 or $0.0745 where the fractions of a cent count */
 export const unitMoney = (value: number) => usdFine.format(value);
+/** The same without the sign, as on an order form: 18.40, 1.565 */
+export const unitAmount = (value: number) => usdFine.format(value).replace("$", "");
+/** The same for a file: 1565.125, with as many decimals as asked for and up to four where they count */
+export const unitPlain = (value: number, least = 2) =>
+  value.toFixed(Math.max(least, unitAmount(value).split(".")[1].length));
 /** $1,285 */
 export const moneyWhole = (value: number) => usdWhole.format(value);
 /** $84.2K */

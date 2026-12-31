@@ -7,6 +7,7 @@ import { Button, Field, TextInput, toast } from "@/components/ui";
 import { download } from "@/lib/download";
 import { safeFileName } from "@/lib/export/filenames";
 import { useNow } from "@/lib/hooks";
+import { tryAgain } from "@/lib/offline";
 import { businessCase, type BusinessCase } from "@/lib/roi-case";
 import { businessCaseHtml, firstSheetHtml } from "@/lib/roi-case-html";
 import { roiCsv } from "@/lib/roi-csv";
@@ -55,7 +56,7 @@ export async function save(format: Format, roi: Roi) {
     download(filename, await contentOf(format, roi, of), format === "csv" ? "text/csv" : "text/html");
     toast({ title: WORDS[format].made, body: filename });
   } catch {
-    toast({ tone: "check", title: WORDS[format].failed, body: "Reload the page and try again. Your numbers are kept." });
+    toast({ tone: "check", title: WORDS[format].failed, body: tryAgain("Reload the page and try again. Your numbers are kept.") });
   }
 }
 

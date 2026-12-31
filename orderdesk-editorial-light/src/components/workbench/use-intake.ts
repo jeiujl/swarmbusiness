@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui";
 import { ApiError, transcribe } from "@/lib/api-client";
 import { readDocument, readText } from "@/lib/intake";
+import { box } from "@/lib/saved";
 import { useDesk } from "@/lib/store";
 import type { SourceDoc } from "@/lib/types";
 
@@ -39,11 +40,16 @@ const trouble = (title: string, help: string, photo: File | null = null): Intake
   photo,
 });
 
-/** What was typed and not read yet, so a look at something else does not cost it. */
-let draft = "";
-export const typedSoFar = () => draft;
+const DRAFT = "orderdesk-draft";
+const tab = box("sessionStorage");
+
+/** What was typed and not read yet, so neither a look at something else nor a reload costs it. */
+let draft: string | null = null;
+export const typedSoFar = (): string => (draft ??= tab.get(DRAFT) ?? "");
 export const keepTyped = (text: string) => {
   draft = text;
+  if (text) tab.set(DRAFT, text);
+  else tab.remove(DRAFT);
 };
 
 /** Lets the browser show that it is reading before a long text keeps it busy. */
@@ -83,7 +89,7 @@ export function useIntake() {
 
       /** Reads what was typed. False when there is nothing to read. */
       readTyped: (): boolean => {
-        const text = draft;
+        const text = typedSoFar();
         if (!text.trim()) {
           setState(note("There is nothing to read yet", "Paste or type a request, or choose a file."));
           return false;

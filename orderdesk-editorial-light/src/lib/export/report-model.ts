@@ -1,5 +1,5 @@
 import type { Cell as CsvCell } from "@/lib/csv";
-import { count, duration, isoDay, money, percent, plural, shortDate } from "@/lib/format";
+import { count, duration, isoDay, money, percent, plural, quantity, shortDate, unitMoney, unitPlain } from "@/lib/format";
 
 /**
  * What a report says, before anyone decides how it looks. The sheet on screen,
@@ -102,7 +102,11 @@ type More = Omit<Cell, "text" | "raw">;
 export const words = (text: string | null | undefined, more: More = {}): Cell => ({ text: text ?? "", ...more });
 export const said = (text: string, more: More = {}): Cell => ({ text, said: true, ...more });
 export const dollars = (value: number, more: More = {}): Cell => ({ text: money(value), raw: value.toFixed(2), ...more });
+/** What one of something costs, with up to four decimals. */
+export const each = (value: number, more: More = {}): Cell => ({ text: unitMoney(value), raw: unitPlain(value), ...more });
 export const number = (value: number, more: More = {}): Cell => ({ text: count(value), raw: value, ...more });
+/** How many of an item: whole, or parts of a foot or a pound. */
+export const howMany = (value: number, more: More = {}): Cell => ({ text: quantity(value), raw: value, ...more });
 /** A fraction, as a percentage with one decimal. */
 export const share = (fraction: number, more: More = {}): Cell => ({
   text: percent(fraction),

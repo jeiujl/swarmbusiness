@@ -49,7 +49,8 @@ export function line(position: number, more: Partial<QuoteLine> = {}): QuoteLine
 export function quoteOf(lines: QuoteLine[], more: Partial<Quote> = {}): Quote {
   const subtotal = cents(lines.reduce((sum, l) => sum + l.extended, 0));
   const freight = subtotal >= 750 ? 0 : 35;
-  const tax = cents(subtotal * BRANCH_BY_ID[more.branch ?? "RFD"].salesTax);
+  const { salesTax, taxesDelivery } = BRANCH_BY_ID[more.branch ?? "RFD"];
+  const tax = cents((subtotal + (taxesDelivery ? freight : 0)) * salesTax);
   return {
     id: "Q-10432",
     revision: 1,

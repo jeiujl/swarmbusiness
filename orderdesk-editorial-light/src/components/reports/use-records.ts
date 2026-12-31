@@ -20,6 +20,6 @@ export function useRecords(): Records | null {
   return useMemo(() => {
     const requests = inbox.map(requestRecord);
     if (!now || !done || !requests.every(isKnown)) return null;
-    return { quotes, requests, asks: asks.map(askRecord).filter(isKnown), accounts: customers };
+    return { quotes, requests, asks: asks.map(askRecord), accounts: customers };
   }, [now, quotes, inbox, asks, done, customers]);
 }

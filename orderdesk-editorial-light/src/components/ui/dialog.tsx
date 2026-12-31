@@ -63,6 +63,7 @@ export function Dialog({
   children,
   footer,
   width = "sm",
+  onLeave,
 }: {
   open: boolean;
   onClose: () => void;
@@ -71,10 +72,15 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   width?: "sm" | "md" | "lg";
+  /**
+   * Something in it would be lost. Escape and Close then ask here instead of
+   * closing, and a click beside it does nothing.
+   */
+  onLeave?: () => void;
 }) {
   const id = useId();
   const ref = useModal(open);
-  const backdrop = useBackdrop(onClose);
+  const backdrop = useBackdrop(onLeave ? () => {} : onClose);
   return (
     <dialog
       ref={ref}
@@ -85,6 +91,11 @@ export function Dialog({
         if (event.target === event.currentTarget) onClose();
       }}
       {...backdrop}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !onLeave || event.defaultPrevented) return;
+        event.preventDefault();
+        onLeave();
+      }}
       className={clsx(
         "m-auto max-h-[min(720px,calc(100dvh-3rem))] w-[calc(100vw-2rem)] rounded-panel bg-paper text-ink shadow-pop",
         "backdrop:bg-ink/20 open:flex open:animate-pop open:flex-col",
@@ -108,7 +119,7 @@ export function Dialog({
             <IconButton
               label="Close"
               icon={<X className="size-4" />}
-              onClick={onClose}
+              onClick={onLeave ?? onClose}
               className="-mt-1 -mr-2"
             />
           </header>

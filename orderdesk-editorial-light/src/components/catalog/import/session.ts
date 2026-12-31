@@ -31,6 +31,8 @@ export const [FILE, COLUMNS, CHECK, DONE] = [0, 1, 2, 3];
 export interface Outcome {
   list: PriceList;
   undo: () => void;
+  /** The new costs are back after a reload. False when the file was too long to keep. */
+  kept: boolean;
   /** How the open orders stood before. */
   before: Snapshot;
 }
@@ -198,7 +200,7 @@ export function putToUse(rows: PriceRow[]) {
     added: going.filter((row) => row.kind === "new").length,
     before: state.book,
   };
-  set({ step: DONE, outcome: { list, undo: startUsing(list), before } });
+  set({ step: DONE, outcome: { list, before, ...startUsing(list) } });
 }
 
 /** Back to the check, with the catalog as it was. */

@@ -1,5 +1,5 @@
 import { PERSON_BY_ID } from "@/data/company";
-import type { Ask } from "@/lib/asks";
+import { accountFor, type Ask } from "@/lib/asks";
 import type { AskRecord, Party, RequestRecord } from "@/lib/export/report-records";
 import { hasParts, type InboxRow } from "@/lib/inbox";
 import type { OpenOrder } from "@/lib/store";
@@ -25,20 +25,22 @@ export function requestRecord({ id, doc, owner, standing, open }: InboxRow): Req
   };
 }
 
-/** Null for a line whose item was changed to something unknown after the question was asked. */
-export function askRecord({ id, open, line, exception }: Ask): AskRecord | null {
-  if (!line.sku || !line.price) return null;
+/** With the figures the manager saw. What has become of the line since is on the quote. */
+export function askRecord(ask: Ask): AskRecord {
+  const { id, open, exception, seen } = ask;
+  const { sku, qty, floorPrice } = seen;
+  const account = accountFor(ask);
   return {
     id,
     quoteId: open.work.quoteId,
-    account: partyOf(open),
+    account: account ? { id: account.id, name: account.name } : partyOf(open),
     branch: open.order.branch,
-    mpn: line.sku.mpn,
-    description: line.sku.description,
-    category: line.sku.category,
-    qty: line.qty,
-    uom: line.sku.uom,
-    floorPrice: line.price.floorPrice,
+    mpn: sku.mpn,
+    description: sku.description,
+    category: sku.category,
+    qty,
+    uom: sku.uom,
+    floorPrice,
     exception,
   };
 }

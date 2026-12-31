@@ -11,6 +11,7 @@ import {
   type ErpDelimiter,
   type ErpLayout,
 } from "@/lib/export/erp";
+import { unitPlain } from "@/lib/format";
 import type { Quote } from "@/lib/types";
 
 /** The layouts to choose from: the ones that come with OrderDesk, then their own. */
@@ -85,7 +86,7 @@ export function FormatSettings({
           </Select>
         )}
       </Field>
-      <Field label="Prices" hint={`Like ${price.toFixed(layout.decimals)}`}>
+      <Field label="Prices" hint={`Like ${unitPlain(price, layout.decimals)}`}>
         {(id, aria) => (
           <Select
             id={id}

@@ -2,6 +2,7 @@ import { toCsv, type Column } from "@/lib/csv";
 import { ERP_FIELDS, type ErpFieldId, type ErpRow } from "@/lib/export/erp-fields";
 import { quotesName, safeFileName } from "@/lib/export/filenames";
 import { plainAscii } from "@/lib/export/text-fit";
+import { unitPlain } from "@/lib/format";
 import type { Quote } from "@/lib/types";
 
 /**
@@ -35,7 +36,7 @@ export interface ErpLayout {
   about: string;
   columns: ErpColumn[];
   dates: ErpDateFormat;
-  /** Decimal places on prices. */
+  /** Decimal places on prices. One that was quoted finer than that keeps its own, up to four. */
   decimals: 2 | 3 | 4;
   delimiter: ErpDelimiter;
   /** Put column names in the first row. */
@@ -62,6 +63,7 @@ const GENERIC: ErpLayout = {
   freightRow: true,
   columns: [
     col("Quote", "quoteNumber"),
+    col("Revision", "revision"),
     col("Date", "orderDate"),
     col("Customer PO", "customerPo"),
     col("Job", "job"),
@@ -115,6 +117,7 @@ const PROPHET_21: ErpLayout = {
     col("Carrier ID", "shipVia"),
     col("Terms", "terms"),
     col("Web Reference No", "quoteNumber"),
+    col("Quote Revision", "revision"),
     col("Hold", "hold"),
     col("Hold Reason", "holdReason"),
     col("Line No", "lineNumber"),
@@ -153,6 +156,7 @@ const ECLIPSE: ErpLayout = {
     col("Ship Branch", "branch"),
     col("Terms", "terms"),
     col("Reference", "quoteNumber"),
+    col("Quote Revision", "revision"),
     col("Order Hold", "hold"),
     col("Hold Reason", "holdReason"),
     col("Line", "lineNumber"),
@@ -185,6 +189,7 @@ const SXE: ErpLayout = {
     col("Ship Via", "shipVia"),
     col("Terms", "terms"),
     col("Reference", "quoteNumber"),
+    col("Quote Revision", "revision"),
     col("Requested Ship Date", "neededBy"),
     col("Instructions", "holdReason"),
     col("Hold", "hold"),
@@ -203,7 +208,7 @@ const NETSUITE: ErpLayout = {
   id: "netsuite",
   label: "NetSuite",
   about:
-    "For the Import Assistant: Transactions, then Sales Order. The external ID repeats on every line, which is how NetSuite gathers lines into one order. Map customers and items by the IDs your account uses. Hold needs a custom field, and dates have to match the format in your NetSuite preferences.",
+    "For the Import Assistant: Transactions, then Sales Order. The external ID repeats on every line, which is how NetSuite gathers lines into one order. Map customers and items by the IDs your account uses. Hold and Quote Revision need custom fields, and dates have to match the format in your NetSuite preferences.",
   dates: "M/D/YYYY",
   decimals: 2,
   delimiter: ",",
@@ -211,6 +216,7 @@ const NETSUITE: ErpLayout = {
   freightRow: false,
   columns: [
     col("External ID", "quoteNumber"),
+    col("Quote Revision", "revision"),
     col("Customer", "accountId"),
     col("Date", "orderDate"),
     col("PO #", "customerPo"),
@@ -255,6 +261,7 @@ function cell({ field, fixed: text = "" }: ErpColumn, row: ErpRow, layout: ErpLa
   if (value == null) return "";
   if (kind === "date") return erpDate(String(value), layout.dates);
   // A price is text here, so that 14.10 keeps its last zero.
+  if (kind === "price") return unitPlain(Number(value), layout.decimals);
   if (kind === "money") return Number(value).toFixed(layout.decimals);
   return typeof value === "number" ? value : plainAscii(value);
 }

@@ -6,7 +6,7 @@ import { Badge, Button, Menu, type Tone } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
 import { orderPo, poWords } from "@/lib/export/acceptance";
 import { daysBetween, plural, shortDate } from "@/lib/format";
-import { isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
+import { erpFileReplaced, isReleased, QUOTE_STATUS_LABEL, quoteStatus } from "@/lib/quotes";
 import { useDesk } from "@/lib/store";
 import type { Quote, QuoteStatus, SourceDoc } from "@/lib/types";
 import { markSent, useOpenRequest, useRequest } from "./actions";
@@ -48,7 +48,7 @@ function standing(quote: Quote, status: QuoteStatus, now: Date, canRevise: boole
       const released = last(quote, "released");
       return isReleased(quote)
         ? `${order} Written to an ERP file ${shortDate(released!.at)}.`
-        : `${order} Next, save the ERP file.`;
+        : `${order} Next, save the ERP file.${released ? ` ${erpFileReplaced(quote)}` : ""}`;
     }
     case "lost": {
       const { at, note = "No reason was given" } = last(quote, "lost")!;

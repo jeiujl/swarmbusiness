@@ -9,7 +9,7 @@ import type { Records, ReportFilters, RequestRecord } from "@/lib/export/report-
 import { fillingOf } from "@/lib/export/report-short";
 import { money } from "@/lib/format";
 import { availabilityLabel } from "@/lib/order";
-import type { StockCheck } from "@/lib/types";
+import type { Quote, StockCheck } from "@/lib/types";
 import { at, COUNTER, DORSEY, event, filed, KETTLE, line } from "./export-fixtures";
 import { ask, RENEE, reportOf, request, tableIn, texts, TOMAS } from "./export-report-fixtures";
 import { makeOrder, makeRow } from "./make-orders";
@@ -354,6 +354,14 @@ describe("account review", () => {
     expect(copy.figures.at(-1)).toEqual({ label: "Supplied as asked", value: "75.0%", note: "3 of 4 lines" });
     expect(texts(tableIn(copy, "Not supplied as asked"))).toEqual([["Square D C25BNB230", "Short, 6 days", "Jan 11"]]);
     expect(texts(tableIn(copy, "Ordered"))).toEqual([["Q-10504", "Harlem Road school", "DM-7781", "Jan 11", "$197.43"]]);
+  });
+
+  it("leaves a revision they have not been sent out of their copy", () => {
+    const revised = { ...sent, revision: 2, events: [...sent.events, event("revised", at(1, 13))] };
+    const copy = (quote: Quote) => JSON.stringify(reportOf({ ...records, quotes: [won, quote] }, { report: "account", account: DORSEY.id!, copy: "customer" }));
+    expect(copy(sent)).toContain("Q-10502");
+    expect(copy(revised)).not.toContain("Q-10502");
+    expect(copy({ ...revised, events: [...revised.events, event("sent", at(1, 13, 9))] })).toContain("Q-10502");
   });
 
   it("shows as many rows as a page has room for, and the CSV has them all", () => {

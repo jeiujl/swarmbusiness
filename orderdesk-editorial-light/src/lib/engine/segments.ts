@@ -1,4 +1,4 @@
-import { GROUPS, isLeader, isSupply, readingsOf } from "@/lib/engine/amounts";
+import { GROUPS, isLeader, isSupply, LONGEST_ASK, readingsOf } from "@/lib/engine/amounts";
 import { moodOf } from "@/lib/engine/asking";
 import type { CatalogIndex } from "@/lib/engine/book-index";
 import { CUE_START, cueIn, SAYS_SHOULD, type Cue } from "@/lib/engine/changes";
@@ -170,7 +170,7 @@ export class Grouper {
       const group = this.group(tokens, segment, asked, heading, sentence);
       // "Correction: 14 BR120"
       group.cue ??= tokens === segment.tokens ? null : cueIn(this.written(segment.tokens));
-      if (current && !current.cue && !group.cue && this.belongs(current, group)) this.join(current, group);
+      if (current && !current.cue && !group.cue && current.tokens.length < LONGEST_ASK && this.belongs(current, group)) this.join(current, group);
       else groups.push((current = group));
     }
     this.settle(groups);

@@ -1,12 +1,14 @@
 import { newWork, rfqDoc, type Work } from "@/lib/desk";
 import type { Move, Scene } from "@/lib/pitch";
 import { decisionsFor, isPast } from "@/lib/pitch-moves";
-import { openOrder, STAGES, useDesk, type DeskState } from "@/lib/store";
+import { backToOwnPrices } from "@/lib/price-list";
+import { backToOwn, openOrder, playOnCopy, STAGES, useDesk, type DeskState } from "@/lib/store";
 
 /**
- * Moves the real desk for the show, and puts it back afterwards. Decisions go
- * through the same store actions as the buttons on the screen. The show works on
- * its own copy of a request: what was done with it before is kept in Before.
+ * Moves the desk for the show. It is a copy, in this tab only, so whatever
+ * happens to the show the real one is as it was. Decisions go through the same
+ * store actions as the buttons on the screen, and a request the show uses is
+ * started over: what was done with it until then is kept in Before.
  */
 
 /** The desk as it was before the show. Plain data, so a reload in the middle loses nothing. */
@@ -24,6 +26,7 @@ export interface Before {
 const desk = useDesk.getState;
 
 export function remember(path: string): Before {
+  playOnCopy();
   const { personId, docId, quotes } = desk();
   return { path, personId, docId, work: {}, quotes: quotes.map(({ id }) => id) };
 }
@@ -94,18 +97,9 @@ export function setScene(
   return { before: next, path: there };
 }
 
-/** Everything the show touched, as it was. What the presenter did to other requests stays. */
-export function putBack(before: Before) {
-  const state = desk();
-  const { quotes, events } = withoutOurs(state, before, Object.keys(before.work));
-  const work = { ...state.work };
-  for (const [docId, earlier] of Object.entries(before.work)) {
-    // The demo may have been reset in the meantime, and then its quote is gone.
-    const quoteId = earlier?.quoteId;
-    const lost = quoteId && before.quotes.includes(quoteId) && !quotes.some(({ id }) => id === quoteId);
-    if (earlier && !lost) work[docId] = earlier;
-    else delete work[docId];
-  }
-  useDesk.setState({ work, quotes, events, personId: before.personId });
-  useDesk.setState({ docId: before.docId, stage: before.docId ? STAGES.length : 0, activeLineId: null });
+/** The real desk again, with the person and the request that were on it. */
+export function putBack({ personId, docId }: Before) {
+  backToOwn();
+  backToOwnPrices();
+  useDesk.setState({ personId, docId, stage: docId ? STAGES.length : 0, activeLineId: null });
 }

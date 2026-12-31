@@ -1,5 +1,5 @@
 import { BRANCH_BY_ID, DEFAULT_BRAND, FREIGHT } from "@/data/company";
-import { count, longDate, money, weekdayDate } from "@/lib/format";
+import { longDate, money, quantity, unitAmount, weekdayDate } from "@/lib/format";
 import { formInks, type FormInks } from "@/lib/export/color";
 import { shipToLines } from "@/lib/export/ship-to";
 import { printable } from "@/lib/export/text-fit";
@@ -53,6 +53,8 @@ export interface SheetLine {
   qty: string;
   uom: string;
   price: string;
+  /** Digits this price is short of the longest fraction on the quote, so the points can stand under each other. */
+  priceTail: number;
   extended: string;
   /** Says so when the item is not the one they named, and why it will do. */
   note: string | null;
@@ -82,12 +84,17 @@ function clipped(text: string, most: number): string {
 /** Only a picture we stored ourselves goes into a document, never an address to fetch. */
 const LOGO = /^data:image\/(?:png|jpeg);base64,[a-z0-9+/=]+$/i;
 
-/** Names the rate only while it still explains the amount. An old quote may predate a change. */
-function taxRow({ branch, totals: { subtotal, tax } }: Quote) {
-  if (tax === 0) return { label: "Sales tax", value: "Exempt" };
-  const { salesTax } = BRANCH_BY_ID[branch];
-  const atThisRate = Math.abs(subtotal * salesTax - tax) < 0.011;
-  return { label: atThisRate ? `Sales tax, ${Number((salesTax * 100).toFixed(3))}%` : "Sales tax", value: money(tax) };
+/** Names the rate, and what it is on, only while that still explains the amount. An old quote may predate a change. */
+function taxRow({ branch, totals: { subtotal, freight, tax } }: Quote) {
+  const { salesTax, taxesDelivery } = BRANCH_BY_ID[branch];
+  const onDelivery = taxesDelivery && freight > 0;
+  const due = (subtotal + (onDelivery ? freight : 0)) * salesTax;
+  // No tax where some was due: the account is exempt. On an order of cents it only rounds to nothing.
+  if (tax === 0) return { label: "Sales tax", value: due >= 0.005 ? "Exempt" : money(0) };
+  const explains = (amount: number) => Math.abs(amount - tax) < 0.011;
+  const rate = `Sales tax, ${Number((salesTax * 100).toFixed(3))}%`;
+  if (explains(due)) return { label: onDelivery ? `${rate} on parts and delivery` : rate, value: money(tax) };
+  return { label: explains(subtotal * salesTax) ? rate : "Sales tax", value: money(tax) };
 }
 
 function freightRow({ freight, freightLabel }: Quote["totals"]) {
@@ -164,6 +171,8 @@ function parties(quote: Quote, brand: Brand): QuoteSheet["parties"] {
 
 export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
   const { totals } = quote;
+  const fraction = ({ unitPrice }: QuoteLine) => unitAmount(unitPrice).split(".")[1].length;
+  const longest = Math.max(2, ...quote.lines.map(fraction));
   const [firstName] = quote.approval.by.split(" ");
   const validUntil = longDate(quote.validUntil);
   const issued = longDate(quote.createdAt);
@@ -203,9 +212,10 @@ export function quoteSheet(quote: Quote, brand: Brand): QuoteSheet {
       brand: printable(line.brand),
       description: clipped(line.description, 300),
       availability: printable(line.availability),
-      qty: count(line.qty),
+      qty: quantity(line.qty),
       uom: line.uom,
-      price: amount(line.unitPrice),
+      price: unitAmount(line.unitPrice),
+      priceTail: longest - fraction(line),
       extended: amount(line.extended),
       note: line.substitution ? clipped(line.substitution.note, 400) : null,
     })),

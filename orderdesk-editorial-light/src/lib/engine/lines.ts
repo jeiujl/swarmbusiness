@@ -40,10 +40,10 @@ export type Found =
   /** Goods they do not ask for here, and may go on to ask for: "we have 3 QO120 left". */
   | { talk: Draft }
   /**
-   * A count of something named elsewhere: "need 12 of those", "and 12 rolls". `shown` when the thing is in
-   * a picture or in their hand, `points` when at least some word stands for it.
+   * A count of something named elsewhere: "need 12 of those", "and 12 rolls". `apart` when it is something
+   * the text does not name: "3 of these" in their hand, "2 of the ones in the photo".
    */
-  | { count: Draft; points: boolean; shown: boolean };
+  | { count: Draft; apart: boolean };
 
 /** A price or a count that was said somewhere else on the page has no place in the line it is for. */
 export const elsewhere = (price: Price): Price => ({ ...price, used: [0, 0] });
@@ -63,8 +63,10 @@ const ALL = /\b(?:everything|all of (?:it|them|these|those)|the whole (?:list|or
 const LABELLED = 100;
 /** Known well enough to be a line next to the thing it goes with: "handy boxes with duplex covers". */
 const COMPANION = 60;
-const POINTS = /^(?:these|those|this|that)$/;
-const SHOWN = /\b(?:pics?|pictures?|photos?|images?|attached|attachment)\b/i;
+/** How far a line looks around for words it leaves out. It also keeps the work in step with the length of the text. */
+const LOOK_BACK = 60;
+/** "Those" are goods they spoke of before. "These" lie in front of them. */
+const APART = /\b(?:these|this|pics?|pictures?|photos?|images?|attached|attachment)\b/i;
 const IT_IS = /^(?:it'?s|they'?re|es)$/;
 
 export class LineFinder {
@@ -129,7 +131,8 @@ export class LineFinder {
   }
 
   private drafts = () => this.found.flatMap((one) => ("draft" in one ? [one.draft] : []));
-  private pieces = () => this.drafts().map(({ piece }) => piece);
+  /** The lines so far that another one may take words from. */
+  private pieces = () => this.found.slice(-LOOK_BACK).flatMap((one) => ("draft" in one ? [one.draft.piece] : []));
 
   private draft = (piece: Piece, more: Partial<Draft> = {}): Draft => ({ piece, shared: null, notes: [], place: this.place, changed: null, riddle: null, per: this.per, ...more });
 
@@ -262,7 +265,7 @@ export class LineFinder {
       if (one.group.cue) return;
       const beside = [read[i - 1], read[i + 1]].filter((other) => other?.group.sentence === one.group.sentence).map((other) => other.piece);
       // "THHN is at $178/M. Can you do 4 reels black?"
-      const priced = read.slice(0, i).filter(({ group, piece }) => group.price && group.sentence !== one.group.sentence && countedBy(piece) < HINTED);
+      const priced = read.slice(Math.max(0, i - LOOK_BACK), i).filter(({ group, piece }) => group.price && group.sentence !== one.group.sentence && countedBy(piece) < HINTED);
       one.piece = completed(one.piece, { colon: this.about(one.group.heading), heading: this.heading, beside, above: [...this.pieces(), ...priced.map(({ piece }) => piece)] }, this.weigher, prose);
     });
     const pieces = this.accompanied(read, prose);
@@ -288,7 +291,8 @@ export class LineFinder {
         spared.piece = { ...spared.piece, reading: withSpares(spared.piece.reading, more) };
         continue;
       }
-      const stray = strayIn(group.tokens);
+      const apart = group.asked !== false && APART.test(this.written(group));
+      const stray = apart ? null : strayIn(group.tokens);
       if (stray !== null && spared?.place === this.place) {
         this.found.push({ stray });
         continue;
@@ -298,7 +302,7 @@ export class LineFinder {
       idle = names(piece) && !asks;
       const gives = (other: Weighed) => other.group.sentence === group.sentence && other.piece.reading.each && other.piece.reading.qty !== null;
       // "10 each of A and B, and 4 each of C and D"
-      const giver = pieces.slice(0, i).findLast(gives) ?? pieces.slice(i + 1).find(gives);
+      const giver = pieces.slice(Math.max(0, i - LOOK_BACK), i).findLast(gives) ?? pieces.slice(i + 1, i + LOOK_BACK).find(gives);
       const shared = piece.reading.qty === null ? (before ? { ...before, unit: null } : (giver?.piece.reading ?? this.each)) : null;
       const counted = countedBy(piece) >= HINTED || shared !== null;
       if (group.price && !counted && !names(piece)) {
@@ -313,9 +317,9 @@ export class LineFinder {
         const as = before && piece.reading.qty === null && before.qty !== null ? { changed: `${group.echo === null ? "No count of their own" : "Counted by the line before it"}, so ${before.qty} of these${group.echo === null ? " as well" : ""}.` } : {};
         this.found.push({ draft: this.draft(piece, { shared, per: this.perOne(group, groups, prose), ...as }) });
         kept++;
-      } else if (countedBy(piece) >= FIRM && !names(piece) && (group.asked === true || piece.reading.prior >= LABELLED || this.isAfterTalk())) {
+      } else if (countedBy(piece) >= FIRM && !names(piece) && (group.asked === true || piece.reading.prior >= LABELLED || apart || this.isAfterTalk())) {
         const count = this.draft(this.pointedAt(group, piece), { riddle: "They do not say what they want here. Ask what they need." });
-        this.found.push({ count, points: group.tokens.some(({ value }) => POINTS.test(value)), shown: SHOWN.test(this.written(group)) });
+        this.found.push({ count, apart });
       }
     }
     return kept;

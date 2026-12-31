@@ -102,6 +102,8 @@ export function quoteText(quote: Quote, brand: Brand): string {
 const FONT = "font-family:'Public Sans','Segoe UI',Helvetica,Arial,sans-serif";
 const BASE = `${FONT};font-size:14px;line-height:20px;color:#0f172a`;
 const QUIET = "color:#475569";
+/** As wide as a digit: keeps the points of the prices under each other where a mail program drops the finer styles. */
+const FIGURE_SPACE = "\u2007";
 
 /** The quote as tables with inline styles, for a mail body or the clipboard. */
 export function quoteTable(quote: Quote, brand: Brand): Markup {
@@ -135,7 +137,7 @@ export function quoteTable(quote: Quote, brand: Brand): Markup {
 <td style="padding:8px 0;vertical-align:top;${rule}"><strong style="font-weight:600">${line.mpn}</strong> <span style="${QUIET}">${line.brand}</span><br>${line.description}<br><span style="${QUIET}">${line.availability}</span>${
       line.note && html`<br><span style="${QUIET}">${line.note}</span>`
     }</td>
-<td align="right" style="${number}">${line.qty} ${line.uom}</td><td align="right" style="${number}">${line.price}</td><td align="right" style="${number}">${line.extended}</td></tr>`,
+<td align="right" style="${number}">${line.qty} ${line.uom}</td><td align="right" style="${number}">${line.price}${FIGURE_SPACE.repeat(line.priceTail)}</td><td align="right" style="${number}">${line.extended}</td></tr>`,
   )}</tbody>
 <tfoot>${[...sheet.totals, { label: "Total", value: sheet.total }].map(({ label: name, value }, i, all) => {
     const last = i === all.length - 1;

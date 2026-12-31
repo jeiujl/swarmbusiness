@@ -88,6 +88,8 @@ const COUNT_MARKS = new Set(["x", "qty", "cant", "ea", "pcs", "of", "need"]);
 /** Families people spell out in front of the number: "homeline 220". */
 const SPELLED_OUT: Record<string, string> = { homeline: "HOM", homelite: "HOM" };
 
+/** More letters than this in a row spell no part number. */
+const SPELLED = 8;
 /** Letters the way a voicemail writes them down: "queue oh one twenty". */
 const LETTER_NAMES: Record<string, string> = {
   bee: "B", cee: "C", see: "C", dee: "D", eff: "F", gee: "G", aitch: "H", jay: "J", kay: "K", el: "L", ell: "L", em: "M", en: "N",
@@ -380,7 +382,7 @@ export class Reader {
     const { atoms, book } = this;
     let letters = "";
     let next = at;
-    for (; atoms[next]?.kind === "word" && (next === at || atoms[next].gap === SPACED); next++) {
+    for (; letters.length < SPELLED && atoms[next]?.kind === "word" && (next === at || atoms[next].gap === SPACED); next++) {
       const { text } = atoms[next];
       const letter = text.length === 1 ? text.toUpperCase() : LETTER_NAMES[text];
       if (!letter) break;

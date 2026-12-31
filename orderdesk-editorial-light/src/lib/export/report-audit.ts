@@ -11,7 +11,7 @@ import {
   type ReportFilters,
   type Scope,
 } from "@/lib/export/report-records";
-import { clockTime, count, isoDay, money, plural, shortDate } from "@/lib/format";
+import { clockTime, count, isoDay, money, plural, quantity, shortDate, unitMoney } from "@/lib/format";
 import type { BranchId, Quote, QuoteEventKind, QuoteLine } from "@/lib/types";
 
 /** Audit trail: every approval, exception, revision, outcome and ERP file, with who and when. */
@@ -66,7 +66,7 @@ function fromQuote(quote: Quote): Entry[] {
 
 /** "12 EA of EMT-100 at $14.37" */
 const offer = ({ qty, uom, mpn }: Pick<QuoteLine, "qty" | "uom" | "mpn">, price: number): string =>
-  `${count(qty)} ${uom} of ${mpn} at ${money(price)}`;
+  `${quantity(qty)} ${uom} of ${mpn} at ${unitMoney(price)}`;
 
 function fromAsk(ask: AskRecord): Entry[] {
   const { exception, account, branch, floorPrice, quoteId, id } = ask;
@@ -77,7 +77,7 @@ function fromAsk(ask: AskRecord): Entry[] {
     at: askedAt,
     kind: "asked",
     by: askedBy,
-    detail: `${offer(ask, price)}, floor ${money(floorPrice)}. ${reason}`,
+    detail: `${offer(ask, price)}, floor ${unitMoney(floorPrice)}. ${reason}`,
   };
   if (status === "waiting" || !decidedAt || !decidedBy) return [asked];
   return [
@@ -105,7 +105,7 @@ function fromLines(quote: Quote, asks: AskRecord[]): Entry[] {
       branch: quote.branch,
       about: quote.id,
       href: `/quotes/${quote.id}`,
-      detail: `${offer(line, line.unitPrice)}, floor ${money(floorPriceOf(line))}. ${line.exception!.reason}`,
+      detail: `${offer(line, line.unitPrice)}, floor ${unitMoney(floorPriceOf(line))}. ${line.exception!.reason}`,
     }));
 }
 

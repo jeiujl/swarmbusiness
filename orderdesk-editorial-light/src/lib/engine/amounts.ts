@@ -411,9 +411,12 @@ class Counter {
   }
 }
 
+/** Nobody takes more words than this for one item, and junk without an end must not take forever. */
+export const LONGEST_ASK = 200;
+
 /** Every way to read how many a stretch of tokens asks for, likeliest form first. The last one is "not said". */
 export function readingsOf(reader: Reader, tokens: Token[]): Reading[] {
-  const counter = new Counter(tokens, reader.atoms);
+  const counter = new Counter(tokens.slice(0, LONGEST_ASK), reader.atoms);
   const found = [...counter.groups(), ...counter.numbers(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
   found.sort((a, b) => b.prior - a.prior);
   // "1 ucp 210 pillow block": the count is there, so the other figure belongs to the item.

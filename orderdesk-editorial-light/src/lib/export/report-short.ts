@@ -3,6 +3,7 @@ import { sumMoney } from "@/lib/export/ledger";
 import {
   BLANK,
   dollars,
+  howMany,
   number,
   quoteList,
   share,
@@ -127,7 +128,7 @@ const itemSection = (items: ShortItem[], all: Filled[]): Section => ({
     columns: [
       { header: "Item asked for", share: 2.2, cell: ({ name }) => words(name) },
       { header: "Times", share: 0.6, right: true, cell: ({ rows }) => number(rows.length), total: number(all.length) },
-      { header: "Units", share: 0.7, right: true, cell: ({ rows }) => number(rows.reduce((sum, { line }) => sum + line.qty, 0)) },
+      { header: "Units", share: 0.7, right: true, cell: ({ rows }) => howMany(rows.reduce((sum, { line }) => sum + line.qty, 0)) },
       { header: "Substituted", share: 1, right: true, cell: ({ rows }) => number(only(rows, "substitute").length), total: number(only(all, "substitute").length) },
       { header: "Quoted short", share: 1, right: true, cell: ({ rows }) => number(only(rows, "short").length), total: number(only(all, "short").length) },
       {
@@ -190,7 +191,7 @@ const lateSection = (rows: ReturnType<typeof only<"short">>, now: Date): Section
           { header: "Description", value: ({ line }) => line.description },
         ],
       },
-      { header: "Asked for", share: 0.8, right: true, cell: ({ line }) => number(line.qty) },
+      { header: "Asked for", share: 0.8, right: true, cell: ({ line }) => howMany(line.qty) },
       { header: "On hand", share: 0.8, right: true, cell: ({ filling }) => number(filling.onHand) },
       {
         header: "The rest in",

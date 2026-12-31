@@ -308,6 +308,17 @@ describe("releasing a quote to the ERP", () => {
     expect(erp.heard.map((one) => JSON.parse(one.body).quote.revision)).toEqual([1, 2]);
     expect(erp.heard[0].headers["orderdesk-delivery"]).not.toBe(erp.heard[1].headers["orderdesk-delivery"]);
   });
+
+  it("tells the ERP and the audit log which numbers the quote had before", async () => {
+    const { quote } = await quoteFor(api);
+    const id = `Q-${Number(quote.id.slice(2)) + 50}`;
+    const filed = await api.post<QuoteBody>("/quotes", { ...quote, id, formerIds: ["Q-10432"] });
+    expect(filed.status).toBe(201);
+    await release(id);
+    expect(JSON.parse(erp.heard.at(-1)!.body).quote).toMatchObject({ id, formerIds: ["Q-10432"] });
+    const log = await api.get<PageBody<{ action: string; detail: object }>>(`/audit-log?targetId=${id}`);
+    expect(log.body.data.find(({ action }) => action === "quote.stored")!.detail).toMatchObject({ formerly: ["Q-10432"] });
+  });
 });
 
 describe("what the ERP never gets", () => {

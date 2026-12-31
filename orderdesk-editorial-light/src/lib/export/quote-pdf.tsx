@@ -26,12 +26,15 @@ import {
   UOM_GAP,
 } from "@/lib/export/quote-measures";
 import { quoteSheet, type QuoteSheet } from "@/lib/export/quote-sheet";
+import { figuresWidth } from "@/lib/export/text-fit";
 import type { Brand, Quote } from "@/lib/types";
 
 /** The quote on US Letter. Pages come ready cut from quote-layout.ts. */
 
 const strong: PdfStyle = { fontSize: TEXT.strong, fontWeight: 600 };
 const figure: PdfStyle = { ...FIGURES, textAlign: "right" };
+/** What one digit of a price takes, drawn a little closer than it is wide. */
+const PRICE_DIGIT = figuresWidth("0", TEXT.size) - 0.25;
 /** Brings the smaller columns down to the baseline of the part number. */
 const beside: PdfStyle = { paddingTop: 0.9 };
 
@@ -184,7 +187,7 @@ function Line({ row, sheet, laid: { columns } }: Drawn & { row: LineRow }) {
         />
         <Text style={[figure, beside, { width: columns.qty }]}>{line.qty}</Text>
         <Text style={[beside, { width: columns.uom, paddingLeft: UOM_GAP }]}>{line.uom}</Text>
-        <Text style={[figure, beside, { width: columns.price }]}>{line.price}</Text>
+        <Text style={[figure, beside, { width: columns.price, paddingRight: line.priceTail * PRICE_DIGIT }]}>{line.price}</Text>
         <Text style={[figure, beside, { width: columns.extended }]}>{line.extended}</Text>
       </View>
       {row.note.length > 0 ? (

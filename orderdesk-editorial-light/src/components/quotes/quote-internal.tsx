@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { Fact, Facts, Notice, Quoted } from "@/components/ui";
 import { TIER_LABEL } from "@/data/categories";
-import { amount } from "@/lib/export/quote-sheet";
-import { duration, money, percent, percentWhole, plural, unitMoney } from "@/lib/format";
+import { duration, money, percent, percentWhole, plural, unitAmount, unitMoney } from "@/lib/format";
 import { heldAgainst } from "@/lib/pricing";
 import { useDesk } from "@/lib/store";
 import type { Quote, QuoteLine } from "@/lib/types";
@@ -120,8 +119,8 @@ function LineMargins({ lines }: { lines: QuoteLine[] }) {
               <th scope="row" className="py-2 text-left align-top font-medium wrap-anywhere">
                 {line.mpn}
               </th>
-              <td className={cell}>{amount(line.cost)}</td>
-              <td className={cell}>{amount(line.unitPrice)}</td>
+              <td className={cell}>{unitAmount(line.cost)}</td>
+              <td className={cell}>{unitAmount(line.unitPrice)}</td>
               <td className={cell}>{percent(line.marginPct)}</td>
             </tr>
             {story.length > 0 || line.vendor ? (

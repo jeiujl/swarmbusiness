@@ -1,0 +1,45 @@
+import { DEFAULT_BRAND } from "@/data/company";
+import type { Quote } from "@/lib/types";
+
+/** The smallest quote that says everything a quote has to say. */
+export const quoteWith = (id: string): Quote => ({
+  id,
+  revision: 1,
+  rfqId: "RFQ-2049",
+  sourceTitle: "Parts",
+  channel: "email",
+  receivedAt: "2027-01-12T10:00:00.000Z",
+  createdAt: "2027-01-12T10:05:00.000Z",
+  validUntil: "2027-02-11T10:05:00.000Z",
+  customer: { id: null, name: "Counter sale", address: DEFAULT_BRAND.address, terms: "Due on receipt", tier: "counter" },
+  contact: null,
+  po: null,
+  job: null,
+  needBy: null,
+  rush: false,
+  delivery: "will-call",
+  branch: "RFD",
+  lines: [
+    {
+      position: 1,
+      skuId: "SQD-QO120",
+      mpn: "QO120",
+      brand: "Square D",
+      description: "BREAKER",
+      asWritten: "12 ea QO120",
+      qty: 12,
+      uom: "EA",
+      unitPrice: 10,
+      extended: 120,
+      cost: 7,
+      marginPct: 30,
+      recovered: 0,
+      availability: "In stock, Rockford",
+    },
+  ],
+  notQuoted: [],
+  notices: [],
+  totals: { lines: 1, subtotal: 120, cost: 84, marginPct: 30, freight: 0, freightLabel: "Pick up", tax: 0, total: 120, recovered: 0 },
+  approval: { by: "Renee", seconds: 40, touches: 1 },
+  events: [{ kind: "approved", at: "2027-01-12T10:05:00.000Z", by: "Renee" }],
+});

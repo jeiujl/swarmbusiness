@@ -29,6 +29,8 @@ import { useNow } from "@/lib/hooks";
 import { approveAll, buildQuote, canApprove, decided, recommendedDecision, termsOf } from "@/lib/order";
 import type { Repeated } from "@/lib/repeat";
 import { keepSame, sharedStorage } from "@/lib/saved";
+import { usableDesk } from "@/lib/saved-check";
+import { checkDay } from "@/lib/session";
 import type {
   Brand,
   CategoryId,
@@ -51,8 +53,8 @@ export type { FloorOverrides, OpenOrder, Work } from "@/lib/desk";
  * Saved in this browser: pasted documents, the decisions people made, filed
  * quotes, margin floors, branding and inbox views. Every tab shares it: see
  * catchUp. In memory, and each tab's own: what is on the workbench right now, a
- * morning run in progress, and the catalog in use. Everything else is derived
- * in desk.ts.
+ * morning run in progress, and the catalog in use, whose changes price-list.ts
+ * saves on its own. Everything else is derived in desk.ts.
  *
  * Every action on an order takes the document id first, because several orders
  * can be in progress at once.
@@ -90,7 +92,7 @@ export interface Run extends Clock {
   worked: string[];
 }
 
-interface Saved {
+export interface Saved {
   /** Documents pasted or dropped in this browser, newest first. */
   docs: SourceDoc[];
   /** Keyed by document id. Seed requests have entries only once someone acts on them. */
@@ -216,7 +218,7 @@ interface Actions {
   setPerson: (personId: string) => void;
   /**
    * Swaps in another catalog. null goes back to the demo's. Orders that are not
-   * filed yet are priced from it at once. Not saved: it lasts until the tab closes.
+   * filed yet are priced from it at once. price-list.ts remembers what it changed.
    */
   setBook: (book: BookIndex | null) => void;
   /** Back to a clean demo. */
@@ -304,8 +306,8 @@ const shared = sharedStorage<Saved>(KEY);
  * Takes over what is saved. Whatever is the same stays the same object, and the
  * document this tab has open stays, also when another tab has dropped it.
  */
-function takeOver(saved: Partial<Saved>, now: DeskState): DeskState {
-  const next = { ...now, ...keepSame(savedPart(now), { ...savedPart(now), ...saved }) };
+function takeOver(saved: unknown, now: DeskState): DeskState {
+  const next = { ...now, ...keepSame(savedPart(now), usableDesk(saved)) };
   const open = next.docId && !next.docs.some(({ id }) => id === next.docId) ? now.docs.find(({ id }) => id === next.docId) : null;
   if (!open) return next;
   const work = now.work[open.id];
@@ -327,6 +329,31 @@ export function catchUp() {
   // Who is signed in is each tab's own while it is open: nobody turns into someone else mid-order.
   if (useDesk.getState().personId !== personId) useDesk.setState({ personId });
   shared.settle(savedPart(useDesk.getState()));
+}
+
+/** The desk behind the copy this tab plays on. Null after a reload, and then it is read again. */
+let own: Saved | null = null;
+
+/** From here on this tab works on a copy that nobody else sees and that goes with the tab. For a show. */
+export function playOnCopy() {
+  if (shared.isCopy()) return;
+  catchUp();
+  own = savedPart(useDesk.getState());
+  shared.copy(own);
+}
+
+export const isOnCopy = shared.isCopy;
+
+/** Ends that, and gives the tab the real desk again with whatever other tabs did to it meanwhile. */
+export function backToOwn() {
+  if (!shared.isCopy()) return;
+  const desk = own ?? EMPTY_SAVED;
+  own = null;
+  shared.dropCopy();
+  // It is what was saved, so putting it back writes nothing over what others have saved since.
+  shared.settle(desk);
+  useDesk.setState(desk);
+  catchUp();
 }
 
 export const useDesk = create<DeskState>()(
@@ -392,6 +419,7 @@ export const useDesk = create<DeskState>()(
 
         const { doc, result, work, ctx } = open;
         const signed = approveAll(result, work.decisions, ctx);
+        checkDay();
         const approvedAt = new Date();
         const earlier = quoteOnFile(state, work.quoteId);
         const clock = spend(work, approvedAt.getTime());
@@ -437,6 +465,7 @@ export const useDesk = create<DeskState>()(
         run: null,
 
         open: (doc) => {
+          checkDay();
           const { docs, work, book } = get();
           const known = workOf({ work }, doc.id) ?? newWork(book, 0);
           const seen = known.activeAt > 0;
@@ -667,7 +696,14 @@ export const useDesk = create<DeskState>()(
           if (book) rememberBook(book);
           set({ book: book ?? DEMO_BOOK });
         },
-        resetDemo: () => set({ ...EMPTY_BENCH, ...EMPTY_SAVED, book: DEMO_BOOK, run: null }),
+        resetDemo: () => {
+          // A show plays on a copy. What is lost for good is the desk behind it too.
+          if (shared.isCopy()) {
+            own = EMPTY_SAVED;
+            shared.forget();
+          }
+          set({ ...EMPTY_BENCH, ...EMPTY_SAVED, book: DEMO_BOOK, run: null });
+        },
       };
     },
     {
@@ -675,7 +711,9 @@ export const useDesk = create<DeskState>()(
       version: 1,
       storage: shared.storage,
       partialize: (state) => savedPart(state),
-      merge: (saved, now) => takeOver((saved ?? {}) as Partial<Saved>, now),
+      // Every field is checked as it is read, so what an older version saved needs nothing done to it first.
+      migrate: (saved) => saved as Saved,
+      merge: takeOver,
     },
   ),
 );

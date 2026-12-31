@@ -2,11 +2,12 @@
 
 import { useMemo } from "react";
 import { create } from "zustand";
-import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { FieldId, RoiInputs } from "@/lib/roi";
 import { FIELD_IDS, type FromLink } from "@/lib/roi-fields";
 import { measureDesk, type DeskMeasure } from "@/lib/roi-measure";
-import { defaultsFor, withEdits, type Defaults, type StartId } from "@/lib/roi-sources";
+import { defaultsFor, STARTS, withEdits, type Defaults, type StartId } from "@/lib/roi-sources";
+import { smallStorage } from "@/lib/saved";
 import { useQuotes } from "@/lib/store";
 
 /**
@@ -37,16 +38,30 @@ const saved = ({ start, edits, company, hoursToday }: Saved): Saved => ({ start,
 
 const KEY = "orderdesk-pro-roi";
 
-/** Pages are prerendered where there is no window. */
-const nowhere: StateStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+const isEdit = ([id, value]: [string, unknown]): boolean => {
+  if (id === "cautious") return typeof value === "boolean";
+  if (id === "monthlyPrice" && value === null) return true;
+  return (id === "monthlyPrice" || FIELD_IDS.some((known) => known === id)) && Number.isFinite(value);
+};
+
+/** What was saved may be damaged or older. The numbers that still make sense are kept. */
+function usable(value: unknown): Saved {
+  const { start, edits, company, hoursToday } = (value ?? {}) as Partial<Saved>;
+  return {
+    start: STARTS.find(({ id }) => id === start)?.id ?? EMPTY.start,
+    edits: Object.fromEntries(Object.entries(edits ?? {}).filter(isEdit)),
+    company: typeof company === "string" ? company : EMPTY.company,
+    hoursToday: Number.isFinite(hoursToday) ? hoursToday! : EMPTY.hoursToday,
+  };
+}
 
 export const useCalculator = create<Calculator>()(
   persist((): Calculator => ({ ...EMPTY, before: null }), {
     name: KEY,
     version: 1,
-    // Undefined where the browser blocks storage: the calculator then works from memory.
-    storage: createJSONStorage(() => (typeof window === "undefined" ? nowhere : window.localStorage)),
+    storage: createJSONStorage(() => smallStorage("localStorage")),
     partialize: saved,
+    merge: (stored, fresh) => ({ ...fresh, ...usable(stored) }),
   }),
 );
 

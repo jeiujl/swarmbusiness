@@ -5,9 +5,9 @@ import { quoteTable, quoteText } from "@/lib/export/quote-email";
 import { quoteHtml } from "@/lib/export/quote-html";
 import { quoteSheet } from "@/lib/export/quote-sheet";
 import { unitMoney } from "@/lib/format";
-import { orderWrittenBefore, seenByCustomer } from "@/lib/quotes";
+import { erpFileReplaced, orderWrittenBefore, seenByCustomer } from "@/lib/quotes";
 import type { Quote } from "@/lib/types";
-import { BRAND, event, line, ONE_LINE, quoteOf } from "./export-fixtures";
+import { BRAND, event, line, ONE_LINE, quoteOf, SECRETS } from "./export-fixtures";
 
 /** What leaves the building about money, on paper and in files. */
 
@@ -34,6 +34,16 @@ describe("a price for one, on every paper", () => {
       for (const price of ["1.565", "2.345", "0.0745", "8.28"]) expect(text).toContain(price);
     }
     expect(unitMoney(1.565)).toBe("$1.565");
+  });
+
+  it("comes without a cost, a margin, a floor, a vendor or a manager", () => {
+    const allowed = quoteOf(
+      [line(1, { unitPrice: 9.8765, vendor: SECRETS.vendor, exception: { reason: SECRETS.reason, approvedBy: SECRETS.approvedBy }, recovered: SECRETS.recovered })],
+      { notices: [{ kind: "credit-hold", note: SECRETS.notice }] },
+    );
+    const papers = [quoteText(allowed, BRAND), quoteTable(allowed, BRAND).text, quoteHtml(allowed, BRAND), JSON.stringify(quoteSheet(allowed, BRAND))];
+    const never = [SECRETS.vendor, SECRETS.reason, SECRETS.approvedBy, SECRETS.notice, "31.31", "7.777", "41.9", "9.6"];
+    for (const paper of papers) for (const secret of never) expect(paper).not.toContain(secret);
   });
 
   it("reaches the ERP as it was quoted, in every layout", () => {
@@ -75,6 +85,21 @@ describe("a file that replaces another", () => {
     expect(orderWrittenBefore([ONE_LINE])).toBeNull();
     expect(orderWrittenBefore([written])).toBe("Already written on Dec 31, 1:30 PM. This one replaces it.");
     expect(orderWrittenBefore([written, ONE_LINE, written])).toBe("2 of these orders were already written. This file replaces them.");
+  });
+});
+
+describe("the file of an earlier revision", () => {
+  const at = (hour: number) => new Date(2026, 11, 31, hour, 30).toISOString();
+  const with_ = (...events: Quote["events"]): Quote => ({ ...ONE_LINE, events });
+  const start = [event("approved", at(9)), event("released", at(13))];
+
+  it("is named until it is replaced, and what replaced it afterwards", () => {
+    expect(erpFileReplaced(with_(...start))).toBeNull();
+    const revised = [...start, event("revised", at(14))];
+    expect(erpFileReplaced(with_(...revised))).toBe("An ERP file was already written on Dec 31, 1:30 PM. A new one replaces it.");
+    expect(erpFileReplaced(with_(...revised, event("released", at(15))))).toBe(
+      "ERP file written on Dec 31, 3:30 PM. It replaces the one from Dec 31, 1:30 PM.",
+    );
   });
 });
 

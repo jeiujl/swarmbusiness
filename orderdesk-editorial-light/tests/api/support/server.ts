@@ -84,7 +84,8 @@ async function openPostgres(server: string): Promise<() => Promise<void>> {
   setEnv({ DATABASE_URL: address.href, DATABASE_POOL_MAX: "10" });
   return async () => {
     await disconnect();
-    await admin.unsafe(`drop database ${name} with (force)`);
+    // Without force: that would also want to stop a vacuum in there, which only a superuser may.
+    await admin.unsafe(`drop database ${name}`);
     await admin.end();
   };
 }

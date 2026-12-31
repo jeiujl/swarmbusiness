@@ -74,10 +74,13 @@ export function Intake({ intake }: { intake: IntakeWork }) {
   useCommands(commands);
   const [read, choose] = commands;
 
-  // Coming back to words that were typed earlier, the cursor belongs after them.
+  // Words typed earlier come back here, because the page from the server cannot know them. Ones typed while it was loading win.
   useEffect(() => {
-    const { length } = typedSoFar();
-    field.current?.setSelectionRange(length, length);
+    const box = field.current!;
+    if (box.value) keepTyped(box.value);
+    else box.value = typedSoFar();
+    const { length } = box.value;
+    box.setSelectionRange(length, length);
   }, []);
 
   const onType = () => {
@@ -125,7 +128,6 @@ export function Intake({ intake }: { intake: IntakeWork }) {
               ref={field}
               id="request"
               autoFocus
-              defaultValue={typedSoFar()}
               onInput={onType}
               onPaste={onPaste}
               spellCheck={false}

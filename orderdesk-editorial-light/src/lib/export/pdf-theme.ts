@@ -46,6 +46,14 @@ export function registerPdfFonts(base = "/fonts") {
   Font.registerHyphenationCallback((word) => [word]);
 }
 
+/** Fetches the fonts now instead of with the first PDF. */
+export async function loadPdfFonts() {
+  registerPdfFonts();
+  for (const { sources } of Object.values(Font.getRegisteredFonts())) {
+    for (const { fontFamily, fontStyle, fontWeight } of sources) await Font.load({ fontFamily, fontStyle, fontWeight });
+  }
+}
+
 /** Renders a <Document> to a file in the browser. */
 export async function pdfBlob(document: ReactElement): Promise<Blob> {
   registerPdfFonts();

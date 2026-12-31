@@ -5,6 +5,8 @@ import { ledgerTotals } from "@/lib/export/ledger";
 import {
   day,
   dollars,
+  each,
+  howMany,
   middleOf,
   number,
   said,
@@ -21,7 +23,7 @@ import { grouped, scopeOf, type Party, type Records, type ReportFilters, type Sc
 import { fillings } from "@/lib/export/report-short";
 import { toBringUp } from "@/lib/export/report-visit";
 import { count, duration, longDate, money, percent, plural } from "@/lib/format";
-import { quoteStatus } from "@/lib/quotes";
+import { quoteStatus, seenByCustomer } from "@/lib/quotes";
 import { isWon, measureDesk } from "@/lib/roi-measure";
 import type { Quote, QuoteLine } from "@/lib/types";
 
@@ -66,9 +68,6 @@ export const ROOMS: Room[] = [
   { points: 3, open: 3, half: 2 },
   { points: 3, open: 2, half: 2 },
 ];
-
-/** Has the customer seen this quote, or answered it? */
-const known = ({ events }: Quote): boolean => events.some(({ kind }) => kind === "sent" || kind === "won" || kind === "lost");
 
 const openNow = (quotes: Quote[], now: Date, forCustomer: boolean) =>
   quotes
@@ -122,8 +121,8 @@ function askedMost(quotes: Quote[], room: number): Section {
           ],
         },
         { header: "Times", share: 0.7, right: true, cell: ({ times }) => number(times) },
-        { header: "Units", share: 0.7, right: true, cell: ({ qty }) => number(qty) },
-        { header: "Last price", share: 1, right: true, cell: ({ last }) => dollars(last.unitPrice) },
+        { header: "Units", share: 0.7, right: true, cell: ({ qty }) => howMany(qty) },
+        { header: "Last price", share: 1, right: true, cell: ({ last }) => each(last.unitPrice) },
       ],
     }),
   };
@@ -220,7 +219,7 @@ export function accountReview(
   forCustomer: boolean,
   room: Room,
 ): Pick<Report, "lead" | "facts" | "figures" | "points" | "sections" | "notes" | "empty"> {
-  const scope = forCustomer ? { ...everything, quotes: everything.quotes.filter(known), requests: [] } : everything;
+  const scope = forCustomer ? { ...everything, quotes: everything.quotes.filter(seenByCustomer), requests: [] } : everything;
   const { quotes, now } = scope;
   const all = ledgerTotals(quotes);
   const won = quotes.filter(isWon);

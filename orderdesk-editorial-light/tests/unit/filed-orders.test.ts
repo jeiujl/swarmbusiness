@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { asksOn, tally } from "@/lib/asks";
 import { DEMO_BOOK, indexBook } from "@/lib/book";
 import { pastedDoc } from "@/lib/documents";
 import { seedFor } from "@/lib/desk";
+import { askRecord } from "@/lib/export/report-gather";
 import { openOrder, useDesk } from "@/lib/store";
 import type { Sku } from "@/lib/types";
 import { account, item } from "./make-orders";
@@ -102,6 +104,17 @@ describe("a manager's answer", () => {
     ask(docId);
     desk().setBook(book("dearer", [{ ...PLAIN, cost: 10.8 }]));
     expect(lineOn(docId).ready).toBe(false);
+  });
+
+  it("is reported with the figures the manager saw, whatever the line has become", () => {
+    const docId = paste("10 PLAIN1");
+    const lineId = ask(docId);
+    desk().decide(docId, lineId, { qty: 1000 });
+    desk().setBook(book("dearer", [{ ...PLAIN, cost: 25 }]));
+    const [answered] = asksOn(openOrder(desk(), docId)!);
+    expect(answered.line).toMatchObject({ qty: 1000 });
+    expect(askRecord(answered)).toMatchObject({ mpn: "PLAIN1", qty: 10, floorPrice: 12.35, account: { id: "C-1" } });
+    expect(tally([answered]).givenUp).toBe(13.5);
   });
 
   it("is written on the seeds too", () => {

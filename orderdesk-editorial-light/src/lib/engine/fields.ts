@@ -19,6 +19,8 @@ export interface FieldRecord {
 
 /** "ITEM 1", "Line 2 of 4", "#3": opens the next record, and counts nothing. */
 const STARTS_RECORD = /^\W{0,4}(?:(?:item|line|ln|pos|position|part|product|articulo|partida)\s?(?:#|no\.?|number)?\s?\d{1,4}(?: of \d{1,4})?|#\s?\d{1,4}|\d{1,3}[.)])\W{0,4}$/;
+/** A list of records shows a whole one within this many rows. */
+const FIRST_WHOLE = 60;
 /** No label is longer than this many words. */
 const LONGEST = 4;
 
@@ -58,8 +60,10 @@ export function recordsAt(rows: TextRow[], i: number, roleNamed: Naming): { reco
   if (!opensRecord(i) && fieldsIn(rows[i], roleNamed).length === 0) return null;
   const records: FieldRecord[] = [{ rows: [], fields: [] }];
   const goods = ({ role }: Field) => role === "part" || role === "item";
+  const isWhole = ({ fields }: FieldRecord) => fields.some(goods) && fields.some(({ role }) => role === "qty");
   let j = i;
   for (; j < rows.length; j++) {
+    if (j - i === FIRST_WHOLE && !records.some(isWhole)) return null;
     const row = rows[j];
     let record = records[records.length - 1];
     const starts = opensRecord(j);
@@ -76,7 +80,7 @@ export function recordsAt(rows: TextRow[], i: number, roleNamed: Naming): { reco
     else break;
     record.rows.push(row);
   }
-  const whole = records.filter(({ fields }) => fields.some(goods) && fields.some(({ role }) => role === "qty"));
+  const whole = records.filter(isWhole);
   // One record in a letter full of "Date:" and "Attn:" has to show both of its fields.
   return whole.length > 0 && whole.length * 2 > records.length ? { records: records.filter(({ fields }) => fields.some(goods)), rows: j - i } : null;
 }

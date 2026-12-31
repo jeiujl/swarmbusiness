@@ -121,11 +121,11 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
       // "We need a disconnect, outdoor" and further down "Qty 2".
       else if (last && !last.shared && last.piece.reading.prior <= HINTED) Object.assign(last, counted(last, one.count.piece));
       // "Can you do 2 of these (photo)" is a line, whatever else they name.
-      else if (one.points && (one.shown || !last)) lines.push(one.count);
+      else if (one.apart) lines.push(one.count);
       else {
         pointers.push(one.count);
         if (!last) first ??= one.count;
-        if (last?.place === one.count.place) doubted(last, one.count.piece.reading.qty);
+        doubted(last, one.count.piece.reading.qty);
       }
       talk = null;
       continue;
@@ -166,6 +166,8 @@ function follow(lines: Draft[], found: Found[], matcher: Matcher, over: boolean)
     }
     const { change } = one;
     const applied = applyChange(lines, change, matcher);
+    // "2 QO120 and 6 more"
+    if (!applied && change.cue === "more" && !names(change.piece)) doubted(lines.at(-1), change.piece.reading.qty);
     if (!applied && change.piece.reading.qty !== null && change.piece.ask.words.length > 0 && (change.piece.answer.match || change.piece.ask.hasNoun)) {
       lines.push({ piece: change.piece, shared: null, notes: [], place: -1, changed: null, riddle: null, per: null });
     }

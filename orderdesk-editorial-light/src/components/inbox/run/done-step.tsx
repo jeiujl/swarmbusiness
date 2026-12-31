@@ -6,6 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Landing, Step } from "@/components/shell/task";
 import { Button, LinkButton, Td, Th } from "@/components/ui";
 import { useCommands, type Command } from "@/lib/commands";
+import { downloadErpFile, downloadQuotesZip } from "@/lib/export/downloads";
 import { duration, money, percent, plural } from "@/lib/format";
 import { useDesk, useQuotes } from "@/lib/store";
 import { unanswered, type RunQuestion, type Sorted } from "./questions";
@@ -49,8 +50,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
   const run = useMemo(
     () => async (task: Task) => {
       setBusy(task);
-      const files = await import("@/lib/export/downloads");
-      await (task === "erp" ? files.downloadErpFile(quotes) : files.downloadQuotesZip(quotes, brand));
+      await (task === "erp" ? downloadErpFile(quotes) : downloadQuotesZip(quotes, brand));
       setBusy(null);
     },
     [quotes, brand],

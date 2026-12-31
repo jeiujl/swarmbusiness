@@ -124,8 +124,8 @@ export class Weigher {
       const ask = askOf(words, this.reader.atoms, this.index, loan?.tokens, this.tokens(left));
       const answer = this.matcher.answer(ask);
       const misfit = answer.match && !sells(answer.match.item.sku, option.unit) ? WRONG_UNIT : 0;
-      // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name.
-      const figureOnly = ask.words.every(({ role }) => role === "number");
+      // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name. Nor is the 2 of "2 ladders".
+      const figureOnly = ask.words.every(({ role }) => role === "number" || role === "unknown");
       const quality = figureOnly ? Math.min(answer.quality, 20) : answer.quality;
       // "2 thermostats" are two of them, though one of ours has 2H/2C on it. "2 wire romex" goes by that name.
       const { hit, alias } = answer.match?.comparison ?? {};

@@ -113,7 +113,7 @@ function columnsFor(lines: SheetLine[], widthOf: (availability: string) => numbe
     ...COLUMN,
     availability: Math.min(COLUMN.availability, Math.max(...texts.map(widthOf)) + GUTTER + 1),
     qty: need((line) => line.qty, COLUMN.qty, 0),
-    price: need((line) => line.price, COLUMN.price, NUMBER_GAP),
+    price: need((line) => line.price + "0".repeat(line.priceTail), COLUMN.price, NUMBER_GAP),
     extended: need((line) => line.extended, COLUMN.extended, NUMBER_GAP),
   };
   const taken = Object.values(beside).reduce((sum, width) => sum + width, 0);

@@ -64,7 +64,8 @@ describe("a count that is a guess", () => {
     "4 QO120 for Oak St and another 6 for Elm",
     "Quote 4 and 50 on the QO120",
     "Quote QO120 in 10, 50 and 100",
-    "4 QO120. Need 2 of these at the shop.",
+    "4 QO120. Need 2 of those at the shop.",
+    "Need 4 QO120 and 6 more",
   ])("is marked when they give two: %s", (text) => {
     expect(checksOf(text)).toEqual([["qty-unclear"]]);
   });

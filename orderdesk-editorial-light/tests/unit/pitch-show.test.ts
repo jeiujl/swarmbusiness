@@ -313,13 +313,12 @@ describe("a desk that changes under the show", () => {
     expect(show().phase).toBe("off");
   });
 
-  it("keeps what the presenter did to other requests meanwhile", () => {
+  it("takes what the presenter did to other requests with it, because the show is played on a copy", () => {
     start("investor");
     play("wedge");
     desk().setAside(["RFQ-2045"], true);
     end();
-    expect(desk().work["RFQ-2045"]).toBeDefined();
-    expect(Object.keys(desk().work)).toEqual(["RFQ-2045"]);
+    expect(desk().work).toEqual({});
   });
 });
 

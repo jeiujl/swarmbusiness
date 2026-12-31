@@ -2,7 +2,7 @@ import { BRANCH_BY_ID } from "@/data/company";
 import { TIER_LABEL } from "@/data/categories";
 import { orderPo } from "@/lib/export/acceptance";
 import { shipToLines } from "@/lib/export/ship-to";
-import { roundCents } from "@/lib/pricing";
+import { roundPrice } from "@/lib/pricing";
 import type { AccountFlag, Quote, QuoteLine } from "@/lib/types";
 
 /** Everything about an approved quote that an ERP import can take in, by name. */
@@ -13,13 +13,13 @@ export interface ErpRow {
   line: QuoteLine | null;
 }
 
-export type ErpKind = "text" | "date" | "number" | "money";
+export type ErpKind = "text" | "date" | "number" | "money" | "price";
 
 export interface ErpField {
   label: string;
   group: "Order" | "Account" | "Line";
   kind: ErpKind;
-  /** Money is a number of dollars, dates are ISO strings, null prints nothing. */
+  /** Money is a number of dollars, a price what one of something costs, dates are ISO strings, null prints nothing. */
   read: (row: ErpRow) => string | number | null;
 }
 
@@ -84,7 +84,8 @@ export const ERP_FIELDS = {
   holdReason: order("Hold reason", "text", (q) =>
     q.notices.map((notice) => `${HOLDS[notice.kind]}: ${notice.note}`).join(" ") || null,
   ),
-  freight: order("Freight charge", "money", (q) => q.totals.freight),
+  // Once an order: an import that adds the column up would charge the delivery for every line.
+  freight: { ...order("Freight charge", "money", () => null), read: ({ quote, line }) => (line === quote.lines[0] ? quote.totals.freight : null) },
   subtotal: order("Order subtotal", "money", (q) => q.totals.subtotal),
   tax: order("Sales tax", "money", (q) => q.totals.tax),
   total: order("Order total", "money", (q) => q.totals.total),
@@ -103,15 +104,15 @@ export const ERP_FIELDS = {
   ),
   quantity: line("Quantity", "number", (l) => l.qty, () => 1),
   unit: line("Unit", "text", (l) => l.uom, () => "EA"),
-  unitPrice: line("Unit price", "money", (l) => l.unitPrice, freightCharge),
+  unitPrice: line("Unit price", "price", (l) => l.unitPrice, freightCharge),
   extended: line("Extended price", "money", (l) => l.extended, freightCharge),
-  unitCost: line("Unit cost", "money", (l) => roundCents(l.cost)),
+  unitCost: line("Unit cost", "price", (l) => roundPrice(l.cost)),
   availability: line("Availability", "text", (l) => l.availability),
   note: line("Substitution note", "text", (l) => l.substitution?.note ?? null),
   asWritten: line("As the customer wrote it", "text", (l) => l.asWritten),
   specialOrder: line("Special order, Y or N", "text", (l) => yesNo(l.vendor != null), () => "N"),
   vendor: line("Special order vendor", "text", (l) => l.vendor ?? null),
-  specialCost: line("Special order cost", "money", (l) => (l.vendor ? roundCents(l.cost) : null)),
+  specialCost: line("Special order cost", "price", (l) => (l.vendor ? roundPrice(l.cost) : null)),
   priceApproval: line("Below-floor price approved by", "text", (l) => l.exception?.approvedBy ?? null),
   shippingRule: line("Shipping rule", "text", (l) =>
     l.compliance === "epa-608" ? "EPA 608, ground only" : l.compliance === "hazmat-ground" ? "Ground only" : null,

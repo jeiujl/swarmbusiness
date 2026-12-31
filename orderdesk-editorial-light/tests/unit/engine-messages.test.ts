@@ -71,8 +71,24 @@ describe("something they can only point at", () => {
     expect(linesOf("can you do 2 of this one (photo)\n4 QO120")).toEqual(["2 ?", "4 QO120"]);
   });
 
+  it("stays on the order next to things we know", () => {
+    expect(linesOf("2 QO120\nneed 3 of these")).toEqual(["2 QO120", "3 ?"]);
+    expect(linesOf("2 QO120\n3 of the ones in the photo")).toEqual(["2 QO120", "3 ?"]);
+  });
+
   it("is what stands right below", () => {
     expect(linesOf("I need 2 of these:\nQO120")).toEqual(["2 QO120"]);
+  });
+});
+
+describe("goods we have no word for", () => {
+  it("stay on the order", () => {
+    expect(linesOf("need 2 ladders and 6 HOM120")).toEqual(["2 ?", "6 HOM120"]);
+    expect(linesOf("6 HOM120\n1 ladder\n3 gizmo")).toEqual(["6 HOM120", "1 ?", "3 ?"]);
+  });
+
+  it.each(["2 days", "1 more thing", "3 guys on site", "2nd floor"])("are not %s", (talk) => {
+    expect(linesOf(`6 HOM120\n${talk}`)).toEqual(["6 HOM120"]);
   });
 });
 
@@ -109,4 +125,15 @@ describe("the head of a request", () => {
   it("does not take the date a price holds for the date they need it", () => {
     expect(read("4 QO120. Orders placed by January 22 will be honored at current pricing.").header.needBy).toBeNull();
   });
+});
+
+describe("a page of nothing but junk", () => {
+  /** Anybody can mail us one, and the engine serves everybody in turn. */
+  const SIZE = 60_000;
+
+  it.each(["z ", "x ", "1 ", "1. ", "4,", "needed: 4 x\n", "<td>4</td>"])("does not hold up the desk: %j", (bit) => {
+    const start = performance.now();
+    read(bit.repeat(SIZE / bit.length));
+    expect(performance.now() - start).toBeLessThan(5000);
+  }, 60_000);
 });

@@ -93,7 +93,8 @@ export function correctionsFor(
     if (!rightItem || !rightCount) {
       decisions[line.id] = {
         ...(rightItem ? {} : { skuId: wanted.skuId }),
-        ...(rightCount ? {} : { qty: wanted.qty }),
+        // The count on another item would be worked out again from the words.
+        ...(rightItem && rightCount ? {} : { qty: wanted.qty }),
       };
     }
     const { requestedPrice = null } = wanted;

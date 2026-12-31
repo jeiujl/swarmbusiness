@@ -3,6 +3,7 @@ import { sumMoney } from "@/lib/export/ledger";
 import {
   day,
   dollars,
+  howMany,
   listed,
   NAMED,
   number,
@@ -144,7 +145,7 @@ function specialSection(bought: Want[]): Section {
           ],
         },
         { header: "Times", share: 0.6, right: true, cell: ({ wants }) => number(wants.length), total: number(bought.length) },
-        { header: "Quantity", share: 0.8, right: true, cell: ({ qty }) => number(qty) },
+        { header: "Quantity", share: 0.8, right: true, cell: ({ qty }) => howMany(qty) },
         { header: "Quoted at", share: 1.1, right: true, cell: (row) => dollars(row.sales), total: dollars(sales) },
         { header: "Margin", share: 0.8, right: true, cell: ({ margin }) => share(margin), csv: [{ header: "Margin %", value: ({ margin }) => share(margin).raw }] },
         { header: "From", share: 1.6, cell: ({ vendors }) => words(listed(vendors)) },

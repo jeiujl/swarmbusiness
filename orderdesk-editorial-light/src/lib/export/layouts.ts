@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { ERP_DATE_FORMATS, ERP_DELIMITERS, ERP_LAYOUTS, type ErpLayout } from "@/lib/export/erp";
 import { isErpField } from "@/lib/export/erp-fields";
+import { smallStorage } from "@/lib/saved";
 
 /** ERP layouts people made themselves, and which one they used last. Kept in this browser. */
 
@@ -29,7 +30,7 @@ export function readable(layout: unknown): layout is ErpLayout {
     ERP_DATE_FORMATS.some((format) => format === dates) &&
     ERP_DELIMITERS.some(({ value }) => value === delimiter) &&
     Array.isArray(columns) &&
-    columns.every(({ field }) => field === "fixed" || isErpField(field))
+    columns.every((column) => column && (column.field === "fixed" || isErpField(column.field)))
   );
 }
 
@@ -66,15 +67,15 @@ export const useErpLayouts = create<Layouts>()(
     {
       name: "orderdesk-erp-layouts",
       version: 1,
-      storage: createJSONStorage(() => window.localStorage),
+      storage: createJSONStorage(() => smallStorage("localStorage")),
       partialize: ({ saved, lastUsed, drafts }) => ({ saved, lastUsed, drafts }),
       merge: (stored, fresh) => {
-        const { saved = [], lastUsed = fresh.lastUsed, drafts = {} } = (stored ?? {}) as Partial<Layouts>;
+        const { saved, lastUsed, drafts } = (stored ?? {}) as Partial<Layouts>;
         return {
           ...fresh,
-          saved: saved.filter(readable),
-          lastUsed,
-          drafts: Object.fromEntries(Object.entries(drafts).filter(([, layout]) => readable(layout))),
+          saved: Array.isArray(saved) ? saved.filter(readable) : [],
+          lastUsed: typeof lastUsed === "string" ? lastUsed : fresh.lastUsed,
+          drafts: Object.fromEntries(Object.entries(drafts ?? {}).filter(([, layout]) => readable(layout))),
         };
       },
     },

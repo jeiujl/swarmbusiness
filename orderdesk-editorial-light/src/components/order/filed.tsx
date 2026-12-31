@@ -4,12 +4,13 @@ import clsx from "clsx";
 import { CircleCheck, CircleX, Clock3, FileDown, Sheet, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Button, LinkButton } from "@/components/ui";
+import { downloadErpFile, downloadQuotePdf } from "@/lib/export/downloads";
 import { duration, money, percent, plural } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useGoTo, useNeighbours } from "@/lib/inbox";
 import { isUnclear } from "@/lib/no-match";
 import { withoutItem } from "@/lib/order";
-import { quoteStatus } from "@/lib/quotes";
+import { erpFileReplaced, quoteStatus } from "@/lib/quotes";
 import { useDesk, useMe, useQuote, type OpenOrder } from "@/lib/store";
 import type { Person, Quote, QuoteStatus } from "@/lib/types";
 import { GUTTER } from "./issue-frame";
@@ -57,7 +58,6 @@ function Downloads({ quote }: { quote: Quote }) {
   const [busy, setBusy] = useState<Download | null>(null);
   const run = async (what: Download) => {
     setBusy(what);
-    const { downloadErpFile, downloadQuotePdf } = await import("@/lib/export/downloads");
     await (what === "pdf" ? downloadQuotePdf(quote, useDesk.getState().brand) : downloadErpFile([quote]));
     setBusy(null);
   };
@@ -86,6 +86,7 @@ export function Filed({ open }: { open: OpenOrder }) {
   const { totals, customer } = quote;
   const status = quoteStatus(quote, now);
   const { is, icon: Icon, mark } = STANDING[status];
+  const replaced = erpFileReplaced(quote);
   // A price held on an order that went elsewhere kept nothing.
   const kept = status === "lost" || status === "expired" ? null : keptOn(quote);
 
@@ -105,6 +106,8 @@ export function Filed({ open }: { open: OpenOrder }) {
             {percent(totals.marginPct)} margin.{" "}
             {kept ? <span className="font-medium text-good">{kept}</span> : null}
           </p>
+          {open.filedNote ? <p className="mt-1 text-pretty text-check">{open.filedNote}</p> : null}
+          {replaced ? <p className="mt-1 text-pretty text-ink-2">{replaced}</p> : null}
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 sm:pl-8">

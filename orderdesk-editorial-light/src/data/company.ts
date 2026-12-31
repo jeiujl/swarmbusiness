@@ -15,6 +15,12 @@ export const DEFAULT_BRAND: Brand = {
   logo: null,
 };
 
+/** Compared field by field: what comes back from storage is never the same object. */
+export const isDefaultBrand = (brand: Brand): boolean =>
+  (Object.keys(DEFAULT_BRAND) as (keyof Brand)[]).every(
+    (field) => JSON.stringify(brand[field]) === JSON.stringify(DEFAULT_BRAND[field]),
+  );
+
 export interface Branch {
   id: BranchId;
   city: string;

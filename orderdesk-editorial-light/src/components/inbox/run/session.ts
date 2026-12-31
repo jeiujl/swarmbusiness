@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { findSource, useBench } from "@/components/workbench/bench";
 import { byNextToDo, isOpen, standingOf } from "@/lib/inbox";
-import { sessionStart } from "@/lib/session";
+import { today } from "@/lib/session";
 import { docOf, openOrder, personOf, useDesk, type OpenOrder } from "@/lib/store";
 import type { LineDecision } from "@/lib/types";
 import {
@@ -99,7 +99,7 @@ export function pause() {
 /** What is due soonest first, now that everything has been read. */
 function inOrder(): string[] {
   const rows = ordersNow().map((open) => ({ id: open.doc.id, doc: open.doc, owner: "", standing: standingOf(open), open }));
-  return rows.sort(byNextToDo(sessionStart())).map((row) => row.id);
+  return rows.sort(byNextToDo(today())).map((row) => row.id);
 }
 
 /** Moves to another step. The clock counts the time up to here. */

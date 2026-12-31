@@ -637,7 +637,7 @@ Not every message asks for parts. [Close](#close-what-needs-no-quote) the ones t
    export ORDERDESK_KEY=$(npm run -s api:key -- --name "Setup" --scopes read,write,admin --days 7)
    ```
 
-6. In `src/data/company.ts`, set the towns and phone numbers of your branches, sales tax, freight, and how long a quote stands. They are built into the app and printed on every quote.
+6. In `src/data/company.ts`, set the towns and phone numbers of your branches, sales tax and whether it is due on the delivery charge, freight, and how long a quote stands. They are built into the app and printed on every quote.
 7. Set these on your host, and deploy. The time zone decides the dates on your quotes. [.env.example](../.env.example) describes the other variables, and there is more to know [on Vercel](#on-vercel) and [on a server of your own](#on-a-server-of-your-own).
 
    <!-- needs Postgres -->

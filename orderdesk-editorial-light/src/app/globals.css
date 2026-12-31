@@ -364,6 +364,12 @@
     forced-color-adjust: none;
   }
 
+  /* Dark things with words on them keep their ground, or the words would be lost. */
+  .bg-ink,
+  .bg-ink * {
+    forced-color-adjust: none;
+  }
+
   /* The one that is chosen, among links, tabs and options. */
   :is(a, button, [role="option"]):is(
       [aria-current]:not([aria-current="false"]),

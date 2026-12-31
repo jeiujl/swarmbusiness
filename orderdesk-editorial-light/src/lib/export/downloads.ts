@@ -4,6 +4,8 @@ import { toast } from "@/components/ui";
 import { download } from "@/lib/download";
 import { quoteFileName, quotesName, safeFileName } from "@/lib/export/filenames";
 import { plural } from "@/lib/format";
+import { tryAgain } from "@/lib/offline";
+import { orderWrittenBefore } from "@/lib/quotes";
 import { useDesk } from "@/lib/store";
 import type { Report, Table } from "@/lib/export/report-model";
 import type { Brand, Quote } from "@/lib/types";
@@ -22,7 +24,7 @@ async function attempt(what: string, work: () => Promise<void>): Promise<boolean
   } catch {
     toast({
       title: `${what} was not made`,
-      body: "The page may have been updated since you opened it. Reload it and try again.",
+      body: tryAgain("The app may have been updated since you opened it. Your work is saved, so reload the page and try again."),
       tone: "check",
     });
     return false;
@@ -148,6 +150,7 @@ export const downloadErpFile = (quotes: Quote[], layoutId?: string): Promise<boo
     ]);
     const layout = erpLayout(layoutId);
     const { filename, text, type } = erpFile(quotes, layout);
+    const before = orderWrittenBefore(quotes);
     download(filename, text, type);
     useErpLayouts.getState().use(layout.id);
 
@@ -156,10 +159,10 @@ export const downloadErpFile = (quotes: Quote[], layoutId?: string): Promise<boo
     const held = quotes.filter((quote) => quote.notices.length > 0).length;
     toast({
       title: `${plural(erpRows(quotes, layout).length, "row")} written for ${layout.label}`,
-      body:
-        held > 0
-          ? `${filename}. ${plural(held, "order")} marked as on hold: see the hold column.`
-          : filename,
+      body: [filename, before, held > 0 && `${plural(held, "order")} marked as on hold: see the hold column.`]
+        .filter(Boolean)
+        .join(". ")
+        .replace(/\.\. /g, ". "),
     });
   });
 

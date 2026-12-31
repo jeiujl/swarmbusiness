@@ -8,16 +8,17 @@ import {
   useOptimistic,
   useSyncExternalStore,
 } from "react";
-import { sessionStart } from "@/lib/session";
+import { today, watchDay } from "@/lib/session";
 
 const never = () => () => {};
 
 /**
- * The moment this browser session started, or null while the page is still the
- * server's HTML. Anything showing a date must handle null and let the real
- * value arrive after hydration.
+ * Now, to the day: the moment this browser session started, or a moment of the
+ * day it has become since. Null while the page is still the server's HTML.
+ * Anything showing a date must handle null and let the real value arrive after
+ * hydration.
  */
-export const useNow = (): Date | null => useSyncExternalStore(never, sessionStart, () => null);
+export const useNow = (): Date | null => useSyncExternalStore(watchDay, today, () => null);
 
 /** False in server HTML and on the first client render, true after. */
 export const useHydrated = (): boolean =>

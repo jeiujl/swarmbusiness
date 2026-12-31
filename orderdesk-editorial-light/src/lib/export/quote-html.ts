@@ -81,7 +81,7 @@ function lineRow({ line, ...row }: LineRow) {
   }</td>
 <td class="when">${brokenLines(line.availability, row.availability)}</td>
 <td class="qty">${line.qty}</td><td class="uom">${line.uom}</td>
-<td class="price">${line.price}</td><td class="ext">${line.extended}</td></tr>`;
+<td class="price"${line.priceTail > 0 && html` style="--tail:${line.priceTail}"`}>${line.price}</td><td class="ext">${line.extended}</td></tr>`;
 }
 
 const table = (rows: LineRow[]) => html`

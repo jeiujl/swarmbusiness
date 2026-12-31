@@ -7,6 +7,8 @@ import { CommandCenter } from "@/components/command/command-center";
 import { PitchMode, usePresenterDocked } from "@/components/pitch/pitch-mode";
 import { Toaster } from "@/components/ui";
 import { primeDesk } from "@/lib/reading";
+import { FetchAhead } from "./fetch-ahead";
+import { MemoryNotice } from "./memory-notice";
 import { Rail } from "./rail";
 import { ResetDialog } from "./reset-dialog";
 import { SmallScreenMenu, TopBar } from "./small-screen-menu";
@@ -66,6 +68,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CommandCenter />
       <SmallScreenMenu />
       <ResetDialog />
+      <MemoryNotice />
+      <FetchAhead />
       <Toaster />
     </div>
   );

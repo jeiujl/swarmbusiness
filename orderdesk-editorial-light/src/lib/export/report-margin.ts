@@ -5,6 +5,7 @@ import { spanWords, type Span } from "@/lib/export/period";
 import {
   day,
   dollars,
+  each,
   listed,
   number,
   quoteList,
@@ -15,8 +16,8 @@ import {
   type Section,
 } from "@/lib/export/report-model";
 import { accountKey, grouped, inLedger, type AskRecord, type Scope } from "@/lib/export/report-records";
-import { count, isoDay, longDate, money, moneyWhole, plural, shortDate } from "@/lib/format";
-import { priceForMargin, roundCents } from "@/lib/pricing";
+import { count, isoDay, longDate, money, moneyWhole, plural, shortDate, quantity, unitPlain } from "@/lib/format";
+import { heldAgainst, priceForMargin, roundCents } from "@/lib/pricing";
 import { isWon, mondayOf } from "@/lib/roi-measure";
 import type { Quote, QuoteLine } from "@/lib/types";
 
@@ -46,7 +47,7 @@ export function stopsOn(quotes: Quote[]): Stop[] {
         return {
           quote,
           line,
-          before: roundCents(line.unitPrice - line.recovered / line.qty),
+          before: heldAgainst(line),
           floor,
           allowed: line.exception !== undefined,
           givenUp: line.exception ? roundCents(Math.max(0, floor - line.unitPrice) * line.qty) : 0,
@@ -107,7 +108,7 @@ const categoryName = ({ category }: Pick<QuoteLine, "category">): string =>
   (category && CATEGORY_BY_ID[category]?.label) || "Not in a category";
 
 const basis = ({ recoveredFrom }: QuoteLine): string => (recoveredFrom === "last-paid" ? "Paid last time" : "Asked for");
-const amount = ({ qty, uom }: Pick<QuoteLine, "qty" | "uom">): string => `${count(qty)} ${uom}`;
+const amount = ({ qty, uom }: Pick<QuoteLine, "qty" | "uom">): string => `${quantity(qty)} ${uom}`;
 
 const quoteColumns: Column<Stop>[] = [
   {
@@ -160,13 +161,13 @@ const heldSection = (held: Stop[]): Section => ({
         header: "Would have been",
         share: 1.2,
         right: true,
-        cell: ({ before, line }) => dollars(before, { under: basis(line) }),
+        cell: ({ before, line }) => each(before, { under: basis(line) }),
         csv: [
-          { header: "Would have been", value: ({ before }) => before.toFixed(2) },
+          { header: "Would have been", value: ({ before }) => unitPlain(before) },
           { header: "Where that price came from", value: ({ line }) => basis(line) },
         ],
       },
-      { header: "Quoted", share: 0.9, right: true, cell: ({ line }) => dollars(line.unitPrice) },
+      { header: "Quoted", share: 0.9, right: true, cell: ({ line }) => each(line.unitPrice) },
       {
         header: "Kept",
         share: 0.9,
@@ -186,8 +187,8 @@ const allowedSection = (allowed: Stop[]): Section => ({
     empty: "Nothing went out under the floor in these days.",
     columns: [
       ...quoteColumns,
-      { header: "Floor", share: 0.8, right: true, cell: ({ floor }) => dollars(floor) },
-      { header: "Quoted", share: 0.8, right: true, cell: ({ line }) => dollars(line.unitPrice) },
+      { header: "Floor", share: 0.8, right: true, cell: ({ floor }) => each(floor) },
+      { header: "Quoted", share: 0.8, right: true, cell: ({ line }) => each(line.unitPrice) },
       {
         header: "Given up",
         share: 0.85,
@@ -232,8 +233,8 @@ function refusedSection(asks: AskRecord[]): Section[] {
               { header: "Unit", value: ({ uom }) => uom },
             ],
           },
-          { header: "Price asked", share: 1, right: true, cell: ({ exception }) => dollars(exception.price) },
-          { header: "Floor", share: 0.8, right: true, cell: ({ floorPrice }) => dollars(floorPrice) },
+          { header: "Price asked", share: 1, right: true, cell: ({ exception }) => each(exception.price) },
+          { header: "Floor", share: 0.8, right: true, cell: ({ floorPrice }) => each(floorPrice) },
           {
             header: "Turned down by, and why",
             share: 2.4,

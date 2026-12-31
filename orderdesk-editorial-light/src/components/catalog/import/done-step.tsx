@@ -124,7 +124,7 @@ function Effects({ impact }: { impact: CostImpact }) {
 }
 
 /** What the new costs did to the work on the desk. */
-export function DoneStep({ outcome: { list, before }, rows }: { outcome: Outcome; rows: PriceRow[] }) {
+export function DoneStep({ outcome: { list, before, kept }, rows }: { outcome: Outcome; rows: PriceRow[] }) {
   const router = useRouter();
   const docs = useDesk((s) => s.docs);
   const work = useDesk((s) => s.work);
@@ -163,7 +163,9 @@ export function DoneStep({ outcome: { list, before }, rows }: { outcome: Outcome
     <Step
       status={
         // One line at every width, so the bar keeps its height when the buttons change.
-        <p className="max-sm:text-small">The old costs come back when you close this tab.</p>
+        <p className="max-sm:text-small">
+          {kept ? "The new costs stay in this browser." : "Too long to keep: the old costs come back when you close this tab."}
+        </p>
       }
       actions={
         <>

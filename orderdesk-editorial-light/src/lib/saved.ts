@@ -1,64 +1,147 @@
-import type { PersistStorage, StorageValue } from "zustand/middleware";
+import { create } from "zustand";
+import type { PersistStorage, StateStorage, StorageValue } from "zustand/middleware";
 
 /**
  * Where the desk is saved in this browser. Every tab reads and writes the same
  * place, so a tab has to notice when another one has saved something: what it
  * holds itself is out of date from then on, and writing it would undo the work.
+ *
+ * A tab can also play on a copy. Then it reads and writes that, in a place no
+ * other tab sees, and the desk itself is left alone until the copy is dropped.
  */
 
 export interface SharedStorage<S extends object> {
-  storage: PersistStorage<S> | undefined;
+  storage: PersistStorage<S>;
   /** True when what is saved is not what this tab last read or wrote. */
   isBehind: () => boolean;
   /** What this tab holds is what is saved, so there is nothing to write until it changes. */
   settle: (state: S) => void;
+  /** True also after a reload in the middle. */
+  isCopy: () => boolean;
+  copy: (state: S) => void;
+  /** Back to what every tab shares. The store still holds the copy until it is told otherwise. */
+  dropCopy: () => void;
+  /** Takes away what every tab shares, from behind a copy. */
+  forget: () => void;
 }
 
+type Kind = "localStorage" | "sessionStorage";
+
 /** Null where there is none, and where the browser refuses it. */
-function localStore(): Storage | null {
+function boxOf(kind: Kind): Storage | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage;
+    return typeof window === "undefined" ? null : window[kind];
   } catch {
     return null;
   }
 }
 
+/** noRoom: something was not saved, because this browser is full or keeps nothing. */
+export const useRemembering = create<{ noRoom: boolean }>(() => ({ noRoom: false }));
+
+/**
+ * Text kept in this browser. Never throws: work goes on where it cannot be
+ * remembered. extra is something whoever keeps it says so about in words of
+ * their own when it does not fit.
+ */
+export function box(kind: Kind, extra = false) {
+  const get = (key: string): string | null => {
+    try {
+      return boxOf(kind)?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const set = (key: string, text: string): boolean => {
+    try {
+      const store = boxOf(kind);
+      if (store) {
+        store.setItem(key, text);
+        return true;
+      }
+    } catch {
+      // Said below.
+    }
+    if (!extra && typeof window !== "undefined") useRemembering.setState({ noRoom: true });
+    return false;
+  };
+  const remove = (key: string) => {
+    try {
+      boxOf(kind)?.removeItem(key);
+    } catch {
+      // Then there is nothing kept either.
+    }
+  };
+  return { get, set, remove };
+}
+
+export function parsed(text: string | null): unknown {
+  try {
+    return text === null ? null : JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** For the small stores that keep something of their own. What is not JSON counts as nothing. */
+export function smallStorage(kind: Kind): StateStorage {
+  const { get, set, remove } = box(kind);
+  return {
+    getItem: (key) => {
+      const text = get(key);
+      return parsed(text) === null ? null : text;
+    },
+    setItem: (key, text) => void set(key, text),
+    removeItem: remove,
+  };
+}
+
 export function sharedStorage<S extends object>(key: string): SharedStorage<S> {
-  const store = localStore();
+  const desk = box("localStorage");
+  const own = box("sessionStorage");
+  const copyKey = `${key}-copy`;
+  let playing = own.get(copyKey) !== null;
   let text: string | null = null;
   let last: S | null = null;
   const isSame = (state: S) => last !== null && (Object.keys(state) as (keyof S)[]).every((field) => state[field] === last![field]);
 
-  // Pages are prerendered in Node, where there is nothing to save to and nothing to complain about.
-  const nowhere = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-  if (!store) return { storage: typeof window === "undefined" ? nowhere : undefined, isBehind: () => false, settle: () => {} };
-
   return {
     storage: {
       getItem: (name) => {
-        text = store.getItem(name);
-        return text === null ? null : (JSON.parse(text) as StorageValue<S>);
+        if (playing) return parsed(own.get(copyKey)) as StorageValue<S> | null;
+        text = desk.get(name);
+        return parsed(text) as StorageValue<S> | null;
       },
       setItem: (name, value) => {
         // Moving over a line changes nothing that is saved.
         if (isSame(value.state)) return;
         const next = JSON.stringify(value);
-        try {
-          store.setItem(name, next);
-          text = next;
-          last = value.state;
-        } catch {
-          // Storage is full. The session carries on; it just will not be remembered.
-        }
+        if (playing ? !own.set(copyKey, next) : !desk.set(name, next)) return;
+        if (!playing) text = next;
+        last = value.state;
       },
-      removeItem: (name) => store.removeItem(name),
+      removeItem: desk.remove,
     },
     isBehind: () => {
-      const saved = store.getItem(key);
+      if (playing) return false;
+      const saved = desk.get(key);
       return saved !== null && saved !== text;
     },
     settle: (state) => {
       last = state;
+    },
+    isCopy: () => playing,
+    copy: (state) => {
+      playing = true;
+      own.set(copyKey, JSON.stringify({ state, version: 1 }));
+    },
+    dropCopy: () => {
+      playing = false;
+      own.remove(copyKey);
+    },
+    forget: () => {
+      desk.remove(key);
+      text = null;
     },
   };
 }

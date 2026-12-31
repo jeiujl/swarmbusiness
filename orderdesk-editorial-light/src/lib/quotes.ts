@@ -1,5 +1,5 @@
 import { clockTime, count, shortDate } from "@/lib/format";
-import type { Quote, QuoteStatus } from "@/lib/types";
+import type { Quote, QuoteEvent, QuoteStatus } from "@/lib/types";
 
 /** Where a quote stands today, read from what has happened to it. */
 export function quoteStatus(quote: Quote, now: Date): QuoteStatus {
@@ -36,6 +36,18 @@ export function orderWrittenBefore(quotes: Quote[]): string | null {
   }
   const these = written.length === quotes.length ? "All of these orders were" : `${count(written.length)} of these orders ${written.length === 1 ? "was" : "were"}`;
   return `${these} already written. This file replaces ${written.length === 1 ? "it" : "them"}.`;
+}
+
+/** For an order whose earlier revision went to the ERP: what has to happen to that file, or what has happened. */
+export function erpFileReplaced({ events }: Quote): string | null {
+  const filed = events.findLastIndex(({ kind }) => kind === "revised");
+  const written = (from: number, to?: number) => events.slice(from, to).findLast(({ kind }) => kind === "released");
+  const [before, now] = [filed < 0 ? undefined : written(0, filed), written(filed + 1)];
+  if (!before) return null;
+  const at = (event: QuoteEvent) => `${shortDate(event.at)}, ${clockTime(event.at)}`;
+  return now
+    ? `ERP file written on ${at(now)}. It replaces the one from ${at(before)}.`
+    : `An ERP file was already written on ${at(before)}. A new one replaces it.`;
 }
 
 /** Has this revision been written to the ERP import file? */

@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { plural } from "@/lib/format";
+import { tryAgain } from "@/lib/offline";
 import { useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 import type { ServerStatus } from "@/server/api/schemas";
@@ -194,7 +195,7 @@ async function call<T>(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    throw new ApiError(SILENT);
+    throw new ApiError(tryAgain(SILENT));
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.ok) return body as T;

@@ -84,6 +84,7 @@ ${columns}
 .at{color:${inks.label}}
 .at,.qty,.price,.ext,.amount{font-variant-numeric:tabular-nums;letter-spacing:-.25pt}
 .qty,.price,.ext{text-align:right;white-space:nowrap}
+.quote .price{padding-right:calc(var(--tail, 0) * (1ch - .25pt))}
 .quote .uom{padding-left:${UOM_GAP}pt}
 .skipped h2{height:${SKIPPED_HEADING}pt;padding-top:8pt;font-weight:600}
 .ask{display:flex;padding:${ROW.pad}pt 0 0 var(--at);border-bottom:${ROW.rule}pt solid ${inks.hairline}}
@@ -137,7 +138,7 @@ const onPhone = (inks: FormInks) => `
 .quote .qty{grid-column:2}
 .quote .uom{padding:0 0 0 5px}
 .price::before{content:"at";padding:0 5px;color:${INK2};letter-spacing:0}
-.quote .price{text-align:left}
+.quote .price{padding-right:0;text-align:left}
 .ext{font-weight:600}
 .skipped h2{height:auto;padding:16px 0 4px}
 .ask{display:block;height:auto!important;padding:10px 0}
