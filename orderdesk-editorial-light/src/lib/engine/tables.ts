@@ -59,11 +59,14 @@ const TELLTALE: [RegExp, Role][] = [
 ];
 const ROLE_OF = new Map(Object.entries(HEADINGS).flatMap(([role, names]) => names.split(",").map((name) => [name, role as Role] as const)));
 
+/** "QO120 qty 2" is an order and no heading. */
+const COUNTS_ONE = /\d.*\b(?:qty|quantity|quan|cant|cantidad)\W{0,3}\d{1,5}$/;
+
 /** What a heading stands over. `exact` leaves out the longer ones that only hold a telling word. */
 const roleNamed = (text: string, exact = false): Role | null => {
   const name = text.replace(/["*_:()]/g, " ").replace(/ {2,}/g, " ").trim();
   const known = ROLE_OF.get(name) ?? ROLE_OF.get(name.replace(/\.$/, ""));
-  if (known || exact || name.length > 30 || name.split(" ").length > 4) return known ?? null;
+  if (known || exact || name.length > 30 || name.split(" ").length > 4 || COUNTS_ONE.test(name)) return known ?? null;
   return TELLTALE.find(([words]) => words.test(name))?.[1] ?? null;
 };
 

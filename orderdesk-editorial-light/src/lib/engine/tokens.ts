@@ -2,7 +2,7 @@ import { figureAt, gasOf, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engin
 import { isNumberWord, saidNumber } from "@/lib/engine/numbers";
 import { isWeakKey, type PartHit, type PartNumbers } from "@/lib/engine/part-numbers";
 import { APART, atomize, bare, NEW_ROW, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
-import { unitOf, type Unit } from "@/lib/engine/units";
+import { ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
 import {
   attribute,
   isEveryday,
@@ -266,7 +266,9 @@ export class Reader {
     // "6 of the 30s", "sealtite 90s": a size, and never a count.
     if (near(after, TOUCHING) && after.text === "s") return this.make("number", at, next + 1, { means, value });
     const startsPart = after !== undefined && after.gap > TOUCHING && near(atoms[next + 1], TOUCHING) && atoms[next + 1].kind === "number";
-    const unit = !near(after, SPACED) || startsPart ? null : after.text === "'" ? "FT" : after.kind === "word" ? unitOf(after.text) : null;
+    const said = !near(after, SPACED) || startsPart ? null : after.text === "'" ? "FT" : after.kind === "word" ? unitOf(after.text) : null;
+    // The 77 of "yellow 77 quart" is a name. A quart that is counted has been read with its number.
+    const unit = ouncesIn(said) === null ? said : null;
     // "3/4 lb" and "3 LB 3/4 threaded" are conduit bodies. "25 lb" is a weight.
     const body = unit === "LB" && (value.includes("/") || (near(atoms[next + 1], SPACED) && atoms[next + 1].text.includes("/")));
     if (!unit || Number.isNaN(n) || body) {
@@ -302,7 +304,7 @@ export class Reader {
   /** "2 jugs of 22", "2 22 jugs": refrigerant goes by its number alone. */
   private gasByNumber(at: number, next: number, value: string): Meaning | null {
     const { atoms } = this;
-    const jugs = (k: number) => near(atoms[k], SPACED) && unitOf(atoms[k].text) === "CYL";
+    const jugs = (k: number) => near(atoms[k], SPACED) && /^(?:CYL|DRUM|PAIL)$/.test(unitOf(atoms[k].text) ?? "");
     const behind = atoms[at - 1]?.text === "of" ? at - 2 : at - 1;
     const told = jugs(behind) || (jugs(next) && atoms[at - 1]?.kind === "number") || this.isBesideGas(at, next, value);
     return told ? gasOf(value) : null;
@@ -343,16 +345,26 @@ export class Reader {
     return !near(after, SPACED) || COPPER_BEHIND.test(after.text);
   }
 
+  /** The cans of "2 8oz cans" are no lights. */
+  private isFilled(at: number): boolean {
+    const [number, label] = [this.atoms[at - 2], this.atoms[at - 1]];
+    return number?.kind === "number" && near(this.atoms[at], SPACED) && near(label, SPACED) && (/^(?:oz|ounces?|ml)$/.test(label.text) || ouncesIn(unitOf(label.text)) !== null);
+  }
+
   private word(at: number): Token {
     const { text } = this.atoms[at];
     if (this.isAsking(at)) return this.make("chat", at, at + 1);
+    if (this.isFilled(at) && unitOf(text)) return this.make("unit", at, at + 1, { unit: unitOf(text) });
     if (this.book && this.isPipeType(at)) return this.make("fact", at, at + 1, { means: [attribute("family", text.toUpperCase())] });
     const unit = unitOf(text);
     const means = meaningsOf(text);
     if (means) return this.meaningful(at, at + 1, means, { unit });
     const one = singular(text);
     if (!this.book) return this.make("word", at, at + 1, { means: [one], unit });
-    if (unit) return this.make("unit", at, at + 1, { unit, means: this.book.answers(one) ? [one] : [] });
+    if (unit) {
+      const ounces = ouncesIn(unit);
+      return this.make("unit", at, at + 1, { unit, means: [...(ounces ? [attribute("holds", String(ounces))] : []), ...(this.book.answers(one) ? [one] : [])] });
+    }
     const family = attribute("family", text.toUpperCase());
     if (text.length > 1 && this.book.answers(family)) return this.make("fact", at, at + 1, { means: [family, one] });
     const answered = text.length > 1 && this.book.answers(one);

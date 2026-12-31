@@ -15,7 +15,7 @@ import { isCount, isNoun } from "@/lib/engine/traits";
 
 const isFigure = ({ kind, n }: Token) => (kind === "number" || kind === "fact") && !Number.isNaN(n);
 /** "5 lbs", "2 gal": how much of something, and not what size it is. */
-const isMeasured = ({ unit, means }: Token) => unit === "LB" || unit === "FT" || means.some((meaning) => /^@(?:gallons|ounces|weightLb|lengthFt)=/.test(meaning));
+const isMeasured = ({ unit, means }: Token) => unit === "LB" || unit === "FT" || means.some((meaning) => /^@(?:holds|weightLb|lengthFt)=/.test(meaning));
 const isThing = ({ kind, value }: Token) => (kind === "unknown" || kind === "word" || kind === "brand" || kind === "code") && value.length > 2;
 /** The same, less the makers: a brand alone is no thing to be counted. */
 const isGoods = (token: Token) => isThing(token) && token.kind !== "brand" && token.unit === null;

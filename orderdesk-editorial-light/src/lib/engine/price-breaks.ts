@@ -19,11 +19,11 @@ export interface PricedAt {
 
 const isMeasure = (unit: Token["unit"]) => unit === "FT" || unit === "LB";
 
-/** The figures a token holds: 100, and both of "25/50". */
+/** The figures a token holds: 100, and both of "25/50". "26-0418" is the number of a paper. */
 function figuresOf({ kind, value, n, unit }: Token): number[] {
   if (kind !== "number" || isMeasure(unit)) return [];
   if (Number.isInteger(n) && n > 0) return [n];
-  return /^\d{1,5}\/\d{1,5}$/.test(value) && !FRACTION.test(value) ? value.split("/").map(Number) : [];
+  return /^[1-9]\d{0,4}\/[1-9]\d{0,4}$/.test(value) && !FRACTION.test(value) ? value.split("/").map(Number) : [];
 }
 
 /** "100, 250 and 500", from the first of them on. */

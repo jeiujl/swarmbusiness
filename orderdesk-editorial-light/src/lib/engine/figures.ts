@@ -1,5 +1,6 @@
 import { asFraction, brokenDozen, isProperFraction, pairKind, readNumber, spelledOut, spokenSize, type NumberRead } from "@/lib/engine/numbers";
 import { SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
+import { ouncesOf } from "@/lib/engine/volumes";
 import { attribute, meaningsOf, numberKey, type Meaning } from "@/lib/engine/words";
 import type { Attrs } from "@/lib/types";
 
@@ -11,7 +12,7 @@ import type { Attrs } from "@/lib/types";
 /** The attributes in the catalog, and a few more that descriptions mention. */
 export type FactKey =
   | keyof Attrs
-  | "watts" | "kelvin" | "lumens" | "ways" | "ounces" | "gallons" | "tons" | "mm" | "degrees" | "btu" | "va"
+  | "watts" | "kelvin" | "lumens" | "ways" | "holds" | "tons" | "mm" | "degrees" | "btu" | "va"
   | "psi" | "teeth" | "kaic" | "conductors" | "spaces" | "circuits" | "deep" | "percent" | "schedule" | "cubic"
   | "frame" | "stages" | "bolts" | "blades";
 
@@ -29,7 +30,13 @@ export interface Figure {
   loose: boolean;
 }
 
-const LABELS: Partial<Record<FactKey, string>> = {
+/** Fluid ounces in what a volume may be written in. All of them say what something holds. */
+const LIQUID = { gallons: 128, quarts: 32, pints: 16, ounces: 1, milliliters: 0.033814 } as const;
+type Liquid = keyof typeof LIQUID;
+type LabelKey = Exclude<FactKey, "holds"> | Liquid;
+const isLiquid = (key: LabelKey): key is Liquid => key in LIQUID;
+
+const LABELS: Partial<Record<LabelKey, string>> = {
   amps: "a amp amps ampere amperes amperios",
   volts: "v vac vdc volt volts voltios",
   poles: "p pole poles polo polos",
@@ -45,7 +52,10 @@ const LABELS: Partial<Record<FactKey, string>> = {
   ways: "way ways vias",
   gang: "g gang gangs dev",
   ounces: "oz ounce ounces onza onzas",
+  milliliters: "ml milliliter milliliters",
   gallons: "gal gals gallon gallons galon galones",
+  quarts: "qt qts quart quarts",
+  pints: "pt pts pint pints",
   tons: "ton tons tonelada toneladas",
   mm: "mm",
   degrees: "deg degree degrees grados",
@@ -63,16 +73,16 @@ const LABELS: Partial<Record<FactKey, string>> = {
   blades: "blade blades aspas",
 };
 
-const LABEL_OF = new Map<string, FactKey>(
-  Object.entries(LABELS).flatMap(([key, words]) => words.split(" ").map((w) => [w, key as FactKey] as const)),
+const LABEL_OF = new Map<string, LabelKey>(
+  Object.entries(LABELS).flatMap(([key, words]) => words.split(" ").map((w) => [w, key as LabelKey] as const)),
 );
 
 /** Stated before the number: "merv 8", "sch 40", "size 1". */
-const LABEL_BEFORE: Record<string, FactKey> = {
+const LABEL_BEFORE: Record<string, LabelKey> = {
   merv: "merv", sch: "schedule", sched: "schedule", schedule: "schedule", size: "size", awg: "awg", hp: "hp",
 };
 /** On a nameplate the label comes first, and nothing there is a count: "V 208-230  PH 1  HZ 60  RPM 1075". Null says nothing about an item of ours. */
-const PLATE: Record<string, FactKey | null> = {
+const PLATE: Record<string, LabelKey | null> = {
   v: "volts", volts: "volts", ph: "phase", rpm: "rpm", fr: "frame", hz: null, sf: null, fla: null, rla: null, lra: null,
 };
 /** "coil 24", "bobina de 24". */
@@ -124,9 +134,16 @@ const USUAL_LETTER: Record<string, string> = { "22": "", "32": "", "123": "", "1
 export const gasOf = (number: string): Meaning | null => (number in USUAL_LETTER ? coolant(number, USUAL_LETTER[number]) : null);
 
 interface Label {
-  key: FactKey;
+  key: LabelKey;
   next: number;
 }
+
+/**
+ * "3/4 PT" is a pipe thread, the 77 of "yellow 77 qt" and the 5 of "rectorseal 5
+ * pint" are names, and "2 quart" is two of the quart.
+ */
+const isFewQuarts = (value: string, word: string): boolean =>
+  value.includes("/") ? word !== "pt" : Number(value) <= 24 && (value === "1" || (word !== "quart" && word !== "pint"));
 
 /** What the word after a number says it measures, unless the number makes no sense of it. */
 function labelAt(atoms: Atom[], at: number, value: string, raw: string): Label | null {
@@ -135,6 +152,11 @@ function labelAt(atoms: Atom[], at: number, value: string, raw: string): Label |
   if (label?.key === "phase" && !/^[13]$/.test(value)) return null;
   // The 1 in "16x20x1 MERV 8" is an inch.
   if (label?.key === "merv" && !(Number(value) >= 4)) return null;
+  if (!label && isProperFraction(value) && near(atoms[at]) && atoms[at].text === "a") {
+    const whole = labelWord(atoms, at + 1, raw);
+    return whole && isLiquid(whole.key) ? whole : null;
+  }
+  if ((label?.key === "pints" || label?.key === "quarts") && !isFewQuarts(value, atoms[label.next - 1].text)) return null;
   // A flange has 2 or 4 of them. "4 bolt cutters" are tools.
   if (label?.key === "bolts" && (!/^[234]$/.test(value) || atoms[label.next]?.text.startsWith("cutter"))) return null;
   // A condenser fan has 2 to 6 of them. "3 blade fuses" are fuses.
@@ -155,6 +177,7 @@ function labelWord(atoms: Atom[], at: number, raw: string): Label | null {
     const inch = atoms[j + 1]?.text === "." ? j + 2 : j + 1;
     return near(atoms[inch]) && /^(?:in|inch|inches)$/.test(atoms[inch].text) ? { key: "cubic", next: inch + 1 } : null;
   }
+  if (atom.text === "fl" && near(atoms[j + 1]) && atoms[j + 1].text === "oz") return { key: "ounces", next: j + 2 };
   const key = LABEL_OF.get(atom.text);
   if (!key) return null;
   // A lone letter has to touch the number or be a capital: "20a", "20 A", but not "20 a day".
@@ -267,7 +290,11 @@ const isCable = (atoms: Atom[], at: number) =>
 /** Printed colour temperatures drop their zeros: 40K is 4000 K. */
 const kelvin = (value: string) => (Number(value) < 100 ? String(Number(value) * 100) : value);
 
-function factOf(key: FactKey, value: string, links: string[]): Meaning[] {
+function factOf(key: LabelKey, value: string, links: string[]): Meaning[] {
+  if (isLiquid(key)) {
+    const ounces = ouncesOf(value, LIQUID[key]);
+    return Number.isNaN(ounces) ? [numberKey(value)] : [attribute("holds", String(ounces)), numberKey(value)];
+  }
   switch (key) {
     case "volts":
       return voltValues(value).flatMap((v) => [attribute("volts", v), attribute("coil", v)]);
@@ -283,6 +310,10 @@ function factOf(key: FactKey, value: string, links: string[]): Meaning[] {
       return [attribute(key, value), numberKey(value)];
   }
 }
+
+/** The 5 of "no. 5 pint" and "#5 qt" says which one, and not how much. */
+const saysWhich = (atoms: Atom[], at: number): boolean =>
+  near(atoms[at]) && /^(?:no|nr|nbr|num|number|numero|#)$/.test((atoms[at - 1]?.text === "." ? atoms[at - 2] : atoms[at - 1])?.text ?? "");
 
 /** The number at an atom together with everything that belongs to it. */
 export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null {
@@ -316,7 +347,8 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
     return done(true, [coolant(value, atoms[next].text)], next + 1);
   }
 
-  const label = labelAt(atoms, next, value, raw);
+  const labelled = labelAt(atoms, next, value, raw);
+  const label = labelled && isLiquid(labelled.key) && saysWhich(atoms, from) ? null : labelled;
   const coil = label?.key === "volts" ? label.next : COIL_VOLTS.test(value) ? next : -1;
   if (near(atoms[coil]) && COIL.test(atoms[coil].text)) return done(true, voltValues(value).map((v) => attribute("coil", v)), coil + 1);
   if (label) return done(true, factOf(label.key, value, chain?.links ?? []), label.next);

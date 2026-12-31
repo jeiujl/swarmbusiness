@@ -2,7 +2,7 @@ import { literalOf, type CatalogIndex } from "@/lib/engine/book-index";
 import type { Atom } from "@/lib/engine/text";
 import type { Token } from "@/lib/engine/tokens";
 import { isNoun } from "@/lib/engine/traits";
-import type { Unit } from "@/lib/engine/units";
+import { ouncesIn, type Unit } from "@/lib/engine/units";
 import type { Meaning } from "@/lib/engine/words";
 
 /** What one line asks for: its words with the part each of them plays. */
@@ -74,6 +74,9 @@ function roleOf(token: Token, index: CatalogIndex): Role | null {
       if (token.value === "nema") return "support";
       return isNoun(token, index) ? "noun" : "feature";
     case "unit":
+      // "Yellow 77, gallon" says which size.
+      if (ouncesIn(token.unit) !== null) return "fact";
+      return token.means.length > 0 ? "support" : null;
     case "chat":
       return token.means.length > 0 ? "support" : null;
     default:

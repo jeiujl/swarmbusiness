@@ -10,6 +10,8 @@ import type { Range } from "@/lib/engine/segments";
 import { articleIn, wordsForThing } from "@/lib/engine/strangers";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { isCount, tells } from "@/lib/engine/traits";
+import { ouncesIn } from "@/lib/engine/units";
+import { holds, isPoured } from "@/lib/engine/volumes";
 
 /**
  * One thing asked for, read every sensible way and kept in the way that makes
@@ -77,6 +79,14 @@ const TRIED = 6;
 const PLAIN = 90;
 /** Nobody buys breakers by the foot. */
 const WRONG_UNIT = 25;
+/** The number of "yellow 77" belongs to a name of ours, and counts nothing. */
+const FULL_NAME = 15;
+
+/** Whether a reading counts with a number that stands in the name: 77 of "yellow". */
+function countsWithName({ reading: { used } }: Piece, tokens: Token[], name: string): boolean {
+  const count = tokens.find((token) => isCount(token) && used.some(([from, to]) => token.at >= from && token.at < to));
+  return count !== undefined && (name.match(/(?<![\w./-])\d+(?![\w./-])/g) ?? []).some((number) => Number(number) === count.n);
+}
 /** A bare number in front of the goods is how many, and this is what a reading loses that makes it part of the name. */
 const LEADING = 82;
 const ROBBED = 25;
@@ -137,15 +147,21 @@ export class Weigher {
     const packs = [...packSizes(tokens), ...perPhrases(tokens), ...ruledOut.map(({ from, to }): Range => [all[from].at, all[to - 1].next])];
     const readings = reading ? [reading] : readingsOf(this.reader, tokens).slice(0, TRIED);
     let best: Piece | null = null;
-    for (const option of readings) {
-      if (best && best.worth >= option.prior * FORM + 100 * SENSE) break;
+    for (let option of readings) {
+      if (best && best.worth >= option.prior * FORM + 100 * SENSE + (option.qty === null ? FULL_NAME : 0)) break;
       const taken = [...option.used, ...option.aside, ...packs.filter(([from, to]) => !option.used.some(([a, b]) => a < to && b > from))];
       const left = without(ranges, taken);
       const item = this.named(left, option, prose);
       const words = this.tokens(item);
       const ask = askOf(spokenOf(words, option), this.reader.atoms, this.index, loan?.tokens, this.tokens(left), ruledOut.flatMap(({ facts }) => facts), option.unit);
       const answer = this.matcher.answer(ask);
-      const misfit = answer.match && !sells(answer.match.item.sku, option.unit) ? WRONG_UNIT : 0;
+      if (answer.match && (option.holds !== undefined || ouncesIn(option.unit) !== null)) {
+        const { item: { sku }, comparison } = answer.match;
+        // "5 qt QO120" is a slip for "5 qty". Two of the two gallon tank are no four gallon tank.
+        if (comparison.hit && (holds(sku) === null || !isPoured(sku))) option = { ...option, unit: null, holds: undefined };
+        else if (!isPoured(sku)) continue;
+      }
+      const misfit = answer.match && (!sells(answer.match.item.sku, option.unit) || (option.holds !== undefined && holds(answer.match.item.sku) === null)) ? WRONG_UNIT : 0;
       // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name. Nor is the 2 of "2 ladders".
       const figureOnly = ask.words.every(({ role }) => role === "number" || role === "unknown");
       const quality = figureOnly ? Math.min(answer.quality, 20) : answer.quality;
@@ -153,7 +169,8 @@ export class Weigher {
       const { hit, alias } = answer.match?.comparison ?? {};
       const strange = ask.words.some(({ role }) => role === "unknown");
       const robbed = option.qty === null && readings[0].prior >= LEADING && (ask.hasNoun || strange) && !hit && !alias ? ROBBED : 0;
-      const worth = option.prior * FORM + quality * SENSE - misfit - robbed;
+      const named: number = option.qty === null && best && alias && countsWithName(best, all, alias) ? FULL_NAME : 0;
+      const worth = option.prior * FORM + quality * SENSE - misfit - robbed + named;
       if (!best || worth > best.worth) best = { ranges, reading: option, price, item, tokens: words, ask, answer, loan, worth, rival: null };
       if (option.prior >= PLAIN && quality >= 80 && !misfit) break;
     }

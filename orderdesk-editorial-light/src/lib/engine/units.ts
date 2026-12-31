@@ -1,7 +1,7 @@
 import type { Uom } from "@/lib/types";
 
 /** How a quantity is counted: our selling units, and the words that stand for a number of them. */
-export type Unit = Uom | "STICK" | "CAN" | "SET" | "DOZEN" | "GROSS" | "HUNDRED" | "THOUSAND";
+export type Unit = Uom | "STICK" | "CAN" | "DRUM" | "PAIL" | "GAL" | "QT" | "PT" | "SET" | "DOZEN" | "GROSS" | "HUNDRED" | "THOUSAND";
 
 const WRITTEN: Record<Unit, string> = {
   EA: "ea each pc pcs pce pces piece pieces pza pzas pieza piezas unidad unidades un cada",
@@ -10,12 +10,17 @@ const WRITTEN: Record<Unit, string> = {
   BX: "box boxes bx bxs caja cajas carton cartons ctn ctns",
   PK: "pack packs pk pks pkg pkgs package packages paquete paquetes",
   CS: "case cases cs",
-  CYL: "cylinder cylinders cyl cyls jug jugs tank tanks bottle bottles drum drums cilindro cilindros tambo tambos",
+  CYL: "cylinder cylinders cyl cyls jug jugs tank tanks bottle bottles cilindro cilindros",
   BG: "bag bags bg bgs bolsa bolsas",
   PR: "pair pairs pr prs par pares",
   LB: "lb lbs pound pounds libra libras",
   STICK: "stick sticks stk stks length lengths lgth lgths len joint joints jt jts bar bars tramo tramos stix",
-  CAN: "can cans tube tubes jar jars gallon gallons gal gals lata latas",
+  CAN: "can cans tube tubes jar jars lata latas",
+  DRUM: "drum drums barrel barrels tambo tambos",
+  PAIL: "bucket buckets pail pails cubeta cubetas",
+  GAL: "gallon gallons gal gals galon galones",
+  QT: "quart quarts qt qts",
+  PT: "pint pints pt pts",
   SET: "set sets kit kits juego juegos",
   DOZEN: "dozen dozens doz dz docena docenas",
   GROSS: "gross",
@@ -37,6 +42,10 @@ export const printedUnit = (word: string): Unit | null => PRINTED[word] ?? unitO
 /** Short forms that name no goods: the "BOX" of "BOX 4SQ DEEP" is the thing itself, and "BX" never is. */
 const SHORT = new Set("ea pc pcs bx bxs cs rl rls pk pks pkg pkgs ctn ctns pr prs dz doz ft lf bg bgs cyl cft clf mft mlf c m".split(" "));
 export const isShortUnit = (word: string): boolean => SHORT.has(word);
+
+/** Fluid ounces in what liquids are sold by, so that a gallon can be held against a quart. */
+const OUNCES: Partial<Record<Unit, number>> = { GAL: 128, QT: 32, PT: 16 };
+export const ouncesIn = (unit: Unit | null): number | null => (unit && OUNCES[unit]) ?? null;
 
 /** Units that stand for a number of single pieces. */
 export const TIMES: Partial<Record<Unit, number>> = {
@@ -60,6 +69,11 @@ const SPOKEN: Partial<Record<Unit, [one: string, many: string]>> = {
   LB: ["lb", "lb"],
   STICK: ["stick", "sticks"],
   CAN: ["can", "cans"],
+  DRUM: ["drum", "drums"],
+  PAIL: ["bucket", "buckets"],
+  GAL: ["gallon", "gallons"],
+  QT: ["quart", "quarts"],
+  PT: ["pint", "pints"],
   SET: ["set", "sets"],
   HUNDRED: ["hundred", "hundred"],
   THOUSAND: ["thousand", "thousand"],

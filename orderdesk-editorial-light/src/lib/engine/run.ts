@@ -54,12 +54,23 @@ const NEEDS = /^(?:needs?|wants?|gets?|takes?|requires?|send)$/;
 /** A job or a quote goes by a number at least this long, and "Job 2231 QO120" does not ask for so many. */
 const LONG_NUMBER = 100;
 
-/** Where "4 QO120" starts in a row that opens with a label, or null when nothing is counted there. */
+/** The pints of "2 pints pipe dope". */
+const isPoured = ({ kind, means }: Token): boolean => kind === "fact" && means.some((one) => one.startsWith("@holds="));
+
+/** Where "4 QO120" or "QO120 x 4" starts in a row that opens with a label, or null when nothing is ordered there. */
 function orderStart(reader: Reader, from: number, to: number, index: CatalogIndex, loose: boolean): number | null {
   const tokens = reader.tokens(from, to).filter(({ kind }) => kind !== "skip");
   const start = tokens.findIndex((token, k) => {
-    if (!isCount(token)) return false;
     const [next, ...rest] = tokens.slice(k + 1, k + 6);
+    if (!isCount(token) || loose) {
+      if (!tells(token) && !isCount(token)) return false;
+      const behind = tokens.slice(k, k + 12);
+      const isCounted = behind.some((other) => isPoured(other) || (isCount(other) && (other.n < LONG_NUMBER || other.unit !== null || !loose)));
+      // The goods first: "QO120, 6 of them", "wire nuts, red, 2 boxes".
+      if (!isCount(token) && behind.slice(0, 3).some(({ kind, hits }) => kind === "part" && hits[0].sure > 90)) return loose || isCounted;
+      if (loose) return isCounted && behind.slice(0, 6).some((other) => other.kind === "word" || namesGoods(other, index));
+      return false;
+    }
     const asked = NEEDS.test(tokens[k - 1]?.value ?? "");
     if (next?.kind === "part" && next.hits[0].sure > 90) return loose || asked || token.n < LONG_NUMBER;
     return (loose || asked) && [next, ...rest].some((other) => other && namesGoods(other, index));
@@ -169,7 +180,7 @@ export function run(input: EngineInput, book: Book): EngineResult {
   // "Kyle" on the last row is who writes, and nothing to buy.
   const writer = new Set(plain(`${input.from?.name ?? ""} ${account.contact ?? ""}`).split(/[^a-z0-9]+/));
   // Nor is "price and availability".
-  const goods = leftOver(finder, drafts, rowsRead, lines, atoms, index)
+  const goods = [...leftOver(finder, drafts, rowsRead, lines, atoms, index), ...read.flatMap((section) => headers.get(section)!.passed.filter((span) => !isOnList(span, drafts, reader, index)))]
     .filter((span) => !strict.said.some((other) => overlaps(other, span)) && !lines.some(({ leftOff }) => leftOff && overlaps(leftOff, span)))
     .filter(({ start, end }) => text.slice(start, end).split(/[^a-z0-9]+/).some((word) => word && !writer.has(word) && !NOT_GOODS.test(word)));
   const money = rowsRead.flatMap(({ from, to, text: said }) => pricesIn(atoms, reader.tokens(from, to), from, to).filter((price) => isMentioned(price, said)).map(({ used }) => ({ start: atoms[used[0]].start, end: atoms[used[1] - 1].end })));
@@ -227,6 +238,13 @@ function leftOver({ unused }: LineFinder, drafts: Draft[], rows: TextRow[], line
     return [span];
   });
   return [...tails, ...groups];
+}
+
+/** "Re: QO120 x 6" over a list with the QO120 on it says nothing new. */
+function isOnList({ start, end }: Span, drafts: Draft[], reader: Reader, index: CatalogIndex): boolean {
+  const named = reader.tokens(firstAfter(reader.atoms, start), firstAfter(reader.atoms, end)).filter(tells);
+  const items = drafts.flatMap(({ piece: { answer } }) => answer.match?.item ?? []);
+  return items.some(({ names, keys, sku }) => named.every(({ kind, hits, means }) => (kind === "part" ? hits.some(({ item }) => index.items[item].sku.id === sku.id) : means.some((word) => names.has(word) || keys.has(word)))));
 }
 
 /** Positions of the rows some words stand in. */

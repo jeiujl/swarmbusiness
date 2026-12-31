@@ -3,7 +3,7 @@ import { SUPPLIES } from "@/lib/engine/figures";
 import { listed, pricedAt } from "@/lib/engine/price-breaks";
 import { APART, NEW_ROW, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 import { tells } from "@/lib/engine/traits";
-import { printedUnit, TIMES, unitWord, type Unit } from "@/lib/engine/units";
+import { ouncesIn, printedUnit, TIMES, unitOf, unitWord, type Unit } from "@/lib/engine/units";
 import { isNotForSale, isNumbered, singular } from "@/lib/engine/words";
 
 /**
@@ -30,6 +30,8 @@ export interface Reading {
   vague: string | null;
   /** How many they say are in one pack: "2 boxes of 10". */
   inEach: number | null;
+  /** Fluid ounces in each of them: "2 five gallon buckets". */
+  holds?: number;
   /** Words that took another count back: "12 not 10". */
   denied: string | null;
   /** The figure is a part number of ours as well, such as 2023. */
@@ -110,6 +112,8 @@ const isBare = (token: Token) => token.kind === "number" && !Number.isNaN(token.
 const isCount = (token: Token) => isBare(token) && Number.isInteger(token.n) && token.n > 0 && token.n < 200_000;
 /** Lengths and weights are counts only when nothing better is in sight. */
 export const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
+/** Units that stand behind their number: "2 gal" is said, and "gal 2" is a size and a count. */
+const isBehind = (unit: Unit | null) => isMeasure(unit) || ouncesIn(unit) !== null;
 export const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
 
 const reading = (prior: number, qty: number | null, unit: Unit | null, used: [number, number][], more: Partial<Reading> = {}): Reading => ({
@@ -392,6 +396,8 @@ class Counter {
     const { tokens } = this;
     const before = this.value(k - 1);
     const label = before === ":" || before === "=" || before === "." || before === "#" ? this.value(k - 2) : before;
+    // The 5 of "the no. 5 pipe dope" and of "pipe dope no 5" says which one. "Not 5, no 4" does not.
+    if (label === "no" && !unit && (before === "." || this.trails(k, next) || /^(?:the|an?|our|your)$/.test(this.value(k - 2)))) return NEVER;
     // "Each one gets 4 of these"
     if (this.isDenied(k) || (tokens[k].spoken && tokens[k].n === 1 && (EACH.has(before) || PER.has(before)))) return NEVER;
     if (tokens.slice(next + 1, next + 3).some((other, i) => isCount(other) && this.isDenied(next + 1 + i))) return 100;
@@ -475,21 +481,21 @@ class Counter {
   /** "BX 2 wire nuts", "LEN 6 strut": the unit stands first in lists that a machine printed. */
   private unitAhead(k: number): Unit | null {
     const ahead = this.tokens[k - 1];
-    if (ahead?.kind !== "unit" || isMeasure(ahead.unit) || this.tokens[k].unit || !this.leads(k)) return null;
+    if (ahead?.kind !== "unit" || isBehind(ahead.unit) || this.tokens[k].unit || !this.leads(k)) return null;
     return /^(?:a|an|the|una?)$/.test(this.value(k - 2)) ? null : ahead.unit;
   }
 
   /** "THHN BLACK RL 4": at the end of a row, too, the unit in front of the count is its own. */
   private unitBefore(k: number, next: number): Unit | null {
     const before = this.tokens[k - 1];
-    const isOwn = k > 1 && before?.kind === "unit" && !isMeasure(before.unit) && !this.tokens[k].unit && !this.leads(k) && this.trails(k, next);
+    const isOwn = k > 1 && before?.kind === "unit" && !isBehind(before.unit) && !this.tokens[k].unit && !this.leads(k) && this.trails(k, next);
     return isOwn && this.tokens[k - 2].kind !== "number" && !/^(?:a|an|one|per|\/|una?)$/.test(this.value(k - 2)) ? before.unit : null;
   }
 
   /** "2 - boxes 74B wire nuts": the unit behind the dash. */
   private unitBehindDash(k: number): number | null {
     const unit = this.tokens[k + 2];
-    return this.value(k + 1) === "-" && this.leads(k) && unit?.kind !== "number" && unit?.unit && !isMeasure(unit.unit) ? k + 2 : null;
+    return this.value(k + 1) === "-" && this.leads(k) && unit?.kind !== "number" && unit?.unit && !isBehind(unit.unit) ? k + 2 : null;
   }
 
   /** "5 C 1/2 EMT CONNECTOR", "2 M 12 THHN": the hundred and the thousand of a printed list, in front of the goods. */
@@ -612,7 +618,9 @@ class Counter {
         const { qty, unit, next } = multiplied(this.tokens, k, 1, token.unit);
         const of = this.value(next) === "of";
         if (times) found.push(reading(leads ? 90 : 65, qty, unit, [this.around(article, next)]));
-        else if (leads && !isMeasure(token.unit) && (article < k || of) && token.unit !== "EA") found.push(reading(76, 1, token.unit, [this.around(article, next)]));
+        else if (leads && !isMeasure(token.unit) && (article < k || of) && token.unit !== "EA") found.push(reading(ouncesIn(token.unit) === null ? 76 : 88, 1, token.unit, [this.around(article, next)]));
+        // "Some nu-brite, a gallon"
+        else if (ouncesIn(token.unit) !== null && article < k && this.trails(article, next)) found.push(reading(70, 1, token.unit, [this.around(article, next)]));
         return;
       }
       const alone = this.oneMore(k);
@@ -625,6 +633,42 @@ class Counter {
       if (single) found.push(reading(45, 1, null, [this.around(k, k + 1)]));
     });
     return found;
+  }
+
+  /**
+   * "2 gallons of nu-brite" is so much of it, in whatever we have it in. "A 5 gallon
+   * bucket" and "3 1qt bottles" are containers, and say how much is in each. An item
+   * of just that size is found without this, by the size alone.
+   */
+  volumes(): Reading[] {
+    return this.tokens.flatMap((token, k) => {
+      const [meaning] = token.means;
+      if (token.kind !== "fact" || !meaning?.startsWith("@holds=") || !(token.n > 0)) return [];
+      const holds = Number(meaning.slice("@holds=".length));
+      const word = this.atoms[token.next - 1].text;
+      const behind = this.tokens[k + 1];
+      const container = behind?.kind === "unit" && ouncesIn(behind.unit) === null ? behind : null;
+      const next = container ? k + 2 : k + 1;
+      const before = /^[x*-]$/.test(this.value(k - 1)) ? k - 2 : k - 1;
+      const count = this.tokens[before];
+      const unit = container?.unit ?? null;
+      const counted = count && isCount(count) && !count.unit ? [reading(this.leads(before) ? COUNTED : 62, count.n, unit, [this.around(before, next)], { holds })] : [];
+      // The 77 of "yellow 77 1 qt" counts nothing, though it stands where a count would.
+      if (counted.length > 0 && (container || this.leads(before))) return counted;
+      const article = /^(?:an?|another|una?)$/.test(this.value(k - 1)) ? k - 1 : k;
+      if (container) {
+        if (/s$/.test(container.value)) return [reading(INSIDE, null, unit, [this.around(k, next)], { holds })];
+        return [
+          reading(50, 1, unit, [this.around(k + 1, next), ...(article < k ? [this.around(article, k)] : [])]),
+          reading(40, 1, unit, [this.around(article, next)], { holds }),
+        ];
+      }
+      const amount = unitOf(word);
+      if (ouncesIn(amount) === null) return counted;
+      // "5 gallon nu-brite" is one pail of it. "5 gallons" and "5 gal" are so much in all.
+      if (token.n > 1 && word.length > 3 && !word.endsWith("s")) return [...counted, reading(INSIDE, 1, null, [this.around(article, next)], { holds })];
+      return [...counted, reading(this.leads(k) ? 82 : this.trails(k, next) ? 70 : 50, token.n, amount, [this.around(k, next)])];
+    });
   }
 
   /** "Need another", "get me a new one", "send a replacement": one of what they were speaking of. */
@@ -707,7 +751,7 @@ export const LONGEST_ASK = 200;
 /** Every way to read how many a stretch of tokens asks for, likeliest form first. The last one is "not said". */
 export function readingsOf(reader: Reader, tokens: Token[]): Reading[] {
   const counter = new Counter(tokens.slice(0, LONGEST_ASK), reader.atoms, reader.raw);
-  const found = [...counter.groups(), ...counter.portions(), ...counter.breaks(), ...counter.packs(), ...counter.numbers(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
+  const found = [...counter.groups(), ...counter.portions(), ...counter.breaks(), ...counter.packs(), ...counter.numbers(), ...counter.volumes(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
   found.sort((a, b) => b.prior - a.prior);
   // "1 ucp 210 pillow block": the count is there, so the other figure belongs to the item.
   const likely = found.filter(({ prior }) => prior > INSIDE || (prior > NEVER && found[0].prior < COUNTED));

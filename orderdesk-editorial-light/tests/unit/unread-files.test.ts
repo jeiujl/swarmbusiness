@@ -81,7 +81,7 @@ describe("a file nobody could read", () => {
     });
     expect(quote.notQuoted).toEqual([{ text: "po.xls", reason: "Could not be read" }]);
     expect(quoteSheet(quote, DEFAULT_BRAND).notQuoted).toEqual([
-      { text: "po.xls", reason: "We could not read this. Send us what it says in the text of an email and we will price it." },
+      { text: "po.xls", isTheirs: false, reason: "We could not read this. Send us what it says in the text of an email and we will price it." },
     ]);
   });
 });

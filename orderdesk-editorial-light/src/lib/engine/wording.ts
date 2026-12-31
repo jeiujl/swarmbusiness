@@ -2,6 +2,7 @@ import type { Verdict } from "@/lib/engine/compare";
 import type { Found } from "@/lib/engine/match";
 import type { Piece } from "@/lib/engine/pieces";
 import { bare } from "@/lib/engine/text";
+import { holds, volumeWords } from "@/lib/engine/volumes";
 import type { Meaning } from "@/lib/engine/words";
 import type { Candidate, CrossReference, Sku } from "@/lib/types";
 
@@ -32,8 +33,7 @@ const NAMES: Record<string, (value: string) => string> = {
   teeth: (v) => `${v} teeth per inch`,
   degrees: (v) => `${v} degrees`,
   deep: (v) => `${v} inch deep`,
-  ounces: (v) => `${v} oz`,
-  gallons: (v) => `${v} gal`,
+  holds: (v) => volumeWords(Number(v)),
   schedule: (v) => `schedule ${v}`,
   stages: (v) => v,
   circuits: (v) => `${v} circuit`,
@@ -90,7 +90,8 @@ function factEvidence(sku: Sku, means: Meaning[], verdict: Verdict, lentFrom: st
   if (facts.length === 0) return null;
   const right = facts.find((fact) => isStated(sku, fact.name) && String(sku.attrs[fact.name]) !== "") ?? facts[0];
   if (verdict === "matches") return lentFrom ? `${sentence(right.words)} taken from ${lentFrom}` : `${sentence(right.words)} matches`;
-  const has = isStated(sku, right.name) ? (NAMES[right.name]?.(String(sku.attrs[right.name])) ?? String(sku.attrs[right.name])) : null;
+  const own = right.name === "holds" ? holds(sku) : null;
+  const has = own !== null ? volumeWords(own) : isStated(sku, right.name) ? (NAMES[right.name]?.(String(sku.attrs[right.name])) ?? String(sku.attrs[right.name])) : null;
   if (verdict === "covers" && has) return `They wrote ${right.words}, and this is good for ${has}`;
   if (verdict === "contradicts" && has && !lentFrom) return `They wrote ${right.words}, this is ${has}`;
   return null;

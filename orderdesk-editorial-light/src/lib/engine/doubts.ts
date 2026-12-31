@@ -4,6 +4,7 @@ import type { Item } from "@/lib/engine/book-index";
 import type { Found } from "@/lib/engine/match";
 import type { Piece } from "@/lib/engine/pieces";
 import { stated } from "@/lib/engine/traits";
+import { ouncesIn } from "@/lib/engine/units";
 import { count } from "@/lib/format";
 import type { Sku, Uom } from "@/lib/types";
 
@@ -44,6 +45,8 @@ export function countDoubt({ rival, ask }: Piece, reading: Reading, qty: number,
   // "25 lb 448a" is one 25 lb jug.
   const jugs = reading.unit === "LB" ? reading.qty / (match.item.sku.attrs.weightLb ?? Infinity) : 0;
   if (jugs >= 1 && Number.isInteger(jugs)) return null;
+  // "2 quarts" of what we have in quarts says it all, and any other size is worked out on the line.
+  if (ouncesIn(reading.unit) !== null || reading.holds !== undefined) return null;
   const guessed = (reading.prior < PLAIN && reading.qty > 1) || reading.coded || isAlsoSize(reading, ask, match.item);
   return guessed ? `Count read as ${read}. Please check it.` : null;
 }

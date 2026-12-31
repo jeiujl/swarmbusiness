@@ -5,7 +5,8 @@ import { DEMO_BOOK, type BookIndex } from "@/lib/book";
 import { chargesOn, goodThrough } from "@/lib/charges";
 import { applyChange } from "@/lib/decisions";
 import { sells, toSellingUnits } from "@/lib/engine/convert";
-import { unitOf } from "@/lib/engine/units";
+import { ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
+import { holds as holdsOf, volumeIn } from "@/lib/engine/volumes";
 import { daysBetween, percent, plural, quantity, unitMoney } from "@/lib/format";
 import { isUnclear, noMatchOf } from "@/lib/no-match";
 import { onFile } from "@/lib/on-file";
@@ -227,15 +228,24 @@ interface Asked {
   issues: Issue[];
 }
 
-/** "2 rolls of 250 ft" and "2 boxes of 10": the size of what they counted. */
-function sizesIn({ text, start, parts }: OrderLine["source"]) {
+/** "2 rolls of 250 ft", "2 boxes of 10" and "2 five gallon buckets": the size of what they counted. */
+function sizesIn({ text, start, parts }: OrderLine["source"], unit: Unit | null) {
   const words = (kind: "item" | "qty") =>
     parts.filter((part) => part.kind === kind).map((part) => text.slice(part.start - start, part.end - start)).join(" ");
   const size = (found: RegExpExecArray | null) => (found ? Number(found[1]) : null);
   return {
     length: size(/(?<![\d./])(\d{2,4})[\s-]?(?:ft|feet|foot)\b/i.exec(words("item"))),
     inEach: size(/\bof\s+(\d{1,4})\b/i.exec(words("qty"))),
+    // The gallons of "2 gallons" are counted already.
+    volume: ouncesIn(unit) === null ? volumeIn(`${words("qty")} ${words("item")}`) : null,
   };
+}
+
+/** Whether a count for one item means the same for the other. "2 gallons" is not as many quarts. */
+function countsAlike({ written, source }: OrderLine, a: Sku, b: Sku): boolean {
+  const unit = written.unit ? unitOf(written.unit) : null;
+  const isVolume = ouncesIn(unit) !== null || sizesIn(source, unit).volume !== null;
+  return soldAlike(a, b) && (!isVolume || holdsOf(a) === holdsOf(b));
 }
 
 /** A price that is not for a foot, a roll or a thousand, but for whatever they were counting. */
@@ -251,18 +261,18 @@ const forOneOfThem = ({ source: { text, start, parts } }: OrderLine): boolean =>
  */
 function askedOf(line: OrderLine, matched: Sku | null, sku: Sku): Asked {
   const { written, issues } = line;
-  if (matched && (sku.id === matched.id || soldAlike(matched, sku))) return { qty: line.qty, requested: line.requestedPrice, issues };
+  if (matched && (sku.id === matched.id || countsAlike(line, matched, sku))) return { qty: line.qty, requested: line.requestedPrice, issues };
   if (written.qty === null) return { qty: line.qty, requested: null, issues };
 
   const unit = written.unit ? unitOf(written.unit) : null;
-  const { inEach, ...said } = sizesIn(line.source);
+  const { inEach, volume, ...said } = sizesIn(line.source, unit);
   // A line added by hand is for the very roll that was picked then.
   const length = said.length ?? (isAdded(line) && matched?.pack?.unit === "FT" ? matched.pack.qty : null);
-  const into = (item: Sku) => toSellingUnits(item, written.qty!, unit, length, inEach);
+  const into = (item: Sku) => toSellingUnits(item, written.qty!, unit, length, inEach, holdsOf(item) === null ? null : volume);
   const { qty, conversion, rounded, doubt } = into(sku);
   const unclear = sells(sku, unit)
     ? doubt
-    : `They asked for ${quantity(written.qty)} ${written.unit}, and we do not sell this by the ${unit === "FT" ? "foot" : "pound"}. How many do they need?`;
+    : `They asked for ${quantity(written.qty)} ${written.unit}, and we do not sell this by the ${unit === "FT" ? "foot" : unit === "LB" ? "pound" : written.unit?.replace(/s$/, "")}. How many do they need?`;
 
   const before = matched && into(matched).doubt;
   const kept = issues.filter(({ code, message }) => code !== "unit-converted" && !(code === "qty-unclear" && (unclear || message === before)));
@@ -287,7 +297,7 @@ export function decided(line: OrderLine, before: LineDecision | undefined, chang
   // Saying that it is the item we had takes nothing back that was agreed for it.
   if (from && from.id === to?.id && !before?.sourced && !after.sourced) return { ...before, ...change };
   if (before?.qty == null || "qty" in change) return after;
-  return from && to && !soldAlike(from, to) ? { ...after, qty: undefined } : after;
+  return from && to && !countsAlike(line, from, to) ? { ...after, qty: undefined } : after;
 }
 
 export function workingLine(

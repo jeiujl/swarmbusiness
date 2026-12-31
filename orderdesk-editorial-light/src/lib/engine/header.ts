@@ -20,6 +20,8 @@ export interface HeaderRead {
   delivery: "delivery" | "will-call";
   /** Words that belong to the header and to no line. */
   claims: Span[];
+  /** What reads like an order in a row that belongs to the header: "Project: 3 contactors, 2 pole 30A". */
+  passed: Span[];
 }
 
 interface Page {
@@ -200,20 +202,23 @@ function readRush({ raw, text }: Page, rows: TextRow[]): Extracted<string> | nul
 }
 
 const PLACE = /\b(?:shop|jobsite|job site|site|office|warehouse|yard|store|plant|dock|address on file|usual address|building|bldg|school|hospital|church|trailer)\b/;
+/** "Delivery: 4 QO120" says what, and "Deliver to: Panel shop" says where. */
+const SAYS_WHAT = /^deliver(?:y|ies)?\s?[:=-]/;
 const SHIP_LABEL = /^(?:ship(?:ping)?(?: to)?(?: address)?|deliver(?:y)?(?: to)?(?: address)?|job ?site address|site address|enviar a|entregar en)\s?[:=-]\s{0,4}(.{0,160})$/g;
 const SHIP_IT = /\b(?:ship|deliver|send|drop|bring|run|entregar|enviar)(?:ed|ped)?(?: (?:it|them|this|these|everything|all|that|the order|this order|the stuff|order))?(?: (?:out|off|over))? (?:to|at|en|a)\b(?: the)? ?(.{3,90}?)(?=[.;!?](?: |$)|$| by | before | asap| po\b| - |, (?:need|po|attn|by|and|thanks))/g;
 
-function readShipTo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+function readShipTo({ raw, orderIn }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
   const isPlace = (row: TextRow | undefined) => row !== undefined && !row.opens && placesIn(row).length > 0;
   for (let i = 0; i < rows.length; i++) {
     for (const found of inRow(rows[i], SHIP_LABEL)) {
+      const first = tailSpan(found, found[1]);
+      if (orderIn?.(first, SAYS_WHAT.test(found[0]) && placesIn(rows[i]).length === 0) != null) continue;
       const written: TextRow[] = [];
       let j = i + 1;
       // The address goes on below: a name, a street, a town.
       while (j <= i + 4 && rows[j] && !rows[j].opens && (isPlace(rows[j]) || isPlace(rows[j + 1]) || (j === i + 1 && !found[1]))) {
         written.push(rows[j++]);
       }
-      const first = tailSpan(found, found[1]);
       const pieces = [...(found[1] ? [first] : []), ...written];
       const value = pieces.map((piece) => tidy(raw.slice(piece.start, piece.end))).filter(Boolean).join(", ");
       if (value.length < 3 || /^(?:asap|tbd|today|tomorrow|will call|pick ?up)\b/i.test(value) || datesIn(value.toLowerCase(), new Date(2000, 0, 1)).length > 0) continue;
@@ -279,12 +284,12 @@ const LABELLED =
   /^\W{0,3}(?:attn|attention|contact|phone|tel|fax|cell|e-?mail|terms|account|acct|customer|cust|company|vendor|supplier|buyer|requested by|requestor|requester|ordered by|quote(?: (?:due|by|no|number|to))?|rfq|rfp|bid|proposal|page|date|address|bill to|sold to|tax|freight|fob|f\.o\.b|payment|deliver(?:y|ies)?|required|needed|need by|location|building|salesperson|sales rep|rep|ship via|shipping|reference|ref|po|p\.o\.|purchase order|job|project|site|subject|re|due|closing|cc|from|to(?! (?:be |go |send )?(?:return(?:ed)?|back|order(?:ed)?|buy|get|quote|price|ship|pick ?up)\b)|prepared by|approved by|department|dept|cost code|valid|subtotal|total|notes?)\b[^:\t\d]{0,24}(?::|#|\t)/;
 
 /** Labels that may have the order itself behind them, and those of them that announce it. */
-const BEFORE_AN_ORDER = /^\W{0,3}(?:attn|attention|contact|to|from|p\.?o\.?|purchase order|ref|reference|job|project|site|location|building|notes?|(needed|required|need by|quote|rfq|bid|proposal|deliver(?:y|ies)?))\b/;
+const BEFORE_AN_ORDER = /^\W{0,3}(?:attn|attention|contact|to|from|p\.?o\.?|purchase order|ref|reference|job|project|site|location|building|(needed|required|need by|quote|rfq|bid|proposal|deliver(?:y|ies)?|notes?))\b/;
 
-/** "Needed: 4 QO120" is an order with a label in front, and only the label is no part of it. */
-function labelOf(row: TextRow, text: string, { orderIn }: Page): Span {
+/** Where an order starts behind a label: "Needed: 4 QO120". The label alone is no part of it. */
+function orderBehind(row: TextRow, text: string, { orderIn }: Page): number | null {
   const label = BEFORE_AN_ORDER.exec(text);
-  return { start: row.start, end: (label && orderIn?.(row, label[1] !== undefined)) ?? row.end };
+  return (label && orderIn?.(row, label[1] !== undefined)) ?? null;
 }
 
 /** The head of a printed form, where the labels stand side by side: "P.O. NO.  44712    DATE  01/12/27". */
@@ -294,6 +299,26 @@ const isFormHead = ({ text }: TextRow) => {
   const labels = [...text.matchAll(FORM_LABEL)];
   return labels.length > 1 && /^\W{0,3}$/.test(text.slice(0, labels[0].index)) && / {2}|\t|:/.test(text.trim());
 };
+
+/** What a paper calls itself. */
+const TITLE = String.raw`(?:request|invitation|call) (?:for|to) (?:quot(?:e|ation)s?|pric(?:es?|ing)|proposals?|bids?|tenders?)|(?:quot(?:e|ation)|pric(?:e|ing)|bid|parts?|materials?|purchase|stock|supply) (?:request|requisition|inquiry|enquiry|order|form|list)|r\.?f\.?[qp]\.?|quotation|requisition|inquiry|enquiry|order form`;
+/** 26-0418, 2026-118, Q5520: three digits or more. */
+const REFERENCE = String.raw`(?=(?:[a-z./-]{0,6}\d){3})[a-z\d][a-z\d./-]{1,20}`;
+/**
+ * The title with the number it goes by: "Request for quotation    RFQ no. 26-0418".
+ * Behind a "no." or a "#" alone it has to end there: "Parts list  #12/2 romex" is an order.
+ */
+const NUMBER = String.raw`(?: ?(?:no|num|number|nbr|#)\.?)`;
+const TITLED = new RegExp(
+  String.raw`(?<![a-z\d])(?:${TITLE})\W{1,12}(?:${[
+    String.raw`(?:r\.?f\.?[qp]|ref(?:erence)?|req(?:uisition)?|control|doc(?:ument)?|inquiry|enquiry|p\.?r)\.?${NUMBER}?[ :#-]{0,4}${REFERENCE}(?![a-z\d])`,
+    String.raw`control${NUMBER}[ :#]{0,3}[a-z\d-]{1,12}(?![a-z\d])`,
+    String.raw`(?:job|proj(?:ect)?)\.?${NUMBER}?[ :#-]{0,4}(?:\d{4,8}|\d{2,4}-\d{2,6})(?![a-z\d])`,
+    String.raw`(?:quot(?:e|ation)|order|bid|tender)?${NUMBER}[ :#]{0,3}${REFERENCE}(?=\s{2}|\W{0,3}$)`,
+    String.raw`\d{2,4}-\d{3,6}(?=\s{2}|\W{0,3}$)`,
+  ].join("|")})`,
+  "g",
+);
 
 /** Where to look and which issue of it: "sheet 4 of 11", "Drawing E-201 Rev 2". */
 const NEVER_A_LINE =
@@ -310,10 +335,16 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const needBy = readNeedBy(page, rows, boxes);
   const shipTo = readShipTo(page, rows);
   const claims: Span[] = [...po.claims, job?.claim, shipTo?.claim, ...(needBy?.claims ?? []), ...boxes.filter((box) => !page.isPart?.(box))].filter((span) => span != null);
+  const passed: Span[] = [];
   for (const row of rows) {
     const printed = asPrinted(row);
     if (isFormHead(printed)) claims.push({ start: row.start, end: row.end });
-    else if (LABELLED.test(printed.text)) claims.push(labelOf(row, printed.text, page));
+    else if (LABELLED.test(printed.text)) {
+      const order = orderBehind(row, printed.text, page);
+      claims.push({ start: row.start, end: order ?? row.end });
+      const spoken = order === null ? (page.orderIn?.(row, true) ?? null) : null;
+      if (spoken !== null) passed.push({ start: spoken, end: row.end });
+    }
     claims.push(...placesIn(row, page.isPart));
     if (isPlate(row)) {
       for (const found of inRow(row, OFF_THE_PLATE)) {
@@ -321,7 +352,9 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
         if (!found[1] || !page.isPart?.(tailSpan(found, found[1]))) claims.push({ start: found.start, end });
       }
     }
-    for (const found of inRow(row, NEVER_A_LINE)) claims.push({ start: found.start, end: found.start + found[0].length });
+    for (const pattern of [NEVER_A_LINE, TITLED]) {
+      for (const found of inRow(row, pattern)) claims.push({ start: found.start, end: found.start + found[0].length });
+    }
   }
   return {
     po: po.value ?? boxed(page, boxes, "po", /\d/),
@@ -331,6 +364,7 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
     shipTo: shipTo?.value ?? null,
     delivery: readDelivery(rows),
     claims: claims.sort((a, b) => a.start - b.start),
+    passed,
   };
 }
 

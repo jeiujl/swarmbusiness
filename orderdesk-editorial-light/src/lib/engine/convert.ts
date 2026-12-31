@@ -1,5 +1,6 @@
 import type { Price } from "@/lib/engine/prices";
-import { TIMES, unitWord, type Unit } from "@/lib/engine/units";
+import { ouncesIn, TIMES, unitWord, type Unit } from "@/lib/engine/units";
+import { holds as holdsOf, isPoured, volumeWords } from "@/lib/engine/volumes";
 import { roundPrice } from "@/lib/pricing";
 import { isCut, soldQty } from "@/lib/units-sold";
 import type { Sku } from "@/lib/types";
@@ -11,7 +12,7 @@ export interface Converted {
   qty: number;
   /** "200 ft is 20 sticks of 10 ft", when something had to be worked out. */
   conversion: string | null;
-  /** It did not come out even and was rounded up. */
+  /** It did not come out even and was rounded up, or it comes to a number of smaller containers. Somebody has to look. */
   rounded: boolean;
   /** What a person has to settle, when the units do not meet. */
   doubt: string | null;
@@ -41,6 +42,23 @@ function into(sku: Sku, count: number, size: number, said: string): Converted {
   };
 }
 
+/** Four quarts for a gallon are fine, and eleven spray cans are not what anybody means by one. */
+const MOST_FOR_ONE = 5;
+
+/** So many containers of one size in containers of ours: "1 gal is 4 pieces of 1 qt". `isAmount` for "2 gallons", which is no two of anything. */
+function poured(sku: Sku, qty: number, size: number, isAmount: boolean): Converted {
+  const own = holdsOf(sku);
+  if (own === size && Number.isInteger(qty)) return plain(sku, qty);
+  const said = qty === 1 || isAmount ? volumeWords(qty * size) : `${tidy(qty)} of ${volumeWords(size)}`;
+  if (own === null) return { ...plain(sku, qty), doubt: `They asked for ${said}, and our description does not say how much is in ours. How many do they need?` };
+  if (size > own * MOST_FOR_ONE) return { ...plain(sku, qty), doubt: `They asked for ${said}, and ours holds ${volumeWords(own)}. How many do they need?` };
+  const exact = (qty * size) / own;
+  const count = Math.max(1, Math.ceil(exact - 1e-6));
+  const ours = `${count} ${unitWord(sku.uom, count)} of ${volumeWords(own)}`;
+  const isEven = Math.abs(count - exact) < 1e-6;
+  return { ...plain(sku, count), conversion: `${said} is ${isEven ? ours : `${tidy(exact)} ${unitWord(sku.uom, 2)}, so ${ours}`}`, rounded: !isAmount || exact !== 1 };
+}
+
 /** Wire is cut to the length they asked for. Anything else comes whole, and too many is better than too few. */
 const plain = (sku: Sku, qty: number): Converted => ({
   qty: soldQty(sku.uom, isCut(sku.uom) ? qty : Math.ceil(qty - 1e-6)),
@@ -59,6 +77,7 @@ const FEET_FROM = 50;
 export function sells(sku: Sku, unit: Unit | null): boolean {
   if (unit === "FT") return sku.uom === "FT" || sku.pack?.unit === "FT";
   if (unit === "LB") return sku.uom === "LB" || sku.attrs.weightLb !== undefined;
+  if (ouncesIn(unit) !== null) return holdsOf(sku) !== null && isPoured(sku);
   // Wire goes by the thousand and connectors by the hundred. A roll of tape does not.
   if (unit === "HUNDRED" || unit === "THOUSAND") return sku.uom === "FT" || sku.uom === "EA" || sku.pack !== undefined;
   return true;
@@ -67,15 +86,17 @@ export function sells(sku: Sku, unit: Unit | null): boolean {
 /** Whether an item may come in that shape. Anything comes in a box, and a breaker never on a roll. */
 export function comesAs(sku: Sku, unit: Unit | null): boolean {
   if (unit === "RL") return sku.uom === "RL" || sku.uom === "FT" || sku.pack?.unit === "FT";
-  if (unit === "CYL") return sku.uom === "CYL";
+  if (unit === "CYL" || unit === "DRUM" || unit === "PAIL") return sku.uom === "CYL" || (holdsOf(sku) !== null && isPoured(sku));
   return unit !== "STICK" || sku.uom === "FT" || sku.attrs.lengthFt !== undefined;
 }
 
 /**
  * `length` is what they said one roll or stick measures, when they said it.
- * `inEach` is the pack size they wrote: "2 boxes of 10".
+ * `inEach` is the pack size they wrote: "2 boxes of 10". `holds` is how many fluid
+ * ounces are in each: "2 five gallon buckets".
  */
-export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length: number | null = null, inEach: number | null = null): Converted {
+export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length: number | null = null, inEach: number | null = null, holds: number | null = null): Converted {
+  if (holds !== null) return poured(sku, qty, holds, false);
   const { uom, pack } = sku;
   const feet = pack?.unit === "FT" ? pack.qty : uom === "FT" ? 1 : null;
   switch (unit) {
@@ -87,6 +108,17 @@ export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length:
     case "LB": {
       const weight = sku.attrs.weightLb;
       return weight && uom !== "LB" ? into(sku, qty, weight, `${grouped(qty)} lb`) : plain(sku, qty);
+    }
+    case "GAL":
+    case "QT":
+    case "PT":
+      return poured(sku, qty, ouncesIn(unit)!, true);
+    case "DRUM":
+    case "PAIL": {
+      const own = holdsOf(sku);
+      if (uom === "CYL" || (own !== null && own > ouncesIn("GAL")!)) return plain(sku, qty);
+      const ours = own !== null ? `ours holds ${volumeWords(own)}` : pack ? `ours is a ${pack.label}` : "we sell these one at a time";
+      return { ...plain(sku, qty), doubt: `They asked for ${tidy(qty)} ${unitWord(unit, qty)}, and ${ours}. How many do they need?` };
     }
     case "RL":
     case "STICK": {
@@ -144,6 +176,10 @@ export function pricePerSellingUnit(sku: Sku, { value, per }: Price): number {
       return roundPrice((value / 12) * inside);
     case "LB":
       return roundPrice(uom === "LB" ? value : value * (sku.attrs.weightLb ?? 1));
+    case "GAL":
+    case "QT":
+    case "PT":
+      return roundPrice((value * (holdsOf(sku) ?? ouncesIn(per)!)) / ouncesIn(per)!);
     case "EA":
     case null:
       // "12.50 ea" on three boxes is for the box. "0.12 ea" is for one of the hundred.

@@ -48,7 +48,7 @@ export const MRO: Sku[] = [
   ]),
   ...shelf(supply("REC", "RectorSeal"), [
     ["25431", "pipe sealant", "SEALANT PIPE THREAD NO 5 1PT", {}, 9.7, [44, 23, 36],
-      ["rectorseal 5", "number 5 pipe dope", "yellow pipe dope"], GROUND],
+      ["rectorseal", "rectorseal 5", "number 5 pipe dope", "yellow pipe dope"], GROUND],
   ]),
   ...shelf(supply("OAT", "Oatey"), [
     ["31013", "pvc cement", "CEMENT PVC CLEAR REGULAR BODY 8OZ LOW VOC", {}, 5.15, [57, 29, 33],

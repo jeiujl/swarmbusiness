@@ -129,7 +129,7 @@ function matchIssue({ match, others, rivals }: Answer, confidence: number, piece
 export function convertedFor(sku: Sku, piece: Piece, reading: Reading): { unit: Unit | null; converted: Converted } {
   const amount = reading.qty ?? 1;
   const unit = reading.unit ?? packNamed(sku, piece, amount);
-  return { unit, converted: toSellingUnits(sku, amount, unit, lengthIn(piece), reading.inEach) };
+  return { unit, converted: toSellingUnits(sku, amount, unit, lengthIn(piece), reading.inEach, reading.holds) };
 }
 
 export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean): OrderLine {

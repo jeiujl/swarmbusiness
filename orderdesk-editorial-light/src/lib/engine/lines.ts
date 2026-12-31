@@ -16,7 +16,7 @@ import { TableFinder, type Cell, type Table, type TableRow } from "@/lib/engine/
 import { onlyRulesOut } from "@/lib/engine/ruled-out";
 import type { Reader, Token } from "@/lib/engine/tokens";
 import { isCount, isNoun, tells } from "@/lib/engine/traits";
-import { isShortUnit, printedUnit, TIMES, type Unit } from "@/lib/engine/units";
+import { isShortUnit, ouncesIn, printedUnit, TIMES, type Unit } from "@/lib/engine/units";
 import type { LeftOff, Span } from "@/lib/types";
 
 /** Finds the lines of a request in its rows, whether they stand in a table, a list or a sentence. */
@@ -32,13 +32,13 @@ function containerIn({ reading, tokens }: Piece): Reading | null {
   const k = tokens.findIndex(({ unit, kind }) => kind === "unit" && unit !== null && CONTAINERS.has(unit));
   const article = tokens.findIndex(({ value }) => /^(?:a|an|one|un|una)$/.test(value));
   // The 30 lb of the jug is how much is in it.
-  return k > article && article >= 0 && (reading.qty === null || reading.unit === "LB") ? { ...reading, qty: 1, unit: tokens[k].unit, prior: FIRM, used: [[tokens[article].at, tokens[k].next]], inEach: null } : null;
+  return k > article && article >= 0 && (reading.qty === null || reading.unit === "LB" || ouncesIn(reading.unit) !== null) ? { ...reading, qty: 1, unit: tokens[k].unit, prior: FIRM, used: [[tokens[article].at, tokens[k].next]], inEach: null } : null;
 }
 /** Atoms of a heading that says nothing else, colon and all: "Here is what you sent wrong:". */
 const SHORT_HEADING = 7;
 /** "Truck stock is out, the list:" says why, and points to what they want. */
 const THE_LIST = /[,.;-] ?(?:and |so )?(?:here(?:'s| is| are) )?(?:the|my|our|this|today'?s|a) (?:[a-z]+ )?(?:list|order|request|needs|wish ?list)\W*$/;
-const CONTAINERS = new Set<Unit>(["CYL", "BX", "CS", "RL", "CAN", "BG"]);
+const CONTAINERS = new Set<Unit>(["CYL", "BX", "CS", "RL", "CAN", "BG", "DRUM", "PAIL", "GAL", "QT", "PT"]);
 
 const isByLetter = (unit: Unit | null): boolean => unit === "HUNDRED" || unit === "THOUSAND";
 
