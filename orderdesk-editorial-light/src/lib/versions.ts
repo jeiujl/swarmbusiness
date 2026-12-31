@@ -51,16 +51,33 @@ export function eventsOf({ revision: newest, events }: Pick<Quote, "revision" | 
   return [...events.slice(0, replaced), ...late];
 }
 
+/** "revision 1, $182.35". The number stays with its word when the row breaks. */
+const withSum = ({ revision, totals }: Quote): string => `revision\u00a0${revision}, ${money(totals.total)}`;
+
 /** What a customer goes by while the newest version has not gone out. Null when that is what they have, or when they have none. */
 export function stillHave(versions: Quote[], now: Date): string | null {
   const theirs = inHandOf(versions);
   const newest = versions[versions.length - 1];
   if (!theirs || theirs === newest) return null;
   const { kind, at } = theirs.events.findLast(reachesCustomer)!;
-  const which = `revision ${theirs.revision}, ${money(theirs.totals.total)}`;
+  const which = withSum(theirs);
   const day = dateLabel(at, now);
   const said = kind === "sent" ? `They have ${which}, sent ${day}.` : `They said ${kind === "won" ? "yes" : "no"} to ${which}, on ${day}.`;
-  return `${said} Revision ${newest.revision} has not gone out.`;
+  return `${said} Revision\u00a0${newest.revision} has not gone out.`;
+}
+
+/**
+ * Why a yes may be about an earlier version than the one it would order: their
+ * words speak of it, or it is the one they had when they wrote. Null otherwise.
+ */
+export function earlierMeant(versions: Quote[], { named, wrote }: { named: number | "earlier" | null; wrote: string | null }): string | null {
+  const newest = versions[versions.length - 1];
+  const before = versions.slice(0, -1);
+  const theirs = named === "earlier" ? before.at(-1) : before.find(({ revision }) => revision === named);
+  if (theirs) return `They speak of ${withSum(theirs)}.`;
+  if (named !== null || wrote === null || wrote >= newest.createdAt) return null;
+  const had = before.findLast(({ events }) => events.some((event) => reachesCustomer(event) && event.at <= wrote));
+  return had ? `They wrote before revision\u00a0${newest.revision} was approved, and had ${withSum(had)}.` : null;
 }
 
 /** Which version an approval filed. Null for anything else that happened. */

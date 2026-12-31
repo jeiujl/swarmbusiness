@@ -7,10 +7,10 @@ import { LOST_REASONS, OTHER_REASON } from "@/lib/export/lost";
 import { nameOnPaper } from "@/lib/export/ship-to";
 import { money } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { reasonFor } from "@/lib/quote-answer";
-import { useVersions } from "@/lib/store";
+import { reasonFor, versionNamed } from "@/lib/quote-answer";
+import { docOf, useDesk, useVersions } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { stillHave } from "@/lib/versions";
+import { earlierMeant, stillHave } from "@/lib/versions";
 import { markLost, markWon, type SaidIn } from "./actions";
 
 interface OutcomeProps {
@@ -46,7 +46,12 @@ function WonForm({ quote, onClose, by, onDone, po: given }: Omit<WonProps, "open
   const [po, setPo] = useState(given ?? orderPo(quote) ?? "");
   const insists = quote.notices.some((notice) => notice.kind === "po-required");
   const now = useNow();
-  const theyHave = stillHave(useVersions(quote), now ?? new Date(quote.createdAt));
+  const versions = useVersions(quote);
+  const doc = useDesk((s) => (by ? docOf(s, by.docId) : null));
+  // A yes with a change in it came before the revision that was made of it.
+  const wrote = doc && by?.answer.kind !== "changes" ? doc.receivedAt : null;
+  const theyHave =
+    stillHave(versions, now ?? new Date(quote.createdAt)) ?? (doc && earlierMeant(versions, { named: versionNamed(doc), wrote }));
   return (
     <form
       onSubmit={(event) => {
@@ -58,7 +63,7 @@ function WonForm({ quote, onClose, by, onDone, po: given }: Omit<WonProps, "open
     >
       {theyHave ? (
         <Notice tone="check" title="Check which one they said yes to" className="mb-5">
-          {theyHave} This files the order for revision {quote.revision}, {money(quote.totals.total)}.
+          {theyHave} This files the order for {`revision\u00a0${quote.revision}`}, {money(quote.totals.total)}.
         </Notice>
       ) : null}
       <Field

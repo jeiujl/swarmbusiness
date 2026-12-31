@@ -6,7 +6,7 @@ import { pastedDoc } from "@/lib/documents";
 import { usableDesk } from "@/lib/saved-check";
 import { allQuotes, useDesk, versionsOnFile } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { inHandOf, revisionInHand, stillHave, sumOf, versionAt, versionsOf } from "@/lib/versions";
+import { earlierMeant, inHandOf, revisionInHand, stillHave, sumOf, versionAt, versionsOf } from "@/lib/versions";
 import { at, event, filed, line, NOW } from "./export-fixtures";
 import { account, item } from "./make-orders";
 
@@ -31,7 +31,7 @@ describe("the versions of a quote", () => {
 
   it("say which one the customer has", () => {
     expect(inHandOf([first, second])).toBe(first);
-    expect(stillHave([first, second], NOW)).toBe(`They have revision 1, ${money(first)}, sent Jan 5. Revision 2 has not gone out.`);
+    expect(stillHave([first, second], NOW)).toBe(`They have revision\u00a01, ${money(first)}, sent Jan 5. Revision\u00a02 has not gone out.`);
     const out = { ...second, events: [...second.events, event("sent", at(1, 6, 11))] };
     expect(inHandOf([first, out])).toBe(out);
     expect(stillHave([first, out], NOW)).toBeNull();
@@ -51,8 +51,22 @@ describe("the versions of a quote", () => {
       const one = { ...first, events: [...first.events, event(kind, at(1, 5, 12))] };
       return stillHave([one, { ...second, events: [...one.events, second.events.at(-1)!] }], NOW);
     };
-    expect(answered("won")).toBe(`They said yes to revision 1, ${money(first)}, on Jan 5. Revision 2 has not gone out.`);
-    expect(answered("lost")).toBe(`They said no to revision 1, ${money(first)}, on Jan 5. Revision 2 has not gone out.`);
+    expect(answered("won")).toBe(`They said yes to revision\u00a01, ${money(first)}, on Jan 5. Revision\u00a02 has not gone out.`);
+    expect(answered("lost")).toBe(`They said no to revision\u00a01, ${money(first)}, on Jan 5. Revision\u00a02 has not gone out.`);
+  });
+
+  it("say so when a yes may be about an earlier one", () => {
+    const out = { ...second, events: [...second.events, event("sent", at(1, 6, 11))] };
+    const told = (named: number | "earlier" | null, wrote: string | null) => earlierMeant([first, out], { named, wrote });
+    const [before, between, after] = [at(1, 5, 15), at(1, 6, 10), at(1, 7, 8)];
+    const theirs = `They speak of revision\u00a01, ${money(first)}.`;
+    expect([told(1, after), told("earlier", after), told(1, null)]).toEqual([theirs, theirs, theirs]);
+    expect(told(null, before)).toBe(`They wrote before revision\u00a02 was approved, and had revision\u00a01, ${money(first)}.`);
+    // Nobody can tell what they had in front of them then, and what is right needs no word.
+    expect([told(null, between), told(null, after), told(null, null), told(2, before), told(7, after)]).toEqual([null, null, null, null, null]);
+    expect(earlierMeant([first], { named: "earlier", wrote: before })).toBeNull();
+    const never = { ...first, events: first.events.slice(0, 1) };
+    expect(earlierMeant([never, out], { named: null, wrote: before }), "They had none").toBeNull();
   });
 
   it("give each approval its sum, and say nothing where it was not kept", () => {

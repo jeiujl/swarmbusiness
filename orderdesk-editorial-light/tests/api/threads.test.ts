@@ -53,7 +53,8 @@ describe("a line their own words took off", () => {
     expect(order.lines[1]).toMatchObject({ removed: true, leftOff: { text: "scratch the QO230", how: "taken-back" } });
     expect(order.lines[0].leftOff).toBeNull();
 
-    expectProblem(await api.post(`/orders/${order.id}/lines/L2/accept`, {}), 422, "validation-failed");
+    const refused = expectProblem(await api.post(`/orders/${order.id}/lines/L2/accept`, {}), 422, "validation-failed");
+    expect(refused.detail).toBe("They took this line back: “scratch the QO230”.");
     const back = await api.patch<OrderBody>(`/orders/${order.id}/lines/L2`, { removed: false });
     expect(back.body.lines[1]).toMatchObject({ removed: false, leftOff: null, sku: { mpn: "QO230" } });
     expect(back.body.totals.lines).toBe(2);

@@ -598,8 +598,8 @@ function answerInSubject({ doc }: Pick<OpenOrder, "doc">, quote: Quote | null): 
   return found && found.kind !== "asks" ? { ...found, start: 0, end: 0 } : null;
 }
 
-/** "Also need", "please add": the goods on the rows below go with it. */
-const LEADS_ON = /\b(?:need|want|add|also|plus|another)\b(?!.*[.?!]$)/;
+/** "Also need", "please add": the goods on the rows below go with it, unless the sentence is over. */
+const leadsOn = (text: string): boolean => /\b(?:need|want|add|also|plus|another)\b/.test(text) && !/[.?!]$/.test(text);
 
 /** Puts what they said together. goods are what they name besides the quote, off the words that take something off it. */
 function weigh(raw: string, said: Said[], mine: Set<string>, goods: Span[], off: Span[]): Found | null {
@@ -613,19 +613,21 @@ function weigh(raw: string, said: Said[], mine: Set<string>, goods: Span[], off:
   // "5 of those. And is Q-10428 still good?" asks about one thing and orders another. Under our own mail it is all about the quote.
   const namesIt = ({ text }: Said) => numbersIn(text).some((id) => mine.has(id.slice(2)));
   const isApart = lastYes < 0 && parts.some(namesIt);
-  const leadTo = (one: (typeof parts)[number]) => {
-    let at = parts.indexOf(one);
-    while (at > 0 && touches(parts[at - 1], goods)) at--;
-    return at > 0 && LEADS_ON.test(parts[at - 1].text) ? parts[at - 1] : null;
-  };
+  /** The words over each row of goods that lead to it. */
+  const leads = new Map<Said, Said | null>();
+  parts.forEach((one, i) => {
+    if (!touches(one, goods)) return;
+    const above = parts[i - 1];
+    leads.set(one, above && (leads.has(above) ? leads.get(above)! : leadsOn(above.text) ? above : null));
+  });
   const isAddedTo = (one: (typeof parts)[number]) =>
-    touches(one, goods) && (one.wishes || !one.asks) && (!isApart || [one, leadTo(one)].some((said) => said && namesIt(said)));
+    leads.has(one) && (one.wishes || !one.asks) && (!isApart || [one, leads.get(one)].some((said) => said && namesIt(said)));
   const says = (one: (typeof parts)[number]) => one.changes || touches(one, off);
   const changing = parts.filter((one) => says(one) || (!isNo && isAddedTo(one)));
   if (changing.length > 0) {
     const [start, end] = [changing[0].start, changing.at(-1)!.end];
     // Goods alone do not say what about them. The yes they come with does, or the words that lead to them.
-    const lead = changing.some(says) ? start : (leadTo(changing[0])?.start ?? start);
+    const lead = changing.some(says) ? start : (leads.get(changing[0])?.start ?? start);
     const yes = changing.some(says) || lastYes < 0 ? changing[0] : parts[lastYes];
     const [from, to] = [Math.min(lead, yes.start), Math.max(end, yes.end)];
     return { kind: "changes", ...(to - from > LONGEST ? spoken(raw, lead, end) : spoken(raw, from, to)) };
@@ -701,6 +703,22 @@ function readAnswer(open: Pick<OpenOrder, "doc" | "result">, quote: Quote | null
   const enclosed = said(files);
   const isOrder = enclosed?.kind === "yes" || enclosed?.kind === "changes";
   return plainly(handedOn ?? (isOrder ? enclosed : null) ?? answerInSubject(open, quote) ?? top ?? NOTHING);
+}
+
+const A_VERSION =
+  /(?<!\b(?:drawings?|dwg|prints?|plans?|specs?|sheets?|schedules?|submittals?)\b[^.\n]{0,20})\b(?:revision|rev\.?|version) ?(?:no\.? ?|# ?)?(\d{1,2})\b/;
+const THE_FIRST = /\b(?:first|original|initial) (?:quote|quotation|version|offer|pric(?:es?|ing))\b/;
+const AN_EARLIER = /\b(?:older|old|earlier|previous|prior) (?:quote|quotation|version|revision|offer|pric(?:es?|ing))\b/;
+
+/** "Rev 1", "your original quote", "at the old price": which version they speak of, where their own words or their subject say so. */
+export function versionNamed({ title, text: raw }: Pick<SourceDoc, "title" | "text">): number | "earlier" | null {
+  const text = plain(raw);
+  const [newest] = splitMessages(raw, textRows(text, atomize(text)));
+  const own = ownRows(withFiles(newest?.body ?? []).message).map((row) => row.text);
+  const said = [...own, plain(title)].join("\n");
+  const digits = A_VERSION.exec(said)?.[1];
+  if (digits) return Number(digits);
+  return THE_FIRST.test(said) ? 1 : AN_EARLIER.test(said) ? "earlier" : null;
 }
 
 const plainly = ({ kind, start, end, words }: Found): QuoteAnswer => ({ kind, start, end, words });

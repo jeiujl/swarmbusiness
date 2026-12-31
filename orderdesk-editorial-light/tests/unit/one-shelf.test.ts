@@ -83,7 +83,7 @@ describe("a substitute for what is short in sum", () => {
   });
 
   it("is given once: the next line that is short gets what is left", () => {
-    const { order, result, ctx } = orderOf("300 BRK200\n\nPanel B\n100 BRK200\n\nPanel C\n100 BRK200");
+    const { result, ctx } = orderOf("300 BRK200\n\nPanel B\n100 BRK200\n\nPanel C\n100 BRK200");
     const fixed = acceptFixes(result, {}, ctx);
     expect(fixed.L2).toMatchObject({ skuId: "TST-BRK201", approved: true });
     expect(fixed.L3, "50 are left of the substitute, which is no better than the wait").toMatchObject({ acceptShort: true, approved: true });

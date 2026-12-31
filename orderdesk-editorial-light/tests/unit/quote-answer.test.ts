@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runEngine } from "@/lib/engine";
 import { quoteText } from "@/lib/export/quote-email";
-import { answerIn, reasonFor, type AnswerKind } from "@/lib/quote-answer";
+import { answerIn, reasonFor, versionNamed, type AnswerKind } from "@/lib/quote-answer";
 import type { SourceDoc } from "@/lib/types";
 import { BRAND, line, quoteOf } from "./export-fixtures";
 import { makeOrder } from "./make-orders";
@@ -288,8 +288,34 @@ describe("goods in the answer", () => {
     expect(answer(text, QUOTE)).toMatchObject({ kind: "changes", words });
   });
 
+  it("are found as fast in a list as long as they come", () => {
+    const long = read(`Renee, this is for quote Q-10428\n${"10 QO120\n".repeat(1400)}`);
+    const start = performance.now();
+    expect(answerIn(long, QUOTE).kind).not.toBe("yes");
+    expect(performance.now() - start).toBeLessThan(700);
+  }, 40_000);
+
   it("and not where they say themselves what is to change", () => {
     expect(answer("Go ahead with Q-10428. PO 7781.\nMake it 6 QO120", QUOTE)).toMatchObject({ kind: "changes", words: "Make it 6 QO120" });
+  });
+});
+
+describe("the version they speak of", () => {
+  it.each([
+    ["Go ahead with Q-10428 rev 1, PO 5512", 1],
+    ["Hi Renee,\nRevision #2 is the one we want.\nGo ahead.", 2],
+    ["go ahead per Rev. 1 please", 1],
+    ["We go with your original quote, PO 5512", 1],
+    ["go ahead at the old price", "earlier"],
+    ["Go ahead with Q-10428, PO 5512", null],
+    ["Go ahead with Q-10428. Drawing E-101 rev 3 goes with it", null],
+    ["Go ahead\n\nOn Tue, Jan 12, 2027 Renee Kowalczyk wrote:\n> Quote Q-10428, revision 1", null],
+  ])("is told by their own words: %j", (text, version) => {
+    expect(versionNamed({ title: "Re: Quote Q-10428", text })).toBe(version);
+  });
+
+  it("or by the subject they wrote", () => {
+    expect(versionNamed({ title: "PO 5512 for Q-10428 rev 1", text: "See subject" })).toBe(1);
   });
 });
 

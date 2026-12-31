@@ -34,6 +34,7 @@ import {
   type OrderContext,
 } from "@/lib/order";
 import { changeTo, detailsIn, wrongDay, type Detail, type DetailsChange } from "@/lib/order-details";
+import { saidAtTheEnd } from "@/lib/sentences";
 import { NOT_IN_ONE, sayTooLong, tooLong } from "@/lib/too-long";
 import type {
   EngineResult,
@@ -567,7 +568,7 @@ export async function acceptLine(desk: Desk, orderId: string, lineId: string): P
   lineOf(before, lineId);
   const { sku, leftOff } = before.order.lines.find((l) => l.id === lineId)!;
   if (leftOff) {
-    throw new ApiProblem("validation-failed", `They took this line back: “${leftOff.text}”.`, {
+    throw new ApiProblem("validation-failed", `They took this line back: ${saidAtTheEnd(leftOff.text)}`, {
       errors: [{ path: "lineId", message: "Leave it off with removed: true, or put it back with removed: false" }],
     });
   }

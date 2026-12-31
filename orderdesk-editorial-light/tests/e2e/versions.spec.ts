@@ -73,6 +73,15 @@ test("whoever marks a revision as won that they never got is told what they have
   await expect(dialog).toContainText(`This files the order for revision 2, ${two}.`);
 });
 
+test("a yes to the version before the one on file is looked at before it is an order", async ({ desk, page }) => {
+  const { id, one, two } = await revised(desk);
+  await page.getByRole("button", { name: "Mark as sent" }).click();
+  await expect(desk.main).not.toContainText("Revision 2 has not gone out");
+  await desk.paste(emailFrom(ACCOUNT, `Go ahead with ${id} rev 1, PO 5512`));
+  await desk.main.getByRole("button", { name: "Mark as won" }).click();
+  await expect(desk.dialog(`${ACCOUNT.name} said yes`)).toContainText(`They speak of revision 1, ${one}. This files the order for revision 2, ${two}.`);
+});
+
 test("a revision that was never filed gets a page that says which there are", async ({ desk, page }) => {
   const { id } = await revised(desk);
   await desk.go(`/quotes/${id}?revision=7`);

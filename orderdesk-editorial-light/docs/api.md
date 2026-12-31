@@ -165,7 +165,7 @@ desk /orders/$ORDER/lines/L4 -X PATCH -H "$JSON" -d '{"qty": 3}' | jq '{nextStep
 
 `{"notCarried": true}` says that you do not carry what a line asks for, whatever it was read as. The quote then goes out without it, and lists it under `notQuoted`. Lines like that are named before you approve: `readiness.without` has their ids, and `nextStep` says "Accept 1 fix and approve without line 3".
 
-What he says about the order as a whole goes under `details`: the PO, the job, whom to talk to, the day he needs it by, where it goes, and whether you deliver or he picks it up. Freight, tax and the quote follow, `null` takes something off again, and `byHand` names what somebody set.
+What Mike says about the order as a whole goes under `details`: the PO, the job, whom to talk to, the day it is needed by, where it goes, and whether you deliver or it is picked up. Freight, tax and the quote follow, `null` takes something off again, and `byHand` names what somebody set.
 
 ```bash
 desk /orders/$ORDER -X PATCH -H "$JSON" -d '{"details": {"job": "Kilburn Ave, unit 4"}}' |

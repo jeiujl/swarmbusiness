@@ -158,7 +158,7 @@ export function carried({ decisions, behind, added, asksAgain }: Standing, befor
   };
 
   const lines = (added ?? []).map((line): AddedLine => {
-    const { span, wasUnread, words, ...rest } = line;
+    const { span, words, ...rest } = line;
     if (!span) return line;
     const to = edit.find(span);
     if (to && (to.same || !after.slice(to.start, to.end).includes("\n"))) {
