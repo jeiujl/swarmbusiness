@@ -9,8 +9,8 @@ import { quoteFileName } from "@/lib/export/filenames";
 import { emailSubject, quoteMessage } from "@/lib/export/quote-email";
 import { useBook, useDesk } from "@/lib/store";
 import type { Quote } from "@/lib/types";
-import { giveNumber, isWithCustomer, markSent, needsItAgain, recordEmail, useRequest } from "./actions";
-import { askWhenBack } from "./went-out";
+import { giveNumber, isWithCustomer, needsItAgain, recordEmail, useRequest } from "./actions";
+import { askWhenBack, sent } from "./went-out";
 
 const ADDRESS = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
@@ -91,7 +91,7 @@ function EmailForm({ quote, onClose }: { quote: Quote; onClose: () => void }) {
     const clear = toast({
       title: "Draft saved",
       body: `Open ${quoteFileName(quote, "eml")}, look it over and send it.`,
-      action: { label: "Mark as sent", run: () => markSent([quote]) },
+      action: { label: "Mark as sent", run: () => sent(quote) },
     });
     askWhenBack(quote, clear);
   }

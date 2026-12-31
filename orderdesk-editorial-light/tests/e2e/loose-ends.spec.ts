@@ -163,6 +163,24 @@ test.describe("a part bought in", () => {
     await expect(dialog).toContainText("The price rests on that.");
     await expect(dialog.getByRole("button", { name: "Add to the order" })).toBeEnabled();
   });
+
+  test("by a unit our file cannot price, it is left to a manager", async ({ desk }) => {
+    await desk.paste(UNKNOWN);
+    const { brand, mpn, uom } = item(ITEM.id);
+    const dialog = await answer(desk, mpn, brand, "0.50");
+    await dialog.getByRole("combobox", { name: "Per" }).selectOption("LB");
+    const why = `Our file has ${brand} ${mpn} by ${uom}. Give what it costs by ${uom}`;
+    await expect(dialog).toContainText(`${why}. If this is another part, a manager can file it.`);
+    await expect(dialog.getByRole("button", { name: "Add to the order" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByRole("button", { name: "Throw it away" }).click();
+
+    await desk.switchTo("Dale Brandt");
+    const his = await answer(desk, mpn, brand, "0.50");
+    await his.getByRole("combobox", { name: "Per" }).selectOption("LB");
+    await expect(his).toContainText(`${why}.`);
+    await expect(his.getByRole("button", { name: "Add to the order" })).toBeEnabled();
+  });
 });
 
 test.describe("the email after an approval", () => {
@@ -198,6 +216,20 @@ test.describe("the email after an approval", () => {
     await desk.toast("Did it go out?").getByRole("button", { name: "Mark as sent" }).click();
     await expect(desk.main).toContainText("by Renee Kowalczyk");
   });
+
+  test("answered with the keyboard, which then stays on the order", async ({ desk, page }) => {
+    await desk.paste(ONE_LINE);
+    await desk.nextStep.click();
+    const heading = desk.main.getByRole("heading", { name: /is ready/ });
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Email it" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await desk.save(() => page.getByRole("dialog").getByRole("button", { name: "Save the draft" }).press("Enter"));
+    await away(page, 2200);
+    await desk.toast("Did it go out?").getByRole("button", { name: "Mark as sent" }).press("Enter");
+    await expect(desk.main.getByRole("heading", { name: /was sent/ })).toBeFocused();
+  });
 });
 
 test("the history of a quote tells a saved file from an order the ERP has, and a revision names the file before it", async ({ desk, page }) => {
@@ -208,7 +240,8 @@ test("the history of a quote tells a saved file from an order the ERP has, and a
   await expect(desk.main).toContainText("ERP file saved");
   await expect(desk.main).not.toContainText("Written to the ERP");
 
-  await page.getByRole("button", { name: "Revise" }).click();
+  await page.getByRole("button", { name: "More to do with this quote" }).click();
+  await page.getByRole("menuitem", { name: startsWith("Revise") }).click();
   await expect(desk.nextStep).toHaveText(startsWith("Approve"));
   await page.waitForTimeout(450);
   await desk.approve();

@@ -10,6 +10,8 @@ import type { Span } from "@/lib/types";
  * run of anything cannot make it slow.
  */
 const PATTERNS = [
+  // "[Attached: 12 QO120 breakers.csv]", as the intake writes it.
+  /^\[(?:attached|picture in the message): [^\]\n]{1,300}\]/gm,
   /(?:https?:\/\/|www\.)[^\s<>"]{1,300}/g,
   // 815-555-0113, (815) 555-0113 x204, +1 815.555.0113
   /(?:\+?1[ .-])?\(?(?<!\d)\d{3}\)?[ .-]{1,2}\d{3}[ .-]\d{4}(?!\d)(?: ?(?:x|ext\.?|#) ?\d{1,5}(?!\d))?/g,

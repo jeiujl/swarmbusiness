@@ -44,6 +44,8 @@ const tailSpan = (found: RegExpMatchArray & { start: number }, group: string): S
 };
 
 const PO = /(?<![a-z\d])(?:p\.?\s?\/?\s?o\.?|purchase order|orden de compra)(?![a-z])(?!\s?box)\s{0,2}(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)?\s{0,2}(?:is|will be|[:=#-])?\s{0,3}(?:#\s?)?([a-z\d][a-z\d/_.-]{1,24})/g;
+/** "PO 4471.pdf" is the name of a file, and the PO is 4471. */
+const NOT_PO = /\.(?:pdf|docx?|xlsx?|csv|txt|eml|msg|jpe?g|png|tiff?)$|[._/-]{1,5}$/;
 const NO_PO = /^(?:tbd|n\/?a|none|pending|to|will|is|needed|required|attached|follows?|coming|later|and|for|no|with|when|once|if|asap|soon|on|please)$/;
 
 /** What a scanner makes of a printed label: "P.0. N0." and "SH1P TO". No longer and no shorter. */
@@ -52,7 +54,7 @@ const asPrinted = (row: TextRow): TextRow => ({ ...row, text: row.text.replace(/
 function readPo({ raw }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
   for (const row of rows.map(asPrinted)) {
     for (const found of inRow(row, PO)) {
-      const written = found[1].replace(/[._/-]{1,5}$/, "");
+      const written = found[1].replace(NOT_PO, "");
       if (NO_PO.test(written)) continue;
       const start = found.start + found[0].length - found[1].length;
       const span = { start, end: start + written.length };

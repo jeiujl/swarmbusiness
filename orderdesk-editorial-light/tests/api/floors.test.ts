@@ -298,7 +298,7 @@ describe("a part bought in under one of our numbers", () => {
     expect((await lou.put("/items", { items })).status).toBe(200);
     const ask = (mpn: string, brand: string) =>
       store(ana, draftQuote("Q-5971", { line: boughtIn({ mpn, brand, uom: "EA", cost: 1, unitPrice: 9 }) }));
-    for (const [mpn, brand] of [["H361 SWITCH", "Square D"], ["SQD H361", "x"], ["SWITCH H361", "by Square D Co"], ["Square D H361 switch", "None"], ["10 WATER PANEL", "Aprilaire"]]) {
+    for (const [mpn, brand] of [["H361 SWITCH", "Square D"], ["SQD H361", "x"], ["SWITCH H361", "by Square D Co"], ["Н361 SWITCH", "Square D"], ["Square D H361 switch", "None"], ["10 WATER PANEL", "Aprilaire"]]) {
       expect(expectProblem(await ask(mpn, brand), 403, "manager-required").detail, mpn).toMatch(/its floor is \$(294\.67|53\.34)/);
     }
     expect((await ask("10 AMP FUSE", "Bussmann")).status).toBe(201);

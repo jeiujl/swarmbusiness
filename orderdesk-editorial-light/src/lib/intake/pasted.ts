@@ -1,3 +1,4 @@
+import { fileRow, pictureRow, unreadRow } from "@/lib/attached";
 import { pastedDoc } from "@/lib/documents";
 import { FILLER, isMarked, withoutMarks } from "@/lib/engine/markup";
 import { htmlText } from "@/lib/intake/html";
@@ -44,7 +45,9 @@ export function readText(pasted: string, now: Date): SourceDoc {
     const mail = readMail(new TextEncoder().encode(pasted));
     if (mail.text) {
       const doc = pastedDoc(pasted, now);
-      return { ...doc, channel: "email", title: mail.subject ?? doc.title, from: mail.from, receivedAt: (mail.sent ?? now).toISOString(), text: mail.text };
+      // The files are in there as well, but opening them takes the saved message and not a paste.
+      const files = mail.files.map(({ name }): CameAlong => ({ filename: name, unread: { why: null } }));
+      return { ...doc, channel: "email", title: mail.subject ?? doc.title, from: mail.from, receivedAt: (mail.sent ?? now).toISOString(), text: mailText(mail.text, files) };
     }
   }
   const text = withoutHtml(pasted);
@@ -62,6 +65,16 @@ export function readText(pasted: string, now: Date): SourceDoc {
   };
 }
 
+/** A file that came with a message, with what is in it or the reason why nobody could read it. */
+export type CameAlong =
+  | { filename: string; text: string }
+  /** Decoration is a picture in the message itself that looks like a logo. */
+  | { filename: string; unread: { why: string | null; decoration?: boolean } };
+
+function rowsOf(file: CameAlong): string {
+  if ("text" in file) return `${fileRow(file.filename)}\n${file.text.trimEnd()}`;
+  return file.unread.decoration ? pictureRow(file.filename) : unreadRow(file.filename, file.unread.why);
+}
+
 /** A mail body and what came with it as one text, each file under its own name. */
-export const mailText = (body: string, attachments: { filename: string; text: string }[]): string =>
-  [body.trimEnd(), ...attachments.map(({ filename, text }) => `${filename}\n${text.trimEnd()}`.trimEnd())].filter(Boolean).join("\n\n");
+export const mailText = (body: string, files: CameAlong[]): string => [body.trimEnd(), ...files.map(rowsOf)].filter(Boolean).join("\n\n");

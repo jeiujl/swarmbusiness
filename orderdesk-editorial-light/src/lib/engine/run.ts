@@ -4,7 +4,8 @@ import { flagDuplicates, lineOf } from "@/lib/engine/assemble";
 import { indexCatalog, type CatalogIndex } from "@/lib/engine/book-index";
 import { noSubsIn, readHeader, type HeaderRead } from "@/lib/engine/header";
 import { noRequestIn } from "@/lib/engine/intent";
-import { layOut, type Section } from "@/lib/engine/layout";
+import { askAbout, layOutWithFiles } from "@/lib/engine/files";
+import type { Section } from "@/lib/engine/layout";
 import { LineFinder, type Draft } from "@/lib/engine/lines";
 import { Matcher } from "@/lib/engine/match";
 import { spanOfRows } from "@/lib/engine/messages";
@@ -71,8 +72,8 @@ export function openPage({ text: raw, from }: Pick<EngineInput, "text" | "from">
   const atoms = atomize(text);
   const reader = new Reader(raw, index, skippedAtoms(text, atoms), text, atoms);
   const rows = textRows(text, atoms);
-  const sections = layOut(raw, rows, (row, counted = false) => itemRow(row, reader, index, counted), from?.name ?? null);
-  return { raw, text, atoms, reader, rows, sections };
+  const isItem = (row: TextRow, counted = false) => itemRow(row, reader, index, counted);
+  return { raw, text, atoms, reader, rows, ...layOutWithFiles(raw, rows, isItem, from?.name ?? null) };
 }
 
 export function run(input: EngineInput, book: Book): EngineResult {
@@ -80,7 +81,7 @@ export function run(input: EngineInput, book: Book): EngineResult {
   const index = indexCatalog(book);
   const started = performance.now();
   const marks: Partial<Record<StageId, number>> = {};
-  const { raw, text, atoms, reader, rows, sections } = openPage(input, index);
+  const { raw, text, atoms, reader, rows, sections, unread } = openPage(input, index);
 
   const account = readAccount(input, sections, book.customers);
   const { customer } = account;
@@ -97,9 +98,10 @@ export function run(input: EngineInput, book: Book): EngineResult {
 
   const matcher = new Matcher(index, new Set(Object.keys(customer?.lastPaid ?? {})));
   const finder = new LineFinder(text, reader, index, matcher, (at) => claimed[at] === 1);
-  const { drafts, ignored, read } = asksNothing(sections, customer !== null) ?? readRequest(sections, finder, matcher, reader);
+  const nothing = asksNothing(sections, customer !== null);
+  const { drafts, ignored, read, beside } = nothing ? { ...nothing, beside: [] } : askAbout(readRequest(sections, finder, matcher, reader), unread, finder, reader);
 
-  const subject = read.length > 0 ? readSubject(input.subject ?? sections[0]?.subject, today) : null;
+  const subject = drafts.length > 0 || read.length > 0 ? readSubject(input.subject ?? sections[0]?.subject, today) : null;
   const told = [...read.map((section) => headers.get(section)!), subject].filter((h) => h !== null);
   const strict = restrictions(read.flatMap((section) => section.request), drafts, reader);
   const header: OrderHeader = {
@@ -126,7 +128,7 @@ export function run(input: EngineInput, book: Book): EngineResult {
   // "Kyle" on the last row is who writes, and nothing to buy.
   const writer = new Set(plain(`${input.from?.name ?? ""} ${account.contact ?? ""}`).split(/[^a-z0-9]+/));
   const goods = leftOver(finder, drafts, rowsRead, lines, atoms).filter(({ start, end }) => text.slice(start, end).split(/[^a-z0-9]+/).some((word) => word && !writer.has(word)));
-  const remarks = remarksIn({ raw, text, rows: rowsRead, lines, fields, leftOver: goods, customers: book.customers, customer });
+  const remarks = [...remarksIn({ raw, text, rows: rowsRead, lines, fields, leftOver: goods, customers: book.customers, customer }), ...beside];
 
   const checked = checkLines(lines, header, input, book, index, customer, marks);
   const ms = performance.now() - started;

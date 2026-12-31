@@ -420,6 +420,13 @@ describe("audit trail", () => {
     expect(allowed({ quotes: [quote], asks: [granted] })).toHaveLength(1);
   });
 
+  it("tells a file somebody saved from an order the ERP took", () => {
+    const both = filed("Q-10505", at(1, 12, 9), {}, event("released", at(1, 13, 9), "Eclipse"), event("released", at(1, 13, 10), "Sent to the ERP"));
+    const { report, rows } = trail({ quotes: [both] }, { kind: "erp" });
+    const { header } = tableIn(report, "Audit trail").csv;
+    expect(rows.map((row) => row[header.indexOf("What")])).toEqual(["Sent it to the ERP", "Made the ERP file"]);
+  });
+
   it("goes by the day something happened, not the day of the quote", () => {
     expect(trail({ quotes: [quote] }, { period: "today" }).report.empty?.title).toBe("Nothing on record");
     const late = { ...quote, events: [...quote.events, event("released", at(1, 14, 9), "NetSuite")] };

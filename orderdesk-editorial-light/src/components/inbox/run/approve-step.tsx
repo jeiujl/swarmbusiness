@@ -89,7 +89,12 @@ function BeforeItGoes({ open }: { open: OpenOrder }) {
       ) : null}
       {wrote.length > 0 ? (
         <p title={wrote.join("\n")} className="truncate text-ink-3 @max-[40rem]:line-clamp-2 @max-[40rem]:whitespace-normal">
-          Also wrote: <Quoted>{wrote.join(", ")}</Quoted>
+          Also wrote:{" "}
+          {wrote.map((words, i) => (
+            <Quoted key={i} className="not-first:ml-3">
+              {words}
+            </Quoted>
+          ))}
         </p>
       ) : null}
     </div>

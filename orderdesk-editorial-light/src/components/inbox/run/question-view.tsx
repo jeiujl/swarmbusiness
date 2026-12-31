@@ -266,6 +266,8 @@ export function QuestionView({ question }: { question: RunQuestion }) {
   const choices = useMemo(() => choicesFor(question, me, quotes), [question, me, quotes]);
   const [asking, setAsking] = useState<Choice | null>(null);
   const [past, setPast] = useState<PastOrder | null>(null);
+  /** Enter was pressed on a question it does not answer. */
+  const [nudged, setNudged] = useState(false);
   const [searching, setSearching] = useState(false);
   const fieldId = useId();
   const settling = useSettling(asking ?? past);
@@ -320,7 +322,7 @@ export function QuestionView({ question }: { question: RunQuestion }) {
       if (past) return [key("repeat.back", "escape", "Back to the question", () => setPast(null))];
       return [
         ...choices.map((choice, i) => key(`choice.${i + 1}`, String(i + 1), choice.label, () => take(choice))),
-        ...(suggested ? [key("accept", "enter", "Take our suggestion", () => take(choices[0]))] : []),
+        key("accept", "enter", "Take our suggestion", () => (suggested ? take(choices[0]) : setNudged(true))),
         ...(view
           ? [
               key("another-item", "s", "Another item", () => setSearching(true)),
@@ -397,6 +399,11 @@ export function QuestionView({ question }: { question: RunQuestion }) {
                 );
               })}
             </div>
+            {suggested ? null : (
+              <p role="status" className="mt-2 min-h-5 text-small text-ink-2 touch:hidden">
+                {nudged ? "Enter does not answer for a manager. Press the number of your answer." : null}
+              </p>
+            )}
             {view ? (
               <Side>
                 <Button

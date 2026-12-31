@@ -12,11 +12,13 @@ import {
   type Scope,
 } from "@/lib/export/report-records";
 import { clockTime, count, isoDay, money, plural, quantity, shortDate, unitMoney } from "@/lib/format";
+import { isLiveRelease } from "@/lib/quotes";
 import type { BranchId, Quote, QuoteEventKind, QuoteLine } from "@/lib/types";
 
 /** Audit trail: every approval, exception, revision, outcome and ERP file, with who and when. */
 
-type EntryKind = QuoteEventKind | "asked" | "allowed" | "declined";
+/** A file saved by hand and an order the live connection took are filed as one kind of event, and are not the same thing. */
+type EntryKind = QuoteEventKind | "taken" | "asked" | "allowed" | "declined";
 
 const WHAT: Record<EntryKind, string> = {
   approved: "Approved the quote",
@@ -25,6 +27,7 @@ const WHAT: Record<EntryKind, string> = {
   won: "Marked it as won",
   lost: "Marked it as lost",
   released: "Made the ERP file",
+  taken: "Sent it to the ERP",
   asked: "Asked to go under the floor",
   allowed: "Allowed a price under the floor",
   declined: "Turned down a price under the floor",
@@ -36,7 +39,7 @@ export const ENTRY_KINDS: { value: string; label: string; kinds: EntryKind[] }[]
   { value: "floor", label: "Prices under the floor", kinds: ["asked", "allowed", "declined"] },
   { value: "sent", label: "Sent", kinds: ["sent"] },
   { value: "outcomes", label: "Won and lost", kinds: ["won", "lost"] },
-  { value: "erp", label: "ERP files", kinds: ["released"] },
+  { value: "erp", label: "To the ERP", kinds: ["released", "taken"] },
 ];
 
 export interface Entry {
@@ -57,7 +60,7 @@ function fromQuote(quote: Quote): Entry[] {
   return quote.events.map((event) => ({
     ...about,
     at: event.at,
-    kind: event.kind,
+    kind: event.kind === "released" && isLiveRelease(event) ? "taken" : event.kind,
     by: event.by,
     // What an earlier revision came to is not kept, so only the latest one says.
     detail: event === filed ? `${plural(quote.lines.length, "line")}, ${money(quote.totals.total)}` : (event.note ?? ""),
@@ -148,7 +151,7 @@ export function auditTrail(scope: Scope, records: Records): Pick<Report, "lead" 
           { label: "Approvals", value: count(of("approvals")), note: "Revisions included" },
           { label: "Prices under the floor", value: count(of("floor")), note: "Asked, allowed or turned down" },
           { label: "Sent, won and lost", value: count(of("sent") + of("outcomes")) },
-          { label: "ERP files", value: count(of("erp")) },
+          { label: "To the ERP", value: count(of("erp")) },
         ],
     sections: [
       {

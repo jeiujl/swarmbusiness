@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SNIPPETS, SPECIMEN } from "@/components/connections/snippets";
 import { OPERATIONS } from "@/server/api/operations";
 import { connect, disconnect } from "@/server/db/client";
-import { SETTING_NAMES } from "@/server/env";
+import { env, SETTING_NAMES } from "@/server/env";
 import { PROBLEMS } from "@/server/http/problem";
 import { signature } from "@/server/outbound/erp";
 import { blocksOf, masked, Shell, withCode, type Block } from "./support/guide";
@@ -168,8 +168,13 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
   const here = (code: string) => instead.reduce((text, [from, to]) => text.replaceAll(from, to), code);
 
   /** The settings of a block are all the server has from then on. */
-  const restart = (settings: Record<string, string>) =>
+  const restart = (settings: Record<string, string>) => {
     setEnv(Object.fromEntries(SETTING_NAMES.map((name) => [name, settings[name]])));
+    // The reader has built the app, so its settings are read as on a live site. React would not take the word for it here.
+    vi.stubEnv("NODE_ENV", "production");
+    env();
+    vi.unstubAllEnvs();
+  };
 
   /** Empty databases in place of the ones the guide speaks of. */
   async function makeDatabases(): Promise<void> {
@@ -202,8 +207,6 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
       ["@public/", `@${root}/public/`],
     ];
     if (withPostgres) await makeDatabases();
-    // The reader has built the app and started it, which a sandbox knows from "npm run dev".
-    vi.stubEnv("NODE_ENV", "production");
     restart({});
     shell = new Shell(folder);
     // A reader stands in the folder of the app. Here, the files that commands write go somewhere else.
@@ -215,7 +218,6 @@ describe.skipIf(!["bash", "curl", "jq", "openssl"].every(isThere))("the commands
     await server.close();
     await disconnect();
     await removeDatabases();
-    vi.unstubAllEnvs();
     await rm(folder, { recursive: true, force: true });
     if (!UPDATE) return;
     // Its line numbers may have changed by now, but not the order of what it shows.

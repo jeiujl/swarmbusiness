@@ -330,4 +330,30 @@ describe("people", () => {
     const lous = await own.as({ scopes: ["admin", "read"], personId: MANAGER.id });
     expectProblem(await lous.delete(`/people/${MANAGER.id}`), 409, "key-in-use");
   });
+
+  it("have a name of their own, and the audit log has the old and the new one", async () => {
+    const { api } = await openShop(server.db);
+    const people = async () => (await api.get<{ data: Person[] }>("/people")).body.data;
+    const before = await people();
+    const same = `${MANAGER.name.toUpperCase().replace(" ", "  ")} `;
+    for (const who of [api, api.for(MANAGER.id)]) {
+      const refused = expectProblem(await who.put("/people", { people: [{ ...REP, name: same }] }), 422, "validation-failed");
+      expect(refused.errors).toEqual([{ path: "people[0].name", message: "Is the name of somebody else" }]);
+      const twins = ["kit", "kim"].map((id) => ({ ...REP, id, name: "Kit Moreno" }));
+      expectProblem(await who.put("/people", { people: twins }), 422, "validation-failed");
+    }
+    expect(await people()).toEqual(before);
+
+    // Two people can swap their names in one call, because nobody shares one then.
+    const swapped = [{ ...REP, name: MANAGER.name }, { ...MANAGER, name: REP.name }];
+    expect((await api.put("/people", { people: swapped })).status).toBe(200);
+    const log = await api.get<PageBody<{ action: string; detail: object }>>(`/audit-log?targetId=${REP.id}`);
+    expect(log.body.data[0]).toMatchObject({
+      action: "people.changed",
+      detail: { from: { name: REP.name, role: "rep" }, to: { name: MANAGER.name, role: "rep" } },
+    });
+    expect((await api.delete(`/people/${REP.id}`)).status).toBe(204);
+    const gone = await api.get<PageBody<{ action: string; detail: object }>>(`/audit-log?targetId=${REP.id}`);
+    expect(gone.body.data[0].detail).toMatchObject({ name: MANAGER.name, role: "rep" });
+  });
 });

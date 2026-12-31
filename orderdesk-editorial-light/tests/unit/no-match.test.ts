@@ -11,6 +11,7 @@ describe("why a line has no item", () => {
   it.each([
     ["need 2 of these", "unsaid"],
     ["same as last time", "earlier"],
+    ["[Attached: closest match.xls, not read]", "unread"],
     ["1 30 amp disconnect", "near"],
     ["1 trane cnt05165", "none"],
   ])("sorts what the engine says about %j", (text, why) => {

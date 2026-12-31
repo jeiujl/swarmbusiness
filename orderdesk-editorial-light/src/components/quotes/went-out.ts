@@ -1,4 +1,5 @@
 import { toast } from "@/components/ui";
+import { focusSoon } from "@/components/workbench/bench";
 import { allQuotes, useDesk } from "@/lib/store";
 import { quoteStatus } from "@/lib/quotes";
 import type { Quote } from "@/lib/types";
@@ -6,6 +7,12 @@ import { markSent } from "./actions";
 
 /** The browser's own save window takes the focus for a moment. Nobody sends a mail in that time. */
 const AWAY_MS = 2000;
+
+/** The button for the email goes with it, so on the workbench the keyboard goes to what the bar says now. */
+export function sent(quote: Quote) {
+  markSent([quote]);
+  focusSoon("[data-filed]");
+}
 
 let watching: AbortController | null = null;
 
@@ -33,7 +40,7 @@ export function askWhenBack({ id }: Quote, onAsk: () => void) {
       title: "Did it go out?",
       body: `Quote ${id} for ${quote.customer.name}`,
       tone: "neutral",
-      action: { label: "Mark as sent", run: () => markSent([quote]) },
+      action: { label: "Mark as sent", run: () => sent(quote) },
       other: "Not yet",
     });
   };

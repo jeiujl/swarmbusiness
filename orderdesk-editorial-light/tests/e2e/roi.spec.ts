@@ -66,7 +66,7 @@ test("a link copied at an address of this computer says that it opens nowhere el
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("/roi?requests=40");
 });
 
-test("numbers of the sample company are called that, and counted", async ({ desk, page }) => {
+test("numbers of the sample company are called that, and counted", async ({ desk }) => {
   await desk.go("/roi");
   await expect(desk.main).toContainText("Seven of these start from the made-up quotes of the sample company.");
   await expect(desk.main).not.toContainText("Measured on this desk");

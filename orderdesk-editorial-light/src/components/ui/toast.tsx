@@ -58,9 +58,23 @@ const ICON = {
 
 const ANSWER = "rounded-tag text-small font-medium text-carbon hover:underline touch:min-h-10";
 
+/** An answer takes its own button away. The keyboard goes back to where it was, or to the page. */
+const giveBack = (from: Element | null) =>
+  requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return;
+    const to = from instanceof HTMLElement && from.isConnected ? from : document.querySelector<HTMLElement>("main");
+    to?.focus({ preventScroll: true });
+  });
+
 function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
   // Nobody should have to race a clock they are reading or reaching for.
   const [held, setHeld] = useState(false);
+  const from = useRef<Element | null>(null);
+  const answer = (run?: () => void) => {
+    dismiss(t.key);
+    run?.();
+    giveBack(from.current);
+  };
   useEffect(() => {
     if (held || t.other || t.stays) return;
     const timer = window.setTimeout(() => dismiss(t.key), t.action ? 9000 : 5000);
@@ -71,7 +85,10 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
     <li
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
-      onFocus={() => setHeld(true)}
+      onFocus={({ currentTarget, relatedTarget }) => {
+        if (!currentTarget.contains(relatedTarget)) from.current = relatedTarget;
+        setHeld(true);
+      }}
       onBlur={() => setHeld(false)}
       className="pointer-events-auto flex w-[360px] max-w-[calc(100vw-2rem)] animate-pop items-start gap-3 rounded-panel bg-paper p-3.5 shadow-pop"
     >
@@ -81,18 +98,11 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
         {t.body ? <p className="mt-0.5 text-small text-pretty text-ink-2">{t.body}</p> : null}
         {t.action ? (
           <div className="mt-1.5 flex gap-5">
-            <button
-              type="button"
-              onClick={() => {
-                dismiss(t.key);
-                t.action!.run();
-              }}
-              className={ANSWER}
-            >
+            <button type="button" onClick={() => answer(t.action!.run)} className={ANSWER}>
               {t.action.label}
             </button>
             {t.other ? (
-              <button type="button" onClick={() => dismiss(t.key)} className={ANSWER}>
+              <button type="button" onClick={() => answer()} className={ANSWER}>
                 {t.other}
               </button>
             ) : null}
@@ -102,7 +112,7 @@ function ToastCard({ toast: t }: { toast: Toast & { key: number } }) {
       <IconButton
         label="Dismiss"
         icon={<X className="size-3.5" />}
-        onClick={() => dismiss(t.key)}
+        onClick={() => answer()}
         className="-mt-1 -mr-1 size-7"
       />
     </li>

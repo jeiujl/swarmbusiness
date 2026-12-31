@@ -148,6 +148,33 @@ test("the same as last time, but double the wire: the changed count is looked at
   await expect(desk.main.locator("[data-line-row]").filter({ hasText: "TSTAT-18-5-250" })).toContainText("4 ");
 });
 
+test("the same form over the order stops at the changed count too", async ({ desk, page }) => {
+  await desk.go("/rfq/RFQ-2034");
+  await desk.main.getByRole("button", { name: startsWith("Same as Q-10424") }).first().click();
+  const wire = page.getByRole("spinbutton", { name: "How many TSTAT-18-5-250" });
+  await expect(wire).toHaveValue("4");
+  await page.keyboard.press("Enter");
+  await expect(wire).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(wire).toBeHidden();
+  await expect(desk.main.locator("[data-line-row]").filter({ hasText: "TSTAT-18-5-250" })).toContainText("4 ");
+});
+
+test("Enter does not answer for a manager, and says so", async ({ desk, page }) => {
+  await desk.go("/inbox");
+  await desk.switchTo("Dale Brandt");
+  await desk.go("/inbox/run?ids=RFQ-2050");
+  await desk.press("enter");
+  while (!(await question(desk).innerText()).includes("asks to sell")) {
+    await desk.press("j");
+    await page.waitForTimeout(100);
+  }
+  const asked = await question(desk).innerText();
+  await desk.press("enter");
+  await expect(page.getByText("Press the number of your answer.")).toBeVisible();
+  await expect(question(desk)).toHaveText(asked);
+});
+
 test("an account on credit hold is not ticked, and goes out once somebody ticks it", async ({ desk, page }) => {
   await desk.go("/inbox/run?ids=RFQ-2030,RFQ-2036");
   await desk.press("enter");

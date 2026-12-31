@@ -6,6 +6,8 @@ export type NoMatch =
   | "unsaid"
   /** They mean something they bought before: "same as last time". */
   | "earlier"
+  /** It is in a file that nobody could read. */
+  | "unread"
   /** Several items fit, or nothing is quite it. Either way the closest are worth a look. */
   | "near"
   /** We do not carry it. */
@@ -13,6 +15,8 @@ export type NoMatch =
 
 /** The engine says which in words. tests/unit/no-match.test.ts holds the two together. */
 const SAID: [RegExp, NoMatch][] = [
+  // First, because a file may have any name.
+  [/could not read/, "unread"],
   [/order from before/, "earlier"],
   [/closest|items fit/, "near"],
   [/do not say/, "unsaid"],
@@ -31,7 +35,7 @@ export function noMatchOf(line: { issues: Issue[] }): NoMatch | null {
 /** Their words name no item at all, so there is nothing to look for in them. */
 export function namesNothing(line: { issues: Issue[] }): boolean {
   const why = noMatchOf(line);
-  return why === "unsaid" || why === "earlier";
+  return why === "unsaid" || why === "earlier" || why === "unread";
 }
 
 /** "10 contactors": all of it fits, on more items than one. */

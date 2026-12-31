@@ -126,7 +126,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
             <h3 className="font-semibold">What is left</h3>
             <ul className="mt-2 border-t border-line">
               {ready.length > 0 ? (
-                <Left action={<Button size="sm" onClick={() => go(APPROVE)}>Go back to them</Button>}>
+                <Left action={<Button size="sm" onClick={() => go(APPROVE)}>Go back to {ready.length === 1 ? "it" : "them"}</Button>}>
                   {plural(ready.length, "order")} ready, not approved
                 </Left>
               ) : null}
@@ -146,7 +146,7 @@ export function DoneStep({ list, sorted }: { list: RunQuestion[]; sorted: Sorted
                 </Left>
               ) : null}
               {aside.length > 0 ? (
-                <Left action={<LinkButton size="sm" href="/inbox?state=aside">See them</LinkButton>}>
+                <Left action={<LinkButton size="sm" href="/inbox?state=aside">See {aside.length === 1 ? "it" : "them"}</LinkButton>}>
                   {plural(aside.length, "message")} set aside
                 </Left>
               ) : null}

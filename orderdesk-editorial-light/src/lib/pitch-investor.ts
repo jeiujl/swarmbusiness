@@ -184,7 +184,7 @@ function economics({ inputs }: Live): Words[] {
   const shown = rounded(calculate(inputs));
   const price = inputs.monthlyPrice;
   return [
-    say`For a house with ${requestsADay(inputs.requestsPerDay)}, this comes to ${moneyWhole(shown.total)} a year. Hours are ${moneyWhole(shown.hours)} of it. Every number can be changed.`,
+    say`For a house with ${requestsADay(inputs.requestsPerDay)}, this comes to ${moneyWhole(shown.total)} a year. Hours are ${moneyWhole(shown.hours)} of it. Every number can be changed, and the ones from this desk are made up until a house puts in its own.`,
     price
       ? say`At ${gap("price")} a month, all ${count(FIRMS)} of those companies would be ${moneyCompact(price * 12 * FIRMS)} a year. That is a ceiling, not a forecast.`
       : say`I'd charge ${gap("price")} a month. Multiply that by the ${count(FIRMS)} companies and you have the ceiling, not a forecast.`,

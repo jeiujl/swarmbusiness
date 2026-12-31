@@ -98,8 +98,8 @@ function sisterOf(lines: Draft[], { piece }: Draft, matcher: Matcher): Draft | n
   return version ? { ...line, shared: null, piece: { ...piece, answer: version, price: piece.price ?? line.piece.price }, changed: null } : null;
 }
 
-/** The name of a picture on a row of its own. */
-const PHOTO = /^\s*\S[^\n]{0,80}\.(?:jpe?g|png|heic|webp|gif|tiff?|pdf)\s*$/;
+/** The name of a picture on a row of its own, or of any file that the intake read. */
+const PHOTO = /^\s*\S[^\n]{0,80}\.(?:jpe?g|png|heic|webp|gif|tiff?|pdf)\s*$|^\[attached: [^\]\n]{1,300}\]$/;
 
 /** Rows of a message that may be about one thing only. */
 const SHORT = 40;

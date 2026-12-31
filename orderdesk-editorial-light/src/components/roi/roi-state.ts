@@ -6,7 +6,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { FieldId, RoiInputs } from "@/lib/roi";
 import { FIELD_IDS, type FromLink } from "@/lib/roi-fields";
 import { deskAtMidnight } from "@/lib/roi-desk";
-import { measureDesk, type DeskMeasure } from "@/lib/roi-measure";
+import { measureDesk } from "@/lib/roi-measure";
 import { defaultsFor, fromSample, STARTS, withEdits, type Defaults, type StartId } from "@/lib/roi-sources";
 import { useNow } from "@/lib/hooks";
 import { smallStorage } from "@/lib/saved";

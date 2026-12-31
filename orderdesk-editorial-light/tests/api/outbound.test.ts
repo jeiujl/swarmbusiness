@@ -1,6 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { isReleased } from "@/lib/quotes";
 import { erpDeliveries } from "@/server/db/schema";
 import { fromAddress } from "@/server/services/email";
 import { WAITS } from "@/server/services/erp";
@@ -445,6 +452,49 @@ describe("what the ERP never gets", () => {
     expect(first.lastError).toBe(`Sent once, and the ERP answered 503. ${LOOK(quote.id)}`);
   });
 
+  it("stays there when the ERP takes a revision that was replaced meanwhile, and somebody is told", async () => {
+    const { quote, orderId } = await quoteFor(api);
+    erp.say(async () => {
+      await revise(orderId!);
+      return { body: { reference: "SO-31" } };
+    });
+    const told = "The ERP has revision 1 as SO-31. Revision 2 replaced it. Take it back or change it there.";
+    const refused = await release(quote.id);
+    const read = async () => (await api.get<QuoteBody>(`/quotes/${quote.id}`)).body;
+    expect(JSON.stringify(refused.body)).toContain(told);
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({ status: "delivered", reference: "SO-31", lastError: told });
+
+    // Revision 2 is not in the ERP, whatever the history says about the first one.
+    const now = await read();
+    expect(now.warnings).toEqual([told]);
+    expect(now.erp).toBeNull();
+    expect(now.quote.events.filter(({ kind }) => kind === "released")).toEqual([
+      expect.objectContaining({ revision: 1, note: "Revision 1, ERP reference SO-31" }),
+    ]);
+    expect(isReleased(now.quote)).toBe(false);
+
+    erp.say(() => ({ body: { reference: "SO-32" } }));
+    const second = await release(quote.id);
+    expect(second.body.erp).toMatchObject({ revision: 2, status: "delivered", reference: "SO-32" });
+    expect(second.body.warnings).toEqual([told]);
+    expect(isReleased(second.body.quote)).toBe(true);
+    expect(revisionsHeard()).toEqual([1, 2]);
+    const { body: log } = await api.get<PageBody<{ action: string; detail: { note?: string } }>>(`/audit-log?targetId=${quote.id}`);
+    expect(log.data.some(({ detail }) => detail?.note === told)).toBe(true);
+  });
+
+  it("stays there when the ERP takes an order that was lost meanwhile", async () => {
+    const { quote } = await quoteFor(api);
+    erp.say(async () => {
+      await api.post(`/quotes/${quote.id}/events`, { kind: "lost" });
+      return { body: { reference: "SO-33" } };
+    });
+    await release(quote.id);
+    const { status, warnings } = (await api.get<QuoteBody>(`/quotes/${quote.id}`)).body;
+    expect(status).toBe("lost");
+    expect(warnings).toEqual(["The ERP has revision 1 as SO-33. The quote was marked as lost. Take it back there."]);
+  });
+
   it("is a revision that was replaced before the first try began", async () => {
     const { quote, orderId } = await quoteFor(api);
     await release(quote.id);
@@ -732,6 +782,34 @@ describe("what we know about a delivery, and what we do not", () => {
     expect((await deliveriesOf(quote.id))[0]).toMatchObject({
       status: "failed", unsettled: false,
       lastError: "Tried once, and the ERP could not be reached. Not tried again, because the quote was marked as lost.",
+    });
+  });
+
+  it("knows that an order did not arrive over a connection whose certificate was not accepted", async () => {
+    const { quote } = await quoteFor(api);
+    const folder = await mkdtemp(path.join(tmpdir(), "orderdesk-certificate-"));
+    const [key, cert] = [path.join(folder, "key.pem"), path.join(folder, "cert.pem")];
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-subj", "/CN=127.0.0.1", "-days", "2"], { stdio: "ignore" });
+    let heard = 0;
+    const own = createServer({ key: await readFile(key), cert: await readFile(cert) }, (_, response) => {
+      heard += 1;
+      response.end("{}");
+    });
+    await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+    setEnv({ ERP_WEBHOOK_URL: `https://127.0.0.1:${(own.address() as AddressInfo).port}/orders` });
+    try {
+      const waiting = await release(quote.id);
+      expect([waiting.status, waiting.body.erp]).toMatchObject([202, { status: "pending", lastError: "The ERP's certificate was not accepted." }]);
+    } finally {
+      setEnv({ ERP_WEBHOOK_URL: `${erp.url}/orders?company=07` });
+      own.close();
+      await rm(folder, { recursive: true, force: true });
+    }
+    expect(heard).toBe(0);
+    expect((await lose(quote.id)).warnings).toEqual([]);
+    expect((await deliveriesOf(quote.id))[0]).toMatchObject({
+      status: "failed", unsettled: false,
+      lastError: "Tried once, and the ERP's certificate was not accepted. Not tried again, because the quote was marked as lost.",
     });
   });
 

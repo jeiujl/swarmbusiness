@@ -1,9 +1,10 @@
+import { A_PICTURE, A_SCAN } from "@/lib/attached";
 import { decodeText, parseCsv } from "@/lib/csv";
 import { isWordFile, wordFileText } from "@/lib/intake/docx";
 import { htmlText } from "@/lib/intake/html";
-import { looksLikeMail, readMail, type Mail } from "@/lib/intake/mail";
+import { looksLikeMail, readMail, type Mail, type MailFile } from "@/lib/intake/mail";
 import { MOST_PAGES, readPdf } from "@/lib/intake/pdf";
-import { mailText } from "@/lib/intake/pasted";
+import { mailText, type CameAlong } from "@/lib/intake/pasted";
 import { isWorkbook, rowsText, workbookRows } from "@/lib/intake/xlsx";
 import { Zip, ZipError } from "@/lib/intake/zip";
 
@@ -15,6 +16,8 @@ export type Bytes = Uint8Array<ArrayBuffer>;
 export interface Refusal {
   title: string;
   help: string;
+  /** What it is instead, for the row that stands in for it: "the old Excel format". */
+  brief: string | null;
   scan: boolean;
 }
 
@@ -22,7 +25,7 @@ export type FileRead = { text: string; mail: Mail | null; pages: boolean } | Ref
 
 export const isRefusal = (read: FileRead): read is Refusal => "title" in read;
 
-const refuse = (title: string, help: string, scan = false): Refusal => ({ title, help, scan });
+const refuse = (title: string, help: string, brief: string | null = null, scan = false): Refusal => ({ title, help, brief, scan });
 
 export const MOST_BYTES = 15 * 1024 * 1024;
 /** Past this it is a price book or a log, not a request. */
@@ -69,9 +72,12 @@ function isBinary(bytes: Bytes): boolean {
   return odd > head.length * 0.02;
 }
 
-const picture = refuse("This is a picture, with no text in it.", "Type or paste what it says instead.", true);
+const picture = refuse("This is a picture, with no text in it.", "Type or paste what it says instead.", A_PICTURE, true);
 const damaged = refuse("This file could not be opened.", "It may be damaged. Open it yourself and paste the text here.");
-const locked = refuse("This file is locked with a password.", "Save a copy without the password, or paste the text here.");
+const LOCKED = "locked with a password";
+const locked = refuse(`This file is ${LOCKED}.`, "Save a copy without the password, or paste the text here.", LOCKED);
+const textless = refuse("There is no text in this file.", "Paste or type the request instead.", "a file without text");
+const saveAs = ([called, help]: (typeof SAVE_AS)[string]) => refuse(`This is ${called}.`, help, called);
 
 const plain = (text: string): FileRead => ({ text, mail: null, pages: false });
 
@@ -79,7 +85,7 @@ async function fromZip(bytes: Bytes): Promise<FileRead> {
   const zip = new Zip(bytes);
   if (isWorkbook(zip)) return plain(rowsText(await workbookRows(zip)));
   if (isWordFile(zip)) return plain(await wordFileText(zip));
-  return refuse(`This is ${SAVE_AS.zip[0]}.`, SAVE_AS.zip[1]);
+  return saveAs(SAVE_AS.zip);
 }
 
 async function fromPdf(bytes: Bytes): Promise<FileRead> {
@@ -87,41 +93,49 @@ async function fromPdf(bytes: Bytes): Promise<FileRead> {
   if (pdf.ok) return { text: pdf.text, mail: null, pages: true };
   switch (pdf.why) {
     case "locked":
-      return refuse("This PDF is locked with a password.", "Save a copy without the password, or paste the text here.");
+      return refuse(`This PDF is ${LOCKED}.`, locked.help, LOCKED);
     case "picture":
-      return refuse("This PDF is a picture of a page, with no text in it.", "Type or paste what it says instead.", true);
+      return refuse("This PDF is a picture of a page, with no text in it.", picture.help, A_SCAN, true);
     case "too-long":
-      return refuse(`This PDF has ${pdf.pages} pages. The limit is ${MOST_PAGES}.`, "Send only the pages with the order on them.");
+      return refuse(`This PDF has ${pdf.pages} pages. The limit is ${MOST_PAGES}.`, "Send only the pages with the order on them.", `${pdf.pages} pages long`);
     default:
       return damaged;
   }
 }
 
+/** Outlook numbers the pictures in a message like this, whatever they were called. */
+const DECORATION = /^image\d{3}\.|logo|banner|signature|icon|facebook|linkedin|instagram|twitter|youtube/i;
+/** Nobody puts a larger picture under each of their messages. */
+const LARGEST_LOGO = 200_000;
+
+async function cameAlong({ name, bytes, inline }: MailFile, depth: number): Promise<CameAlong> {
+  const read = depth > 2 ? damaged : await readFile(bytes, name, depth + 1);
+  if (!isRefusal(read) && read.text.trim()) return { filename: name, text: read.text };
+  const { brief: why } = isRefusal(read) ? read : textless;
+  return { filename: name, unread: { why, decoration: inline && why === A_PICTURE && DECORATION.test(name) && bytes.length < LARGEST_LOGO } };
+}
+
 /** A message with the text of the files that came with it. */
 async function fromMail(mail: Mail, depth: number): Promise<FileRead> {
-  const attachments: { filename: string; text: string }[] = [];
-  for (const { name, bytes } of mail.files) {
-    const read = depth > 2 ? damaged : await readFile(bytes, name, depth + 1);
-    if (isRefusal(read)) attachments.push({ filename: `${name} (not read: ${read.scan ? "a picture" : "we cannot open it"})`, text: "" });
-    else if (read.text.trim()) attachments.push({ filename: name, text: read.text });
-  }
-  if (!mail.text && attachments.length === 0) return refuse("This email has no text in it.", "Paste what they asked for instead.");
-  return { text: mailText(mail.text, attachments), mail, pages: false };
+  const files: CameAlong[] = [];
+  for (const file of mail.files) files.push(await cameAlong(file, depth));
+  if (!mail.text && files.length === 0) return refuse("This email has no text in it.", "Paste what they asked for instead.");
+  return { text: mailText(mail.text, files), mail, pages: false };
 }
 
 export async function readFile(bytes: Bytes, name: string, depth = 0): Promise<FileRead> {
   const extension = extensionOf(name);
   const kind = kindOf(bytes, extension);
   try {
-    if (bytes.length === 0) return refuse("This file is empty.", "Check that it was saved, and try again.");
+    if (bytes.length === 0) return refuse("This file is empty.", "Check that it was saved, and try again.", "an empty file");
     if (kind === "pdf") return await fromPdf(bytes);
-    if (kind === "zip") return SAVE_AS[extension] && extension !== "zip" ? refuse(`This is ${SAVE_AS[extension][0]}.`, SAVE_AS[extension][1]) : await fromZip(bytes);
+    if (kind === "zip") return SAVE_AS[extension] && extension !== "zip" ? saveAs(SAVE_AS[extension]) : await fromZip(bytes);
     if (kind === "picture") return picture;
     // Excel and Word wrap a locked file in the old format.
     if (kind === "ole") return /^(?:xlsx|docx)$/.test(extension) ? locked : refuse("We cannot read this kind of file.", READS);
-    if (SAVE_AS[kind]) return refuse(`This is ${SAVE_AS[kind][0]}.`, SAVE_AS[kind][1]);
+    if (SAVE_AS[kind]) return saveAs(SAVE_AS[kind]);
     if (kind === "xlsx" || kind === "docx") return damaged;
-    if (isBinary(bytes)) return refuse(extension ? `We cannot read .${extension} files.` : "We cannot read this kind of file.", READS);
+    if (isBinary(bytes)) return refuse(extension ? `We cannot read .${extension} files.` : "We cannot read this kind of file.", READS, extension && `a .${extension} file`);
 
     const text = decodeText(bytes);
     if (kind === "eml" || looksLikeMail(text)) return await fromMail(readMail(bytes), depth);
@@ -130,7 +144,7 @@ export async function readFile(bytes: Bytes, name: string, depth = 0): Promise<F
     return plain(text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"));
   } catch (error) {
     if (error instanceof ZipError && error.why === "locked") return locked;
-    if (error instanceof ZipError && error.why === "too-big") return refuse("This file is too large to unpack.", "Send only the sheet or pages with the order on them.");
+    if (error instanceof ZipError && error.why === "too-big") return refuse("This file is too large to unpack.", "Send only the sheet or pages with the order on them.", "too large to unpack");
     return damaged;
   }
 }

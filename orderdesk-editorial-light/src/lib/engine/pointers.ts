@@ -54,6 +54,7 @@ const PICTURED = new RegExp(
   "g",
 );
 const SHOWN = new RegExp(`\\b${PICTURE}`);
+const ATTACHED_ONLY = /^(?:attachments?|attached)$/;
 
 /** What a count that is asked for stands behind. */
 const WANTED =
@@ -65,7 +66,15 @@ const THEIRS =
 const THEIRS_AFTER = /^[^.!?]{0,30}\b(?:already|on hand|left over|leftover|on the truck)\b/;
 
 const UNSAID = "They do not say what they want here. Ask what they need.";
-const IN_PICTURE = "They do not say what it is, only that it is in a picture. Ask for the part number.";
+/** A file that came along may answer these two: see files.ts. */
+export const IN_PICTURE = "They do not say what it is, only that it is in a picture. Ask for the part number.";
+export const IN_FILE = "They do not say what it is, only that it is attached. Ask for the part number.";
+
+const riddleOf = (text: string): string => {
+  const shown = SHOWN.exec(text);
+  if (!shown) return UNSAID;
+  return ATTACHED_ONLY.test(shown[0]) ? IN_FILE : IN_PICTURE;
+};
 
 /** Further away than this, nothing belongs to it, and nobody points at more things than this in one message. */
 const NEARBY = 300;
@@ -89,7 +98,7 @@ export function pointersIn(rows: TextRow[], reader: Reader): Pointer[] {
 
 function pointersOf(row: TextRow, reader: Reader): Pointer[] {
   const { text } = row;
-  const riddle = SHOWN.test(text) ? IN_PICTURE : UNSAID;
+  const riddle = riddleOf(text);
   const found: Pointer[] = [];
   const isNew = (range: Range) => !found.some((other) => range[0] < other.range[1] && other.range[0] < range[1]);
 
@@ -146,7 +155,7 @@ function pointersOf(row: TextRow, reader: Reader): Pointer[] {
     const what = groups!.what ?? groups!.too;
     const from = index + words.lastIndexOf(what);
     const range = atoms(from, from + what.length);
-    if (range && isNew(range)) found.push({ range, joined: atoms(joint(from), from + what.length) ?? range, reading: NO_QUANTITY, kind: "apart", riddle: IN_PICTURE });
+    if (range && isNew(range)) found.push({ range, joined: atoms(joint(from), from + what.length) ?? range, reading: NO_QUANTITY, kind: "apart", riddle: riddleOf(what) });
   }
   return found;
 }

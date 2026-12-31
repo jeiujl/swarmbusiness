@@ -67,7 +67,7 @@ describe("the OpenAPI document", () => {
       const described = document.paths[operation.path][operation.method.toLowerCase()];
       expect(described.operationId, named(operation)).toBe(operation.id);
       expect(described.summary, named(operation)).toMatch(/^[A-Z].*[^.]$/);
-      expect(described.description, named(operation)).toMatch(/^[A-Z][^]*\.$/);
+      expect(described.description, named(operation)).toMatch(/^\w[^]{20,}\.$/);
 
       const parameters = (described.parameters as unknown as { name?: string; in?: string; required?: boolean }[]).filter(
         (p) => p.in === "path",

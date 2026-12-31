@@ -45,6 +45,9 @@ export function withRemarks(open: OpenOrder): EngineResult {
 
 const ABOUT_LAST_TIME = /\b(?:pay|paid|price|cost|charged?)\b.*\b(?:last|before|previous)|\blast\b.*\b(?:pay|paid|price|cost|charged?)\b/i;
 
+/** "Can you deliver before 8": whatever it is about, they wait for an answer. */
+const ASKS_US = /\?$|^(?:can|could|will|would|do|did|are|when|what time|how (?:soon|late|early)) (?:can |could |will |do )?(?:you|u|ya|we|it|they)\b/i;
+
 /** "What did we pay for the C230A last time": the items on the order they name, with what this account paid. */
 export function paidBefore({ ctx, order }: Pick<OpenOrder, "ctx" | "order">, words: string): string | null {
   const { customer } = ctx;
@@ -79,7 +82,7 @@ function about(remark: Remark, words: string, open: OpenOrder): Pick<Said, "note
       return { note: paid && `They paid ${paid}.`, step: { kind: "reply", answer: paid && `You paid ${paid}.` } };
     }
     default:
-      return { note: null, step: null };
+      return { note: null, step: ASKS_US.test(words) ? { kind: "reply", answer: null } : null };
   }
 }
 

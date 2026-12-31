@@ -46,6 +46,11 @@ describe("also in the message", () => {
     expect(question.step).toMatchObject({ kind: "reply", answer: expect.stringContaining(`You paid ${paid}`) });
   });
 
+  it("takes a question about delivery for a question", () => {
+    expect(said(open("4 c230a\ncan you deliver before 8"))).toEqual([{ words: "can you deliver before 8", note: null, step: "reply" }]);
+    expect(said(open("4 c230a\nDock hours are 7 AM to 2 PM."))).toMatchObject([{ step: null }]);
+  });
+
   it("does not claim tax is charged where none is", () => {
     expect(said(open(MESSAGE, { customerId: EXEMPT.id }))[0].note).toBe("This account pays no sales tax.");
   });

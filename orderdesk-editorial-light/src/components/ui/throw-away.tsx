@@ -42,7 +42,7 @@ export function useThrowAway({
       <div className="flex w-full flex-wrap items-center justify-end gap-2" {...settling}>
         {asked && changed ? (
           <>
-            <p role="alert" className="mr-auto font-medium">
+            <p role="alert" className="mr-auto font-medium max-sm:w-full">
               Throw away {what}?
             </p>
             <Button onClick={onThrowAway}>{away}</Button>

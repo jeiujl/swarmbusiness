@@ -7,6 +7,8 @@ export interface MailFile {
   name: string;
   type: string;
   bytes: Uint8Array<ArrayBuffer>;
+  /** It stands in the message itself, as logos and pasted pictures do. */
+  inline: boolean;
 }
 
 export interface Mail {
@@ -121,7 +123,10 @@ function read(raw: string, depth: number): Reading & { type: string } {
   const plain = decoded(body, headers.get("content-transfer-encoding") ?? "");
   const name = disposition.parameter("filename") || content.parameter("name");
   const attached = disposition.value === "attachment" || (name !== "" && disposition.value !== "inline");
-  if (type === "message/rfc822") return { type, texts: [forwarded(readMail(bytesOf(plain)))], files: [] };
+  if (type === "message/rfc822") {
+    const inner = readMail(bytesOf(plain));
+    return { type, texts: [forwarded(inner)], files: inner.files };
+  }
   if (!attached && type === "text/plain") {
     const text = inCharset(plain, content.parameter("charset"));
     const flowed = content.parameter("format").toLowerCase() === "flowed";
@@ -130,9 +135,10 @@ function read(raw: string, depth: number): Reading & { type: string } {
   if (!attached && type === "text/html") return { type, texts: [htmlText(inCharset(plain, content.parameter("charset")))], files: [] };
   if (type.startsWith("image/") && disposition.value !== "attachment" && plain.length < SMALL_PICTURE) return nothing;
   if (!attached && !name && !type.startsWith("application/") && !type.startsWith("image/")) return nothing;
-  if (/pkcs7|pgp-signature/.test(type)) return nothing;
+  // Seals, business cards and invitations hold no order.
+  if (/pkcs7|pgp-signature|vcard|calendar/.test(type) || /\.(?:p7[ms]|vcf|ics)$/i.test(name)) return nothing;
   const extension = EXTENSIONS[type];
-  return { type, texts: [], files: [{ name: name || `attachment${extension ? `.${extension}` : ""}`, type, bytes: bytesOf(plain) }] };
+  return { type, texts: [], files: [{ name: name || `attachment${extension ? `.${extension}` : ""}`, type, bytes: bytesOf(plain), inline: disposition.value !== "attachment" }] };
 }
 
 /** A message that came attached to another, with the few header rows a person would want to see. */

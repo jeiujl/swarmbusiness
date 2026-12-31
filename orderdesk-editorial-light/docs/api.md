@@ -144,7 +144,7 @@ desk /orders/$ORDER | jq -c '.lines[] | {id, qty, item: .sku.id, unitPrice, open
 ```json
 {"id":"L1","qty":12,"item":"SQD-QO120","unitPrice":8.28,"open":null}
 {"id":"L2","qty":6,"item":"PKD-TRCFD455","unitPrice":13.93,"open":null}
-{"id":"L3","qty":4,"item":"EME-EK-163S","unitPrice":29.69,"open":"None on hand across all branches, 4 short. Vendor lead time is 5 days."}
+{"id":"L3","qty":4,"item":"EME-EK-163S","unitPrice":29.69,"open":"None on hand at any branch, 4 short. Vendor lead time is 5 days."}
 {"id":"L4","qty":2,"item":"SWR-THHN-12-STR-BLK-500","unitPrice":98.1,"open":null}
 ```
 
@@ -248,7 +248,7 @@ Sales tax and freight it works out from the account and its branch. A quote file
 
 For a part you buy in there is nothing on file, so the cost that came along counts, and the audit log says who entered it. Its `skuId` is `SPECIAL-` and the line, such as `SPECIAL-L4`. Any other id that is not in your file is refused.
 
-When its number is one of your part numbers or item ids, or has one in it as a word of its own, it counts as that item, whoever is said to make it. Numbers of fewer than five characters only count when the maker of your item is named as well, so a "10 AMP FUSE" is not your part 10. When several items fit, the one with the highest cost for your floor counts, and the audit log names them all. The floor then rests on the higher of the two costs and on the category in your file, and the audit log has both costs. When two makers really use one number and the typed cost is right, a manager says yes to the price.
+When its number is one of your part numbers or item ids, or has one in it as a word of its own, it counts as that item, whoever is said to make it. Numbers of fewer than five characters only count when the maker of your item is named as well, so a "10 AMP FUSE" is not your part 10. When several items fit, the one that costs the most counts, and the audit log names them all. The floor then rests on the higher of the two costs and on the category in your file, and the audit log has both costs. When two makers really use one number and the typed cost is right, a manager says yes to the price.
 
 The two costs can be by different units. When the item's pack tells how they go together, such as a reel of 500 ft, the cost on file is converted. When nothing does, the line is refused with the way out: "Our file has Southwire 22964158 by RL. Give what it costs by RL. If this is another part, a manager can file it". Once a manager has filed it, a rep can revise that quote, as long as the part number, maker and unit stay the same and the cost is no lower.
 
@@ -362,7 +362,7 @@ Worth repeating after a pause are 429, 503 and 504, and 409 with `changed-meanwh
 | 422 | `validation-failed` | Something in the request is not right | Every problem is listed under errors, with the path to the field. |
 | 422 | `document-unreadable` | The document could not be read | The detail says why. A scan can be read with POST /transcribe when that is connected. |
 | 429 | `rate-limited` | Too many requests | Wait as long as Retry-After says. The RateLimit headers show what is left. |
-| 500 | `internal-error` | Something went wrong on our side | Nothing was changed. Try again, and quote the request id if it keeps happening. |
+| 500 | `internal-error` | Something went wrong on our side | Read what you were changing again, because part of it may have gone through: an ERP can have an order that was not written down here. Then try again, and quote the request id if it keeps happening. |
 | 500 | `misconfigured` | The server is not set up correctly | The server's log names the setting and what is wrong with it. |
 | 501 | `not-configured` | This is not connected yet | Set the variables named under missing and restart the server. |
 | 502 | `service-refused` | The other service said no | The detail says what it objected to. Repeating the call unchanged will not help. |

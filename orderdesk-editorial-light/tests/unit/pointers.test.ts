@@ -29,7 +29,6 @@ describe("something they ask for without naming it", () => {
   it.each([
     ["2 QO120\n3 of the ones in the photo", 3],
     ["Hi Renee,\nneed 2 QO120 and 4 of these (photo)\nthx", 4],
-    ["2 QO120\n2 of the one attached", 2],
     ["Need 2 QO120 plus one like the picture", 1],
     ["2 QO120\n1 of whatever is in the picture", 1],
     ["2 QO120\nplus the one in the pic", 1],
@@ -38,6 +37,13 @@ describe("something they ask for without naming it", () => {
     ["2 QO120\ncan you match the part in the picture? need 1", 1],
   ])("asks for the part number when it is in a picture: %j", (text, qty) => {
     expect(read(text).sort()).toEqual(["2 SQD-QO120", `${qty} ? ${IN_A_PICTURE}`].sort());
+  });
+
+  it.each([
+    ["2 QO120\n2 of the one attached", 2],
+    ["2 QO120 plus the attached list", 1],
+  ])("asks for it when it is in a file that did not come along: %j", (text, qty) => {
+    expect(read(text)).toEqual(["2 SQD-QO120", `${qty} ? They do not say what it is, only that it is attached. Ask for the part number.`]);
   });
 
   it("says so when that is all they wrote", () => {

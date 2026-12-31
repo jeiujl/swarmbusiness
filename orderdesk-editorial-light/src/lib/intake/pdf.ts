@@ -1,3 +1,4 @@
+import { unreadPageRow } from "@/lib/attached";
 import { pagesText, type Glyphs } from "@/lib/intake/pdf-layout";
 
 /** Opens a PDF and hands its text on. The library that does it is large, so it is only fetched for the first PDF. */
@@ -60,8 +61,7 @@ export async function readPdf(bytes: Uint8Array): Promise<PdfRead> {
     // A picture between pages of text would otherwise go missing without a word.
     const bare = pages.flatMap((page, i) => (lettersIn(page) < FEW ? [i + 1] : []));
     const pictures = bare.length > 0 ? (await inspectPages(pdf, { pages: bare })).pages.flatMap((page, i) => (page.imageCoverage > 0.3 ? [bare[i]] : [])) : [];
-    const missing = pictures.map((n) => `(Page ${n} is a picture and was not read)`);
-    return { ok: true, text: [pagesText(pages), ...missing].join("\n\n") };
+    return { ok: true, text: [pagesText(pages), ...pictures.map(unreadPageRow)].join("\n\n") };
   } catch {
     return { ok: false, why: "damaged" };
   } finally {
