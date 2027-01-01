@@ -174,7 +174,7 @@ curl -s http://localhost:3000/api/v1/health
 
 The last column is the one to quote. The first two sets were used to improve the matching, so they flatter it.
 
-The 60 requests behind the last column (333 lines) were written by a separate AI agent that never saw the matching code, and not by somebody from the trade. They were scored once, after the work on the matching had ended. Ask for ten of the buyer's own emails: that score is worth more than any of these.
+The 60 requests behind the last column (333 lines) were written by a separate AI agent that never saw the matching code, and not by somebody from the trade. They were scored at the very end, and nothing in the matching was changed because of them. Ask for ten of the buyer's own emails: that score is worth more than any of these.
 
 A line the customer takes back in the same message is struck out on the order and not counted as read.
 
