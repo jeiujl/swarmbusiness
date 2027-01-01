@@ -1,7 +1,7 @@
 import { recordsAt } from "@/lib/engine/fields";
 import type { TextRow } from "@/lib/engine/rows";
 import { APART, type Atom, CELL_END, TOUCHING } from "@/lib/engine/text";
-import { printedUnit, unitOf, type Unit } from "@/lib/engine/units";
+import { isMeasure, printedUnit, unitOf, type Unit } from "@/lib/engine/units";
 import type { Span } from "@/lib/types";
 
 /** Finds tables, however they are drawn: tabs, pipes, commas or columns lined up with spaces. */
@@ -17,7 +17,7 @@ export interface Cell extends Span {
   from: number;
   to: number;
   role: Role;
-  /** What the column is called, where a question has to name it. */
+  /** What the column is called, when the table says so. */
   heading?: string;
 }
 
@@ -46,6 +46,7 @@ const HEADINGS: Record<Exclude<Role, "rival" | "held">, string> = {
 };
 /** Longer headings, by the word that gives them away: "Qty to order", "Budget (each)", "Mfr. catalog no". */
 const TELLTALE: [RegExp, Role][] = [
+  [/^(?:qty|quantity|count) (?:o\/?h|on ?hand|in stock|have)$|^(?:o\/?h|on ?hand) (?:qty|quantity|count)$/, "skip"],
   // "Qty per box" says how many are in one.
   [/\b(?:qty|quantity|count) ?(?:per|\/) ?(?:box|bx|case|cs|carton|ctn|pack|pk|pkg|bag|bg|roll|reel|bundle|skid|pallet)\b|\b(?:pack|pk|box|case) (?:qty|quantity)\b/, "skip"],
   // "12 per floor" beside "3 floors".
@@ -70,11 +71,22 @@ const roleNamed = (text: string, exact = false): Role | null => {
   return TELLTALE.find(([words]) => words.test(name))?.[1] ?? null;
 };
 
+/** What is left of an order, and how many they still want: "Ordered", "Received" and "Balance". */
+const BALANCE = /^(?:(?:qty|quantity) )?(?:bal(?:ance)?(?: due)?|remaining|outstanding|to (?:order|buy|send)|still (?:need(?:ed)?|due|owed)|owed)(?: (?:qty|quantity))?$|^(?:qty|quantity) due$/;
+/** The same, beside a column of what came. Alone, "Due" is a day. */
+const LEFT_OVER = /^(?:(?:qty|quantity) )?(?:due|open|short(?:age)?|back ?order(?:ed)?|b\/?o)(?: (?:qty|quantity))?$/;
+const CAME = /^(?:(?:qty|quantity) )?(?:rec(?:ei)?ve?d|rec'?d|rcvd|recvd|shipped|ship'?d|delivered|on ?hand|o\/?h|have|in stock)(?: (?:qty|quantity|to date))?$/;
+
 /** What a stock sheet says of a part, and none of it is how many they want. */
 const ON_SHELF = /^(?:(?:qty|quantity|count) )?(?:on hand|in stock|on (?:the )?(?:shelf|truck|van)|o\/?h|qoh|stock|shelf|current|avail\w{0,6}|min(?:imum)?|max(?:imum)?|par)(?: (?:qty|quantity|count|level|stock))?$/;
 /** "Qty on hand", "stock qty": two headings by their words, and one by what they say. */
 const HELD = /\b(?:on hand|in stock|avail\w{0,6}|stock|on order|back ?order\w{0,3}|shipped|total|last|used|min|max|par|per)\b/;
 const MONEY = /^\$? ?[\d,]{1,9}\.\d{2,4}$/;
+/** A row of its own under a table: "Also 2 rolls of 33 tape", "We need these by Friday". */
+const NEXT_THING =
+  /^\W{0,3}(?:(?:also|plus|add|need|needs|want|please|pls|thanks|thank|thx|we|we'?ll|i|i'?ll|you|can|could|send|call|ship|deliver|let me|if)\b|and (?:an?|\d|the|some|also|one|two|three|four)\b)/;
+const OWN_COUNT = /^\W{0,3}\d{1,4} ?([a-z]{2,8})\b/;
+
 /** Rows looked at to tell how many columns there are. */
 const LOOKED_AT = 8;
 /** No table people send has more columns than this. */
@@ -135,11 +147,14 @@ function lined(atoms: Atom[], row: TextRow): Span[] {
   return cells;
 }
 
-/** 1, 2, 3 or 010, 020, 030, with rows left out or not. */
+/** From one line number in tens to the next, when some rows between them went elsewhere. */
+const MOST_LEFT_OUT = 100;
+
+/** 1, 2, 3 or 010, 020, 030, with rows left out or not. 670 over 5460 are two item numbers. */
 function areLineNumbers(numbers: number[]): boolean {
   const [first] = numbers;
   if (numbers.length < 2 || !numbers.every((number, i) => i === 0 || number > numbers[i - 1])) return false;
-  return numbers.every((number, i) => number === first * (i + 1)) ? [1, 10, 100].includes(first) : numbers.every((number) => number > 0 && number % 10 === 0);
+  return numbers.every((number, i) => number === first * (i + 1)) ? [1, 10, 100].includes(first) : numbers.every((number, i) => number > 0 && number % 10 === 0 && number - (numbers[i - 1] ?? 0) <= MOST_LEFT_OUT);
 }
 
 /** A heading, in characters from the edge of the page. */
@@ -236,7 +251,7 @@ export class TableFinder {
 
   /** The roles of a header row, or null when it is none. */
   private roles(cells: Span[]): (Role | null)[] | null {
-    const roles = cells.map((cell) => roleNamed(this.words(cell)));
+    const roles = this.owed(cells, cells.map((cell) => roleNamed(this.words(cell))));
     const known = roles.filter((role) => role !== null);
     const useful = new Set(known);
     const names = useful.has("part") || useful.has("item");
@@ -244,6 +259,15 @@ export class TableFinder {
     if (useful.has("qty")) return roles;
     const held = roles.map((role, c) => (role === "skip" && ON_SHELF.test(this.words(cells[c])) ? "held" : role));
     return held.includes("held") ? held : null;
+  }
+
+  /** Of "Ordered", "Received" and "Balance" the last is what they want. */
+  private owed(cells: Span[], roles: (Role | null)[]): (Role | null)[] {
+    const names = cells.map(this.words);
+    const came = names.some((name) => CAME.test(name));
+    const at = names.findIndex((name) => BALANCE.test(name) || (came && LEFT_OVER.test(name)));
+    if (at < 0) return roles;
+    return roles.map((role, c) => (c === at ? "qty" : CAME.test(names[c]) ? "skip" : role !== "qty" ? role : came ? "skip" : "rival"));
   }
 
   private headed(rows: TextRow[], i: number, mark: Mark | null, cells: Span[]) {
@@ -365,7 +389,7 @@ export class TableFinder {
 
   private body(rows: TextRow[], i: number, mark: Mark | null, header: Span[], named: (Role | null)[]): { table: Table; rows: number } | null {
     const origin = rows[i].start - rows[i].indent;
-    const columns = header.map((cell, c) => ({ start: cell.start - origin, end: cell.end - origin, role: named[c] ?? ("item" as Role), heading: named[c] === "held" ? this.words(cell) : undefined }));
+    const columns = header.map((cell, c) => ({ start: cell.start - origin, end: cell.end - origin, role: named[c] ?? ("item" as Role), heading: this.words(cell) }));
     const taken: TableRow[] = [];
     let j = i + 1;
     for (; j < rows.length; j++) {
@@ -379,7 +403,7 @@ export class TableFinder {
         continue;
       }
       // A sentence under the table ends it.
-      if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t"))) break;
+      if (cells.length < 2 && (row.opens || cells.length === 0 || (mark !== null && mark !== "\t") || this.isNextThing(row))) break;
       taken.push({ row, cells: mark !== null ? this.byOrder(cells, columns) : this.inColumns(cells, columns, row) });
     }
     if (taken.length === 0) return null;
@@ -387,6 +411,12 @@ export class TableFinder {
     for (const { cells } of taken) this.priced(cells);
     const counted = header.find((_, c) => named[c] === "qty");
     return { table: { header: rows[i], rows: taken, unit: counted ? unitOf(this.words(counted).toLowerCase()) : null }, rows: j - i };
+  }
+
+  /** "Also 2 rolls of 33 tape" and "2 boxes of wire nuts" are no more words about the row above. */
+  private isNextThing({ text }: TextRow): boolean {
+    const unit = unitOf(OWN_COUNT.exec(text)?.[1] ?? "");
+    return NEXT_THING.test(text) || (unit !== null && !isMeasure(unit));
   }
 
   private cell(span: Span, role: Role, heading?: string): Cell {

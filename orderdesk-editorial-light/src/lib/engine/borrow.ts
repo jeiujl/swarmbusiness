@@ -1,9 +1,9 @@
-import { isMeasure } from "@/lib/engine/amounts";
 import { countedBy, evidenceOf } from "@/lib/engine/asking";
 import type { Found } from "@/lib/engine/match";
 import type { Loan, Piece, Weigher } from "@/lib/engine/pieces";
 import type { Token } from "@/lib/engine/tokens";
 import { stated } from "@/lib/engine/traits";
+import { isMeasure } from "@/lib/engine/units";
 
 /**
  * Fills in what a line leaves out from the words around it: the size in "10 3/4
@@ -103,8 +103,8 @@ function isOpen(piece: Piece): boolean {
   return noun ? detail || countedBy(piece) > 0 : detail && strange.length === 0;
 }
 
-/** Whether it needs them, too. */
-const mayBorrow = (piece: Piece): boolean => isOpen(piece) && piece.answer.quality < (evidenceOf(piece).figure ? CLEAR : CLEAR_WITHOUT_FIGURE);
+/** Whether it needs them, too. "50 five port" is clear once the row above says that they are lever nuts. */
+const mayBorrow = (piece: Piece): boolean => isOpen(piece) && piece.answer.quality < (evidenceOf(piece).figure && piece.ask.hasNoun ? CLEAR : CLEAR_WITHOUT_FIGURE);
 
 /** What a heading makes of a line that has an answer without it: another item, or the same one for sure. */
 function meantBy(piece: Piece, loans: Loan[], weigh: (loan: Loan) => Piece): Piece | null {

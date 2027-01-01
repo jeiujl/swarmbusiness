@@ -192,11 +192,11 @@ export const MOTOR_CONTROL: Sku[] = [
       ["22mm e-stop", "red mushroom button", "estop twist release"]],
   ]),
   ...shelf({ ...SHARED, code: "SQD", brand: "Square D", leadDays: 6, listAt: 1.92 }, [
-    ["9070T50D1", "control transformer", "TRANSFORMER CONTROL 50VA 240/480V PRI 120V SEC", { volts: "240/480" }, 62.4, [5, 6, 1],
+    ["9070T50D1", "control transformer", "TRANSFORMER CONTROL 50VA 240/480V PRI 120V SEC", { volts: "240/480", coil: "120" }, 62.4, [5, 6, 1],
       ["50va control transformer", "50 va 480 to 120 transformer"], {
         subs: [["SQD-9070T100D1", "upgrade", "Same voltages with 100 VA instead of 50. Larger footprint and primary fuse."]],
       }],
-    ["9070T100D1", "control transformer", "TRANSFORMER CONTROL 100VA 240/480V PRI 120V SEC", { volts: "240/480" }, 84.7, [4, 5, 0],
+    ["9070T100D1", "control transformer", "TRANSFORMER CONTROL 100VA 240/480V PRI 120V SEC", { volts: "240/480", coil: "120" }, 84.7, [4, 5, 0],
       ["100va control transformer", "100 va 480 to 120 transformer"]],
     ["9013FSG2J24", "pressure switch", "SWITCH PRESSURE PUMP 40-60 PSI DPST 1/4 FNPT N1", { poles: 2 }, 23.9, [19, 8, 27],
       ["40/60 pressure switch", "40-60 well pressure switch", "pump pressure switch 40/60"], {

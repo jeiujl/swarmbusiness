@@ -1,7 +1,7 @@
 import { fileNoteIn } from "@/lib/attached";
 import type { OpenOrder } from "@/lib/desk";
 import { splitMessages } from "@/lib/engine/messages";
-import { sentencesOf } from "@/lib/engine/remarks";
+import { sentencesOf } from "@/lib/engine/sentences";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { atomize, plain } from "@/lib/engine/text";
 import { lostBecause, OTHER_REASON } from "@/lib/export/lost";
@@ -581,7 +581,14 @@ function answerFrom({ doc, result }: Pick<OpenOrder, "doc" | "result">, text: st
   // Without a count it may be any word: a "green light" is a lamp to whoever looks for goods.
   const named = result.lines.filter(({ source, written }) => isTheirs(source) && written.qty !== null);
   const isChanged = quote !== null && named.length > 0 && !sameGoods(named.map(({ match, qty }) => ({ skuId: match?.skuId, qty })), quote);
-  const goods = isChanged ? named.map(({ source }) => source) : [];
+  // "Need 8 belts, not 6": the line stands in our quote below, and what they want of it up here.
+  const recounted =
+    quote === null
+      ? []
+      : result.lines.flatMap(({ said = [], source, leftOff, match, qty }) =>
+          leftOff || isTheirs(source) || quote.lines.some((one) => one.skuId === match?.skuId && one.qty === qty) ? [] : said.filter(isTheirs),
+        );
+  const goods = [...(isChanged ? named.map(({ source }) => source) : []), ...recounted];
   const off = result.lines.flatMap(({ leftOff }) => (leftOff && isTheirs(leftOff) ? [leftOff] : []));
   return weigh(doc.text, saidIn(doc.text, text, rows), numbersOf(doc, quote), goods, off);
 }

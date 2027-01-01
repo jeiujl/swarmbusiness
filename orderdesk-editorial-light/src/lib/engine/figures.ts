@@ -16,6 +16,8 @@ export type FactKey =
   | "psi" | "teeth" | "kaic" | "conductors" | "spaces" | "circuits" | "deep" | "percent" | "schedule" | "cubic"
   | "frame" | "stages" | "bolts" | "blades";
 
+export type Current = "AC" | "DC";
+
 export interface Figure {
   next: number;
   /** A fact says what it measures. A bare number does not. */
@@ -28,6 +30,8 @@ export interface Figure {
   spoken: boolean;
   /** Written "1 1/4", which could also be one of size 1/4. */
   loose: boolean;
+  /** Which kind of volts, when it says: "24 VDC". */
+  current?: Current;
 }
 
 /** Fluid ounces in what a volume may be written in. All of them say what something holds. */
@@ -87,6 +91,8 @@ const PLATE: Record<string, LabelKey | null> = {
 };
 /** "coil 24", "bobina de 24". */
 const COIL = /^(?:coil|bobina)$/;
+/** "Fan coil 230v": a thing of its own, and not the coil in a contactor. */
+const NAMES_COIL = /^(?:fan|blower|condenser|evap|evaporator)$/;
 const COIL_VOLTS = /^(?:12|24|48|110|115|120|208|220|230|240|277|480)$/;
 
 /** "5 5/8 dia" and "7/8 bore" are inches without saying so. */
@@ -136,6 +142,17 @@ export const gasOf = (number: string): Meaning | null => (number in USUAL_LETTER
 interface Label {
   key: LabelKey;
   next: number;
+  current?: Current;
+}
+
+/** "24vdc", "24 volts dc". Behind volts that stand alone, "ac" may as well start "AC disconnect". */
+function voltsAt(atoms: Atom[], at: number): Label {
+  const { text } = atoms[at];
+  const after = atoms[at + 1];
+  // "24vac/dc" takes either.
+  const either = after?.text === "/" && /^v?[ad]c$/.test(atoms[at + 2]?.text ?? "");
+  if (text === "vdc" || text === "vac") return { key: "volts", next: at + 1, ...(!either && { current: text === "vdc" ? "DC" : "AC" }) };
+  return near(after) && after.text === "dc" ? { key: "volts", next: at + 2, current: "DC" } : { key: "volts", next: at + 1 };
 }
 
 /**
@@ -165,6 +182,15 @@ function labelAt(atoms: Atom[], at: number, value: string, raw: string): Label |
   return atoms[at]?.text === "uf" && (isCable(atoms, at + 1) || pairKind(value) === "cable") ? null : label;
 }
 
+const PANEL = /^(?:panels?|panelboards?|loadcenters?|cent(?:er|re)s?)$/;
+/** How far from a figure the word "panel" may stand. */
+const PANEL_REACH = 14;
+
+/** The "sp" of "30SP/60CIR" and of "panel 200a 40sp" are spaces. Behind a breaker it is single pole. */
+const isSpaces = (atoms: Atom[], at: number): boolean =>
+  (atoms[at + 1]?.text === "/" && LABEL_OF.get(atoms[at + 3]?.text ?? "") === "circuits") ||
+  atoms.slice(Math.max(0, at - PANEL_REACH), at + PANEL_REACH).some(({ text }) => PANEL.test(text));
+
 function labelWord(atoms: Atom[], at: number, raw: string): Label | null {
   let j = at;
   if (near(atoms[j], TOUCHING) && atoms[j].text === "-" && near(atoms[j + 1], TOUCHING)) j++;
@@ -178,13 +204,15 @@ function labelWord(atoms: Atom[], at: number, raw: string): Label | null {
     return near(atoms[inch]) && /^(?:in|inch|inches)$/.test(atoms[inch].text) ? { key: "cubic", next: inch + 1 } : null;
   }
   if (atom.text === "fl" && near(atoms[j + 1]) && atoms[j + 1].text === "oz") return { key: "ounces", next: j + 2 };
+  if (atom.text === "sp" && isSpaces(atoms, j)) return { key: "spaces", next: j + 1 };
   const key = LABEL_OF.get(atom.text);
   if (!key) return null;
   // A lone letter has to touch the number or be a capital: "20a", "20 A", but not "20 a day".
-  if (atom.text.length === 1 && atom.text !== "%" && atom.gap !== TOUCHING && !isUpper(raw, atom)) return null;
+  const isVolts = atom.text === "v" && near(atoms[j + 1]) && /^[ad]c$/.test(atoms[j + 1].text);
+  if (atom.text.length === 1 && atom.text !== "%" && atom.gap !== TOUCHING && !isUpper(raw, atom) && !isVolts) return null;
   // "12/2 w/ground" is with, not watts.
   if (atom.text === "w" && near(atoms[j + 1], TOUCHING) && atoms[j + 1].text === "/") return null;
-  return { key, next: j + 1 };
+  return key === "volts" ? voltsAt(atoms, j) : { key, next: j + 1 };
 }
 
 /** The atom after an inch mark, or the same place when there is none. */
@@ -341,7 +369,7 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
   const next = chain?.next ?? read.next;
   const isPair = chain !== null || (value.includes("/") && !isProperFraction(value) && !value.includes("-"));
   const n = isPair ? NaN : read.n;
-  const done = (labelled: boolean, means: Meaning[], to: number): Figure => ({ next: to, labelled, means, value, n, spoken, loose });
+  const done = (labelled: boolean, means: Meaning[], to: number, current?: Current): Figure => ({ next: to, labelled, means, value, n, spoken, loose, ...(current && { current }) });
 
   if (Number(value) > 100 && REFRIGERANTS.has(value) && near(atoms[next], TOUCHING) && /^[a-d]$/.test(atoms[next].text)) {
     return done(true, [coolant(value, atoms[next].text)], next + 1);
@@ -350,8 +378,8 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
   const labelled = labelAt(atoms, next, value, raw);
   const label = labelled && isLiquid(labelled.key) && saysWhich(atoms, from) ? null : labelled;
   const coil = label?.key === "volts" ? label.next : COIL_VOLTS.test(value) ? next : -1;
-  if (near(atoms[coil]) && COIL.test(atoms[coil].text)) return done(true, voltValues(value).map((v) => attribute("coil", v)), coil + 1);
-  if (label) return done(true, factOf(label.key, value, chain?.links ?? []), label.next);
+  if (near(atoms[coil]) && COIL.test(atoms[coil].text)) return done(true, voltValues(value).map((v) => attribute("coil", v)), coil + 1, label?.current);
+  if (label) return done(true, factOf(label.key, value, chain?.links ?? []), label.next, label.current);
   // "1p20": the rating runs straight on from the poles.
   if (near(atoms[at], TOUCHING) && atoms[at - 1]?.text === "p" && atoms[at - 2]?.kind === "number") {
     return done(true, factOf("amps", value, []), next);
@@ -372,7 +400,7 @@ export function figureAt(atoms: Atom[], at: number, raw: string): Figure | null 
 }
 
 /** Facts that start with a word: "R-410A", "merv 8", "class RK5", "L5-30R". */
-export function namedFactAt(atoms: Atom[], at: number): { next: number; means: Meaning[] } | null {
+export function namedFactAt(atoms: Atom[], at: number): { next: number; means: Meaning[]; current?: Current } | null {
   const word = atoms[at].text;
   let j = at + 1;
   if (near(atoms[j]) && (atoms[j].text === "-" || atoms[j].text === ".")) j++;
@@ -396,12 +424,12 @@ export function namedFactAt(atoms: Atom[], at: number): { next: number; means: M
     if (before === "size" && near(atoms[next]) && ACROSS.has(atoms[next].text) && atoms[next + 1]?.kind === "number") return null;
     return { next, means: [attribute(before, value), numberKey(value)] };
   }
-  if (COIL.test(word)) {
+  if (COIL.test(word) && !(near(atoms[at]) && NAMES_COIL.test(atoms[at - 1]?.text ?? ""))) {
     const number = after.text === "de" || after.text === "of" ? atoms[j + 1] : after;
     if (near(number) && COIL_VOLTS.test(number.text)) {
       const at = atoms.indexOf(number, j);
-      const volts = /^(?:v|vac|volt|volts|voltios)$/.test(atoms[at + 1]?.text ?? "") && near(atoms[at + 1]) ? at + 2 : at + 1;
-      return { next: volts, means: voltValues(number.text).map((v) => attribute("coil", v)) };
+      const { next, current } = near(atoms[at + 1]) && LABEL_OF.get(atoms[at + 1].text) === "volts" ? voltsAt(atoms, at + 1) : { next: at + 1, current: undefined };
+      return { next, means: voltValues(number.text).map((v) => attribute("coil", v)), ...(current && { current }) };
     }
   }
   if ((word === "class" || word === "type" || word === "clase") && after.kind === "word" && after.text.length <= 6) {

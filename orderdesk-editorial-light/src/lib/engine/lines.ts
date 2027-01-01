@@ -1,13 +1,15 @@
-import { isMeasure, NO_QUANTITY, PRICED_BY, readingsOf, type Reading } from "@/lib/engine/amounts";
+import { NO_QUANTITY, PRICED_BY, readingsOf, type Reading } from "@/lib/engine/amounts";
+import { askOf } from "@/lib/engine/ask";
 import { asksFor, countedBy, evidenceOf, HINTED, insists, TELLING } from "@/lib/engine/asking";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { completed, underHeading } from "@/lib/engine/borrow";
 import { takenIn, type Change, type Changeable, type Taken } from "@/lib/engine/changes";
 import type { Matcher } from "@/lib/engine/match";
-import { forAll, isOfEach, moreIn, oneOf, severalIn, sparesIn, strayIn, withSpares, type Several } from "@/lib/engine/multiples";
+import { countUnlessNoted, forAll, isOfEach, kitsIn, moreIn, oneOf, severalIn, sparesIn, speaksOfKits, strayIn, withSpares, type Several } from "@/lib/engine/multiples";
 import { names, Weigher, without, type Piece } from "@/lib/engine/pieces";
-import { pricesIn, type Price } from "@/lib/engine/prices";
+import { isNamedPrice, pricesIn, type Price } from "@/lib/engine/prices";
 import type { TextRow } from "@/lib/engine/rows";
+import { firstAfter } from "@/lib/engine/text";
 import { FIRM, Grouper, headsOthers, isNextNumber, NOW, type Group, type Range } from "@/lib/engine/segments";
 import { countsPlainly, countsStranger, describes, strangerIn, wantsThing } from "@/lib/engine/strangers";
 import { SPEAKS_OF_ALL, StretchFinder, type Stretch } from "@/lib/engine/stretches";
@@ -15,8 +17,9 @@ import { headsList, isUnseen, leadsIn } from "@/lib/engine/taking-back";
 import { TableFinder, type Cell, type Table, type TableRow } from "@/lib/engine/tables";
 import { onlyRulesOut } from "@/lib/engine/ruled-out";
 import type { Reader, Token } from "@/lib/engine/tokens";
-import { isCount, isNoun, tells } from "@/lib/engine/traits";
-import { isShortUnit, ouncesIn, printedUnit, TIMES, type Unit } from "@/lib/engine/units";
+import { isCount, isNoun, isPartNumber, tells } from "@/lib/engine/traits";
+import { isMeasure, isShortUnit, ouncesIn, printedUnit, TIMES, type Unit } from "@/lib/engine/units";
+import { ASKED_FOR } from "@/lib/engine/words";
 import type { LeftOff, Span } from "@/lib/types";
 
 /** Finds the lines of a request in its rows, whether they stand in a table, a list or a sentence. */
@@ -57,6 +60,12 @@ export interface Draft extends Changeable {
   told?: boolean;
   /** So many on top of the count: "plus 2 spares". */
   spare?: number;
+  /** What stands under Notes and is about the goods: "cogged". */
+  noted?: Range[];
+  /** The same, when no item of ours answers to it. */
+  beside?: string;
+  /** What they want it on: "They wrote “only if you have them in stock”." `onStock` when the stock can answer that. */
+  hangs?: { words: string; onStock: boolean };
 }
 
 export type Found =
@@ -92,9 +101,12 @@ const AS_GOOD = 3;
 const SENSIBLE = 60;
 /** A list goes on from the rows right above, not from what stood a hundred rows ago. */
 const LOOK_BACK = 100;
+/** So many groups to each side of one are asked what its count is for. */
+const BESIDE = 24;
 /** A change that speaks of the line just before, and one that speaks of all of them. */
 const BACK = /\b(?:that|it|those|actually|no|instead)\b/i;
 const ALL = /\b(?:everything|all of (?:it|them|these|those)|the whole (?:list|order|thing))\b/i;
+const HAS_THE_REST = /\b(?:ha(?:ve|s)|got)\b/i;
 /** "Qty 2" on a row of its own counts something, and nobody has to say that they need it. */
 const LABELLED = 100;
 /** Fewer rows than this without a count are rows somebody forgot. */
@@ -104,6 +116,18 @@ const COMPANION = 60;
 const speaksOfGoods = (token: Token) => tells(token) && token.kind !== "brand";
 const ONE_OF = /^(?:an?|another|una?|otr[oa])$/;
 const IT_IS = /^(?:it'?s|they'?re|es)$/;
+/** A column for whatever they have to say. "Location", "Tag" and "Area" say where it goes. */
+const REMARKS = /^(?:notes?|remarks?|comments?)\b/;
+/** "For the boiler room" in a column of notes, and "range" beside a 50 amp breaker. */
+const IS_FOR = /^(?:for|in|at|on|by|near|under|above|behind|from|to|unit|rm|room|floor|bldg|building|range|dryer|oven|stove|washer|dishwasher|microwave|spa|pool|water|welder|furnace|boiler|ac)$/;
+const DENIES = /^(?:not|no|without|except|w\/o)$/;
+/** "No subs" beside a part is no word about the part. */
+const ABOUT_SUBS = /^(?:subs?|substitut\w{0,8}|equals?|equivalents?)$/;
+/** What tells one item from the next, whatever it is called. So does a word like "cogged", and "water heater" does not. */
+const TELLS_APART: ReadonlySet<string> = new Set(["fact", "brand", "part"]);
+
+/** What people live and work in: "Bluebird Apartments, 24 units" names the job. */
+const PREMISES = /\b(?:apartments?|apts|condos?|condominiums?|town ?homes?|town ?houses?|villas?|estates?|manor|village|schools?|hospital|hotel|motel|inn|plaza|church|towers?|complex|subdivision|duplex(?:es)?|senior living|assisted living|lofts?|flats|residences?|commons|clinic|dorms?|dormitory)\b/;
 
 export class LineFinder {
   private readonly stretches: StretchFinder;
@@ -132,6 +156,10 @@ export class LineFinder {
   readonly empty: { row: TextRow; reason: string }[] = [];
   /** What no line, change or price speaks of. */
   readonly unused: { group: Group; prose: boolean; item?: Item }[] = [];
+  /** Where money is spoken of that is no price of a line. */
+  readonly money: Span[] = [];
+  /** Prices on rows of their own that no line took: "need to be at 17.40" below an empty row. */
+  readonly strays: Price[] = [];
 
   constructor(
     private readonly text: string,
@@ -199,7 +227,15 @@ export class LineFinder {
   /** What stands above, as far up as anybody looks back. */
   private above = (): Piece[] => this.found.slice(-LOOK_BACK).flatMap((one) => ("draft" in one ? [one.draft.piece] : []));
 
-  private draft = (piece: Piece, more: Partial<Draft> = {}): Draft => ({ piece, shared: null, notes: [], place: this.place, changed: null, leftOff: this.off, riddle: null, per: this.per, ...more });
+  private draft = (piece: Piece, more: Partial<Draft> = {}): Draft => ({ piece, shared: null, notes: [], place: this.place, changed: null, leftOff: this.off ?? this.enough(piece), riddle: null, per: this.per, ...more });
+
+  /** "Par 4, have 4": there is nothing to send. */
+  private enough({ reading: { enough } }: Piece): Draft["leftOff"] {
+    if (!enough) return null;
+    const { atoms, raw } = this.reader;
+    const [start, end] = [atoms[enough[0]].start, atoms[enough[1] - 1].end];
+    return { start, end, text: raw.slice(start, end), how: "marked" };
+  }
 
   private lastDraft(): Draft | null {
     const last = this.found.findLast((one) => "draft" in one);
@@ -268,7 +304,13 @@ export class LineFinder {
         under = 0;
         return;
       }
-      if (this.counts(groups)) return;
+      const noted = next && !next.opens ? countUnlessNoted(written) : null;
+      if (noted !== null) {
+        this.each = { ...NO_QUANTITY, qty: noted, prior: FIRM, each: true };
+        under = 0;
+        return;
+      }
+      if (this.counts(groups, this.text.slice(start, end), start)) return;
       const isClosing = under > 0 && (!next || next.opens) && SPEAKS_OF_ALL.test(this.reader.atoms[stretch.from].text) && this.isRemark(groups);
       if (isClosing || this.isHeading(stretch, groups, next)) {
         const heading = this.about(groups.flatMap((group) => group.tokens));
@@ -294,23 +336,44 @@ export class LineFinder {
       const listed = (!stretch.opens && under > 0) || (next !== undefined && !next.opens && this.reader.atoms[next.from].kind === "number");
       const known = this.found.length;
       under += this.sentences(groups, stretch.prose, titled, listed);
+      this.looseMoney(stretch, groups);
       const heading = this.headed.at(-1);
       if (heading?.open) heading.drafts.push(...this.found.slice(known).flatMap((one) => ("draft" in one ? [one.draft] : [])));
     });
+  }
+
+  /** "Need to be at 17.40" and nothing else on a row is for the line above it. Behind an empty row nobody says which it is for. */
+  private looseMoney({ from, to, opens }: Stretch, groups: Group[]) {
+    const { atoms } = this.reader;
+    const tokens = this.reader.tokens(from, to);
+    if (tokens.some(({ kind, value }) => kind === "unknown" && value.length > 2)) return;
+    const taken = this.drafts().flatMap(({ piece: { price } }) => price?.value ?? []);
+    const left = pricesIn(atoms, tokens, from, to).filter((price) => !price.mention && !taken.includes(price.value) && !this.claimed(price.used[0]));
+    const last = this.lastDraft();
+    if (left.length === 1 && groups.length === 0 && !opens && last && last.place === this.place - 1 && !last.piece.price) last.piece = { ...last.piece, price: elsewhere(left[0]) };
+    else this.strays.push(...left);
   }
 
   /**
    * Hears how many there are of what a list is for one of: "2 rooftops, per
    * rooftop:". Answers whether that was all the words were for.
    */
-  private counts(groups: Group[]): boolean {
+  private counts(groups: Group[], said: string, from: number): boolean {
     const tokens = groups.flatMap((group) => group.tokens);
     const goods = tokens.some((token) => token.kind === "part") || groups.some((group) => group.names && this.weigher.weigh(group.ranges, null).answer.match);
+    const kits = goods ? null : kitsIn(said);
+    if (kits && (kits.forOne || speaksOfKits(this.text))) {
+      if (kits.n !== null) this.several = { n: kits.n, word: kits.word, at: firstAfter(this.reader.atoms, from + kits.index), spare: false };
+      if (kits.forOne) this.per = kits.word;
+      return true;
+    }
     const several = severalIn(tokens);
     const word = oneOf(tokens, several ?? this.several)?.word;
     if (several && (word || this.per === several.word || !this.several)) this.several = several;
     if (this.several && groups.some((group) => sparesIn(group.tokens) && moreIn(group.tokens) === null)) this.several = { ...this.several, spare: true };
-    if (!word || goods) return false;
+    // "Tuesday list for Bluebird Apartments (24 units):" is a title.
+    const heads = several !== null && !goods && (/:\s*$/.test(said) || PREMISES.test(said)) && !groups.some(({ asked, names }) => asked === true || names);
+    if (!word || goods) return heads;
     this.per = word;
     // "Counts are per unit, 6 units" below a list is about the list.
     const colon = tokens.at(-1)?.value === ":";
@@ -368,7 +431,7 @@ export class LineFinder {
     // "Typing this with gloves on." is a sentence, and heads nothing.
     if (!isRemark && this.reader.atoms[to - 1].text === "." && tokens.filter(({ kind }) => kind === "chat").length > 1) return false;
     if (!isRemark && groups.some((group) => group.asked)) return false;
-    if (prose || tokens.length > 5 || tokens.some((token) => token.kind === "part" || token.kind === "number") || !tokens.some(tells)) return false;
+    if (prose || tokens.length > 5 || tokens.some((token) => isPartNumber(token) || token.kind === "number") || !tokens.some(tells)) return false;
     const below = this.reader.tokens(next.from, next.to);
     return below.some(isCount) && (isRemark ? below.some(tells) : !tokens.some((token) => token.kind === "fact" && below.length < 3));
   }
@@ -409,7 +472,10 @@ export class LineFinder {
         const said = this.saidBy(group);
         const written = this.written(group);
         // "Keep the QO230, cancel the rest"
-        const kept = pieces[i - 1]?.group.sentence === group.sentence && names(pieces[i - 1].piece) ? pieces[i - 1].piece : null;
+        const beside = pieces[i - 1]?.group.sentence === group.sentence && names(pieces[i - 1].piece) ? pieces[i - 1].piece : null;
+        // "10 A48, already have the rest" in a list: the rest of those, and not of the list.
+        const isOfThose = beside !== null && pieces[i - 1].group.asked !== true && countedBy(beside) >= HINTED && HAS_THE_REST.test(written);
+        const kept = isOfThose ? null : beside;
         if (group.cue === "rest" && kept) {
           const words = { ...said, text: this.reader.raw.slice(said.start, said.end) };
           this.found.push({ change: { cue: "remove", piece: kept, back: false, all: false, taken: { which: { all: true, but: true }, bare: false, single: false, some: false, ahead: false, said: words } } });
@@ -470,9 +536,11 @@ export class LineFinder {
       if (container) {
         this.found.push({ count: this.draft({ ...piece, reading: container }, { riddle: "They do not say what they want here. Ask what they need." }) });
       } else if (group.price && !counted && !names(piece)) {
-        // "We paid 11.95 on the last wing" is about the line before it.
+        // "We paid 11.95 on the last wing" is about the line before it. "Med exp $ 5,000" on a row of its own is about something else.
         const last = this.lastDraft();
-        if (last && last.place >= this.place - 1) last.piece = { ...last.piece, price: last.piece.price ?? (last.place === this.place ? group.price : elsewhere(group.price)) };
+        const isOther = !isNamedPrice(this.reader.atoms, group.price) && group.tokens.some(({ kind, value }) => kind === "unknown" && value.length > 2);
+        if (isOther) this.money.push(this.saidBy(group));
+        else if (last && last.place >= this.place - 1) last.piece = { ...last.piece, price: last.piece.price ?? (last.place === this.place ? group.price : elsewhere(group.price)) };
       } else if (!counted && names(piece) && (prose || !asks) && (group.price || (prose && (insists(this.written(group)) || this.comesUpAgain(group, piece))) || (!asks && group.asked !== false && this.isClear(piece)))) {
         this.found.push({ mention: this.draft(piece), asks });
         if (!asks) this.unused.push({ group, prose, item: piece.answer.match?.item });
@@ -531,20 +599,30 @@ export class LineFinder {
     return group.asked !== true && !piece.answer.match && piece.ask.parts.length === 0;
   }
 
+  /** The groups around one in its sentence. A sentence without an end must not take forever. */
+  private around(one: Group, groups: Group[]): { before: Group[]; after: Group[] } {
+    const isHere = (group: Group) => group.sentence === one.sentence;
+    const own = groups.indexOf(one);
+    // One that was cut out of a longer group has that group around it.
+    const k = own >= 0 ? own : groups.findIndex(({ tokens }) => tokens.length > 0 && tokens[tokens.length - 1].next > one.tokens[0].at);
+    const next = own >= 0 ? k + 1 : Math.max(0, k);
+    return { before: groups.slice(Math.max(0, k - BESIDE), next).filter(isHere), after: groups.slice(next, next + BESIDE).filter(isHere) };
+  }
+
   /** What the count of a group is for one of: "each unit gets 4 of these, 12 of those". */
   private perOne(one: Group, groups: Group[], prose: boolean): string | null {
-    const { tokens, sentence } = one;
+    const { tokens } = one;
     const known = severalIn(tokens) ?? this.several;
-    const here = groups.filter((group) => group.sentence === sentence);
-    const beside = known !== null && here.some(({ ranges }) => ranges.some(([from, to]) => from <= known.at && known.at < to));
+    const { before, after } = this.around(one, groups);
+    const beside = known !== null && [...before, ...after].some(({ ranges }) => ranges.some(([from, to]) => from <= known.at && known.at < to));
     const own = oneOf(tokens, known, beside);
     // "One alarm per unit. We would also like 2 boxes of batteries.": the next sentence is about all of it again.
     if (own?.leads) this.per = own.word;
     else if (own) return own.word;
-    else if (this.per && prose && !groups.some((group) => group.sentence === sentence && oneOf(group.tokens, known))) this.per = null;
+    else if (this.per && prose && ![...before, ...after].some((group) => oneOf(group.tokens, known))) this.per = null;
     if (this.per || !known) return this.per;
     // "4 QO120 and 2 QO230 for each of the three panels": the end of the sentence holds for its start.
-    const later = groups.slice(groups.indexOf(one) + 1).filter((group) => group.sentence === sentence).map((group) => oneOf(group.tokens, known, beside));
+    const later = after.map((group) => oneOf(group.tokens, known, beside));
     return later.find((per) => per?.forAll)?.word ?? null;
   }
 
@@ -713,6 +791,7 @@ export class LineFinder {
 
   /** The rows of an order form that nobody filled in: most of them, next to some that have a count. */
   private leftBlank(rows: TableRow[]): Set<TableRow> {
+    for (const { cells } of rows) for (const { role, from, to } of cells) if ((role === "part" || role === "item") && to === from + 1) this.reader.asPart(from);
     const isNumbered = ({ cells }: TableRow) => cells.some(({ role, from, to }) => role === "part" || (role === "item" && this.reader.tokens(from, to).some(({ kind }) => kind === "part")));
     const isCounted = ({ cells }: TableRow) => cells.some(({ role }) => role === "qty");
     const [blank, counted] = [rows.filter((row) => isNumbered(row) && !isCounted(row)), rows.filter(isCounted)];
@@ -731,9 +810,10 @@ export class LineFinder {
         continue;
       }
       const named = cells.filter((cell) => cell.role === "part" || cell.role === "item");
-      const ranges = named.map((cell): Range => [cell.from, cell.to]);
       const quantity = this.quantityIn(cells, unit ?? null) ?? this.heldIn(cells);
-      const notes = cells.filter((cell) => cell.role === "note").map((cell): Range => [cell.from, cell.to]);
+      // "WD-40" alone in the row, under QTY because that column comes first.
+      const strayed = named.length === 0 && quantity === null ? cells.filter(({ role }) => role === "qty") : [];
+      const ranges = [...named, ...strayed].map((cell): Range => [cell.from, cell.to]);
       if (quantity === 0) {
         this.empty.push({ row, reason: "Quantity is zero" });
         continue;
@@ -742,7 +822,8 @@ export class LineFinder {
       const words = ranges.flatMap(([from, to]) => this.reader.tokens(from, to));
       if (!words.some((token) => tells(token) || token.kind === "unknown" || token.kind === "number")) continue;
       const price = this.priceOf(cells, quantity?.unit ?? null);
-      if (!quantity && last && !row.opens && !cells.some((cell) => cell.role === "part")) {
+      const isApart = strayed.length > 0 && last?.piece.answer.match && words.some(({ kind }) => kind === "part") && !describes(words, last.piece.answer.match.item, this.index, this.reader.atoms);
+      if (!quantity && last && !row.opens && !isApart && !cells.some((cell) => cell.role === "part")) {
         // The description ran over onto a row of its own.
         const whole = this.weigher.weigh([...last.piece.ranges, ...ranges], last.piece.price, { reading: last.piece.reading });
         if (whole.answer.quality >= last.piece.answer.quality - 5) last.piece = whole;
@@ -755,10 +836,38 @@ export class LineFinder {
       }
       const inWords = price ? null : this.priceIn(ranges);
       const piece = this.weigher.weigh(inWords ? without(ranges, [inWords.used]) : ranges, price ?? inWords, { reading: quantity ?? NO_QUANTITY });
-      const line = underHeading(piece, this.heading, this.weigher);
-      last = this.draft({ ...line, rival: this.rivalIn(cells, line.reading) }, { notes });
+      const { piece: line, ...beside } = this.withNotes(underHeading(piece, this.heading, this.weigher), cells.filter(({ role }) => role === "note"));
+      last = this.draft({ ...line, rival: this.rivalIn(cells, line.reading) }, beside);
       this.found.push({ draft: last });
     }
+  }
+
+  /**
+   * "A48 belt | cogged": what stands under Notes and tells one item from another is
+   * about the goods. "For unit 3" is not. `beside` is what it says and no item of ours answers to.
+   */
+  private withNotes(piece: Piece, cells: Cell[]): Pick<Draft, "piece" | "notes" | "noted" | "beside"> {
+    const { reader, index } = this;
+    const notes = cells.map(({ from, to }): Range => [from, to]);
+    const said = cells.flatMap(({ from, to, heading }) => {
+      if ((heading !== undefined && !REMARKS.test(heading)) || IS_FOR.test(reader.atoms[from].text)) return [];
+      const all = reader.tokens(from, to);
+      const tokens = all.filter((token) => tells(token) && token.kind !== "code");
+      if (tokens.length === 0 || all.some(({ value }) => ABOUT_SUBS.test(value))) return [];
+      // "Not merv 8" is read whole, or the 8 is what they want.
+      const denies = all.some(({ value }) => DENIES.test(value));
+      return [{ from, to, tokens, denies, telling: denies ? [[from, to] as Range] : tokens.map((token): Range => [token.at, token.next]) }];
+    });
+    if (said.length === 0) return { piece, notes };
+    const telling = said.flatMap((one) => one.telling);
+    const whole = this.weigher.weigh([...piece.ranges, ...telling], piece.price, { reading: piece.reading });
+    const { match, quality } = whole.answer;
+    const isTrue = (item: Item) => said.some((one) => describes(one.tokens, item, index, reader.atoms) !== one.denies);
+    if (match && quality >= SENSIBLE && isTrue(match.item)) return { piece: { ...whole, item: [...piece.item, ...telling] }, notes: without(notes, telling), noted: telling };
+    // "Panel B" and "dryer" say where it goes, and "30 amp" beside a QO120 says something else.
+    const [other] = said.filter((one) => askOf(one.tokens, reader.atoms, index).words.some(({ role, token }) => TELLS_APART.has(role) || (role === "feature" && token.means.some((meaning) => ASKED_FOR.has(meaning)))));
+    if (!other || piece.answer.match === null) return { piece, notes };
+    return { piece, notes, beside: reader.raw.slice(reader.atoms[other.from].start, reader.atoms[other.to - 1].end) };
   }
 
   /** What a second column of numbers says when it could be the counts as well. */
@@ -784,7 +893,9 @@ export class LineFinder {
     if (tokens.some((token) => token.kind === "number" && token.n === 0)) return 0;
     const reading = readingsOf(this.reader, tokens).find(({ qty }) => qty !== null);
     if (!reading) return null;
-    const beside = reading.unit ? null : this.unitBeside(cells, cell);
+    const beside = reading.unit ? null : this.unitBeside(cells, cell, reading.used);
+    // "4 | C" with nothing over it to say what the letter is.
+    if (beside?.unsure) return { ...reading, prior: 100, used: [...reading.used, beside.used], ask: `They wrote “${beside.unsure}” beside the ${reading.qty}. Is that ${reading.qty} pieces, or ${reading.qty! * TIMES[beside.unit]!}?` };
     const unit = reading.unit ?? beside?.unit ?? headed;
     const used = beside ? [...reading.used, beside.used] : reading.used;
     // "2" and "DZ" are twenty-four pieces.
@@ -797,21 +908,28 @@ export class LineFinder {
   }
 
   /** The unit next to a count, whatever its column is called: "24 | BX", "24 | BX 9V BATTERY", "9V BATTERY BX | 24". */
-  private unitBeside(cells: Cell[], count: Cell): { unit: Unit; used: Range } | null {
+  private unitBeside(cells: Cell[], count: Cell, counted: Range[]): { unit: Unit; used: Range; unsure?: string } | null {
     const { atoms } = this.reader;
     const at = cells.indexOf(count);
     const wordAt = (k: number) => (atoms[k]?.kind === "word" ? atoms[k].text : "");
     const last = count.to - 1;
-    const own = last > count.from ? printedUnit(wordAt(last)) : null;
+    // The "dozen" of "1 dozen" has been counted.
+    const own = last > count.from && !counted.some(([from, to]) => from <= last && last < to) ? printedUnit(wordAt(last)) : null;
     if (own) return { unit: own, used: [last, last + 1] };
     const beside = [cells[at + 1], cells[at - 1]].filter((cell) => cell !== undefined && cell.role !== "price");
     // "BX", "BX." and, in a column of units, "BX/12".
-    const isWhole = ({ from, to, role }: Cell) => to > from && (role === "unit" || to === from + 1 || atoms[from + 1].text === ".") && printedUnit(wordAt(from)) !== null;
+    // Under TYPE, PANEL or SIZE a C is no hundred.
+    const mayCount = ({ role, heading }: Cell, word: string) => word.length > 1 || role === "unit" || heading === undefined;
+    const isWhole = (cell: Cell) => cell.to > cell.from && (cell.role === "unit" || cell.to === cell.from + 1 || atoms[cell.from + 1].text === ".") && printedUnit(wordAt(cell.from)) !== null && mayCount(cell, wordAt(cell.from));
     // "200 | 1/2 EMT CONN | 62.00 | C": the price is for a hundred, and the count is not.
     const whole = beside.find(isWhole) ?? cells.find((cell) => cell.role === "unit" && isWhole(cell) && wordAt(cell.from).length > 1);
-    if (whole) return { unit: printedUnit(wordAt(whole.from))!, used: [whole.from, whole.to] };
+    if (whole) {
+      const word = wordAt(whole.from);
+      const unsure = word.length === 1 && whole.role !== "unit" ? this.reader.raw.slice(atoms[whole.from].start, atoms[whole.from].end) : undefined;
+      return { unit: printedUnit(word)!, used: [whole.from, whole.to], unsure };
+    }
     const [next, before] = [cells[at + 1], cells[at - 1]];
-    if (next && next.to > next.from + 1 && next.role !== "price" && atoms[next.from + 1].gap > 0 && isShortUnit(wordAt(next.from))) return { unit: printedUnit(wordAt(next.from))!, used: [next.from, next.from + 1] };
+    if (next && next.to > next.from + 1 && next.role !== "price" && atoms[next.from + 1].gap > 0 && isShortUnit(wordAt(next.from)) && mayCount(next, wordAt(next.from))) return { unit: printedUnit(wordAt(next.from))!, used: [next.from, next.from + 1] };
     // An M at the end of "gloves nitrile M" is their size, and the "10 FT" of a pipe its length.
     const end = before ? before.to - 1 : -1;
     if (!before || end <= before.from || before.role === "price" || wordAt(end).length < 2 || !isShortUnit(wordAt(end))) return null;

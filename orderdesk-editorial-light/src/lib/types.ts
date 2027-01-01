@@ -477,7 +477,9 @@ export type IssueCode =
   | "duplicate"
   | "compliance"
   /** Somebody decided on these words, and they read as something else now. */
-  | "look-again";
+  | "look-again"
+  /** It stands under another PO or another address than the order goes by. */
+  | "other-order";
 
 export interface Issue {
   code: IssueCode;

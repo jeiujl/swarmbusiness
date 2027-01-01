@@ -2,7 +2,7 @@ import { fileNoteIn } from "@/lib/attached";
 import type { OpenOrder } from "@/lib/desk";
 import { runEngine } from "@/lib/engine";
 import { splitMessages } from "@/lib/engine/messages";
-import { sentencesOf } from "@/lib/engine/remarks";
+import { sentencesOf } from "@/lib/engine/sentences";
 import { textRows, type TextRow } from "@/lib/engine/rows";
 import { atomize, plain } from "@/lib/engine/text";
 import { poWords } from "@/lib/export/acceptance";

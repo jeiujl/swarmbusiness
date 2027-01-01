@@ -67,6 +67,13 @@ const plain = (sku: Sku, qty: number): Converted => ({
   doubt: null,
 });
 
+/** Boxes and cases of what we sell by the piece. */
+function oneByOne(sku: Sku, qty: number, unit: Unit, inEach: number | null): Converted {
+  const said = `${tidy(qty)} ${unitWord(unit, qty)}`;
+  if (inEach) return { ...plain(sku, qty * inEach), conversion: `${said} of ${inEach} is ${tidy(qty * inEach)}` };
+  return { ...plain(sku, qty), doubt: `They asked for ${said}, and we sell these one at a time. How many are in their ${unitWord(unit, 1)}?` };
+}
+
 /** One pair of these is one of them. */
 const IS_A_PAIR = /\b(?:GLASSES|GOGGLES|PLIERS|STRIPPERS?|CUTTERS?|SNIPS)\b/i;
 
@@ -133,10 +140,9 @@ export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length:
     case "BG":
     case "PK": {
       if (pack?.unit === "EA" && inEach && inEach !== pack.qty) return into(sku, qty * inEach, pack.qty, `${tidy(qty)} ${unitWord(unit, qty)} of ${inEach}`);
-      if (pack || uom === unit || uom === "RL") return plain(sku, qty);
-      if (inEach) return { ...plain(sku, qty * inEach), conversion: `${tidy(qty)} ${unitWord(unit, qty)} of ${inEach} is ${tidy(qty * inEach)}` };
-      const each = unitWord(unit, 1);
-      return { ...plain(sku, qty), doubt: `They asked for ${tidy(qty)} ${unitWord(unit, qty)}, and we sell these one at a time. How many are in their ${each}?` };
+      // Anything comes in a box. A case holds more than one of them, and nobody here knows how many.
+      if (uom === unit || unit === "BX" || (pack && inEach)) return pack || uom === unit || uom === "RL" ? plain(sku, qty) : oneByOne(sku, qty, unit, inEach);
+      return pack ? { ...plain(sku, qty), doubt: `They asked for ${tidy(qty)} ${unitWord(unit, qty)}, and ours is a ${pack.label}. How many do they need?` } : oneByOne(sku, qty, unit, inEach);
     }
     case "HUNDRED":
     case "THOUSAND": {
@@ -149,6 +155,9 @@ export function toSellingUnits(sku: Sku, qty: number, unit: Unit | null, length:
     case "PR":
       if (uom === "PR" || IS_A_PAIR.test(sku.description)) return plain(sku, qty);
       return pack?.unit === "EA" ? into(sku, qty * 2, pack.qty, `${tidy(qty)} ${unitWord("PR", qty)}`) : { ...plain(sku, qty * 2), conversion: `${tidy(qty)} ${unitWord("PR", qty)} is ${tidy(qty * 2)}` };
+    // How many are on one, only they can say.
+    case "LOAD":
+      return plain(sku, qty);
     default: {
       if (pack?.unit === "EA") return into(sku, qty, pack.qty, `${grouped(qty)} ${unitWord("EA", qty)}`);
       if (uom === "RL" && feet && unit === null && qty >= FEET_FROM) return into(sku, qty, feet, `${grouped(qty)} ft`);

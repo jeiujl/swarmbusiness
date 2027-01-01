@@ -1,10 +1,11 @@
-import { MACHINES, type Ask, type AskWord } from "@/lib/engine/ask";
+import { ALONE, type Ask, type AskWord } from "@/lib/engine/ask";
 import { CALLED, type Item } from "@/lib/engine/book-index";
 import { comesAs } from "@/lib/engine/convert";
-import { asFraction, pairKind, worth } from "@/lib/engine/numbers";
+import { insteadOf } from "@/lib/engine/instead";
+import { asFraction, worth } from "@/lib/engine/numbers";
 import type { PartHit } from "@/lib/engine/part-numbers";
 import type { Token } from "@/lib/engine/tokens";
-import { ASKED_FOR, attribute, numberKey, type Meaning } from "@/lib/engine/words";
+import { ASKED_FOR, attribute, numberKey, singular, type Meaning } from "@/lib/engine/words";
 
 /**
  * One item held against one ask. Two numbers come out. `score` ranks items
@@ -42,18 +43,22 @@ const WORTH: Record<AskWord["role"], { match: number; miss: number; fit: number 
   code: { match: 5, miss: -4, fit: 0.6 },
   noun: { match: 4, miss: -2, fit: 0.75 },
   feature: { match: 2, miss: -1.5, fit: 0.9 },
-  fact: { match: 3, miss: -1, fit: 0.93 },
+  fact: { match: 3, miss: -1, fit: 0.9 },
   brand: { match: 2, miss: -2, fit: 0.88 },
   number: { match: 2.5, miss: -2.5, fit: 0.7 },
-  unknown: { match: 0, miss: -0.5, fit: 0.9 },
+  unknown: { match: 2, miss: -0.5, fit: 0.9 },
   support: { match: 0.7, miss: 0, fit: 1 },
 };
 const HEAD_MISS = { score: -5, fit: 0.4 };
+/** The thing goes by a wider word than its own: "3/4 fitting", "1/2 galvanized pipe". */
+const NEARLY = { score: 0, fit: 0.88 };
 /** They want it hospital grade, and this one is not. */
 const SPECIAL_MISS = { score: -4, fit: 0.6 };
 /** The word stands in the item's description, and the item is something else: a lamp "for ballast bypass". */
 const HEAD_IN_PASSING = { score: 0.5, fit: 0.72 };
 const CONTRADICTION = { score: -6, fit: 0.35 };
+/** Of several that are not it, the one with the same first figure comes first: 10/4 for 10/3. */
+const NEAR = 1;
 const FAMILY_CROSSED = { score: -10, fit: 0.1 };
 /** A different length or weight is often a cut or another pack of the same thing. */
 const SOFT = { score: -2.5, fit: 0.75 };
@@ -66,9 +71,15 @@ const BESIDE_A_NUMBER: Record<AskWord["role"], number> = {
 };
 /** "HOM120 arc fault": the number is for the plain one, and that is not what they want. */
 const ASKED_BESIDE_A_NUMBER = 0.85;
+/** "FRN-R-30 holders": the number is for the fuse, and they want what it sits in. */
+const GOES_WITH_IT = 0.3;
 /** A borrowed word was our guess, so an item that answers otherwise is let off half the doubt. */
 const LENT = 0.5;
-const SOFT_FACTS = new Set(["lengthFt", "weightLb", "percent", "deep", "kaic", "frame", "spaces", "circuits", "va", "btu", "tons"]);
+const SOFT_FACTS = new Set(["lengthFt", "weightLb", "percent", "deep", "kaic", "frame", "va", "btu", "tons"]);
+/** What only a panel is counted by. */
+const PANEL_FACTS = new Set(["spaces", "circuits"]);
+/** A panel of 42 spaces will do for 40, and one of 60 is another job. */
+const ROOM = 1.25;
 
 /** Ratings that are a ceiling: the item is right for anything below. */
 const RATED = new Set(["fuses", "disconnects", "wire", "capacitors", "devices"]);
@@ -85,6 +96,7 @@ function covers(item: Item, name: string, asked: string, accepted: Set<string>):
   }
   // "Approx 3000 lumens" is a class of lamp, and 2950 is in it.
   if (name === "lumens") return [...accepted].some((value) => Math.abs(Number(value) - Number(asked)) <= Number(value) * 0.08);
+  if (PANEL_FACTS.has(name)) return [...accepted].some((value) => Number(value) > Number(asked) && Number(value) <= Number(asked) * ROOM);
   // The trade says brass for the bronze body of a valve.
   if (name === "material") return asked === "brass" && accepted.has("bronze");
   if (name === "hp" && accepted.size > 1) {
@@ -113,25 +125,40 @@ function answersWithLength(item: Item, asked: string, accepted: Set<string>): bo
 }
 
 /** What is measured in a unit of its own, so that 60 of one is not 60 of another. */
-const MEASURED = new Set(["amps", "mfd", "hp", "volts", "watts"]);
+const MEASURED = ["amps", "mfd", "hp", "volts", "watts", "poles", "phase", "gang", "ways", "awg", "rpm", "kaic", "tons", "va", "conductors", "spaces", "circuits", "kelvin", "lumens", "psi", "merv"];
 
-/** The 60 of a 60 MFD capacitor says nothing to somebody who asks for 60 amps. */
+/** Sizes and parts are counted as well: neither a pad 36x36x3 nor a fan of 3 blades is for 3 tons. */
+const SIZED = ["size", "lengthFt", "weightLb", "blades", "bolts", "teeth", "degrees"];
+
+/** The 60 of a 60 MFD capacitor says nothing to somebody who asks for 60 amps, nor the 10 of 10 kAIC to one who wants 10 gauge. */
 function measuresOther(item: Item, token: Token, key: Meaning): boolean {
   const asked = token.means.filter((m) => m.startsWith("@")).map(nameOf);
-  return asked.length > 0 && asked.every((name) => MEASURED.has(name)) && [...MEASURED].some((name) => !asked.includes(name) && item.facts.get(name)?.has(key.slice(2)) === true);
+  return asked.length > 0 && [...MEASURED, ...SIZED].some((name) => !asked.includes(name) && item.facts.get(name)?.has(key.slice(2)) === true);
 }
 
-/** How an item answers one fact, going by every attribute the words could state. */
+/** The (3) of a box with three hubs is no 3 ton. "#5" may well be the "No 5" of a pipe dope. */
+const isBareDigit = ({ means }: Token, key: Meaning) => /^n:\d$/.test(key) && !means.some((m) => m.startsWith("@awg="));
+
+/** How an item answers one fact. Nearly all we sell is for AC and hardly ever says so, but DC would be said. */
 function factVerdict(item: Item, token: Token): Verdict {
+  const { current } = token;
+  if (current && item.current.size > 0 && !item.current.has(current)) return "contradicts";
+  const verdict = valueVerdict(item, token);
+  return current === "DC" && item.current.size === 0 && verdict !== "contradicts" ? "silent" : verdict;
+}
+
+/** The same without the kind of volts, going by every attribute the words could state. */
+function valueVerdict(item: Item, token: Token): Verdict {
   let verdict: Verdict = "silent";
   let plainWord = false;
   for (const key of token.means) {
     if (!key.startsWith("@")) {
-      plainWord ||= item.keys.has(key) && !measuresOther(item, token, key);
+      plainWord ||= item.keys.has(key) && !isBareDigit(token, key) && !measuresOther(item, token, key);
       continue;
     }
     if (item.keys.has(key)) return "matches";
     const accepted = item.facts.get(nameOf(key));
+    if (!accepted && PANEL_FACTS.has(nameOf(key))) return "contradicts";
     if (!accepted) continue;
     if (nameOf(key) === "dims" && answersWithLength(item, valueOf(key), accepted)) return "matches";
     if (covers(item, nameOf(key), valueOf(key), accepted)) return "covers";
@@ -139,12 +166,6 @@ function factVerdict(item: Item, token: Token): Verdict {
   }
   if (plainWord && verdict === "silent") return "matches";
   return answersBySide(item, token) ? "matches" : verdict;
-}
-
-/** An item that is 12/3 is not the 12/2 they want. */
-function otherPair(item: Item, { value }: Token): boolean {
-  const kind = pairKind(value);
-  return kind !== null && item.pairs.some((pair) => pairKind(pair) === kind);
 }
 
 /** How plainly the item says one of the things a token may stand for, 0 when it does not. */
@@ -203,16 +224,23 @@ function hasIt(item: Item, position: number, token: Token): boolean {
 
 const isFamily = (token: Token) => token.means.some((m) => m.startsWith("@family="));
 
+export const isOnlyNear = ({ names, near }: Item, { means }: Token) => means.some((m) => near.has(m)) && !means.some((m) => names.has(m) && !near.has(m));
+
+/** A panel light is no panel with 40 spaces. */
+const isNoPanel = ({ facts }: Item, { means }: Token) => means.some((m) => m.startsWith("@") && PANEL_FACTS.has(nameOf(m)) && !facts.has(nameOf(m)));
+
 export function compare(item: Item, position: number, ask: Ask): Comparison {
   let score = item.usual * 0.6;
   let fit = 1;
   let missed = false;
   const verdicts: Verdict[] = [];
   const hit = bestHit(ask, position);
+  const said = hit ? null : aliasSaid(item, ask);
   // "HOM120 breaker plug-on": they say what it is, and the rest is only more about it.
   const nameOfIt = hit?.how === "exact" ? ask.words.find(({ token, role }) => role === "noun" && token.means.some((m) => item.names.has(m))) : undefined;
 
-  for (const { token, role, head, lent, ofMachine, phrase } of ask.words) {
+  for (const word of ask.words) {
+    const { token, role, head, lent, ofMachine, phrase } = word;
     const { match, miss: cost, fit: share } = WORTH[role];
     const miss = (as: AskWord["role"], points: number, left: number, kept = BESIDE_A_NUMBER[as]) => {
       if (ofMachine && points > CONTRADICTION.score) return;
@@ -242,14 +270,15 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
         score += match - 1.2;
         fit *= 0.86;
       } else if (verdict === "silent") miss("unknown", cost, share);
-      else if (isFamily(token)) miss(role, FAMILY_CROSSED.score, FAMILY_CROSSED.fit);
+      else if (isFamily(token) || isNoPanel(item, token)) miss(role, FAMILY_CROSSED.score, FAMILY_CROSSED.fit);
       else {
         const soft = token.means.every((m) => !m.startsWith("@") || SOFT_FACTS.has(nameOf(m)));
         miss(role, soft ? SOFT.score : CONTRADICTION.score, soft ? SOFT.fit : CONTRADICTION.fit);
       }
       continue;
     }
-    const how = strength(item, token);
+    // "3/8 copper, 50 ft coil" is how it comes. A "condenser coil" is no coil cleaner.
+    const how = token.unit && role === "unknown" ? (comesAs(item.sku, token.unit) ? CALLED : 0) : strength(item, token);
     // "9 volts" is a battery of nine volts, and not everything with a battery in it.
     const lacks = role === "noun" && how > 0 && token.means.some((m) => m.startsWith("@") && !item.keys.has(m)) && token.means.some((m) => !m.startsWith("@") && item.keys.has(m));
     // "Eaton QO120": one of the two is a slip, and only they know which.
@@ -258,20 +287,26 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
       miss(role, cost, share, 1);
       continue;
     }
-    const passing = head && how > 0 && token.means.length > 0 && !token.means.some((m) => item.names.has(m));
+    const passing = head && role !== "feature" && how > 0 && token.means.length > 0 && !token.means.some((m) => item.names.has(m));
+    const instead = how === 0 ? insteadOf(item, word, ask) : null;
     verdicts.push(how > 0 && !passing && !lacks ? "matches" : "silent");
-    // What is made for a heat pump is no heat pump.
-    const lost = passing && token.means.some((m) => MACHINES.has(m)) ? HEAD_MISS : HEAD_IN_PASSING;
+    // What is made for a heat pump is no heat pump, and what is soldered is no solder.
+    const lost = passing && token.means.some((m) => ALONE.has(m)) ? HEAD_MISS : HEAD_IN_PASSING;
     if (passing || lacks) miss(role, lost.score, lost.fit);
     else if (how > 0) {
       // A number on the end of a part number tells more than one in passing.
       const plainly = how > CALLED || (role === "number" && token.value.length > 2);
       score += plainly || role === "support" ? match : match * 0.65;
-    } else if (role === "number" && otherPair(item, token)) {
+      if ((head || !ask.hasNoun) && !hit && !said && isOnlyNear(item, token)) miss(role, NEARLY.score, NEARLY.fit);
+    } else if (instead) {
       verdicts[verdicts.length - 1] = "contradicts";
       miss("fact", CONTRADICTION.score, CONTRADICTION.fit);
-    } else if (role === "support") score += cost;
-    else if (head) miss(role, HEAD_MISS.score, HEAD_MISS.fit);
+      if (instead.isNear) score += NEAR;
+    } else if (role === "support" || (hit && item.lastNames.has(singular(token.value)) && !token.unit)) score += cost;
+    else if (head && hit && role !== "noun") {
+      verdicts[verdicts.length - 1] = "contradicts";
+      miss(role, HEAD_MISS.score, HEAD_MISS.fit, GOES_WITH_IT);
+    } else if (head) miss(role, HEAD_MISS.score, HEAD_MISS.fit);
     else if (token.means.some((m) => ASKED_FOR.has(m))) miss(role, SPECIAL_MISS.score, SPECIAL_MISS.fit, ASKED_BESIDE_A_NUMBER);
     else miss(role, cost, share);
   }
@@ -302,7 +337,6 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
   for (const key of item.features) if (extra < 4 && !ask.means.has(key)) extra++;
   score -= extra * 0.25;
 
-  const said = hit ? null : aliasSaid(item, ask);
   // "4 sq box 2-1/8" says more than the slang does, and this one is not that deep.
   if (said) score += missed && !said.whole ? said.worth * 0.5 : said.worth;
   if (said?.whole) {
@@ -317,7 +351,7 @@ export function compare(item: Item, position: number, ask: Ask): Comparison {
 }
 
 /** Units that say something about the goods. Anything comes by the piece. */
-const isTellingUnit = (unit: Ask["unit"]) => unit !== null && unit !== "EA" && unit !== "PR" && unit !== "DOZEN" && unit !== "HUNDRED" && unit !== "THOUSAND";
+const isTellingUnit = (unit: Ask["unit"]) => unit !== null && unit !== "EA" && unit !== "PR" && unit !== "DOZEN" && unit !== "HUNDRED" && unit !== "THOUSAND" && unit !== "LOAD";
 /** What only one kind of thing is measured by. Many things have amps and poles. */
 const TELLING_FACTS = new Set(["dims", "frame", "family", "merv", "ways"]);
 
@@ -326,10 +360,11 @@ const TELLING_FACTS = new Set(["dims", "frame", "family", "merv", "ways"]);
  * 3/0", "single pole decora". Two things have to be said, and one of them has
  * to tell what kind of goods it is.
  */
-function tellsEnough({ sku }: Item, { words, unit }: Ask, verdicts: Verdict[]): boolean {
+function tellsEnough({ sku, extras }: Item, { words, unit }: Ask, verdicts: Verdict[]): boolean {
   // "2 gal blue paint": the word nobody here knows is the one that says what it is.
   if (words.some(({ role }, k) => role === "unknown" && verdicts[k] !== "matches")) return false;
-  const right = words.filter(({ role }, k) => verdicts[k] === "matches" && role !== "support");
+  // "3 usb chargers" are no receptacle that comes with one.
+  const right = words.filter(({ role, token }, k) => verdicts[k] === "matches" && role !== "support" && !token.means.some((m) => extras.has(m)));
   const said = right.filter(({ role, token }) => role === "fact" || role === "feature" || role === "code" || (role === "number" && !/^\d{1,2}$/.test(token.value))).length;
   const byUnit = isTellingUnit(unit) && comesAs(sku, unit) && (unit === "FT" ? sku.uom === "FT" || sku.pack?.unit === "FT" : unit === "RL" || unit === "STICK" || sku.uom === unit);
   const tells = byUnit || right.some(({ role, token }) => role === "feature" || role === "code" || token.means.some((m) => m.startsWith("@") && TELLING_FACTS.has(nameOf(m))));
@@ -340,7 +375,7 @@ function tellsEnough({ sku }: Item, { words, unit }: Ask, verdicts: Verdict[]): 
 }
 
 /** Whether something in the ask names this kind of item without its noun. */
-function named(item: Item, ask: Ask): boolean {
+export function named(item: Item, ask: Ask): boolean {
   return item.namedBy.some((key) => {
     if (!key.startsWith("@") || key.includes("=")) return ask.means.has(key);
     const value = item.sku.attrs[key.slice(1) as keyof Item["sku"]["attrs"]];

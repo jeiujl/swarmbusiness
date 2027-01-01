@@ -283,3 +283,16 @@ export function htmlText(html: string): string {
 
 /** Whether a page has a table with goods in it, and not only one that holds the layout together. */
 export const hasDataTable = (text: string): boolean => text.split("\n").filter((row) => row.split("\t").filter((cell) => cell.trim()).length > 1).length > 1;
+
+/**
+ * Whether the HTML version of a message, as text, says what the plain one leaves out: a table
+ * that fell apart in it, or most of the words or of the figures. "Open this in your browser" says nothing.
+ */
+export function saysMore(rich: string, plain: string): boolean {
+  if (hasDataTable(rich) && !hasDataTable(plain)) return true;
+  const wordsIn = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const said = new Set(wordsIn(plain));
+  const isMostlyNew = (words: string[]) => words.filter((word) => !said.has(word)).length > words.length / 2;
+  const words = wordsIn(rich);
+  return isMostlyNew(words) || isMostlyNew(words.filter((word) => /\d/.test(word)));
+}

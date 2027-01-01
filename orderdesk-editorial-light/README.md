@@ -95,7 +95,7 @@ tests              unit, api, e2e
 
 ## Tests
 
-**Unit and API** (`npm test`). The API tests call the real handlers on an embedded database. Set `TEST_DATABASE_URL` to run the same tests on Postgres.
+**Unit and API** (`npm test`). The API tests call the real handlers on an embedded database. Set `TEST_DATABASE_URL` to run the same tests on Postgres, and a few more that need a real one.
 
 **Engine scores** (`npm run eval`). Every seeded request has an answer key written by hand: the right item, the right quantity, the exact words. The script reports how many lines were found, how many were right, and how often each confidence band was right. A second set of 40 harder requests in `tests/fixtures/held-out.ts` was used for practice, so its score flatters the engine. The unseen set is reported in `DEMO.md`.
 

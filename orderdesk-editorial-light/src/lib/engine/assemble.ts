@@ -1,7 +1,7 @@
 import type { Reading } from "@/lib/engine/amounts";
 import { isEither } from "@/lib/engine/choices";
 import { pricePerSellingUnit, toSellingUnits, type Converted } from "@/lib/engine/convert";
-import { countDoubt } from "@/lib/engine/doubts";
+import { countDoubt, isExample } from "@/lib/engine/doubts";
 import type { Draft } from "@/lib/engine/lines";
 import type { Answer, Found } from "@/lib/engine/match";
 import { without, type Piece } from "@/lib/engine/pieces";
@@ -10,6 +10,7 @@ import { idleTail } from "@/lib/engine/strangers";
 import type { Reader } from "@/lib/engine/tokens";
 import { stated } from "@/lib/engine/traits";
 import { unitWord, type Unit } from "@/lib/engine/units";
+import { leftUnsaid } from "@/lib/engine/unsaid";
 import { candidateOf, crossedFrom, differenceBetween } from "@/lib/engine/wording";
 import type { Candidate, ConfidenceBand, Issue, LineSource, OrderLine, Sku, SourcePartKind } from "@/lib/types";
 
@@ -28,8 +29,9 @@ function placed(reader: Reader, [from, to]: Range, kind: SourcePartKind) {
 }
 
 /** Where the line stands in the document, and which words said what. */
-function sourceOf(reader: Reader, { piece, notes }: Draft): LineSource {
-  const idle = idleTail(piece, reader.atoms);
+function sourceOf(reader: Reader, draft: Draft): LineSource {
+  const { piece, notes } = draft;
+  const idle = idleTail(draft, reader.atoms);
   const ranges: [SourcePartKind, Range[]][] = [
     ["qty", piece.reading.used],
     ["price", piece.price ? [piece.price.used] : []],
@@ -102,8 +104,9 @@ function countIssue(reader: Reader, { piece, shared, changed, told }: Draft, con
   return doubt === null ? null : { code: "qty-unclear", severity: "check", message: doubt };
 }
 
-function matchIssue({ match, others, rivals }: Answer, confidence: number, piece: Piece): Issue | null {
+function matchIssue({ match, others, rivals, isCrowd }: Answer, confidence: number, piece: Piece): Issue | null {
   if (!match) {
+    if (isCrowd) return { code: "no-match", severity: "stop", message: "They do not say which one. Several items fit." };
     const near = others[0] && others[0].comparison.fit > 0.3;
     // "10 contactors": all of it fits, on more items than one.
     if (near && others.length > 1 && others[0].comparison.verdicts.every((verdict) => verdict === "matches")) {
@@ -111,7 +114,10 @@ function matchIssue({ match, others, rivals }: Answer, confidence: number, piece
     }
     return { code: "no-match", severity: "stop", message: near ? "Nothing in the catalog is quite this. The closest ones are listed." : "Nothing in the catalog fits this." };
   }
-  if (confidence >= 90) return null;
+  if (confidence >= 90) {
+    const unsaid = leftUnsaid(match, piece);
+    return unsaid ? { code: "low-confidence", severity: "check", message: unsaid } : null;
+  }
   const severity = confidence < 70 ? "stop" : "check";
   // The same thing from two makers is a choice of ours, and no difference to ask about.
   const apart = [match, ...rivals].filter(({ item }, i, all) => !all.slice(0, i).some((other) => isEither(item, other.item)));
@@ -144,6 +150,8 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   const plain: Converted = { qty: Math.max(1, Math.ceil(reading.qty ?? 1)), conversion: null, rounded: false, doubt: null };
   const { unit, converted } = sku ? convertedFor(sku, piece, reading) : { unit: reading.unit, converted: plain };
 
+  const source = sourceOf(reader, draft);
+  const example: Issue | null = isExample(reader.raw, source) ? { code: "qty-unclear", severity: "check", message: "They call this an example. Do they want it?" } : null;
   const issues: Issue[] = [];
   const add = (issue: Issue | null) => {
     if (issue) issues.push(issue);
@@ -151,7 +159,8 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   if (riddle) add({ code: "no-match", severity: "stop", message: riddle });
   else {
     add(matchIssue(answer, confidence, piece));
-    add(countIssue(reader, draft, converted, found));
+    if (found && draft.beside) add({ code: "low-confidence", severity: "check", message: `Beside it they wrote “${draft.beside}”. Is this the one?` });
+    add(countIssue(reader, draft, converted, found) ?? example);
     if (found && answer.choice) add({ code: "low-confidence", severity: "info", message: answer.choice });
   }
   const crossed = crossedFrom(found);
@@ -163,7 +172,7 @@ export function lineOf(reader: Reader, draft: Draft, id: string, noSubs: boolean
   const match: Candidate | null = found ? candidateOf(found, piece, confidence) : null;
   return {
     id,
-    source: sourceOf(reader, draft),
+    source,
     qty: converted.qty,
     written: { qty: reading.qty, unit: unit ? unitWord(unit, reading.qty ?? 1) : null },
     conversion: converted.conversion,
@@ -189,13 +198,14 @@ const ROWS_ABOVE = 12;
 const LONGEST_ROW = 300;
 
 /** What sets a line apart from the same goods on another line, in their own words. */
-function placeOf(text: string, { start, end }: LineSource): string | null {
+function placeOf(text: string, { source: { start, end }, under }: OrderLine): string | null {
   let to = text.indexOf("\n", end);
   if (to < 0) to = text.length;
   let from = text.lastIndexOf("\n", start) + 1;
   const own = text.slice(from, Math.min(to, from + LONGEST_ROW));
   const note = NOTE.exec(own) ?? PLACE.exec(own);
   if (note) return note[1].trim().toLowerCase();
+  if (under) return under.toLowerCase();
   for (let above = 0; above < ROWS_ABOVE && from > 0; above++) {
     to = from - 1;
     from = text.lastIndexOf("\n", to - 1) + 1;
@@ -219,8 +229,8 @@ export function flagDuplicates(lines: OrderLine[], text = "") {
       line.issues.push({ code: "duplicate", severity: "check", message: `They wrote “or”: line ${last.id.slice(1)}, or this one. Do they want both?` });
     }
     const before = first.get(line.match.skuId);
-    const place = before && placeOf(text, line.source);
-    if (before && place && place !== placeOf(text, before.source)) line.issues.push({ code: "duplicate", severity: "info", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. They keep the two apart: ${place}.` });
+    const place = before && placeOf(text, line);
+    if (before && place && place !== placeOf(text, before)) line.issues.push({ code: "duplicate", severity: "info", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. They keep the two apart: ${place}.` });
     else if (before) line.issues.push({ code: "duplicate", severity: "check", message: `Also on line ${before.id.slice(1)}, for ${before.qty}. Is this one on top of that?` });
     else first.set(line.match.skuId, line);
   }

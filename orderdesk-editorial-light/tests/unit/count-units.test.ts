@@ -68,6 +68,60 @@ describe("the unit beside a count", () => {
     expect(checksOf(text)[0]).toEqual([]);
   });
 
+  it.each([
+    ["1 pallet 12-2 romex", "1 pallet"],
+    ["a pallet of 12-2 romex", "a pallet"],
+    ["need a skid of 12-2 romex", "a skid"],
+    ["1 pallet 16x20x1 merv 8 filters", "1 pallet"],
+    ["2 bundles 1/2 emt", "2 bundles"],
+    ["a bundle of 3/4 emt", "a bundle"],
+    ["1 lift of 3/4 emt", "1 lift"],
+  ])("asks how many are on it, with or without a number and in front of anything: %s", (text, said) => {
+    const { match, issues } = read(text).lines[0];
+    expect(match!.confidence).toBeGreaterThanOrEqual(90);
+    expect(issues.filter(({ severity }) => severity !== "info").map(({ message }) => message)).toEqual([`They asked for ${said}. How many is that?`]);
+  });
+
+  it("takes a thing with such a word in its name for no load", () => {
+    expect(read("1 pallet jack").lines[0].issues.map(({ code }) => code)).toEqual(["no-match"]);
+  });
+
+  it.each([
+    ["2 cases of red wire nuts", 2, "They asked for 2 cases, and ours is a box of 100. How many do they need?"],
+    ["2 cs red wire nuts", 2, "They asked for 2 cases, and ours is a box of 100. How many do they need?"],
+    ["2 cases nitrile gloves large", 2, "They asked for 2 cases, and ours is a box of 100. How many do they need?"],
+    ["1 case AA batteries", 1, "They asked for 1 case, and ours is a box of 24. How many do they need?"],
+    ["3 cases 3/4 emt straps", 3, "They asked for 3 cases, and ours is a box of 100. How many do they need?"],
+    ["QTY\tUM\tDESCRIPTION\n2\tCS\t9V BATTERY", 2, "They asked for 2 cases, and ours is a box of 12. How many do they need?"],
+    ["1 case 12-2 romex", 1, "They asked for 1 case, and ours is a 250 ft coil. How many do they need?"],
+    ["6 packs of 16x20x1 merv 8 filters", 6, "They asked for 6 packs, and ours is a case of 12. How many do they need?"],
+    ["2 cases of black tape", 2, "They asked for 2 cases, and we sell these one at a time. How many are in their case?"],
+  ])("asks what a case holds when ours is something else: %s", (text, qty, question) => {
+    const [line] = read(text).lines;
+    expect(line.qty).toBe(qty);
+    expect(line.issues.filter(({ severity }) => severity === "stop").map(({ message }) => message)).toEqual([question]);
+  });
+
+  it.each([
+    ["2 cases of 16x20x1 merv 8 filters", 2],
+    ["2 cases of 100 red wire nuts", 2],
+    ["2 boxes of red wire nuts", 2],
+    ["1 case of 24 AA batteries", 1],
+    ["2 bags of 11 inch black cable ties", 2],
+  ])("asks nothing when they are the same: %s", (text, qty) => {
+    const [line] = read(text).lines;
+    expect([line.qty, line.issues.filter(({ severity }) => severity !== "info")]).toEqual([qty, []]);
+  });
+
+  it.each([
+    ["5 cord reels 12/3", 5],
+    ["3 12/3 cord reels", 3],
+    ["2 ser rolls 4/0", 2],
+  ])("asks how long a reel is wherever the word stands: %s", (text, qty) => {
+    const [line] = read(text).lines;
+    expect(line.issues.filter(({ severity }) => severity === "stop").map(({ message }) => message)).toEqual([`They asked for ${qty} rolls, and we sell this by the foot. How long is each?`]);
+  });
+
   it("prices by the hundred and the thousand", () => {
     expect(read("QTY  UM  DESCRIPTION  PRICE\n3  C  1/2 EMT CONNECTOR SET SCREW  62.00\n2  M  12 THHN STRANDED BLACK  178.00").lines.map(({ requestedPrice }) => requestedPrice)).toEqual([0.62, 89]);
   });

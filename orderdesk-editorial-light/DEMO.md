@@ -165,19 +165,24 @@ curl -s http://localhost:3000/api/v1/health
 
 | | The 54 demo requests | 40 harder ones, for practice | Requests nobody had seen |
 |---|---|---|---|
-| Lines found | 100% (320 of 320) | 98% (181 of 184) | not measured yet |
-| Right item first | 99.7% | 97% | not measured yet |
-| Right quantity | 100% | 98% | not measured yet |
-| Lines that should not be there | none | 1% | not measured yet |
-| Right item when it says 90 or more | 100% | 100% | not measured yet |
+| Lines found | 100% (320 of 320) | 98% (181 of 184) | 92% (305 of 333) |
+| Right item first | 99.7% | 97% | 84% (278 of 333) |
+| Right quantity | 100% | 98% | 87% (291 of 333) |
+| Lines that should not be there | none | 2% | 7% (24 of 329) |
+| Wrong, with nothing on screen to say so | none | none | 3% (9 of 329) |
+| Right item when it says 90 or more | 100% | 100% | 98% (236 of 240) |
 
 The last column is the one to quote. The first two sets were used to improve the matching, so they flatter it.
+
+The 60 requests behind the last column (333 lines) were written by a separate AI agent that never saw the matching code, and not by somebody from the trade. They were scored once, after the work on the matching had ended. Ask for ten of the buyer's own emails: that score is worth more than any of these.
+
+A line the customer takes back in the same message is struck out on the order and not counted as read.
 
 ### Known limits
 
 - It reads English, with the usual counter Spanish mixed in. Other languages will mostly not match.
 - It knows the 750 items in the demo catalog. A real one has tens of thousands, and needs its cross references and nicknames loaded to do as well.
-- One order takes up to 1,500 lines. A longer list is a price list, and goes in on the Catalog page.
+- One order takes up to 1,500 lines, on the screens, by email and through the API. A longer email is still filed, and says that it is too long to read at once. A longer list is a price list, and goes in on the Catalog page.
 - Work is saved in one browser. Several people sharing one queue need the API and a database, which exist, but the screens do not use them yet.
 - The sign-in in the demo is a menu of names. There are no passwords.
 - We test in Chromium, the browser under Chrome and Edge. Nobody has tested Safari or Firefox yet.

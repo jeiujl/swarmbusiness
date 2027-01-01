@@ -362,6 +362,7 @@ const Issue = z
       "duplicate",
       "compliance",
       "look-again",
+      "other-order",
     ]),
     severity: z.enum(["stop", "check", "info"]).meta({
       description: "stop needs a decision, check is worth a look, info is for the record",
@@ -369,6 +370,8 @@ const Issue = z
     message: z.string(),
   })
   .meta({ id: "Issue" });
+
+const Heading = line(300).meta({ description: 'The customer\'s own heading over the line: "Panel B", "Release 2, about 2 weeks out"' });
 
 const LeftOff = z
   .strictObject({
@@ -380,8 +383,6 @@ const LeftOff = z
     }),
   })
   .meta({ id: "LeftOff", description: "The customer's own words that take a line off the order again" });
-
-const Heading = line(300).meta({ description: 'The customer\'s own heading over the line: "Panel B", "Release 2, about 2 weeks out"' });
 
 const ReadLine = z
   .strictObject({

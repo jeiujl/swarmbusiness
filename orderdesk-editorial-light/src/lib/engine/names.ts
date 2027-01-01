@@ -1,3 +1,4 @@
+import { plain } from "@/lib/engine/text";
 import { isEveryday, isFiller, isTrade } from "@/lib/engine/words";
 
 /** Tells a person's name from any other word, where it stands alone under a message. */
@@ -48,10 +49,45 @@ const THANKS = String.raw`(?:(?:many|much) )?(?:thanks|thank you|thx|tks|ty|grac
 /** "Thanks, Mike" signs. "Thanks Mike" may as well speak to him. */
 const SIGNED = new RegExp(String.raw`^(?:(?:${THANKS}) ?[,.!-][,.! -]{0,3}|[-~\s]{1,4})`, "i");
 const SIGN_OFF = new RegExp(String.raw`^(?:${THANKS}|sent)\b`, "i");
-const FULL_NAME = /^[A-Z][A-Za-z.'-]{1,20}(?: [A-Z][A-Za-z.'-]{0,20}){0,2},?$/;
 
-/** The name in a row of a signature: "Mike Torres", "- Mike", "Thanks, Mike". */
-export function nameIn(row: string): string | null {
-  const name = row.trim().replace(SIGNED, "");
-  return FULL_NAME.test(name) && !SIGN_OFF.test(name) ? name.replace(/(?<=[a-z])\.$|,$/, "") : null;
+/** What stands beside the name in one row: "Mike Dorsey | Dorsey Mechanical", "Mike Dorsey, Foreman". */
+const APART = /\s*[|\u2022\u00b7;]\s*|\s+[-\u2013\u2014/]\s+|\s{3,}|,\s*(?!(?:jr|sr|ii|iii)\b)/i;
+/** And where to reach them: "Mike Dorsey 815-555-0113", "Mike c: (815) 555-0113". */
+const REACHED_AT = /[\s,]+(?:(?:cell|ph|phone|tel|office|direct|mobile|[com])[:.]?\s*)?(?:\(?\d{3}\)?[ .-]{0,2}\d{3}[ .-]?\d{4}|\S+@\S+).*$/i;
+/** "Mike (Red) Dorsey", "Mike "Red" Dorsey". */
+const NICKNAME = /\s*(?:\([^()]{1,16}\)|["\u201c][^"\u201c\u201d]{1,16}["\u201d])/g;
+const FIRM =
+  /^(?:mechanical|electric|electrical|electronics|heating|cooling|air|plumbing|hvac|hvacr|refrigeration|services?|contractors?|contracting|supply|supplies|inc|llc|corp|corporation|co|company|ltd|group|builders?|construction|properties|property|management|schools?|district|church|hospital|county|city|village|township|farms?|apartments?|industries|industrial|systems|solutions|enterprises|partners|associates|sons|bros|brothers|mfg|manufacturing|homes|realty|dairy|foods|restaurant|hotel|center|university|college|clinic|dental)$/;
+/** What they do, or what is on the phone they do it with. */
+const OFFICE =
+  /^(?:manager|foreman|superintendent|supervisor|buyer|purchasing|procurement|estimator|estimating|owner|president|vp|director|coordinator|dept|department|team|office|shop|payable|receivable|accounts|accounting|maintenance|facilities|operations|technician|tech|engineer|parts|counter|sales|service|sent|iphone|android|phone|cell|fax|attached|page|quote|order|request|po|rfq)$/;
+const LINKS = /^(?:and|&|de|la|del|van|von|der|jr|sr|ii|iii)$/;
+
+/** A name as it is written on an envelope, and whether we know the first part of it. */
+function personIn(words: string): { name: string; known: boolean } | null {
+  const name = words.replace(NICKNAME, " ").replace(/\s+/g, " ").replace(/^[\s"'-]+|[\s"',!-]+$/g, "").replace(/(?<=\p{Ll})\.$/u, "");
+  const parts = name.split(" ");
+  if (parts.length > 5 || !parts.every((part) => /^\p{L}[\p{L}.'\u2019-]{0,20}$/u.test(part) || part === "&")) return null;
+  const small = parts.map((part) => plain(part).replace(/\./g, ""));
+  if (small.some((part) => FIRM.test(part) || OFFICE.test(part)) || SIGN_OFF.test(name)) return null;
+  const known = FIRST_NAMES.has(small[0]);
+  // "mike dorsey" and "MIKE DORSEY": a phone or a habit. Any other word without a capital is no name.
+  if (name === name.toLowerCase() || (name === name.toUpperCase() && name.length > 3)) {
+    return known && parts.length < 5 ? { name: name.toLowerCase().split(" ").map((part) => (LINKS.test(part) ? part : part.replace(/(?<=^|[-'\u2019])\p{L}/gu, (letter) => letter.toUpperCase()))).join(" "), known } : null;
+  }
+  if (!parts.every((part, k) => /^\p{Lu}/u.test(part) || (k > 0 && LINKS.test(part.toLowerCase())))) return null;
+  return known || !small.some((part) => part.length > 1 && !LINKS.test(part) && isKnown(part)) ? { name, known } : null;
+}
+
+/**
+ * Who signed, by the first rows of a signature: "Mike Torres", "- Mike", "Thanks,
+ * Mike", "Mike Dorsey, Dorsey Mechanical", or the second row of a card that starts
+ * with the firm. `isFirm` knows the accounts by name, and `isUs` knows us.
+ */
+export function signerIn(rows: string[], isFirm: (name: string) => boolean, isUs: (name: string) => boolean): string | null {
+  const found = rows.flatMap((row) =>
+    row.trim().replace(SIGNED, "").replace(REACHED_AT, "").split(APART).flatMap((part) => personIn(part) ?? []),
+  );
+  const people = found.filter(({ name }) => !isFirm(name) && !isUs(name));
+  return (people.find(({ known }) => known) ?? people[0])?.name ?? null;
 }

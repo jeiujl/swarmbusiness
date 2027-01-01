@@ -12,6 +12,8 @@ export interface Price {
   used: [from: number, to: number];
   /** Set when nobody asks us for it: what others want or it cost before, or what all of it may come to. */
   mention?: "theirs" | "total";
+  /** Somebody else's, and they want it from us: "Menards has them for 6.99. Can you beat that?" */
+  isWanted?: true;
 }
 
 /** What stands in front of a price. Longer ways of saying it come first. */
@@ -20,17 +22,30 @@ const CUES = [
   "you had it at", "you had them at", "you had these at", "had them at", "had it at", "has them at", "has it at", "have them at", "have it at",
   "got them for", "got it for", "getting them for", "getting it for", "quoted me", "quoted us", "quoted at", "quoted",
   "we paid", "i paid", "last paid", "paid", "last price", "last time was", "was paying", "been paying", "paying",
-  "if you can do", "if you could do", "if you can hit", "if you can meet", "if you can get to", "you were at",
-  "target price", "target", "price of", "unit price", "price", "our cost", "beat", "match", "at or under", "under", "not to exceed", "max", "around", "about", "at", "for",
+  "can you do", "could you do", "can u do", "if you can do", "if you could do", "if you can hit", "if you can meet", "if you can get to", "you were at",
+  "target price", "target", "price of", "unit price", "price", "our cost", "beat", "match", "at or under", "under", "not to exceed", "nte", "max", "around", "about", "at", "for",
   "me los dejo en", "me lo dejo en", "nos los dejo en", "me los dejaron en", "me lo dejaron en", "los dejaste en", "precio de", "pagamos", "pague", "a como", "en",
 ].map((cue) => cue.split(" "));
 /** A lone "at" or "about" is no sign of money unless the figure looks like money. */
 const WEAK_CUES = new Set(["around", "about", "at", "under", "max", "match", "price", "quoted", "for", "en"]);
 const AFTERWARDS = /^(?:last|time|before|previously|now|then|or|better|less|max|tops|this|week|month|order|from|you|guys|them|other|graybar|elsewhere|today|la|ultima|vez|cada|uno)$/;
 /** Money for the whole order, or for something that is not a part. */
-const NOT_A_LINE = /^(?:total|budget|freight|shipping|minimum|credit|invoice|balance|limit|subtotal|tax|deposit|order)$/;
+const NOT_A_LINE = /^(?:total|amount|budget|freight|shipping|minimum|credit|invoice|balance|limit|subtotal|tax|deposit|order)$/;
 
 const words = (list: string) => list.trim().split(/\s*\n\s*/).join("|");
+/** What people pay for, and no part: "late fee is $50", "each occurrence $1,000,000", "have a check for $120 ready". */
+const PAID_FOR = String.raw`${words(String.raw`
+  fees?|penalt(?:y|ies)|fines? of|bonds?|surcharges?|upcharges?|retainage|retainer|demurrage|detention|mileage|tolls?|permits?|per diem|lds?|damages|allowances?|rebates?|refunds?
+  insurance|premiums?|deductibles?|liability|coverage|occurrence|aggregate|injury|umbrella|accident|med(?:ical)? exp(?:enses?)?|expenses?|fire damage|products ?- ?comp[a-z/ ]*
+  bills? (?:is|was|of|for|came to)|rent|payroll|wages?|overtime|labor|bets?|tips?|coupons?|gift cards?|lunch|loan|payments?|past due|owed?|owes|che(?:ck|que)s? (?:for|of)
+`)}`;
+const FOR_NO_PART = new RegExp(String.raw`(?<![a-z\d-])(?:${PAID_FOR})(?: [a-z()&'/]{1,14}){0,4}(?: ?[(:=)-])? ?$`);
+/** "The $75 rebate", "a $65 allowance". */
+const IS_NO_PART = new RegExp(String.raw`^ ?(?:[a-z]{1,10} )?(?:${words(String.raw`
+  fees?|penalt(?:y|ies)|fines?|bonds?|surcharges?|upcharges?|allowances?|rebates?|refunds?|deductibles?|insurance|coverage|premiums?|expenses?|checks?|cheques?|bills?|bets?|tips?|coupons?|gift cards?|payments?|says|jobs?|projects?
+`)})\b`);
+/** Nobody sells a part by the day, the hour or the trip. */
+const BY_TIME = /^ ?(?:\/|an?|per|each|every|for each|for every)? ?(?:day|days|hour|hours|hr|hrs|week|weeks|wk|month|months|mo|year|years|yr|visit|trip|mile|occurrence|person|accident|man)\b/;
 const THEM = "(?:me|us|it|them|em|these|those|this|that|one|all of (?:it|them|these)|the same(?: [a-z]{1,10})?|the [a-z\\d]{2,10})";
 /** "Menards has them for", "the guy across town sells it at". What we or they themselves say is no such thing. */
 const RIVAL = new RegExp(
@@ -45,7 +60,7 @@ const BEFORE = new RegExp(
     paid
     was paying|been paying|been getting (?:it|them|these|those)|been buying (?:it|them|these|those)
     used to (?:be|pay|get|run|cost)(?: (?:it|them|these|those))?
-    (?<!\byou )(?<!\bu )(?:was|were|cost(?: me| us)?|ran(?: me| us)?)
+    (?<!\byou )(?<!\bu )(?<!\bour )(?<!\bmy )(?:was|were|cost(?: me| us)?|ran(?: me| us)?)
     (?:i|we) (?:got|get|bought|had) (?:it|them|em|these|those)
     bought (?:it|them|em|these|those)
     normally|usually|previously
@@ -104,7 +119,8 @@ function cueBefore(atoms: Atom[], from: number, at: number): { start: number; we
     const start = end - cue.length;
     if (start < from || !cue.every((word, i) => atoms[start + i].text === word)) continue;
     const mine = /^(?:i|we|you)$/.test(atoms[start - 1]?.text ?? "") && start - 1 >= from;
-    return { start: mine ? start - 1 : start, weak: cue.length === 1 && WEAK_CUES.has(cue[0]), words: cue.join(" ") };
+    // "Can you do 17.40" names a price, and "can you do 4 QO120" a count.
+    return { start: mine ? start - 1 : start, weak: (cue.length === 1 && WEAK_CUES.has(cue[0])) || (cue.length === 3 && cue[2] === "do"), words: cue.join(" ") };
   }
   return null;
 }
@@ -128,10 +144,22 @@ function mentionedAt(atoms: Atom[], start: number, end: number): { isTheirs: boo
   return { isTheirs, isAsked: !isTheirs || ASKS_FOR_IT.test(said) || ASKS_FOR_IT.test(wordsFrom(atoms, end, 60)) };
 }
 
+/** "Late fee is $50 per day", "med exp (any one person) $5,000", "the $75 rebate": money that no part costs. */
+function isPaidForOther(atoms: Atom[], from: number, start: number, end: number, per: Unit | null): boolean {
+  let at = start;
+  while (at > from && start - at < 10 && atoms[at].gap < NEW_ROW && !/^[.;!?,]$/.test(atoms[at - 1].text)) at--;
+  const [before, behind] = [at === start ? "" : ` ${wordsFrom(atoms, at, start - at)}`, atoms[end] && atoms[end].gap < NEW_ROW ? wordsFrom(atoms, end, 4) : ""];
+  // The "each" of "$500 each day" was read as "a piece".
+  return BY_TIME.test(behind) || (per === "EA" && /^(?:day|hour|week|month|year|time|trip|visit|occurrence|accident|person)\b/.test(behind)) || FOR_NO_PART.test(before) || (per === null && IS_NO_PART.test(behind));
+}
+
 /** "Total should be under $200" sets a limit. The total at the foot of a form only adds up. */
-const LIMITS = /\b(?:under|over|max(?:imum)?|budget|limit(?:ed)?|(?:more|less) than|below|keep|good for|exceed|cap(?:ped)?|tops|spend|stay|only|have|got|can'?t|should|must|has to|needs? to)\b/;
+const LIMITS = /\b(?:nte|under|over|max(?:imum)?|budget|limit(?:ed)?|(?:more|less) than|below|keep|good for|exceed|cap(?:ped)?|tops|spend|stay|only|have|got|can'?t|should|must|has to|needs? to)\b/;
 /** Whether a price in some words is one that nobody asks us for, and that somebody has to read all the same. */
 export const isMentioned = ({ mention }: Price, said: string): boolean => mention === "theirs" || (mention === "total" && LIMITS.test(said));
+
+/** "Need to be at", "target", "beat": they say what it is to them. "At" and "for" alone do not. */
+export const isNamedPrice = (atoms: Atom[], { used: [from], isWanted }: Price): boolean => isWanted === true || (atoms[from]?.kind === "word" && !WEAK_CUES.has(atoms[from].text));
 
 /** The price between two atoms, when everything around it says that it is one. */
 export function priceIn(atoms: Atom[], from: number, to: number): Price | null {
@@ -181,9 +209,10 @@ export function pricesIn(atoms: Atom[], tokens: Token[], from: number, to: numbe
     const around = atoms.slice(Math.max(from, start - 4), Math.min(to, end + (below < 0 ? 3 : below)));
     const ahead = wordsFrom(atoms, Math.max(from, start - 9), start - Math.max(from, start - 9));
     // Money for all of it is no price of one thing, and no count either.
-    const isForAll = per === null && ((around.some((a) => NOT_A_LINE.test(a.text)) && !/^(?:last|unit)$/.test(atoms[start - 1]?.text ?? "")) || IN_ALL.test(ahead) || (!looksLikeMoney && KEEP_UNDER.test(ahead)));
+    const isForAll = per === null && ((cue !== null && !looksLikeMoney && /^(?:nte|not to exceed)$/.test(cue.words)) || (around.some((a) => NOT_A_LINE.test(a.text)) && !/^(?:last|unit)$/.test(atoms[start - 1]?.text ?? "")) || IN_ALL.test(ahead) || (!looksLikeMoney && KEEP_UNDER.test(ahead)));
     if (isForAll && !dollar && !spoken && !looksLikeMoney) continue;
-    prices.push({ value: cents ? value / 100 : value, per, used: [cue && (!cue.weak || likely) ? cue.start : start, end], ...(isForAll ? { mention: "total" } : isAsked ? {} : { mention: "theirs" }) });
+    const isForOther = !isForAll && isPaidForOther(atoms, from, start, next, per);
+    prices.push({ value: cents ? value / 100 : value, per, used: [cue && (!cue.weak || likely) ? cue.start : start, end], ...(isForAll ? { mention: "total" } : !isAsked || isForOther ? { mention: "theirs" } : isTheirs ? { isWanted: true } : {}) });
     at = end - 1;
   }
   return prices;

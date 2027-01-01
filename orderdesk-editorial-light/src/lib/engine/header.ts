@@ -1,14 +1,18 @@
 import { boxesIn, type Box } from "@/lib/engine/boxes";
-import { datesIn, isoOf, type DateWords } from "@/lib/engine/dates";
+import { datesIn, isoOf } from "@/lib/engine/dates";
+import { readDelivery, readRush } from "@/lib/engine/freight";
+import type { Second } from "@/lib/engine/list-parts";
+import { readNeedBy } from "@/lib/engine/need-by";
 import { placesIn } from "@/lib/engine/places";
 import { isPlate, type TextRow } from "@/lib/engine/rows";
+import { sentencesOf } from "@/lib/engine/sentences";
 import { trimSpan } from "@/lib/engine/text";
 import type { Extracted, Span } from "@/lib/types";
 
 /**
- * What a request says about the whole order: PO, job, when, where, how, and
- * whether it has to be exactly these parts. Whatever is read here is claimed, so
- * that a PO number or a street number is never taken for a quantity.
+ * What a request says about the whole order: PO, job, when, where and how.
+ * Whatever is read here is claimed, so that a PO number or a street number is
+ * never taken for a quantity.
  */
 
 export interface HeaderRead {
@@ -22,6 +26,10 @@ export interface HeaderRead {
   claims: Span[];
   /** What reads like an order in a row that belongs to the header: "Project: 3 contactors, 2 pole 30A". */
   passed: Span[];
+  /** Days that cannot be right, for somebody to read: "need by 1/5" on the 12th, "Thursday, January 15" that is a Friday. */
+  oddDays: Span[];
+  /** A second PO, a second address and another day, for a part of the list further down. */
+  seconds: Second[];
 }
 
 interface Page {
@@ -46,7 +54,10 @@ const tailSpan = (found: RegExpMatchArray & { start: number }, group: string): S
   return { start: end - group.length, end };
 };
 
-const PO = /(?<![a-z\d])(?:p\.?\s?\/?\s?o\.?|purchase order|orden de compra)(?![a-z])(?!\s?box)\s{0,2}(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)?\s{0,2}(?:is|will be|[:=#-])?\s{0,3}(?:#\s?)?([a-z\d][a-z\d/_.-]{1,24})/g;
+const PO = /(?<![a-z\d])(?:p\.?\s?\/?\s?o\.?|purchase order|orden de compra)(?![a-z])(?!\s?box)(?:\s{3,40}(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)|\s{0,2}(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)?)\s{0,2}(?:is|will be|[:=#-])?\s{0,3}(?:#\s?)?([a-z\d][a-z\d/_.-]{1,24})/g;
+/** The heading of a printed order, with its number on the row below. */
+const PO_HEADING = /^\W{0,3}(?:purchase order|p\.?o\.?)\W{0,3}$/;
+const PO_BELOW = /^\W{0,3}(?:(?:p\.?o\.? ?)?(?:#|no\.?(?![a-z])|num(?:ber)?|nbr)\s{0,3}[:=#-]?\s{0,3}(?:#\s?)?)([a-z\d][a-z\d/_.-]{1,24})(?=\s{2}|\W{0,3}$)/g;
 /** "PO 4471.pdf" is the name of a file, and the PO is 4471. */
 const NOT_PO = /\.(?:pdf|docx?|xlsx?|csv|txt|eml|msg|jpe?g|png|tiff?)$|[._/-]{1,5}$/;
 const NO_PO = /^(?:tbd|n\/?a|none|pending|to|will|is|needed|required|attached|follows?|coming|later|and|for|no|with|when|once|if|asap|soon|on|please)$/;
@@ -55,7 +66,10 @@ const NO_PO = /^(?:tbd|n\/?a|none|pending|to|will|is|needed|required|attached|fo
 const asPrinted = (row: TextRow): TextRow => ({ ...row, text: row.text.replace(/(?<=[a-z]\.?)0(?=[a-z.: ])|0(?=[a-z])/g, "o").replace(/(?<=[a-z])1(?=[a-z])/g, "i") });
 
 /** "Cancel PO 88121 and use PO 88140": the first is not the one for these goods. */
-const NOT_THIS_PO = /\b(?:cancel(?:s|l?ed|l?ing)?|void|replac(?:es|ed|ing)|supersed(?:es|ed|ing)|instead of|disregard|ignore|not|was|old|previous|wrong|(?:status|update|eta|word|news|tracking|questions?|invoices?|credit|charged?)(?: [a-z]{2,10})? (?:of|on|for|about|against))(?: (?:the|our|my|under|on|old|last|wrong|previous|from|for)){0,3} ?\(?$/;
+const NOT_THIS_PO = /\b(?:(?:same|just|exactly) (?:as|like)(?: on)?|like(?: on)?|as on|cancel(?:s|l?ed|l?ing)?|void|replac(?:es|ed|ing)|supersed(?:es|ed|ing)|instead of|disregard|ignore|not|was|old|previous|wrong|(?:status|update|eta|word|news|tracking|questions?|invoices?|credit|charged?)(?: [a-z]{2,10})? (?:of|on|for|about|against))(?: (?:the|our|my|under|on|old|last|wrong|previous|from|for)){0,3} ?\(?$/;
+
+/** "PO 4471 was wrong, use PO 4472", "PO 4471 is cancelled". */
+const WAS_WRONG = /^(?: (?:is|was|has been|got))(?: (?:the|a|my|our))? (?:wrong|cancel|void|old|closed|used|a mistake|a typo|last|for the (?:last|other|old))/;
 
 /** What stands in the first box for something, if it could be that. */
 function boxed({ raw }: Page, boxes: Box[], field: Box["field"], fits: RegExp): Extracted<string> | null {
@@ -63,24 +77,31 @@ function boxed({ raw }: Page, boxes: Box[], field: Box["field"], fits: RegExp): 
   return box ? { value: raw.slice(box.start, box.end), span: { start: box.start, end: box.end } } : null;
 }
 
-function readPo({ raw, text }: Page, rows: TextRow[]): { value: Extracted<string> | null; claims: Span[] } {
+function readPo({ raw, text, orderIn }: Page, rows: TextRow[]): { value: Extracted<string> | null; others: Extracted<string>[]; claims: Span[] } {
   const claims: Span[] = [];
-  for (const row of rows.map(asPrinted)) {
-    for (const found of inRow(row, PO)) {
-      const written = found[1].replace(NOT_PO, "");
+  const found: Extracted<string>[] = [];
+  const printed = rows.map(asPrinted);
+  for (const [i, row] of printed.entries()) {
+    const isBelow = i > 0 && PO_HEADING.test(printed[i - 1].text);
+    for (const said of [...inRow(row, PO), ...(isBelow ? inRow(row, PO_BELOW) : [])]) {
+      const written = said[1].replace(NOT_PO, "");
       if (NO_PO.test(written)) continue;
-      const start = found.start + found[0].length - found[1].length;
+      const start = said.start + said[0].length - said[1].length;
       const span = { start, end: start + written.length };
       const value = raw.slice(span.start, span.end);
-      const labelled = /[:#=]/.test(found[0]);
+      const labelled = /[:#=]/.test(said[0]);
       // "PO: VERBAL" is a PO. "PO coming tomorrow" is not.
       if (!/\d/.test(written) && !(labelled && value === value.toUpperCase() && value.length > 3)) continue;
-      claims.push({ start: found.start, end: span.end });
-      if (NOT_THIS_PO.test(text.slice(Math.max(row.start, found.start - 40), found.start))) continue;
-      return { value: { value, span }, claims };
+      // "PO: 250 ft of 12-2 mc" is the order itself.
+      if (/^\d{1,3}$/.test(written) && orderIn?.({ start, end: rows[i].end }, false) === start) continue;
+      claims.push({ start: said.start, end: span.end });
+      if (NOT_THIS_PO.test(text.slice(Math.max(row.start, said.start - 40), said.start)) || WAS_WRONG.test(text.slice(span.end, span.end + 40))) continue;
+      // In the middle of a sentence another one is only spoken of: "same as PO 4460".
+      if (found.length > 0 && said.start - row.start > 12) continue;
+      if (!found.some((one) => one.value.toLowerCase() === value.toLowerCase())) found.push({ value, span });
     }
   }
-  return { value: null, claims };
+  return { value: found[0] ?? null, others: found.slice(1), claims };
 }
 
 const JOB_LABEL = /^(?:job|project|jobsite|job site|site|proj)(?: (?:name|#|no\.?|number|ref))?\s?(?:[:=\t]|#|-(?= )| is\b)\s{0,4}(.{2,80})$/g;
@@ -113,103 +134,34 @@ function readJob({ raw, orderIn }: Page, rows: TextRow[]): { value: Extracted<st
   return null;
 }
 
-const WANTED = /(?:need(?:s|ed|ing)?|want(?:ed)?|requir(?:e|ed|es)|ha(?:ve|s) to (?:have|be)|must (?:have|be)|gotta have|deliver(?:y|ed)?|ship(?:ped|ping)?|arrive|in hand|on ?site|(?:be|it|them|these|this|stuff|everything|all) (?:over |out |down )?(?:here|there)|(?:get|have|like|want|use|send|bring|drop) (?:it|them|these|this|everything)|grab|(?:swing|stop|com)(?:e|p?ing)? (?:by|in|get)|go(?:es|ing)? (?:out|live)|install(?:s|ing|ation)?|deadline|req'?d|pick(?:ing)? (?:it |them |this )?up|due|ready|start(?:s|ing)?|eta|para|antes|paso|pasar|recoj[oa]|recoger|necesito|necesitamos|ocupo|ocupamos|quiero)\b/;
-const BEFORE_IT = /\b(?:by|before|no later than|not later than|until|for|on|due|para|antes del?)(?: (?:the|el|la|this))?[ :]{0,3}$/;
-/** Another date on the page: when an answer is due, when something happened. */
-const OTHER_DATE = /\b(?:asked|e-?mailed|texted|quotes?|bids?|proposals?|pricing|prices|respon(?:d|se|ses)|repl(?:y|ies)|answer|submit(?:ted)?|submittals?|turn(?:ing)? (?:this|it|them|that) in|hand(?:ing)? (?:this|it) in|leav(?:e|ing)|out of (?:the )?office|vacation|let me know|hear (?:back|from)|get back to|call (?:me|you)|see you|p\.?o\.? (?:will|to|is|should)|met|inspect(?:ion|or)s?|close[sd]?|opening|valid|expires?|dated?|invoice[ds]?|ordered|received|shipped|sent|last|since|was|were|yesterday|picked up|called|talked|spoke|meeting|issued|revised|rev|good thru|good through)\b[^.;]{0,40}$/;
-
-/** Figures that are a size far more often than a day: 3/8 pipe, 12/2 cable. */
-const SIZE = /^(?:\d?[13579]\/(?:2|4|8|16)|(?:6|8|10|12)\/[2-4])$/;
-/** Only a deadline with nothing behind it makes a day of one: "need it by 3/4.", and not "7/8 by 3/4 reducer". */
-const DEADLINE = /\b(?:by|before|no later than|not later than|until|due|needed|required|para|antes del?)(?: (?:the|el))?[ :]{0,3}$/;
-const ENDS_THERE = /^ ?(?:$|[.,;!?)]|(?:please|pls|if|at|or|latest|thanks|thx|first)\b)/;
-
-const ON_ITS_OWN = /(?:,|\b(?:and|with|then|plus|but)) (?=(?:the |all )?(?:materials?|parts|stuff|goods|deliver(?:y|ed)?|everything|order|fixtures|product|gear|truck|need(?:ed)? (?:it|them|these|the))\b)/;
-
-/** "Need pricing today": the day is for our answer and not for the goods. */
-const FOR_AN_ANSWER =
-  /\b(?:need|want|get|send|have|give|like)(?: (?:me|us|you))?(?: (?:a|an|the|your|some|my|this))?(?: (?:firm|ballpark|updated|new|best))? (?:quotes?|quotation|pricing|prices?|numbers?|bids?|proposals?|answers?|lead times?|etas?|submittals?|p\.?o\.?)\b[^.;,]{0,30}$/;
-const WITH_GOODS = String.raw`(?![^.;]{0,60}\b(?:deliver|ship|arriv|on ?site|here|there|pick|eta|in stock|(?:have|get|need|send|drop|bring) (?:it|them|em|these|this|those|everything|the (?:stuff|order|material|goods))))`;
-/** "Confirm price by", "let me know before": the same, unless it is the delivery they want to hear of. */
-const FOR_A_WORD = new RegExp(String.raw`\b(?:confirm(?:ation|ed|ing|s)?|acknowledg(?:e|ed|ement|ment)|let (?:me|us) know|get back to (?:me|us)|hear (?:back|from)|(?:need|want|have|like) to know|(?:call|text|email|e-mail) (?:me|us)|reply|respond|answer|decision|sign(?:ed)? off)\b${WITH_GOODS}[^.;]{0,50}$`);
-/** "Is Mike in on Saturday?", "how late are you open Friday?" */
-const WHO_IS_IN = /^\W*(?:(?:and|also|hey|so|btw|oh)\W+)?(?:is|are|do|does|will|how late|what time|what hours)\b(?! (?:call|it|they|these|this|that|those|there)\b)[^.;?]{0,50}\b(?:in|open|close|closed|around|working|off|back|there|here)(?: (?:on|this|till|until|all day|late))? ?$/;
-
-/** With nothing but these around it, a day is the answer to when: "Tomorrow is fine", "Thurs at the latest". */
-const SAYS_WHEN = new Set(
-  "is would will be fine ok okay good great perfect works work for me us if possible you can please pls thanks thx at the latest or sooner earlier before better preferred no rush hurry any time anytime sometime am pm morning afternoon noon first thing early late maybe say around about delivery pickup pick up call on of any chance do does doable could asap soon awesome ideal best nice u".split(" "),
-);
-
-function scoreOf(text: string, row: TextRow, date: DateWords): number {
-  // "Need pricing by Friday and material by the 20th": the second day has a word of its own.
-  const before = text.slice(Math.max(row.start, date.start - 70), date.start).split(ON_ITS_OWN).at(-1)!;
-  const after = text.slice(date.end, Math.min(row.end, date.end + 40));
-  // Only the sentence the day stands in says what it is for.
-  const lead = before.split(/[.;!?] /).at(-1)!;
-  const rest = after.split(/[.;!?](?= |$)/, 1)[0];
-  const wanted = WANTED.test(lead) || WANTED.test(rest);
-  if (FOR_AN_ANSWER.test(before) || FOR_A_WORD.test(before) || WHO_IS_IN.test(lead)) return 0;
-  if (OTHER_DATE.test(before) && !/\b(?:need|deliver|requir|on ?site)[a-z]{0,3}\b(?:(?!\b(?:asked|ordered|called|talked|spoke)\b)[^.;]){0,30}$/.test(before)) return 0;
-  // "Orders for shipment before March 15 will be honored at current pricing" announces, and asks for nothing.
-  if (/^[^.;]{0,20}\b(?:will be honou?red|at (?:the )?(?:current|old|new|today's) pric)/.test(after)) return 0;
-  if (/^(?:'s)? (?:order|invoice|quote|delivery was|shipment|call|meeting)\b/.test(after) || /\bfrom $/.test(before)) return 0;
-  if (/^[^.;]{0,20}(?:needed|required|delivery|due|ship)[^.;]{0,14}[:\t]\s{0,20}$/.test(before)) return 4;
-  if (SIZE.test(text.slice(date.start, date.end))) return DEADLINE.test(before) && ENDS_THERE.test(after) ? 3 : 0;
-  if (BEFORE_IT.test(before)) return wanted ? 3 : 2;
-  if (wanted) return 2;
-  if (date.exact) return 0;
-  // "12 qo120 and a roll of 12/2 thursday" ends in when. "Boss is back Monday" does not order anything.
-  const onlyWhen = `${lead} ${rest}`.split(/[^a-z]+/).every((word) => word === "" || SAYS_WHEN.has(word));
-  return onlyWhen || (/\d/.test(lead) && !/[a-z]/.test(rest)) ? 1 : 0;
-}
-
-/** "REQUIRED" over 01/14/27 says when, and "DATE" over it does not. */
-const boxScore = (boxes: Box[], date: Span): number | null => {
-  const box = boxes.find(({ start, end }) => start <= date.start && date.end <= end);
-  return box ? (box.field === "need-by" ? 4 : 0) : null;
-};
-
-function readNeedBy({ raw, text, today }: Page, rows: TextRow[], boxes: Box[]): { value: Extracted<string>; claims: Span[] } | null {
-  let best: { score: number; date: DateWords } | null = null;
-  const claims: Span[] = [];
-  for (const row of rows) {
-    for (const date of datesIn(row.text, today)) {
-      const placed = { ...date, start: row.start + date.start, end: row.start + date.end };
-      const score = boxScore(boxes, placed) ?? scoreOf(text, row, placed);
-      // "10 rolls 12/2 mc" is cable, whatever day the rest of the message names. A year settles it.
-      if (score === 0 && date.exact && !/\d[/-]\d{1,2}[/-]\d/.test(raw.slice(placed.start, placed.end))) continue;
-      claims.push({ start: placed.start, end: placed.end });
-      if (score === 0) continue;
-      // The first delivery is the one that has to be met.
-      if (!best || score > best.score || (score === best.score && date.day < best.date.day)) best = { score, date: placed };
-    }
-  }
-  if (!best) return null;
-  return { value: { value: isoOf(best.date.day), span: { start: best.date.start, end: best.date.end } }, claims };
-}
-
-const RUSH = /\b(?:asap|a\.s\.a\.p|rush(?: order| job)?|urgent(?:ly|e)?|emergency(?= (?:order|call|service|job|repair)|[.!,]|$)|right away|immediately|(?:units?|lines?|systems?|machines?|plant|production|we|store|cooler|freezer|building|furnace|boiler|rtus?|compressor|conveyor|elevator|pump|oven|chiller)(?: (?:# ?)?[a-z]?-?\d{1,3}[a-z]?)?(?:'re|'s| is| are)? (?:all |completely |hard )?(?:down|dead)(?! (?:the|to|by|there|below|on|from|at))|down unit|(?:truck|driver|guy|guys|crew|someone) (?:is |are )?(?:waiting|standing (?:by|around))|(?:losing|lose) product|without (?:heat|power|cooling|air|a\/?c|hot water)|(?<=(?<!(?:n'?t|not|no|never) )\b(?:need|want|gotta have|have to have|must have)(?:s|ed)?\b[^.;!?]{0,40})right now|in a (?:bind|jam|pinch)|no (?:heat|cooling|a\/?c|hot water)(?= (?:call|situation|at|in|and|since|right)|[.!,]|$)|needed (?:it |them )?yesterday|dead in the water|soon as (?:possible|you can|humanly)|quick as you can|(?:super |really |this is |red )hot(?= (?:one|job|order|item)|[.!,]|$)|hot (?:job|order|item|shot)|expedited?|overnight(?: it| them)?|next day air|critical(?= (?:order|down|need)|[.!,]|$)|lo antes posible|lo mas pronto posible|para ayer|drop everything)/g;
-const NOT_RUSH = /\b(?:no|not|isn't|not a|nothing|without a|don't)(?: (?:real|big|super|that|an?|need to))?\s?$/;
-
-function readRush({ raw, text }: Page, rows: TextRow[]): Extracted<string> | null {
-  for (const row of rows) {
-    for (const found of inRow(row, RUSH)) {
-      const end = found.start + found[0].length;
-      if (NOT_RUSH.test(text.slice(Math.max(row.start, found.start - 20), found.start))) continue;
-      if (/^ (?:st|street|ave|rd|university|hospital|medical|creek|lighting|lights?|exit)\b/.test(text.slice(end, end + 12))) continue;
-      return { value: raw.slice(found.start, end), span: { start: found.start, end } };
-    }
-  }
-  return null;
-}
-
 const PLACE = /\b(?:shop|jobsite|job site|site|office|warehouse|yard|store|plant|dock|address on file|usual address|building|bldg|school|hospital|church|trailer)\b/;
 /** "Delivery: 4 QO120" says what, and "Deliver to: Panel shop" says where. */
 const SAYS_WHAT = /^deliver(?:y|ies)?\s?[:=-]/;
 const SHIP_LABEL = /^(?:ship(?:ping)?(?: to)?(?: address)?|deliver(?:y)?(?: to)?(?: address)?|job ?site address|site address|enviar a|entregar en)\s?[:=-]\s{0,4}(.{0,160})$/g;
 const SHIP_IT = /\b(?:ship|deliver|send|drop|bring|run|entregar|enviar)(?:ed|ped)?(?: (?:it|them|this|these|everything|all|that|the order|this order|the stuff|order))?(?: (?:out|off|over))? (?:to|at|en|a)\b(?: the)? ?(.{3,90}?)(?=[.;!?](?: |$)|$| by | before | asap| po\b| - |, (?:need|po|attn|by|and|thanks))/g;
 
-function readShipTo({ raw, orderIn }: Page, rows: TextRow[]): { value: Extracted<string>; claim: Span } | null {
+interface ShipTo {
+  value: Extracted<string>;
+  claim: Span;
+}
+
+/** "1410 Harrison Ave" and "1410 Harrison Ave., Rockford" are one place. */
+const isSamePlace = (one: string, other: string) => {
+  const [a, b] = [one, other].map((place) => place.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
+  return a.startsWith(b) || b.startsWith(a);
+};
+
+/** "4 QO120 to", "send the following to our shop at": in front of a street. */
+const GOES_THERE = /(?:\d.{0,60}|\b(?:send|ship|deliver|bring|drop|truck)\b[^.;!?]{0,60}) (?:to|at) $/;
+/** "Drop the 120s to 1420 Harlem Rd" takes nothing off the list. */
+const DROPS_THERE = /\bdrop (?:the|these|those|this|them|it|everything|all|my|our)\b[^.;,!?]{0,40}$/;
+
+/** Every place they want goods at, the first one first. */
+function readShipTo({ raw, orderIn }: Page, rows: TextRow[]): ShipTo[] {
+  const places: ShipTo[] = [];
+  const add = (place: ShipTo) => {
+    if (!places.some(({ value }) => isSamePlace(value.value, place.value.value))) places.push(place);
+  };
   const isPlace = (row: TextRow | undefined) => row !== undefined && !row.opens && placesIn(row).length > 0;
   for (let i = 0; i < rows.length; i++) {
     for (const found of inRow(rows[i], SHIP_LABEL)) {
@@ -225,60 +177,27 @@ function readShipTo({ raw, orderIn }: Page, rows: TextRow[]): { value: Extracted
       const value = pieces.map((piece) => tidy(raw.slice(piece.start, piece.end))).filter(Boolean).join(", ");
       if (value.length < 3 || /^(?:asap|tbd|today|tomorrow|will call|pick ?up)\b/i.test(value) || datesIn(value.toLowerCase(), new Date(2000, 0, 1)).length > 0) continue;
       const span = { start: pieces[0].start, end: pieces[pieces.length - 1].end };
-      return { value: { value, span }, claim: { start: found.start, end: span.end } };
+      add({ value: { value, span }, claim: { start: found.start, end: span.end } });
     }
   }
+  if (places.length > 0) return places;
   for (const row of rows) {
     for (const found of inRow(row, SHIP_IT)) {
       if (!PLACE.test(found[1]) && placesIn({ ...row, start: 0, text: found[1] }).length === 0) continue;
       const span = trimSpan(raw, tailSpan(found, found[1]));
-      return { value: { value: tidy(raw.slice(span.start, span.end)), span }, claim: { start: found.start, end: span.end } };
+      add({ value: { value: tidy(raw.slice(span.start, span.end)), span }, claim: { start: found.start, end: span.end } });
     }
   }
-  return null;
-}
-
-const words = (list: string) => list.trim().split(/\s*\n\s*/).join("|");
-const GOODS = "(?:it|them|'?em|this|these|those|everything|all of (?:it|them|this)|the (?:order|stuff|material|parts))";
-/** Somebody of theirs comes to the counter for it. */
-const WILL_CALL = new RegExp(
-  String.raw`\b(?:${words(String.raw`
-    will[ -]?call
-    pick(?:ing|in'?)?(?: ${GOODS})?[ -]?up
-    send(?:ing)? (?:a|my|our|the) (?:driver|runner|guy|truck)
-    send(?:ing)? (?!(?:you|u|me|us|it|them|this|these)\b)[a-z]{2,12}(?: (?:over|down|by|out))? (?:for ${GOODS}|to (?:get|pick|grab|collect))
-    (?:will|gonna|going to|can|to|i'?ll|we'?ll|he'?ll|she'?ll|they'?ll|i'?m|we'?re) (?:just |come |be |probably )?(?:grab(?:bing)?|swing(?:ing)? (?:by|in)|stop(?:ping)? (?:by|in)|com(?:e|ing) (?:by|in|get|down|over))
-    be (?:in|by|over|down) (?:to|and|for|at|around|about|this|today|tomorrow|after|before|first|later)
-    (?:i'?ll|we'?ll|i will|we will) be by
-    (?:^|(?<=[.,;!?-] ?)|(?<=\b(?:i'?ll|we'?ll|he'?ll|i can|i will|we will|can|will) ))be there (?:in \d|at \d|around|about|shortly|soon|after|first thing|later|to (?:get|pick|grab))
-    on (?:my|our|the) way (?:over|there|to (?:you|get|pick|grab)|now)
-    hold (?:it |them |this |these )?at (?:the |your )?counter
-    swing(?:ing)? by
-    paso por
-    pasar(?:e|emos)? por
-    recoger(?:e|emos)?|recojo
-  `)})(?![a-z])`,
-  "g",
-);
-/** Our own driver, a parcel service, or a no in front of it. */
-const NOT_THEM = /\b(?:you|your|yours|y'?all|ya|ups|fedex|courier|can'?t|cannot|won'?t|don'?t|do not|not|never|nobody|unable to|business is|things are|(?:need|have|get) (?:someone|somebody|you|a driver))\b[^,.;]{0,30}$/;
-/** What they come for, or want fetched, and did not order here. */
-const NOT_THIS =
-  /^ (?:(?:the|my|our|a|an|some|any|that|those|these|your|this|his|her|one|two|\d{1,2}) ){0,2}(?:[a-z]{2,12} ){0,2}?(?:returns?|cores?|reels?|empt(?:y|ies)|defectives?|bad|old|junk|phones?|checks?|kids?|son|daughter|wife|rmas?|tanks?|cylinders?|pieces|slack|pace|speed|steam|scrap|warrant(?:y|ies)|wrong|extras?|left ?overs?|credits?|paperwork|trash|tools?|bill|tab)\b/;
-/** A "no delivery" asks for none. */
-const FOR_DELIVERY = /(?<!\b(?:no|not|don'?t|dont|without|instead of|rather than|skip)(?: need| want)?(?: a| any| the)? )\b(?:ship(?:ped)? (?:to|it|them)|deliver(?:ed|y)?(?: to)?|drop ?ship|put (?:it|them) on (?:the|your) truck|send (?:it|them) (?:out|to)|entregar|entrega)\b/;
-
-/** "If you have it ready, I'll swing by": who comes stands right in front of it. */
-const THEMSELVES = /^(?:i|we|he|she|they)(?:'|ll\b| will\b| can\b)/;
-const WHO_COMES = /\b(?:i|we|he|she|they|(?:my|our) [a-z]{2,10}|(?!(?:you|driver|guys?|truck|ups|fedex|courier|it|that|this|not|business|work|things|nobody)\b)[a-z]{3,10}(?= (?:will|is|can) $))\b/;
-
-const comesFor = ({ text }: TextRow): boolean =>
-  [...text.matchAll(WILL_CALL)].some(({ index, 0: said }) => (THEMSELVES.test(said) || !NOT_THEM.test(text.slice(Math.max(0, index - 40), index).split(WHO_COMES).at(-1)!)) && !NOT_THIS.test(text.slice(index + said.length, index + said.length + 60)));
-
-function readDelivery(rows: TextRow[]): "delivery" | "will-call" {
-  const willCall = rows.some((row) => comesFor(row) || /^(?:ship )?(?:via|method|delivery)[:\s]{1,6}(?:pick ?up|will ?call|counter)/.test(row.text));
-  // Both words in one message usually ask us which is quicker.
-  return willCall && !rows.some((row) => FOR_DELIVERY.test(row.text.replace(/\bdelivery\s?:.{0,20}(?:pick ?up|will ?call)/, ""))) ? "will-call" : "delivery";
+  if (places.length > 0) return places;
+  // "4 QO120 to 1420 Harlem Rd"
+  for (const row of rows) {
+    for (const place of placesIn(row)) {
+      const before = row.text.slice(0, place.start - row.start);
+      if (!GOES_THERE.test(before) || /\b(?:quotes?|invoices?|bills?|mail|closer?|next|from|is|are|was|we're|i'm)\b[^,.;]{0,30}$/.test(before)) continue;
+      add({ value: { value: tidy(raw.slice(place.start, place.end)), span: { start: place.start, end: place.end } }, claim: { start: place.start - (DROPS_THERE.exec(before) ?? /(?:over )?(?:to|at) $/.exec(before)!)[0].length, end: place.end } });
+    }
+  }
+  return places;
 }
 
 /** Rows with a label and a value that say nothing about parts. */
@@ -318,9 +237,20 @@ const TITLED = new RegExp(
     String.raw`(?:job|proj(?:ect)?)\.?${NUMBER}?[ :#-]{0,4}(?:\d{4,8}|\d{2,4}-\d{2,6})(?![a-z\d])`,
     String.raw`(?:quot(?:e|ation)|order|bid|tender)?${NUMBER}[ :#]{0,3}${REFERENCE}(?=\s{2}|\W{0,3}$)`,
     String.raw`\d{2,4}-\d{3,6}(?=\s{2}|\W{0,3}$)`,
+    String.raw`(?<=[-–#] ?)\d{4,8}(?=\W{0,3}$)`,
   ].join("|")})`,
   "g",
 );
+
+/** Which issue of it: "26-0418 Rev 1". */
+const REVISION = String.raw`(?:,? ?rev(?:ision)?\.? ?[a-z\d]{1,2})?\W{0,3}$`;
+/** The same number on a row of its own: "Ref. no. 26-1180", "Job 26-0418". Behind a title it needs no label. */
+const REFERS = new RegExp(
+  String.raw`^\W{0,3}(?:(?:our|your|my) )?(?:(?:r\.?f\.?[qp]|ref(?:erence)?|req(?:uisition)?|control|doc(?:ument)?|inquiry|enquiry|p\.?r|job|proj(?:ect)?|ticket|case|contract|w\.?o)\.?${NUMBER}?|(?:quot(?:e|ation)|order|bid|tender|acct|account|cust(?:omer)?|work order)\.?${NUMBER})[ :#-]{0,4}${REFERENCE}${REVISION}`,
+);
+const ENDS_IN_TITLE = new RegExp(String.raw`(?<![a-z\d])(?:${TITLE})\W{0,6}$`);
+/** Without a label it is one of figures: "26-0418". QOB2150VH below "Parts request" is what they ask for. */
+const NUMBER_ALONE = new RegExp(String.raw`^\W{0,3}(?:${NUMBER}[ :#-]{0,4}${REFERENCE}|(?:\d{2,4}-\d{2,6}|\d{4,8}))${REVISION}`);
 
 /** Where to look and which issue of it: "sheet 4 of 11", "Drawing E-201 Rev 2". */
 const NEVER_A_LINE =
@@ -332,15 +262,17 @@ const OFF_THE_PLATE = /\b(?:mod(?:el)?|ser(?:ial)?|ins|amb|sfa?|[flr][lr]a|a|hz)
 /** Reads the header out of the rows of the messages that count. */
 export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
   const boxes = boxesIn(rows);
+  const sentences = sentencesOf(page.text, rows);
   const po = readPo(page, rows);
   const job = readJob(page, rows);
   const needBy = readNeedBy(page, rows, boxes);
   const shipTo = readShipTo(page, rows);
-  const claims: Span[] = [...po.claims, job?.claim, shipTo?.claim, ...(needBy?.claims ?? []), ...boxes.filter((box) => !page.isPart?.(box))].filter((span) => span != null);
+  const claims: Span[] = [...po.claims, job?.claim, ...shipTo.map(({ claim }) => claim), ...needBy.claims, ...boxes.filter((box) => !page.isPart?.(box))].filter((span) => span != null);
   const passed: Span[] = [];
-  for (const row of rows) {
+  for (const [i, row] of rows.entries()) {
     const printed = asPrinted(row);
-    if (isFormHead(printed)) claims.push({ start: row.start, end: row.end });
+    const refers = REFERS.test(row.text) || (i > 0 && i < rows.length - 1 && NUMBER_ALONE.test(row.text) && ENDS_IN_TITLE.test(rows[i - 1].text) && !page.isPart?.(row));
+    if (refers || isFormHead(printed)) claims.push({ start: row.start, end: row.end });
     else if (LABELLED.test(printed.text)) {
       const order = orderBehind(row, printed.text, page);
       claims.push({ start: row.start, end: order ?? row.end });
@@ -358,24 +290,23 @@ export function readHeader(page: Page, rows: TextRow[]): HeaderRead {
       for (const found of inRow(row, pattern)) claims.push({ start: found.start, end: found.start + found[0].length });
     }
   }
+  const day = needBy.value?.value ?? null;
+  const rush = readRush(page.raw, page.text, sentences);
   return {
     po: po.value ?? boxed(page, boxes, "po", /\d/),
     job: job?.value ?? boxed(page, boxes, "job", /[a-z]{3}/i),
-    needBy: needBy?.value ?? null,
-    rush: readRush(page, rows),
-    shipTo: shipTo?.value ?? null,
-    delivery: readDelivery(rows),
+    needBy: needBy.value,
+    // "Quote asap" hurries us. The goods are in a hurry too when they are wanted today.
+    rush: rush && (!rush.forAnswer || day === isoOf(page.today)) ? rush.rush : null,
+    shipTo: shipTo[0]?.value ?? null,
+    delivery: readDelivery(rows, sentences),
     claims: claims.sort((a, b) => a.start - b.start),
     passed,
+    oddDays: needBy.odd,
+    seconds: [
+      ...po.others.map((other) => ({ field: "po" as const, ...other })),
+      ...needBy.others.map((other) => ({ field: "needBy" as const, ...other })),
+      ...shipTo.slice(1).map(({ value }) => ({ field: "shipTo" as const, ...value })),
+    ].flatMap(({ field, value, span }) => (span ? [{ field, value, span }] : [])).sort((a, b) => a.span.start - b.span.start),
   };
-}
-
-const NO_SUBS = /\b(?:no|sin|zero) (?:subs?|substitut(?:es?|ions?)|alternates?|alternatives?|equals?|equivalents?|sustitutos?|cambios)\b|\b(?:do not|don't|dont|please don't|cannot|can't) (?:sub|substitute|swap|switch out|accept (?:subs|alternates|equals))\b|\b(?:exact (?:match|part|parts|item|items|brand|model|number)s? only|must be exact(?:ly)?|exactly as (?:listed|specified|written)|as specified only|only the exact)\b/;
-const SUBS_FINE = /\b(?:or (?:approved )?equal|equal(?:s)? (?:ok|okay|fine|accepted)|subs? (?:is |are )?(?:ok|okay|fine|welcome|accepted)|no subs unless|no substitutions unless)\b/;
-
-/** Where a row says it has to be exactly this part, or null. */
-export function noSubsIn(row: TextRow): Span | null {
-  const found = NO_SUBS.exec(row.text);
-  if (!found || SUBS_FINE.test(row.text)) return null;
-  return { start: row.start + found.index, end: row.start + found.index + found[0].length };
 }

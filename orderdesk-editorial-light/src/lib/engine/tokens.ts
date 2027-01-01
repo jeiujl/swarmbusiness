@@ -1,13 +1,14 @@
-import { figureAt, gasOf, namedFactAt, plugShapeAt, stagesAt } from "@/lib/engine/figures";
-import { isNumberWord, saidNumber } from "@/lib/engine/numbers";
+import { figureAt, gasOf, namedFactAt, plugShapeAt, stagesAt, SUPPLIES, type Current } from "@/lib/engine/figures";
+import { isNumberWord, isProperFraction, runsIntoFraction, saidNumber } from "@/lib/engine/numbers";
 import { isWeakKey, type PartHit, type PartNumbers } from "@/lib/engine/part-numbers";
 import { APART, atomize, bare, NEW_ROW, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
-import { ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
+import { isMeasure, ouncesIn, unitOf, type Unit } from "@/lib/engine/units";
 import {
   attribute,
   isEveryday,
   isFiller,
   meaningsOf,
+  misspeltPhraseAt,
   numberKey,
   phraseAt,
   singular,
@@ -60,6 +61,8 @@ export interface Token {
   read: string | null;
   /** What stands there, when it was read as something else. */
   wrote: string | null;
+  /** Which kind of volts a fact is about, when it says. */
+  current?: Current;
 }
 
 /** What the reader has to know about the book it reads for. */
@@ -84,6 +87,8 @@ const AFTER_ONE = new Set(["with", "that", "for", "in", "on", "is", "and", "or",
 
 /** Two or three rows of a short list, in atoms. */
 const NEARBY = 12;
+/** Free of these is no property of goods. */
+const NO_PART_OF_GOODS = /^(?:toll|duty|hassle|worry|risk|error)$/;
 /** Letters a count may run straight on from: "x12", "qty4". */
 const COUNT_MARKS = new Set(["x", "qty", "cant", "ea", "pcs", "of", "need"]);
 
@@ -103,6 +108,9 @@ const COPPER_BEHIND = /^(?:copper|cu|pipe|pipes|tube|tubes|tubing|hard|soft|stic
 
 /** Between a count and the part number it counts: "2 ea 5462", "(3) 5460", "2 x 5462". */
 const COUNT_LINKS = new Set(["ea", "each", "pc", "pcs", "x", "-", ")", "of", "the"]);
+/** Gauges sold by the reel: "12-500 thhn". */
+const WIRE = new Set([6, 8, 10, 12, 14, 16, 18]);
+const PHONE = /^(?:1-)?(?:[2-9]\d{2}-)?[2-9]\d{2}-\d{4}$/;
 /** Nobody asks for thousands of what they have just counted. */
 const PART_FROM = 1000;
 
@@ -140,6 +148,13 @@ export function figuresRestored(text: string): string {
   }
   return chars.join("");
 }
+
+/** How sure a number of three figures makes us by itself. */
+const BY_CHANCE = 85;
+/** Between two things on one row. */
+const PARTS_ROWS = /^(?:[,;/&+|]|and|plus)$/;
+/** What stands in front of a number and says what it is: "item # 2123", "- 2123", "need your 2123". */
+const NAMES_NUMBER = /^(?:[-*•#.]|items?|parts?|pn|p|n|no|nos|number|numbers|num|cat|catalog|sku|model|mfr|mfg|need|want|also|get|send|quote|order|qty|quantity|the|your|our)$/;
 
 export class Reader {
   readonly atoms: Atom[];
@@ -193,7 +208,29 @@ export class Reader {
     if (own) return this.make("part", at, at + 1, { value: this.written(at, at + 1).replace(/\s+/g, " "), hits: own });
     const { kind, text } = this.atoms[at];
     if (kind === "sign" && text !== "#") return this.make("sign", at, at + 1);
-    return this.exactPart(at) ?? this.saidPart(at) ?? this.stuckCount(at) ?? (startsCluster(this.atoms, at) ? this.cluster(at) : null) ?? this.simple(at);
+    // "10 of item # 2123" is no gauge.
+    if (kind === "sign" && near(this.atoms[at + 1], SPACED) && /^\d{3,4}$/.test(this.atoms[at + 1].text) && this.exactPart(at + 1)) return this.make("sign", at, at + 1);
+    return this.exactPart(at) ?? this.saidPart(at) ?? this.stuckCount(at) ?? (startsCluster(this.atoms, at) ? this.cluster(at) : null) ?? this.dashedNumber(at) ?? this.simple(at);
+  }
+
+  /** "100-4471", "24-1001-3": the item number of somebody else, and no 100 of anything. "100-150" may be how many. */
+  private dashedNumber(at: number): Token | null {
+    const { atoms } = this;
+    const [first, dash, second] = atoms.slice(at, at + 3);
+    if (!this.book || !/^\d{1,4}$/.test(first.text) || (at > 0 && first.gap === TOUCHING) || dash?.text !== "-" || !near(dash, TOUCHING) || !near(second, TOUCHING) || !/^\d{3,6}$/.test(second.text)) return null;
+    let next = at + 3;
+    while (atoms[next]?.text === "-" && near(atoms[next], TOUCHING) && near(atoms[next + 1], TOUCHING) && /^(?:\d{1,6}|[a-z]{1,3})$/.test(atoms[next + 1].text)) next += 2;
+    const after = atoms[next];
+    // "3-100A", "4-1000' rolls", "2-125 amp"
+    if (near(after, TOUCHING) && !/^[,;:.()!?]$/.test(after.text)) return null;
+    if (near(after, SPACED) && !near(atoms[next + 1], TOUCHING) && /^(?:a|amps?|v|volts?|w|watts?|psi|ft|feet|foot|lbs?|rolls?|reels?|spools?|k|kcmil|mcm)$/.test(after.text)) return null;
+    const written = this.written(at, next);
+    const [a, b] = [Number(first.text), Number(second.text)];
+    const isRange = next === at + 3 && ((a < b && a % 5 === 0 && b % 5 === 0 && b <= a * 20) || (SUPPLIES.has(a) && SUPPLIES.has(b)) || (WIRE.has(a) && b % 250 === 0));
+    // One figure in front, and four or more behind: "6-1042". "2-125" are two of 125 amps.
+    const isShort = first.text.length === 1 ? second.text.length < 4 || b % 250 === 0 : false;
+    if (isRange || isShort || PHONE.test(written)) return null;
+    return this.make("code", at, next, { value: written });
   }
 
   /** Facts, phrases, figures and words, without looking at part numbers. */
@@ -203,14 +240,27 @@ export class Reader {
     if (scanned) return scanned;
     // "The 3rd floor", "2nd shift": which one, and never how many.
     if (atoms[at].kind === "number" && near(atoms[at + 1], TOUCHING) && /^(?:st|nd|rd|th)$/.test(atoms[at + 1].text) && !near(atoms[at + 2], TOUCHING)) return this.make("chat", at, at + 2);
+    const free = this.freeOf(at);
+    if (free) return free;
     const named = namedFactAt(atoms, at) ?? stagesAt(atoms, at) ?? plugShapeAt(atoms, at);
-    if (named) return this.make(named.means.length > 0 ? "fact" : "skip", at, named.next, { means: named.means });
+    if (named) return this.make(named.means.length > 0 ? "fact" : "skip", at, named.next, named);
     const phrase = phraseAt(atoms, at, atoms.length);
     if (phrase && !this.runsIntoPart(at, phrase.next) && !this.countsPhrase(at, phrase.next)) return this.meaningful(at, phrase.next, phrase.means);
+    const slipped = this.book && atoms[at].kind === "word" ? misspeltPhraseAt(atoms, at) : null;
+    if (slipped && !this.runsIntoPart(at, slipped.next)) return this.meaningful(at, slipped.next, slipped.means, { read: slipped.read });
     const figure = figureAt(atoms, at, raw);
     if (figure && this.countsSpacedPart(at)) return this.make("number", at, at + 1, { means: [numberKey(atoms[at].text)], n: Number(atoms[at].text) });
     if (figure) return this.number(at, figure);
     return atoms[at].kind === "word" ? this.word(at) : this.make("sign", at, at + 1);
+  }
+
+  /** "Lead free", "powder-free": a property of its own, and the opposite of the word in front. */
+  private freeOf(at: number): Token | null {
+    const { atoms } = this;
+    const { kind, text } = atoms[at];
+    const next = atoms[at + 1]?.text === "-" && near(atoms[at + 1], TOUCHING) ? at + 2 : at + 1;
+    if (kind !== "word" || !near(atoms[next], SPACED) || atoms[next].text !== "free" || isFiller(text) || isEveryday(text) || NO_PART_OF_GOODS.test(text)) return null;
+    return this.make("word", at, next + 1, { means: [`${singular(text)} free`] });
   }
 
   /** "A B68" is one belt, and no Allen-Bradley. */
@@ -258,7 +308,7 @@ export class Reader {
     const { atoms } = this;
     const { next, value, n, spoken, loose } = figure;
     if (next === at + 1 && atoms[at].text === "one" && this.standsForIt(at)) return this.make("chat", at, next);
-    if (figure.labelled) return this.make("fact", at, next, { means: figure.means, value, n, spoken, loose });
+    if (figure.labelled) return this.make("fact", at, next, { means: figure.means, value, n, spoken, loose, ...(figure.current && { current: figure.current }) });
     const means = [...figure.means];
     // The 30 of "br30" counts nothing. The 4 of "x4" does.
     if (near(atoms[at], TOUCHING) && atoms[at - 1]?.kind === "word" && !COUNT_MARKS.has(atoms[at - 1].text)) return this.make("number", at, next, { means, value });
@@ -357,9 +407,16 @@ export class Reader {
     return number?.kind === "number" && near(this.atoms[at], SPACED) && near(label, SPACED) && (/^(?:oz|ounces?|ml)$/.test(label.text) || ouncesIn(unitOf(label.text)) !== null);
   }
 
+  /** "My sign supply house has them" is about a shop. */
+  private isShop(at: number): boolean {
+    const [supply, house] = [this.atoms[at + 1], this.atoms[at + 2]];
+    return near(supply, SPACED) && supply.text === "supply" && near(house, SPACED) && /^(?:house|store|shop|company|co|guys?)$/.test(house.text);
+  }
+
   private word(at: number): Token {
     const { text } = this.atoms[at];
     if (this.isAsking(at)) return this.make("chat", at, at + 1);
+    if (this.isShop(at)) return this.make("chat", at, at + 1, { means: meaningsOf(text) ?? [] });
     if (this.isFilled(at) && unitOf(text)) return this.make("unit", at, at + 1, { unit: unitOf(text) });
     if (this.book && this.isPipeType(at)) return this.make("fact", at, at + 1, { means: [attribute("family", text.toUpperCase())] });
     const unit = unitOf(text);
@@ -379,6 +436,7 @@ export class Reader {
       return this.make("chat", at, at + 1, { means: answered ? [one] : [] });
     }
     if (answered) return this.make("word", at, at + 1, { means: [one] });
+    if (this.book.answers(shortPartKey(text))) return this.make("word", at, at + 1, { means: [shortPartKey(text)] });
     const corrected = this.book.correct(text);
     if (corrected) {
       return this.meaningful(at, at + 1, meaningsOf(corrected) ?? [corrected], { read: corrected, unit: unitOf(corrected) });
@@ -410,14 +468,70 @@ export class Reader {
       }
       key += j === at ? (SPELLED_OUT[atom.text] ?? bare(atom.text)) : bare(atom.text);
       if (!book.parts.begins(key)) break;
-      if (book.parts.has(key) && this.endsPart(j + 1, spaced)) best = { key, next: j + 1 };
+      if (book.parts.has(key) && this.endsPart(j + 1, spaced) && !this.measures(at, j)) best = { key, next: j + 1 };
     }
-    // "3 5462": four figures behind a count are no count themselves.
-    if (!best || (isWeakKey(best.key) && !(/^\d{4}$/.test(best.key) && this.isCounted(at)))) return null;
+    if (!best || (isWeakKey(best.key) && !this.isOrdered(at, best))) return null;
     const { next } = best;
     if (next === at + 1 && atoms[at].kind === "word" && (meaningsOf(atoms[at].text) || isEveryday(atoms[at].text))) return null;
     const plural = near(atoms[next], TOUCHING) && atoms[next].text === "s" ? next + 1 : next;
-    return this.make("part", at, plural, { value: this.written(at, next), hits: book.parts.find(best.key)! });
+    const hits = book.parts.find(best.key)!;
+    // Three figures may be ours by chance.
+    return this.make("part", at, plural, { value: this.written(at, next), hits: best.key.length < 4 && isWeakKey(best.key) ? hits.map((hit) => ({ ...hit, sure: Math.min(hit.sure, BY_CHANCE) })) : hits });
+  }
+
+  /** "1-1/2 emt 100 ft" is a hundred feet of conduit, and no EMT-100. */
+  private measures(at: number, last: number): boolean {
+    const [word, number, unit] = [this.atoms[at], this.atoms[last], this.atoms[last + 1]];
+    return last === at + 1 && word.kind === "word" && number.kind === "number" && number.gap === SPACED && near(unit, SPACED) && /^(?:ft|feet|foot|'|lbs?|pounds?|in|inch|inches|")$/.test(unit.text);
+  }
+
+  /** Two or three rows may be about "2123" and nothing else in a column for part numbers. */
+  asPart(at: number) {
+    const hits = /^\d{3,4}$/.test(this.atoms[at].text) && !this.named.has(at) && this.book?.parts.find(this.atoms[at].text);
+    if (!hits) return;
+    this.named.set(at, hits);
+    this.read.delete(at);
+  }
+
+  /**
+   * "10 2123", "2123 x 10", "192 - 25 ea": three or four figures that are a number
+   * of ours, beside the count of them. Anywhere else they are a count themselves,
+   * a year or a room.
+   */
+  private isOrdered(at: number, { key, next }: { key: string; next: number }): boolean {
+    if (!/^\d{3,4}$/.test(key) || next !== at + 1) return false;
+    if (key.length === 4 && this.isCounted(at)) return true;
+    const { atoms, book } = this;
+    const isOurs = (text: string) => text.length >= key.length && book!.parts.has(text);
+    const isCount = (i: number) => atoms[i]?.kind === "number" && /^[1-9]\d{0,3}$/.test(atoms[i].text) && !isOurs(atoms[i].text);
+    const isPiece = (i: number) => { const unit = unitOf(atoms[i]?.text ?? ""); return unit !== null && !isMeasure(unit); };
+    const opens = (i: number) => i <= 0 || atoms[i].gap >= NEW_ROW || PARTS_ROWS.test(atoms[i - 1].text);
+    const ends = (i: number) => !atoms[i] || atoms[i].gap >= NEW_ROW || PARTS_ROWS.test(atoms[i].text) || /^(?:[.!?]|please|pls|thanks|thx)$/.test(atoms[i].text);
+    const isAlone = (i: number) => (i === 0 || atoms[i].gap >= NEW_ROW) && (!atoms[i + 1] || atoms[i + 1].gap >= NEW_ROW);
+    // "1. 2123 x 10", "item # 2123 - 10"
+    let from = at;
+    while (from > 0 && at - from < 6 && atoms[from].gap < NEW_ROW && NAMES_NUMBER.test(atoms[from - 1].text)) from--;
+    if (from > 0 && atoms[from].gap < NEW_ROW && /^[.)]$/.test(atoms[from].text) && atoms[from - 1].kind === "number") from--;
+    if (opens(from)) {
+      let i = next;
+      while (i < next + 4 && atoms[i] && atoms[i].gap < NEW_ROW && /^(?:[-x*:=(,#|]|qty|quantity|need|want|times)$/.test(atoms[i].text)) i++;
+      // One cell of a table on each row: "2123", "10", "2124", "4".
+      if (i === next && isAlone(from) && atoms[i]?.gap === NEW_ROW && isCount(i) && isAlone(i) && !(atoms[i].text.length > 2 && book!.parts.has(atoms[i].text))) return true;
+      if (isCount(i) && atoms[i].gap < NEW_ROW) {
+        i++;
+        while (i < next + 7 && atoms[i] && atoms[i].gap < NEW_ROW && (/^[).]$/.test(atoms[i].text) || isPiece(i))) i++;
+        if (ends(i)) return true;
+      }
+    }
+    // "10 ea 192", "qty 10 of part no. 192", and "10 192" on a row of its own.
+    let i = at - 1;
+    while (i > 0 && at - i < 7 && atoms[i + 1].gap < NEW_ROW && (/^(?:[-x*#).:]|of|your|the|those|these)$/.test(atoms[i].text) || NAMES_NUMBER.test(atoms[i].text) || isPiece(i))) i--;
+    if (i === at - 1 && atoms[at].gap === NEW_ROW && isCount(i) && isAlone(i) && isAlone(at) && !(atoms[i].text.length > 2 && book!.parts.has(atoms[i].text))) return true;
+    if (i < 0 || atoms[i + 1].gap >= NEW_ROW || !isCount(i) || (near(atoms[i], TOUCHING) && atoms[i - 1] !== undefined && atoms[i - 1].text !== "(")) return false;
+    const [behind, after] = [atoms[next], atoms[next + 1]];
+    // "10 x 125 amp", "4 x 125 x 2"
+    if (behind && behind.gap < NEW_ROW && (behind.kind === "number" || (behind.gap === TOUCHING && !/^[,;.!?)]$/.test(behind.text)) || /^[x*"'/-]$/.test(behind.text) || unitOf(behind.text) !== null || /^(?:a|amps?|v|volts?|w|watts?|deg|degrees?)$/.test(behind.text) || (behind.kind === "sign" && after?.kind === "number" && near(after, TOUCHING)))) return false;
+    return i < at - 1 || opens(i) || NAMES_NUMBER.test(atoms[i - 1].text);
   }
 
   /** "Queue oh one twenties", "H O M two thirty": letters by name and a number in words. */
@@ -442,6 +556,8 @@ export class Reader {
     const { atoms } = this;
     const atom = atoms[at];
     if (!atom) return true;
+    // "H 1-1/8" is no H 1.
+    if (atoms[at - 1].kind === "number" && runsIntoFraction(atoms, at - 1)) return false;
     if (atom.gap > TOUCHING) {
       // "QO 120 volt": the figure belongs to what follows it.
       const figure = spaced && atoms[at - 1].kind === "number" ? figureAt(atoms, at - 1, this.raw) : null;
@@ -452,8 +568,8 @@ export class Reader {
       return atom.text === "s" || (atom.text === "x" && after?.kind === "number") || unitOf(atom.text) === "EA";
     }
     if (atom.kind === "number" || !near(after, TOUCHING) || !PART_SIGNS.has(atom.text)) return atom.kind === "sign";
-    // "QO120/QO230" are two. "QO120-12" may be twelve of them. "QO120-CP" is something else.
-    return atom.text === "/" || atom.text === "." || (after.kind === "number" && after.text.length < 5 && !near(atoms[at + 2], TOUCHING));
+    // "QO120/QO230" are two. "QO120-12" may be twelve of them. "QO120-CP" and "QO120-1/8" are something else.
+    return atom.text === "/" || atom.text === "." || (after.kind === "number" && after.text.length < 5 && !isProperFraction(after.text) && !near(atoms[at + 2], TOUCHING));
   }
 
   private written(at: number, next: number): string {
@@ -472,7 +588,12 @@ export class Reader {
     if (this.readsCleanly(at, end)) return /\d-[a-z]\d/i.test(written) ? this.damagedPart(at, end) : null;
     const code = codeKey(written);
     if (book.answers(code)) return this.make("code", at, end, { value: written, means: [code] });
-    return this.restoredFigure(at, end) ?? this.damagedPart(at, end) ?? this.make("code", at, end, { value: written });
+    // "Swap the T4s for T6s"
+    const single = atoms[end - 1].text === "s" ? this.written(at, end - 1) : null;
+    if (single && book.answers(codeKey(single))) return this.make("code", at, end, { value: single, means: [codeKey(single)] });
+    // "2 B53s" are belts we do not carry, and "53S" may be the end of a number.
+    const isPlural = single !== null && atoms[end - 2].kind === "number" && written.endsWith("s");
+    return this.restoredFigure(at, end) ?? this.damagedPart(at, end) ?? this.make("code", at, end, { value: isPlural ? single : written });
   }
 
   /** Whether everything in a cluster is a figure or a word we know, so that it is no code. */
@@ -497,8 +618,10 @@ export class Reader {
     const { atoms, text } = this;
     const from = atoms[at].start;
     const to = atoms[end - 1].end;
-    // "S0" may be 50. "B52" is a belt, and no 852 of anything.
-    if (/^[bsz]\d*[1-9]\d*$/.test(text.slice(from, to))) return null;
+    // "S0" may be 50. "B52" is a belt, "B53s" are several, and neither is 852 of anything.
+    if (/^[bsz]\d*[1-9]\d*s?$/.test(text.slice(from, to))) return null;
+    // "60B18" is a sprocket and "L099" a coupling. A scanner takes a 1 for a small l, and an 8 for a B in "4B0 volts".
+    if (/^\d{2,}[bszg]\d{2,}s?$/.test(text.slice(from, to)) || /^L\d{3}(?!\d)/.test(this.raw.slice(from, to))) return null;
     const restored = figuresRestored(text.slice(from, to));
     if (restored === text.slice(from, to)) return null;
     // Enough of what follows to see a unit: "2O amp".
@@ -516,7 +639,8 @@ export class Reader {
     const { atoms, book } = this;
     // "Q0120x12", "Q0120-12": try the whole first, then without a quantity glued to its end.
     for (const stop of [end, end - 2]) {
-      if (stop <= at || (stop < end && !(atoms[end - 1].kind === "number" && /^[x-]$/.test(atoms[stop].text)))) continue;
+      // Nobody orders an eighth of one: the -1/8 is part of what they want.
+      if (stop <= at || (stop < end && !(atoms[end - 1].kind === "number" && /^[x-]$/.test(atoms[stop].text) && !isProperFraction(atoms[end - 1].text)))) continue;
       const written = this.written(at, stop);
       const hits = book!.parts.repair(written);
       if (hits.length > 0) return this.make("part", at, stop, { value: written, hits });

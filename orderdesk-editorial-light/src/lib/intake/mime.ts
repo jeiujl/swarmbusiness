@@ -31,7 +31,8 @@ const quotedPrintable = (text: string): string =>
 export function decoded(body: string, coding: string): string {
   switch (coding.trim().toLowerCase()) {
     case "base64":
-      return base64(body);
+      // Some programs claim it and send the text as it is.
+      return /^[a-z\d+/]+={0,2}\s*$/i.test(body.trimStart().split(/\r?\n/, 1)[0]) ? base64(body) : body;
     case "quoted-printable":
       return quotedPrintable(body);
     default:

@@ -46,7 +46,7 @@ export function readText(pasted: string, now: Date): SourceDoc {
     if (mail.text) {
       const doc = pastedDoc(pasted, now);
       // The files are in there as well, but opening them takes the saved message and not a paste.
-      const files = mail.files.map(({ name }): CameAlong => ({ filename: name, unread: { why: null } }));
+      const files = mail.files.map(({ name, picture }): CameAlong => ({ filename: name, unread: { why: null, decoration: picture === "logo" } }));
       return { ...doc, channel: "email", title: mail.subject ?? doc.title, from: mail.from, receivedAt: (mail.sent ?? now).toISOString(), text: mailText(mail.text, files) };
     }
   }

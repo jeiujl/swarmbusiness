@@ -54,7 +54,7 @@ reducer: reducers, reducing, rdcr
 union: unions
 tee: tees
 conduitbody: conduit body, conduit bodies, condulet, condulets, lb, lbs, ll, lls, lr, lrs, l b, lb conduit body, lb conduit bodies, conduit body lb, conduit body type lb, type lb conduit body, lb body, lb bodies, lb condulet, lb condulets, ll conduit body, ll conduit bodies, conduit body ll, conduit body type ll, type ll conduit body, ll body, ll bodies, ll condulet, ll condulets, lr conduit body, lr conduit bodies, conduit body lr, conduit body type lr, type lr conduit body, lr body, lr bodies, lr condulet, lr condulets, t conduit body, t conduit bodies, conduit body t, conduit body type t, type t conduit body, t body, t bodies, t condulet, t condulets, tee conduit body, tee conduit bodies, conduit body tee, conduit body type tee, type tee conduit body, tee body, tee bodies, tee condulet, tee condulets, c conduit body, c conduit bodies, conduit body c, conduit body type c, type c conduit body, c body, c bodies, c condulet, c condulets, x conduit body, x conduit bodies, conduit body x, conduit body type x, type x conduit body, x body, x bodies, x condulet, x condulets
-setscrew: set screw, set screws, setscrews, ss
+setscrew: set screw, set screws, setscrews, ss, de tornillo, con tornillo
 compression: compr, compress, cmpr, comp
 insulated: insul, ins
 conduit: cndt, conduits, tubo, tubos, tuberia, cond
@@ -88,6 +88,8 @@ icecube: ice cube
 timeclock: time clock, time clocks, time switch, time switches
 auxiliary: aux
 transformer: transformers, xfmr, xformer, xfrmr, transfmr, transformador
+primary: pri, primario
+secondary: sec, secundario
 pushbutton: push button, push buttons, pushbuttons, pb, push btn
 estop: e stop, emergency stop
 disconnect: disconnects, disco, discos, disc, safety switch, safety switches, disconect, disconects, dissconnect, desconectador, desconectadores
@@ -102,11 +104,12 @@ nema4x: nema 4x, type 4x, n4x
 ac: a c, air conditioner, air conditioning
 enclosure: enclosures, encl, gabinete, can
 loadcenter: load center, load centers, load centre, loadcenters, panelboard, breaker panel, panel, panels, panelboards
-mainbreaker: main breaker, mcb
+mainbreaker: main breaker, mcb, mb
 mainlug: main lug, main lugs, mlo
 fixture: fixtures, fxtr, luminaire
 troffer: troffers, layin, lay in
 flatpanel: flat panel, flat panels, panel light, led panel, led panels, led flat panel, panel, panels
+waterpanel: water panel, water panels, evaporator pad, evaporator pads, evaporator panel
 highbay: high bay, high bays, highbays, hi bay, hibay
 wallpack: wall pack, wall packs, wallpacks
 exitsign: exit sign, exit signs, exit light, exit lights, exit, sign, signs, exit and emergency, exit emergency, emergency exit
@@ -161,6 +164,8 @@ tube: tubing, tubes, tubn
 soft: annealed
 hard: hard drawn
 sweat: cxc, solder, soldered, swt, c x c
+flare: flared, flr
+solder: solders, soldering, soldadura
 fitting: fittings, ftg, ftgs
 filter: filters, filtr, fltr, filtro, filtros
 pleated: pleat, pleats, pleateds
@@ -189,7 +194,7 @@ pillowblock: pillow block, pillow blocks, pillowblocks, plummer block
 flangebearing: flange bearing, flange bearings, flange block, flanged bearing, flange unit
 belt: belts, v belt, v belts, vbelt, vbelts, banda, bandas, correa, correas
 cogged: cog, notched
-sheave: sheaves, pulley, pulleys, polea, poleas
+sheave: sheaves, shieve, shieves, sheive, pulley, pulleys, polea, poleas
 valve: valves, vlv, vlvs, vavle, valvula, valvulas
 plugonneutral: plug on neutral
 inuse: in use, while in use, bubble
@@ -239,6 +244,7 @@ nitrogen: nitro, dry nitrogen
 brazing: silver solder, sil phos, silphos, brazing alloy, brazing rod, brazing rods, silfos
 flux: soldering paste
 leakdetector: leak detector, leak detect, bubble solution, bubbles
+calblue: cal blue plus, cal blue
 markingpaint: marking paint, marking spray, inverted paint, upside down paint, inverted marking paint
 absorbent: oil dry, floor dry, kitty litter
 flashlight: flashlights, flash light
@@ -319,12 +325,12 @@ kit: kits
 @stranding=solid: solid, sol, sld, solido
 @shape=round: round, rnd, redondo, redonda
 @shape=oval: oval, ovl, ovalo, ovalado
-@poles=1: sencillo, sencilla, sencillos, sencillas, single pole, one pole, spst, sp, un polo, singlepole, single pull, s p
+@poles=1: sencillo, sencilla, sencillos, sencillas, single pole, one pole, sgl pole, spst, sp, un polo, singlepole, single pull, s p
 @poles=2: double pole, two pole, dpst, dp, dpdt, dos polos, doublepole, dbl pole, double pull, d p
 @poles=3: three pole, triple pole, tres polos, threepole, 3pst
 @phase=1: single phase, one phase, monofasico
 @phase=3: three phase, trifasico
-@gang=1: single gang, one gang
+@gang=1: single gang, one gang, sgl gang
 @gang=2: double gang, dubble gang, dbl gang, two gang, doble gang
 @gang=3: three gang, triple gang
 @gang=4: four gang
@@ -336,13 +342,17 @@ kit: kits
 @hp=1/6: sixth horse, sixth hp, one sixth hp, one sixth horse
 `;
 
-/** Nouns people swap freely. An item called one of them also answers to the others. */
+/**
+ * Nouns people swap freely. An item called one of them also answers to the others.
+ * A "~" marks a wider word or a neighbour, for which it is only a guess: a "3/4
+ * fitting" may be a coupling, and "galvanized pipe" is no conduit.
+ */
 export const LOOSE_NOUNS = `
 wire: cable cord
 fanblade: blade
 cable: wire
 cord: cable wire
-conduit: pipe tube
+conduit: ~pipe ~tube
 disconnect: switch
 plate: cover
 cover: plate
@@ -350,27 +360,27 @@ enclosure: box cabinet jbox
 box: enclosure jbox
 jbox: enclosure
 lamp: light tube
-light: fixture lamp
+light: fixture
 fixture: light
-adapter: connector fitting
-connector: fitting adapter
-coupling: fitting
-elbow: fitting
+adapter: ~connector ~fitting
+connector: ~fitting ~adapter
+coupling: ~fitting
+elbow: ~fitting
 strap: clamp
 clamp: strap
-anchor: bolt
-nut: connector
+nut: ~connector
 wirenut: connector
 levernut: connector
-condensatepump: pump
-circulator: pump
-highbay: light fixture
-flatpanel: light fixture
-wallpack: light fixture
-emergencylight: light fixture
-tee: fitting
-union: fitting
-bushing: fitting
+condensatepump: ~pump
+circulator: ~pump
+highbay: ~light ~fixture
+flatpanel: ~light ~fixture
+wallpack: ~light ~fixture
+vaportight: ~light ~fixture
+emergencylight: ~light ~fixture
+tee: ~fitting
+union: ~fitting
+bushing: ~fitting
 `;
 
 /** Brand names, ours and others', with the ways they are shortened. */
@@ -507,7 +517,7 @@ oldwork newwork nailon onehole twohole setscrew compression insulated flex liqui
 onetime definitepurpose icecube auxiliary pullout fused nonfused heavyduty generalduty nema3r nema1 nema4x ac mainbreaker
 mainlug emergency run start condenserfan blower programmable nonprogrammable wifi heatpump soft hard sweat pleated sealed
 shielded cogged threaded fullport blackiron galvanized selfdrilling hexhead fender wedge male female snapin stainless dpdt
-crankcase arcfault gfci dualfunction tandem flood combo gasket bare plugonneutral inuse
+crankcase arcfault gfci dualfunction tandem flood combo gasket bare plugonneutral inuse solder flare primary secondary
 `;
 
 /**
@@ -535,12 +545,47 @@ freezer rooftop rtu ahu release store shop route zone area bay level bid job tic
 export const SPECIAL_WORDS = `
 arcfault gfci dualfunction tandem usb hospital decora dryer range industrial weatherresistant occupancy extension oldwork
 nailon weatherproof compression raintight liquidtight locking iec icecube overload start rescue ecm wifi heatpump cogged
-sweat fullport solenoid strut glass blade emergency flex deep fender gas winged reclaimed selectable media rigid iron
+sweat fullport solenoid strut glass blade emergency flex deep fender gas winged reclaimed selectable media rigid iron combo
 `;
 
 /** More that has to be there when they ask for it, and is no surprise when they do not. */
 export const WANTED_WORDS = `
-tamper photocell dimmable fused nonfused
+tamper photocell dimmable fused nonfused flare
+`;
+
+/**
+ * Everyday words that say which kind when they stand right in front of the
+ * goods: "press tee", "repair coupling", "left hand motor". An item that says
+ * nothing of the sort is asked about.
+ */
+export const KIND_WORDS = `
+used small big long short tall wide narrow thick thin high low left right hand fast slow cold triple open closed spring press repair
+residential transfer
+`;
+
+/** The same, but only in front of the name itself: "door 36 inch" is no kind of anything. */
+export const PLACE_WORDS = `
+street stop weather drop tie trash track mail phone data foot head door window floor roof yard bed
+`;
+
+/**
+ * Of the words in one row goods can only be one, so what ours is answers for
+ * the one they wrote: "They wrote flare, this is sweat". Behind each stands how
+ * people say it.
+ */
+export const EITHER_OR = `
+sweat: sweat, flare: flare, threaded: threaded
+setscrew: set screw, compression: compression
+fused: fused, nonfused: non-fused
+male: male, female: female
+onehole: one hole, twohole: two hole
+timedelay: time delay, fastacting: fast acting
+mainbreaker: main breaker, mainlug: main lug
+nema1: indoor, nema3r: outdoor, nema4x: NEMA 4X
+programmable: programmable, nonprogrammable: non-programmable
+oldwork: old work, newwork: new work
+run: a run capacitor, start: a start capacitor
+hard: hard, soft: soft
 `;
 
 /** An attribute that names the thing by itself: "3/4 EMT" is conduit unless they say otherwise. */

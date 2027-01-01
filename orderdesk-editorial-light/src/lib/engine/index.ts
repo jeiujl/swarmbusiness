@@ -1,4 +1,5 @@
 import { DEMO_BOOK } from "@/lib/book";
+import { asWritten, inPlainLetters } from "@/lib/engine/letters";
 import { nothingRead, run } from "@/lib/engine/run";
 import type { Book, EngineInput, EngineResult } from "@/lib/types";
 
@@ -9,7 +10,9 @@ import type { Book, EngineInput, EngineResult } from "@/lib/types";
  */
 export function runEngine(input: EngineInput, book: Book = DEMO_BOOK): EngineResult {
   try {
-    return run(input, book);
+    const letters = inPlainLetters(input.text);
+    const result = run({ ...input, text: letters.text, subject: input.subject && inPlainLetters(input.subject).text }, book);
+    return letters.text === input.text ? result : asWritten(result, input.text, letters);
   } catch {
     return nothingRead(input);
   }

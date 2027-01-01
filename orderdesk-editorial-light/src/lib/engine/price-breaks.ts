@@ -1,10 +1,11 @@
 import type { Token } from "@/lib/engine/tokens";
 import { SUPPLIES } from "@/lib/engine/figures";
+import { isMeasure } from "@/lib/engine/units";
 
 /** "Quote 100, 250 and 500 of RAC-2123": one thing to be priced at several counts, of which they will order one. */
 
 const QUOTED = /^(?:quot(?:e|es|ing|ation)|pric(?:e|es|ing)|costs?|breaks?|tiers?|qty|quantity|quantities)$/;
-const BETWEEN = /^(?:,|\/|and|or|&|y|o|then)$/;
+const BETWEEN = /^(?:,|\/|and|or|&|y|o|then|at)$/;
 /** How far from the counts the word about the price may stand. */
 const NEAR = 12;
 /** 1/2, 3/4, 5/8 and 1/16 are sizes, whatever stands around them. */
@@ -17,8 +18,6 @@ export interface PricedAt {
   next: number;
 }
 
-const isMeasure = (unit: Token["unit"]) => unit === "FT" || unit === "LB";
-
 /** The figures a token holds: 100, and both of "25/50". "26-0418" is the number of a paper. */
 function figuresOf({ kind, value, n, unit }: Token): number[] {
   if (kind !== "number" || isMeasure(unit)) return [];
@@ -29,9 +28,13 @@ function figuresOf({ kind, value, n, unit }: Token): number[] {
 /** "100, 250 and 500", from the first of them on. */
 export function pricedAt(tokens: Token[], k: number): PricedAt | null {
   if (figuresOf(tokens[k]).length === 0) return null;
-  if (!tokens.slice(Math.max(0, k - NEAR), k + NEAR).some(({ value }) => QUOTED.test(value))) return null;
   const value = (i: number) => tokens[i]?.value ?? "";
+  // "QO120 at 25 and 100 pcs": nobody orders at a count.
+  const isAt = value(k - 1) === "at" || /^(?:lots|quantities|qtys?)$/.test(value(k - 2));
+  if (!isAt && !tokens.slice(Math.max(0, k - NEAR), k + NEAR).some(({ value }) => QUOTED.test(value))) return null;
   const skipped = (i: number) => (BETWEEN.test(value(i)) ? (BETWEEN.test(value(i + 1)) ? i + 2 : i + 1) : i);
+  /** The grouper took out the stroke in "10 / 50 / 100". */
+  const isParted = (i: number) => tokens[i] !== undefined && tokens[i - 1].next !== tokens[i].at;
   const counts: number[] = [];
   let unit: Token["unit"] = null;
   let next = k;
@@ -41,11 +44,11 @@ export function pricedAt(tokens: Token[], k: number): PricedAt | null {
     counts.push(...own);
     unit ??= tokens[at].unit;
     next = tokens[at + 1]?.unit && tokens[at + 1].kind !== "number" && !isMeasure(tokens[at + 1].unit) ? at + 2 : at + 1;
-    if (skipped(next) === next) break;
+    if (skipped(next) === next && !isParted(next)) break;
   }
   if (counts.length < 2 || counts.every((n) => SUPPLIES.has(n))) return null;
   // "15, 20 and 30 amp", "MERV 8, 11 and 13" are sizes, and so are "10, 12 and 14 thhn".
-  const [behind, ahead] = [tokens[skipped(next)], tokens[k - 1] && BETWEEN.test(value(k - 1)) ? tokens[k - 2] : undefined];
+  const [behind, ahead] = [tokens[skipped(next)], !isAt && BETWEEN.test(value(k - 1)) ? tokens[k - 2] : undefined];
   if (skipped(next) > next && behind && /^(?:fact|number|part|code)$/.test(behind.kind)) return null;
   const isPlain = unit !== null || counts.every((n) => n >= 25 && n % 25 === 0);
   if (ahead && ahead.kind !== "chat" && ahead.kind !== "sign" && !isPlain) return null;

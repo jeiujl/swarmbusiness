@@ -1,9 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { A_PICTURE } from "@/lib/attached";
 import { mailText } from "@/lib/intake";
-import { looksLikeLogo } from "@/lib/intake/files";
-import { hasDataTable, htmlText } from "@/lib/intake/html";
-import { SMALL_PICTURE } from "@/lib/intake/mail";
+import { htmlText, saysMore } from "@/lib/intake/html";
+import { pictureIn, SMALLEST_PICTURE } from "@/lib/intake/pictures";
 import { isPriceList, MORE_ROWS } from "@/lib/too-long";
 import type { CameAlong } from "@/lib/intake/pasted";
 import { oneLine, storable } from "@/server/api/schemas";
@@ -81,9 +80,9 @@ type Attached =
     };
 
 const isPicture = ({ content_type }: ReceivedAttachment) => /^image\//i.test(content_type ?? "");
-const isInline = ({ content_disposition }: ReceivedAttachment) => /^inline/i.test(content_disposition ?? "");
-/** Icons and logos in a signature are pictures too. A photo of a list is larger. */
-const isOrnament = (one: ReceivedAttachment) => isPicture(one) && isInline(one) && (one.size ?? 0) < SMALL_PICTURE;
+/** A picture in the message itself: a logo, or a list somebody pasted. */
+const isInside = (one: ReceivedAttachment) => isPicture(one) && /^inline/i.test(one.content_disposition ?? "");
+const isTiny = (one: ReceivedAttachment) => isInside(one) && (one.size ?? 0) < SMALLEST_PICTURE;
 
 interface Reading {
   emailId: string;
@@ -117,7 +116,9 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
   let hasMore: boolean;
   try {
     const listed = await receivedAttachments(emailId, signal);
-    all = listed.data.filter((a) => !isOrnament(a));
+    const some = listed.data.filter((one) => !isTiny(one));
+    // Last, so that a row of logos leaves room for the files.
+    all = [...some.filter((one) => !isInside(one)), ...some.filter(isInside)];
     hasMore = listed.has_more === true;
   } catch (error) {
     passOver(ALL_ATTACHMENTS, reasonFor(error, reading, signal.aborted));
@@ -140,11 +141,13 @@ async function readAttachments(reading: Reading): Promise<Attached[]> {
     const time = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE.file)]);
     try {
       const bytes = await download(attachment, MOST_BYTES, time);
+      const inside = isInside(attachment) ? pictureIn(filename, bytes) : null;
+      if (inside === "ornament") continue;
       const type = attachment.content_type ?? "";
       const result = await readFile(new File([bytes], filename, { type }), receivedAt, time);
       if (!result.ok) {
         const { reason, brief } = result;
-        const logo = brief === A_PICTURE && isInline(attachment) && looksLikeLogo(filename, bytes.byteLength);
+        const logo = brief === A_PICTURE && inside === "logo";
         if (time.aborted) passOver(filename, reasonFor(null, reading, true), picture);
         // A photo of a list is worth waiting for, a logo is not.
         else passOver(filename, result.problem && !logo ? reasonFor(result.problem, reading, false) : reason, brief, logo);
@@ -172,11 +175,11 @@ function rowOf(file: Attached): CameAlong[] {
   return filename === ALL_ATTACHMENTS || filename === MORE_ATTACHMENTS ? [] : [{ filename, unread: { why, decoration } }];
 }
 
-/** What they wrote: the plain version, unless a table in the HTML version got lost in it. */
+/** What they wrote: the plain version, unless the HTML version says what it leaves out. */
 function bodyText({ text, html }: ReceivedEmail): string {
   const rich = html?.trim() ? htmlText(html) : "";
   if (!text?.trim()) return rich;
-  return hasDataTable(rich) && !hasDataTable(text) ? rich : text;
+  return saysMore(rich, text) ? rich : text;
 }
 
 export interface Received {

@@ -9,12 +9,12 @@ import type { Span } from "@/lib/types";
 
 /** Which lines they mean when they do not name the goods. */
 export type Which =
-  /** "That", "it", "the last two". */
-  | { last: number }
+  /** "That", "it", "the last two". `both` and `implied` may as well mean others: nobody said which. */
+  | { last: number; both?: true; implied?: true }
   /** "The first two". */
   | { first: number }
-  /** "Line 3", "the second one", "items 2, 4 and 5". Places on the list, from 1. */
-  | { nth: number[] }
+  /** "Line 3", "the second one", "items 2, 4 and 5". Places on the list, from 1. `bare` without a word that says so: "drop 3". */
+  | { nth: number[]; bare?: true }
   /** "All of it", and "everything but the QO120" when `but` names what stays. */
   | { all: true; but: boolean };
 
@@ -78,7 +78,7 @@ const STRIKE = words(String.raw`
 /** They found what they asked for. */
 const HAS = String.raw`already (?:have|got|had|bought|ordered|grabbed|picked up|found)(?= ${PICKED})|(?:have|got|had|found) (?:plenty|enough|lots|tons|a bunch)(?: left)? of(?= ${ONE}\b)`;
 /** "Go ahead with all but the QO230". "We have everything but the QO230" says the opposite. */
-const ALL_BUT_THIS = String.raw`(?<!\b(?:have|had|has|got|received|found|sent|shipped|delivered|brought) )(?:all|everything)(?: of (?:it|them|this|that|these|those))? (?:but|except(?: for)?|other than|besides|minus)(?= ${PICKED})|(?:minus|excluding|leaving (?:off|out))(?= ${PICKED})`;
+const ALL_BUT_THIS = String.raw`(?<!\b(?:have|had|has|got|received|found|sent|shipped|delivered|brought|cancel|scratch|drop|skip|delete|remove|omit|kill|nix|scrap|ditch|lose|void|forget|strike) )(?:all|everything)(?: of (?:it|them|this|that|these|those))? (?:but|except(?: for)?|other than|besides|minus)(?= ${PICKED})|(?:minus|excluding|leaving (?:off|out))(?= ${PICKED})`;
 const REFUSE = words(String.raw`
   ${ALL_BUT_THIS}
   (?:don'?t|do not|won'?t|will not|no longer|not going to|not gonna|aren'?t going to) (?:really |actually |even |be )?(?:need(?:ing|ed)?|want(?= ${ONE}\b))(?: to (?:order|buy|get|have))?
@@ -120,6 +120,12 @@ const OF_THE_REST = /\b(?:is|are|was|were|came|showed|arrived|can|could|has|have
 /** "The 4 QO120 I asked for on Monday": that day is over. */
 const ASKED_BEFORE = /\b(?:(?:that|which) )?(?:i|we|he|she|they|you) (?:just |already )?(?:asked|ordered|sent|called|wanted|said|put|had|requested|got|bought|gave)\b.*$/;
 const UNTIL = /\b(?:till?|until|hasta)\b|'til\b/;
+const SENDS = /^(?:don'?t|do not) (?:send|ship|bring|pack)$/;
+/** "Don't send the strut with the truck": how or where to, and not whether. "With this order" is whether. */
+const ANOTHER_WAY = /\b(?:(?:with|on|in|to|by|via|from) (?!(?:the|this|that|my|our) (?:order|list|quote|one|request|po|shipment|time)\b)|without|together|separate(?:ly)?|loose|unless|first)\b/;
+/** ", we'll pick them up", "they go to the job". "We'll get them from Dave" gives them up. */
+const COMES_FOR =
+  /^[\s,.;:-]{0,3}(?:(?:and|but|so|because|cause|since) )?(?:(?:we|i|he|she|they|one of us|somebody|someone|my guys?|the guys?|the crew)(?:'ll| will|'re| are|'m| am| can| is|'s)? (?:just )?(?:going to |gonna )?(?:pick(?:ing)?|pickup|grab|get|come|coming|stop|stopping|swing|swinging|drive|driving)\b(?! (?:(?:it|them|those|these|that|some|one) )?(?:elsewhere|somewhere|from|at|locally|online))|(?:they|it|those|that|these) (?:goes?|are going|is going|need to go|needs to go) (?:to|straight|on|out)\b|(?:will[- ]call|pick ?up|hold (?:it|them|those|that))\b)/;
 /** "Don't need them delivered": how, and not whether. */
 const HOW = /\b(?:delivered|shipped|sent|dropped|installed|cut|assembled|wired|boxed|wrapped|overnighted|expedited|rushed|certified|labell?ed|stamped|quoted|priced|entregad\w{1,2})\b/;
 /** "Don't need more than 6", "don't need all 10": how many. */
@@ -217,6 +223,7 @@ export function takenBack(text: string, start: number, end: number): TakenBack |
     const points = new RegExp(String.raw`^ ${ONE}\b`).test(rest);
     if (isNegated(before, verb[0]) || (!points && COUNTED.test(before) && !refuses && rest.trim() !== "")) continue;
     if (verb[0].startsWith("forget") && JUST_FORGETS.test(before)) continue;
+    if (SENDS.test(verb[0]) && (ANOTHER_WAY.test(reach) || COMES_FOR.test(text.slice(object + reach.length, object + reach.length + 60)))) continue;
     const due = reach.replace(ASKED_BEFORE, "");
     if (UNTIL.test(due) || (refuses && isPutOff(due)) || (/^(?:all|everything)\b/.test(verb[0]) && OF_THE_REST.test(due))) continue;
     const front = text.slice(Math.max(start, at - LONGEST), at);
@@ -303,6 +310,8 @@ const WHOLE = new RegExp(
 );
 /** "Order 4471", "the order from Dave", "the order I sent yesterday". */
 const WHICH_ORDER = /^\W{0,3}(?:#|no\.? ?\d|number|\d|from\b|for (?!(?:now|us|me|today|good)\b)|you\b|that\b|which\b|placed|dated|with\b|under\b|of\b|on (?!hold|my|this)|i (?!don|am|will|have)\w{1,10}|we (?:placed|sent|put|gave|made|called)\b|in the\b)/;
+/** "Cancel everything on yesterday's list except the breakers." */
+const BUT_THIS = /^(?: (?:on|in|from|off|of) [a-z' ]{1,30}?| above| below| here)? ?,? ?(?:but|except(?: for)?|besides|other than|minus|less|without|excluding|menos|excepto)\b/;
 /** "Scratch all that, just send 6": what follows is what they do want. */
 const INSTEAD = /\b(?:instead|new (?:one|list|order)|here(?:'s| is| are)|use th(?:is|ese)|(?:right|correct|corrected|revised|updated|real) (?:one|list|order)|just (?:send|need|get|do|want|give)|only (?:send|need|want)|replace|start over|en su lugar|mejor)\b/;
 
@@ -337,7 +346,7 @@ export function calledOff(text: string, start: number, given: number): CalledOff
   const behind = at + found[0].length;
   const rest = text.slice(behind, end);
   const [, which, another, message, lot] = found;
-  if (lot && /^ ?,? ?(?:but|except(?: for)?|besides|other than|menos|excepto)\b/.test(rest)) return null;
+  if (lot && BUT_THIS.test(text.slice(behind, behind + 60))) return null;
   if (/\bquotes?$/.test(found[0]) && JUST_SHIP.test(text.slice(behind, behind + 60))) return null;
   const sentence = sentenceAround(text, at, end);
   const before = text.slice(Math.max(0, at - 60), at).replace(/\s/g, " ");

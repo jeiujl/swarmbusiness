@@ -2,6 +2,7 @@ import { BRANCHES } from "@/data/company";
 import { companyKey } from "@/lib/engine/account";
 import { insists } from "@/lib/engine/asking";
 import type { TextRow } from "@/lib/engine/rows";
+import { sentencesOf } from "@/lib/engine/sentences";
 import { DROPS_OFF } from "@/lib/engine/taking-back";
 import type { Customer, OrderLine, Remark, RemarkTopic, Span } from "@/lib/types";
 
@@ -10,11 +11,6 @@ import type { Customer, OrderLine, Remark, RemarkTopic, Span } from "@/lib/types
  * to read before the quote goes out: who pays, how it ships, what went wrong last
  * time. Small talk is left alone. A list of everything would soon be read by nobody.
  */
-
-export interface Sentence extends Span {
-  /** In plain lower case. */
-  text: string;
-}
 
 const words = (list: string) => list.trim().split(/\s*\n\s*/).join("|");
 
@@ -94,11 +90,20 @@ const TOPICS: [RemarkTopic, RegExp][] = [
   ["delivery", new RegExp(String.raw`\b(?:${words(String.raw`
     (?:call|text|phone|ring)(?: me| us| him| her| them| the [a-z]{3,10}| [a-z]{3,10})? (?:before|when|first|ahead|once|as soon as|on the way|(?:an? |\d{1,2} )?(?:hour|min(?:ute)?s?)(?: ahead| before)?)
     (?:gate|door|lock ?box) (?:code|is)
+    (?:have|get) (?:it|them|this|these|everything|the (?:order|stuff|parts)|my (?:order|stuff|parts)) (?:all )?(?:ready|pulled|staged|boxed)
+    (?:we|they|i|office|shop|site|store|plant|warehouse|yard|dock|place|building)(?: is| are|'?re|'?ll be| will be)? (?:closed|shut|not (?:open|there|here|in)|off)\b(?! (?:the|on|by))
+    (?:nobody|no one|noone|somebody|someone) (?:is |will be |'s )?(?:there|here|on site|at the (?:shop|site|office))
+    (?:new|different|other|correct|right|updated) address
+    address (?:is|has|will|changed|changes)
+    we(?:'?ve| have)? (?:just )?(?:moved|relocated)
+    (?:ship|deliver|send|release|drop) (?:only )?\d{1,4}(?: [a-z]{1,10}){0,2} (?:at a time|per (?:release|drop|shipment|delivery|load|truck|week|month))
+    (?:first|second|next|last|final) (?:release|shipment|drop|delivery)
     lift ?gate
     fork ?lift
     (?:loading |receiving )?dock (?:hours|closes|is|at|only)
     receiving (?:hours|closes|is|dock)
     (?:leave|drop|put|set|stage) (?:it|them|everything|this|the (?:order|stuff|boxes|material))(?: off)? (?:at|by|behind|in|inside|with|on|next|around|under)(?! (?:the |your |a )?(?:truck|quote|order|list|account|card|bill))
+    leave (?:it |them |everything |this )?(?:on|in|at|by|behind|with|under|inside|next to) (?:the |our |my |your |an? )?(?:truck|van|trailer|porch|gate|garage|shed|dock|office|front desk|side door|back door|lock ?box|gang ?box|conex)
     ship (?:it |them |this |everything |the order )?(?:complete|together|all at once|in one|partial|what you have)
     (?:complete|full) (?:order|shipment|shipments) only
     no (?:partials?|partial shipments|back ?orders?|deliver(?:y|ies))
@@ -154,7 +159,8 @@ const TOPICS: [RemarkTopic, RegExp][] = [
     (?:tariffs?|surcharges?|escalation)
     too high
     cheaper
-    (?:they|he|she|someone|guys?|graybar|rexel|grainger|supply house|competitor|other (?:guy|house|supplier|quote)s?) (?:is|are|has|have|had|quoted|wants?) (?:me |us |them |it )?(?:at )?\$?\d
+    (?:they|he|she|someone|guys?|graybar|rexel|grainger|supply house|competitor|other (?:guy|house|supplier|quote)s?) (?:is|are|has|have|had|quoted) (?:me |us |them |it )?(?:at )?\$?\d
+    (?:they|he|she|someone|guys?|graybar|rexel|grainger|supply house|competitor|other (?:guy|house|supplier)s?) wants? (?:\$\d|\d{1,5}(?:\.\d\d| (?:each|ea|apiece|per|for (?:it|them|that|the)|an?|bucks|dollars)\b))
   `)})(?![a-z])`)],
 ];
 
@@ -166,7 +172,10 @@ const HOLDS_BACK =
   /\bhold (?:back|off)(?: on)? (?:the|that|this|those|these|my|our|all)\b|\bhold (?:the|that|this|those|these|my|our|all)\b[^.;!?]{0,60} (?:until|till?|for (?:now|a|the))\b|(?:^\W{0,3}|[,;] |\b(?:please|pls|and|but|also|just) )hold (?:the|that|those|these|my|our|all)\b/;
 /** Words that may leave something off. When no line was struck for them, somebody has to read them. */
 const LEAVES_OFF =
-  /\b(?:nix(?:ed|ing)?|skip(?:ping)?|scratch|scrap|omit|exclud(?:e|es|ing)|disregard|delete|cancel(?:l?ed|l?ing)?|(?:leave|take) (?:\w{1,10} ){0,3}(?:off|out)|drop(?:ped)? (?:the|that|those|one|line|item)\b(?![^.;!?]{0,40} to \d)|(?:got|been|was|were|is|are|getting) cut (?:from|out)|furnish(?:ed|es|ing)|(?:we|i|they|he|gc|owner|customer)(?:'ll| will|'re| is| are)? (?:supply|supplying|provide|providing) (?:the|our|his|their|that|those)|by others|(?:all|everything) but|except(?! that)|minus the)\b/;
+  /\b(?:no (?:worries|problem|big deal) if (?:not|you (?:can|do)(?:'?t| ?not))|nix(?:ed|ing)?|skip(?:ping)?|scratch|scrap|omit|exclud(?:e|es|ing)|disregard|delete|cancel(?:l?ed|l?ing)?|(?:leave|take) (?:\w{1,10} ){0,3}(?:off|out)|drop(?:ped)? (?:the|that|those|one|line|item)\b(?![^.;!?]{0,40} to \d)|(?:got|been|was|were|is|are|getting) cut (?:from|out)|furnish(?:ed|es|ing)|(?:we|i|they|he|gc|owner|customer)(?:'ll| will|'re| is| are)? (?:supply|supplying|provide|providing) (?:the|our|his|their|that|those)|by others|(?:all|everything) but|except(?! that)|minus the)\b/;
+
+/** What stands in front of a street that they send us to: "use", "we are at", "the new address is". */
+const LEADS_THERE = /(?<!\b(?:return|remit(?:tance)?|billing|mailing) address\W{0,3}(?:is )?)\b(?:to|at|is|use|into|near|behind|from|off|on|address|location)\b\W{0,3}(?:(?:our|the|my|their) (?:[a-z]{3,12} ){1,2}(?:at|on) )?$/;
 
 const QUESTION =
   /^\W*(?:(?:and|also|oh|so|but|btw|hey|p\.?s\.?|quick (?:one|question))[ ,:]{1,2})*(?:(?:what|when|where|how|who|which|why)(?:'?s| is| are| was| were| did| do| does| will| much| many| long| soon| late| early| far| time| hours| would| can| could| about)|(?:is|are|will|does|did|was) (?!(?:it|this|that|there|these|those|everything|all)\b)(?:the )?[a-z'.]{2,14} (?:be )?(?:in|there|around|working|available|open|still|coming|back|here)\b|(?:did|do|does|is|are|was|were|will|would|can|could|should|have|has) (?:you|u|ya|we|i|he|she|they|it|there|this|that|these|those|the|your|our|my|any|anybody|anyone|someone)|any (?:idea|chance|word|news|update))\b/;
@@ -184,32 +193,6 @@ const ANSWERABLE =
 const ASKS_LATER = /[,;-] ?(?:(?:and|but|so) )?((?:when|where|what|how|who|which|did|do|does|is|are|was|were|have|has)\b[^,;?]{4,80}\?)$/;
 const LONGEST = 180;
 
-/** The sentences of some rows. A row that was wrapped goes on below. */
-export function sentencesOf(text: string, rows: TextRow[]): Sentence[] {
-  const sentences: Sentence[] = [];
-  let open: Span | null = null;
-  const close = (end: number) => {
-    if (open && end > open.start) sentences.push({ start: open.start, end, text: text.slice(open.start, end).replace(/\s+/g, " ") });
-    open = null;
-  };
-  rows.forEach((row, i) => {
-    const next = rows[i + 1];
-    let from = row.start;
-    open ??= { start: from, end: from };
-    for (const stop of row.text.matchAll(/[.!?]{1,3}(?= [^a-z]| [a-z]{1,20}\b|$)/g)) {
-      const end = row.start + stop.index + stop[0].length;
-      // "Attn. Bob", "20 amp. breakers" and "no. 4" end nothing.
-      if (stop[0] === "." && /\b(?:[a-z]|no|attn|approx|qty|amp|ft|in|st|ave|rd|dr|mr|mrs|ms|inc|co|ext|bldg|vs|etc|min|max)$/.test(text.slice(from, row.start + stop.index)) && end < row.end) continue;
-      close(end);
-      from = end + 1;
-      open = from < row.end ? { start: from, end: from } : null;
-    }
-    const wrapped = next && !next.opens && row.text.length > 45 && !/^\W/.test(next.text) && !/[:;,]$/.test(row.text);
-    if (!wrapped) close(row.end);
-  });
-  return sentences;
-}
-
 interface Around {
   raw: string;
   /** The same text in plain lower case, position by position. */
@@ -223,10 +206,20 @@ interface Around {
   open: Span[];
   /** What they say of a line by its place, and that is no change to it: "line 2 is for the shop". */
   ofLines: Span[];
+  /** An if, or a "not before", that is about the whole order. */
+  hanging: Span[];
+  /** About the delivery, and in no field: a day nobody can mean, a second day, somebody to ask for. */
+  delivers: Span[];
+  /** A second PO that no line stands under. */
+  papers: Span[];
+  /** Streets they name that are not where the order goes. */
+  places: Span[];
   /** Goods somebody may want that no line speaks of. */
   leftOver: Span[];
   /** Prices they mention and do not ask us for. */
   money: Span[];
+  /** Prices they ask for without a word on which line they mean. */
+  strays: Span[];
   customers: Customer[];
   /** Whose order it is. */
   customer: Customer | null;
@@ -276,7 +269,7 @@ function otherBranch(said: string, customer: Customer | null): RegExpExecArray |
 }
 
 /** What else the message says, in the order it was written. */
-export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, leftOver, money, customers, customer }: Around): Remark[] {
+export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, hanging, delivers, papers, places, leftOver, money, strays, customers, customer }: Around): Remark[] {
   const remarks: Remark[] = [];
   const add = (topic: RemarkTopic, span: Span, more: Partial<Remark> = {}) => {
     const { start, end } = trimmed(raw, span);
@@ -303,6 +296,16 @@ export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, leftO
       add("change", around({ start: Math.max(turn.start, sentence.start), end: Math.min(turn.end, sentence.end) }));
       continue;
     }
+    const day = delivers.find((span) => overlaps(span, sentence));
+    if (day) {
+      add("delivery", around(day));
+      continue;
+    }
+    const paper = papers.find((span) => overlaps(span, sentence));
+    if (paper) {
+      add("papers", around(paper));
+      continue;
+    }
     let topic: RemarkTopic | null = null;
     for (const [about, pattern] of TOPICS) {
       const found = pattern.exec(said);
@@ -315,7 +318,17 @@ export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, leftO
       break;
     }
     if (topic) continue;
-    const mentioned = money.find((span) => overlaps(span, sentence));
+    // "4 QO120, use 1420 Harlem Rd": an address in a sentence says something. Behind a name it is a letterhead.
+    const place = places.find((span) => overlaps(span, sentence) && LEADS_THERE.test(text.slice(sentence.start, span.start)));
+    if (place && !fields.some((field) => overlaps(field, place))) {
+      const { start, end } = around(place);
+      // The dot of "40 Main St." may end the sentence as well.
+      const isLast = raw[place.end - 1] === "." && /^\s+[A-Z]/.test(raw.slice(place.end, place.end + 4));
+      add("delivery", { start, end: isLast ? place.end : end });
+      continue;
+    }
+    // The second price in the row of a line is what the row comes to.
+    const mentioned = money.find((span) => overlaps(span, sentence)) ?? (here.length === 0 ? strays.find((span) => overlaps(span, sentence)) : undefined);
     if (mentioned) {
       add("price", around(mentioned));
       continue;
@@ -331,6 +344,10 @@ export function remarksIn({ raw, text, rows, lines, fields, open, ofLines, leftO
     else if (leaves && !insists(said) && !lines.some(({ leftOff }) => leftOff && overlaps(leftOff, sentence))) add("change", around(at(leaves)));
     // "Are these UL listed?" goes on about the line above it.
     else if (here.every(({ source }) => source.start < sentence.start) && (TELL_ME.test(said) || (QUESTION.test(said) && (ANSWERABLE.test(said) || !POLITE.test(said))) || ANSWERABLE.test(ASKS_LATER.exec(said)?.[1] ?? ""))) add("question", sentence);
+    else {
+      const hangs = hanging.find((span) => overlaps(span, sentence));
+      if (hangs) add("change", around(hangs));
+    }
   }
   for (const span of ofLines) add("change", span);
   for (const span of leftOver) if (!known.some((other) => overlaps(other, span))) add("goods", span);

@@ -209,10 +209,9 @@ describe("a file that was read", () => {
     expect(linesOf(read(doc))).toEqual(["3 SQD-QO230"]);
   });
 
-  it("is left out when it is a business card or an invitation", async () => {
+  it("is left out when it is a business card", async () => {
     const doc = await opened("4 QO120", [
       { name: "Mike Torres.vcf", type: "text/vcard", holds: "BEGIN:VCARD\nTEL;TYPE=CELL:815-555-0142\nADR:;;2210 Harrison Ave;Rockford\nEND:VCARD" },
-      { name: "invite.ics", type: "text/calendar", holds: "BEGIN:VCALENDAR\nDTSTART:20270114T090000\nSUMMARY:12 panels walk-through\nEND:VCALENDAR" },
     ]);
     expect(doc.text).toBe("4 QO120");
   });

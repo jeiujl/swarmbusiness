@@ -37,6 +37,8 @@ const EXACT_SURE = { mpn: 98, house: 99, cross: 95, alias: 95 } as const;
 
 const LOOK_ALIKES: Record<string, string> = { O: "0", Q: "0", D: "0", I: "1", L: "1", S: "5", B: "8", Z: "2", G: "6" };
 const skeleton = (key: string) => key.replace(/[OQDILSBZG]/g, (ch) => LOOK_ALIKES[ch]);
+/** A bad scan gets some characters of a number wrong. When it is most of them, two numbers only happen to look alike. */
+const isMostlySwapped = (written: string, key: string) => [...key].filter((ch, i) => ch !== written[i]).length * 2 > key.length;
 /** FLNR030 and FLNR30 are the same fuse. */
 const unpadded = (key: string) => key.replace(/(^|\D)0+(?=\d)/g, "$1");
 
@@ -182,7 +184,12 @@ export class PartNumbers {
       add((this.byLook.get(skeleton(key)) ?? []).filter((known) => known[0] === key[0] && hasLetter(key[0])), "repaired", 85);
       return [...hits.values()];
     }
-    if (hasLetter(key) || key.length > 4) add(this.byLook.get(skeleton(key)) ?? [], "repaired", 94);
+    if (hasLetter(key) || key.length > 4) {
+      for (const known of this.byLook.get(skeleton(key)) ?? []) {
+        if (isMostlySwapped(key, known)) add([known], "changed", 72);
+        else add([known], "repaired", 94);
+      }
+    }
     add(this.byPadding.get(unpadded(key)) ?? [], "repaired", hits.size > 0 ? 60 : 95);
     if (hits.size === 0) {
       // A key hit twice is a slip. A letter more or less may be another part of the same family.

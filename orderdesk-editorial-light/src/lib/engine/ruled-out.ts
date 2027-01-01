@@ -55,12 +55,17 @@ function replacesAt(tokens: Token[], k: number): number {
   return -1;
 }
 
-function ruledOutAt(tokens: Token[], k: number, lacking: Set<string>): RuledOut | null {
+type OwnNos = Pick<CatalogIndex, "lacking" | "withNo">;
+
+function ruledOutAt(tokens: Token[], k: number, { lacking, withNo }: OwnNos): RuledOut | null {
+  /** "No rinse coil cleaner" is the name of one we carry. */
+  const isName = (i: number) => tokens[i]?.value === "no" && withNo.has(tokens[tokens[i + 1]?.value === "-" ? i + 2 : i + 1]?.value ?? "");
+  if (isName(k)) return null;
   const replaces = replacesAt(tokens, k);
   const lead = replaces < 0 ? leadAt(tokens, k) : replaces;
   if (lead < 0) return null;
   let start = lead;
-  while (SMALL.has(tokens[start]?.value) || (tokens[k].value === "non" && tokens[start]?.value === "-")) start++;
+  while (SMALL.has(tokens[start]?.value) || (tokens[start]?.value === "-" && (tokens[k].value === "non" || start > lead)) || isName(start)) start++;
   const first = tokens[start];
   // "Everything except the 230s" takes a line back, and says nothing of what the goods are like.
   if (/^(?:except|minus|other|sin)$/.test(tokens[k].value) && /^(?:all|everything|todos?|it|them|these|those|this|that)$/.test(tokens[k - 1]?.value ?? "")) return null;
@@ -96,11 +101,10 @@ function ruledOutAt(tokens: Token[], k: number, lacking: Set<string>): RuledOut 
   return said.length > 0 ? { from: k, to, facts: said } : null;
 }
 
-/** `lacking` are the words our own items stand a "non" in front of. */
-export function ruledOutIn(tokens: Token[], { lacking }: Pick<CatalogIndex, "lacking">): RuledOut[] {
+export function ruledOutIn(tokens: Token[], index: OwnNos): RuledOut[] {
   const found: RuledOut[] = [];
   for (let k = 0; k < tokens.length; k++) {
-    const one = ruledOutAt(tokens, k, lacking);
+    const one = ruledOutAt(tokens, k, index);
     if (!one) continue;
     // "I don't want": who says so belongs to it.
     const before = tokens[k - 1]?.value;
@@ -121,7 +125,7 @@ export function refusedIn(tokens: Token[]): Token[] {
 }
 
 /** Whether some words do nothing but rule something out: "not the GFCI ones", "no arc faults please". */
-export function onlyRulesOut(tokens: Token[], index: Pick<CatalogIndex, "lacking">): boolean {
+export function onlyRulesOut(tokens: Token[], index: OwnNos): boolean {
   const found = ruledOutIn(tokens, index);
   return found.length > 0 && !tokens.some((token, k) => (tells(token) || token.kind === "unknown" || token.kind === "number") && !found.some(({ from, to }) => k >= from && k < to));
 }

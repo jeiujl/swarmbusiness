@@ -130,12 +130,16 @@ describe("the same goods twice", () => {
   it.each([
     ["a note in brackets", "QO120 - 100\nQO120 - 50 (second building)"],
     ["two vans", "Van 1:\n4 QO120\nVan 2:\n6 QO120"],
-    ["two POs", "PO 3301\n10 QO120\nPO 3302\n5 QO120"],
     ["two jobs on their rows", "Job 14: 4 QO120\nJob 15: 6 QO120"],
   ])("are two lines without a question when they say what for: %s", (_, text) => {
     expect(linesOf(text)).toHaveLength(2);
     expect(checksOf(text)).toEqual([[], []]);
     expect(read(text).lines[1].issues.map(({ code }) => code)).toEqual(["duplicate"]);
+  });
+
+  it("asks once which PO it is when there are two, and not about the goods", () => {
+    const { lines } = read("PO 3301\n10 QO120\nPO 3302\n5 QO120");
+    expect(lines.map(({ issues }) => issues.map(({ code, severity }) => `${code} ${severity}`))).toEqual([[], ["duplicate info", "other-order check"]]);
   });
 
   it.each([

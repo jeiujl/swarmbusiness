@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runEngine } from "@/lib/engine";
-import { nameIn } from "@/lib/engine/names";
+import { signerIn } from "@/lib/engine/names";
 import type { EngineInput } from "@/lib/types";
 
 /** Whose request it is: the last person to write to us, by the name we know them by. */
@@ -58,5 +58,28 @@ describe("a name under a message", () => {
     ["Thank you", null],
     ["Sent from my iPhone", null],
     ["815-555-0199", null],
-  ])("in %j is %j", (row, name) => expect(nameIn(row)).toBe(name));
+    ["Purchasing Manager", null],
+    ["Frank Electric", null],
+  ])("in %j is %j", (row, name) => expect(signerIn([row], () => false, () => false)).toBe(name));
+
+  it.each([
+    ["José Núñez\nNúñez Heating", "José Núñez"],
+    ["Mike O’Brien\nDorsey Mechanical", "Mike O’Brien"],
+    ["mike dorsey", "Mike Dorsey"],
+    ["MIKE DORSEY\nDORSEY MECHANICAL\n815-555-0113", "Mike Dorsey"],
+    ["Mike and Tina\nDorsey Mechanical", "Mike and Tina"],
+    ["Dorsey Mechanical\nMike Dorsey\n815-555-0113", "Mike Dorsey"],
+    ["Mike Dorsey, Dorsey Mechanical", "Mike Dorsey"],
+    ["Mike Dorsey (815) 555-0113", "Mike Dorsey"],
+    ["Mike Dorsey | Dorsey Mechanical | 815-555-0113", "Mike Dorsey"],
+    ["Mike (Red) Dorsey\nDorsey Mechanical", "Mike Dorsey"],
+    ["Purchasing Department\nTina Alvarez\nHalloran & Pike Electric\n815-555-0144", "Tina Alvarez"],
+    ["María de la Cruz", "María de la Cruz"],
+    ["Bill Fields\nFields Farms", "Bill Fields"],
+    ["Dorsey Mechanical", null],
+  ])("is the person and never the firm: %j", (below, name) => {
+    const text = `Hi Renee,\n4 QO120\n2 QO230\n\nThanks,\n${below}`;
+    expect(contact(text)).toBe(name);
+    expect(read(text).lines).toHaveLength(2);
+  });
 });

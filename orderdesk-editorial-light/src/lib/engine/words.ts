@@ -3,12 +3,15 @@ import {
   BRAND_WORDS,
   DESCRIBING_WORDS,
   FILLER_WORDS,
+  KIND_WORDS,
   NOT_FOR_SALE,
   NUMBERED,
+  PLACE_WORDS,
   SPECIAL_WORDS,
   WANTED_WORDS,
   TRADE_WORDS,
 } from "@/lib/engine/lexicon";
+import { Speller } from "@/lib/engine/speller";
 import { atomize, plain, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
 
 /**
@@ -93,6 +96,13 @@ export const SPECIAL = listOf(SPECIAL_WORDS);
 /** What makes an item the wrong one when it is asked for and missing. */
 export const ASKED_FOR = new Set([...SPECIAL, ...listOf(WANTED_WORDS)]);
 
+const kindWords = listOf(KIND_WORDS);
+const placeWords = listOf(PLACE_WORDS);
+/** An everyday word that says which kind of goods, when it stands in front of their name. */
+export const isKindWord = (word: string) => kindWords.has(word) || placeWords.has(word);
+/** One that only does so in front of a word: "floor box". */
+export const isPlaceWord = (word: string) => placeWords.has(word);
+
 const notForSale = listOf(NOT_FOR_SALE);
 export const isNotForSale = (word: string) => notForSale.has(word);
 const numbered = listOf(NUMBERED);
@@ -118,6 +128,22 @@ export const meaningsOf = (word: string): Meaning[] | null =>
 
 /** Every single word the trade table knows, for repairing spelling. */
 export const tradeVocabulary = (): string[] => [...words.keys()];
+
+/** The words that names of several words are made of, for the same. */
+const inPhrases = new Speller([...phrases.values()].flatMap((all) => all.flatMap(({ words: spelled }) => spelled)));
+/** This many words of a name are looked at. */
+const LONG_NAME = 4;
+
+/** The phrase that starts at an atom with a slip in it: "mud rigns", "pilow blok". */
+export function misspeltPhraseAt(atoms: Atom[], at: number): { means: Meaning[]; next: number; read: string } | null {
+  const few = atoms.slice(at, at + LONG_NAME).map((atom) => {
+    const isFine = atom.kind !== "word" || words.has(atom.text) || isEveryday(atom.text);
+    return { ...atom, text: (isFine ? null : inPhrases.correct(atom.text)) ?? atom.text };
+  });
+  if (few.every(({ text }, i) => text === atoms[at + i].text)) return null;
+  const phrase = phraseAt(few, 0, few.length);
+  return phrase && { means: phrase.means, next: at + phrase.next, read: few.slice(0, phrase.next).map(({ text }) => text).join(" ") };
+}
 
 /** The longest phrase that starts at an atom. */
 export function phraseAt(

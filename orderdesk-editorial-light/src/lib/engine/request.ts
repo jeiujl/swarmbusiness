@@ -3,7 +3,7 @@ import type { Reading } from "@/lib/engine/amounts";
 import type { Ask } from "@/lib/engine/ask";
 import { HINTED } from "@/lib/engine/asking";
 import type { Item } from "@/lib/engine/book-index";
-import { applyChange, inFull, targetOf, wanted, type Change, type Taken } from "@/lib/engine/changes";
+import { applyChange, inFull, namedBy, targetOf, wanted, type Change, type Taken } from "@/lib/engine/changes";
 import { comesAs } from "@/lib/engine/convert";
 import type { Ignored, Section } from "@/lib/engine/layout";
 import { elsewhere, type Draft, type Found, type LineFinder } from "@/lib/engine/lines";
@@ -13,8 +13,8 @@ import { names, type Piece } from "@/lib/engine/pieces";
 import { pointersIn, type Pointer } from "@/lib/engine/pointers";
 import type { TextRow } from "@/lib/engine/rows";
 import type { Range } from "@/lib/engine/segments";
-import { numbersOf, settleLines } from "@/lib/engine/settle-lines";
-import { doTheyWant, isThanks, POINTS_BACK, spoken, takesOurs, wishIn } from "@/lib/engine/thread";
+import { isAboutThese, numbersOf, settleLines } from "@/lib/engine/settle-lines";
+import { addsTo, doTheyWant, isThanks, POINTS_BACK, spoken, takesOurs, wishIn } from "@/lib/engine/thread";
 import type { Reader } from "@/lib/engine/tokens";
 import { tells } from "@/lib/engine/traits";
 import type { Ours, Span } from "@/lib/types";
@@ -28,7 +28,21 @@ import type { Ours, Span } from "@/lib/types";
 
 /** An order that is not in the text at all: "same as last time", "the usual". */
 export const EARLIER_ORDER =
-  /\bsame (?:order |thing |stuff |list |items? |parts? )?(?:as|like) (?:the |our |my )?(?:last|before|usual|always|previous)(?: (?:time|order|week|month|one))?\b|\b(?:the|my|our) usual(?: (?:order|stuff|list))?(?= ?(?:$|[.,;!]|(?:and|plus|for|but|except|with|without|minus|less|only|just|please) ))|\brepeat (?:my|our|the|that) last (?:order|one)\b|\bre-?order (?:my|our|the) last (?:order|one|list)\b|\blo mismo (?:de|que) (?:la (?:ultima|otra)(?: vez)?|siempre)\b/;
+  /(?<=\b(?:double|triple|twice) )(?:my|our|the) (?:last|previous) (?:order|one)\b|\bsame (?:order |thing |stuff |list |items? |parts? )?(?:as|like) (?:the |our |my )?(?:last|before|usual|always|previous)(?: (?:time|order|week|month|one))?\b|\b(?:the|my|our) usual(?: (?:order|stuff|list))?(?= ?(?:$|[.,;!]|(?:and|plus|for|but|except|with|without|minus|less|only|just|please|twice|times|x ?\d{1,2}|\d{1,2} ?x)(?: |$)))|\brepeat (?:my|our|the|that) last (?:order|one)\b|\bre-?order (?:my|our|the) last (?:order|one|list)\b|\blo mismo (?:de|que) (?:la (?:ultima|otra)(?: vez)?|siempre)\b/;
+
+/** "Same as last time x2", "same order, twice": all of it, so many times over. */
+export const TIMES_OVER = /^[ ,.;:-]{0,3}(?:(?:but|just|only|times|and) ){0,2}(?:x ?(\d{1,2})|(\d{1,2}) ?x|times (\d{1,2}|two|three|four)|(twice|doubled?|double (?:it|that|all(?: of it)?|everything|the (?:order|whole thing)))|(tripled?|triple (?:it|that|all(?: of it)?|everything)))(?= ?(?:$|[.,;!\n]|please|pls|thanks|thx))/;
+const DOUBLES_IT = /\b(?:(double|twice)|(triple)) $/;
+
+/** How many times over they want an earlier order, by the words around the ones that name it. */
+export function timesOver(before: string, after: string): number | null {
+  const behind = TIMES_OVER.exec(after);
+  const ahead = DOUBLES_IT.exec(before);
+  if (!behind) return ahead ? (ahead[1] ? 2 : 3) : null;
+  const figure = behind[1] ?? behind[2] ?? behind[3];
+  if (figure) return { two: 2, three: 3, four: 4 }[figure] ?? Number(figure);
+  return behind[4] ? 2 : 3;
+}
 
 export interface Request {
   drafts: Draft[];
@@ -37,6 +51,8 @@ export interface Request {
   read: Section[];
   /** What they would take back or call off, and none of the lines answers to. */
   open: Span[];
+  /** Sentences taken for a change to goods that turned out not to be on the list. */
+  strangers: About[];
   /** What they say of a line by its place that is no change to it. */
   ofLines: Span[];
   /** Lines that take nothing in their place. */
@@ -121,6 +137,33 @@ function sisterOf(lines: Draft[], { piece }: Draft, matcher: Matcher): Draft | n
 
 /** The name of a picture on a row of its own, or of any file that the intake read. */
 const PHOTO = /^\s*\S[^\n]{0,80}\.(?:jpe?g|png|heic|webp|gif|tiff?|pdf)\s*$|^\[attached: [^\]\n]{1,300}\]$/;
+
+/** What an answer calls by its kind, and our quote above which it stands by its number: "breakers: 5", "5 more breakers". */
+function aboutOurs(found: Found[], ours: Draft[], rows: TextRow[], matcher: Matcher, reader: Reader): Found[] | null {
+  const listed = found.flatMap((one) => ("draft" in one ? [one.draft] : []));
+  const isVague = ({ piece }: Draft) => piece.reading.qty !== null && piece.ask.parts.length === 0 && (piece.answer.match?.confidence ?? 0) < VAGUE;
+  if (ours.length === 0 || listed.length === 0 || rows.length > SHORT || !listed.every(isVague)) return null;
+  const lines = listed.map(({ piece }) => namedBy(ours, piece, matcher));
+  if (!lines.every((named) => named.length === 1)) return null;
+  return found.map((one) => {
+    if (!("draft" in one)) return one;
+    const { piece } = one.draft;
+    const [from] = piece.ranges[0];
+    const said = rows.find((row) => from >= row.from && from < row.to)!;
+    const was = lines[listed.indexOf(one.draft)][0].piece.reading.qty ?? 0;
+    const qty = piece.reading.qty!;
+    const isLess = /\b(?:less|fewer)\b/.test(said.text) && was > qty;
+    const change: Change = {
+      cue: /\b(?:more|extra|additional|another|add)\b/.test(said.text) ? "more" : "set",
+      piece: isLess ? { ...piece, reading: { ...piece.reading, qty: was - qty } } : piece,
+      back: false,
+      all: false,
+      taken: null,
+      said: { start: said.start, end: said.end, text: reader.raw.slice(said.start, said.end) },
+    };
+    return { change };
+  });
+}
 
 /** Rows of a message that may be about one thing only. */
 const SHORT = 40;
@@ -357,7 +400,8 @@ function earlierOrder(rows: TextRow[], finder: LineFinder, reader: Reader): Draf
   for (const row of rows) {
     const found = EARLIER_ORDER.exec(row.text);
     if (!found) continue;
-    const [from, to] = [row.start + found.index, row.start + found.index + found[0].length];
+    const more = TIMES_OVER.exec(row.text.slice(found.index + found[0].length))?.[0].length ?? 0;
+    const [from, to] = [row.start + found.index, row.start + found.index + found[0].length + more];
     const inside = reader.atoms.slice(row.from, row.to).flatMap((atom, i) => (atom.start >= from && atom.end <= to ? [row.from + i] : []));
     if (inside.length > 0) return [finder.pointer([inside[0], inside[inside.length - 1] + 1], "They mean an order from before. Ask which one.")];
   }
@@ -370,8 +414,13 @@ function earlierOrder(rows: TextRow[], finder: LineFinder, reader: Reader): Draf
  */
 export function readRequest(sections: Section[], finder: LineFinder, matcher: Matcher, reader: Reader, own: Set<Section>, ours: Ours | undefined, about: ReadonlyMap<Section, About[]>): Request {
   const [top, ...older] = sections;
-  if (!top) return { drafts: [], ignored: [], read: [], open: [], ofLines: [], exact: [], held: null };
-  const newest = finder.find(top.request);
+  if (!top) return { drafts: [], ignored: [], read: [], open: [], strangers: [], ofLines: [], exact: [], held: null };
+  const tools = { finder, matcher, reader };
+  const asFound = finder.find(top.request);
+  const quoted = own.has(top) ? undefined : older.find((section) => own.has(section));
+  const onQuote = quoted ? finder.find(quoted.request).flatMap((one) => ("draft" in one ? [one.draft] : [])) : [];
+  const ofOurs = aboutOurs(asFound, onQuote, top.request, matcher, reader);
+  const newest = ofOurs ?? asFound;
   const said = words(top.request);
   const lines: Draft[] = [];
   const read = [top];
@@ -393,20 +442,30 @@ export function readRequest(sections: Section[], finder: LineFinder, matcher: Ma
   const places = settled.flatMap(({ things }) => things.flatMap((thing) => ("which" in thing && "nth" in thing.which ? thing.which.nth : [])));
   const numbers = numbersOf(listed, reader);
   const isAbove = ({ start }: Span) => listed.length === 0 || start < reader.atoms[listed[0].piece.ranges[0]?.[0] ?? 0].start;
-  const isOfOlder = places.some((n) => (numbers ? !numbers.includes(n) : n > listed.length)) || (!numbers && settled.some(isAbove));
-  const changesOnly = !holdsLines(newest) || isOfOlder || (first && "change" in first) || told.some((one) => "change" in one && names(one.change.piece) && one.change.cue !== "set");
+  const isOfOlder =
+    places.some((n) => (numbers ? !numbers.includes(n) : n > listed.length)) || settled.some((one) => isAbove(one) && !(one.ifListed ? isAboutThese(one, listed, tools) : numbers));
+  // "Only need 2 belts now", over a list with 10 of them.
+  const narrowing = about.get(top)!.filter(({ does, loose }) => does === "only" && loose);
+  const isIn = (draft: Draft, { start, end }: Span) => draft.piece.ranges.some(([from, to]) => reader.atoms[from].start < end && reader.atoms[to - 1].end > start);
+  const isNarrower = narrowing.length > 0 && listed.every((draft) => narrowing.some((one) => isIn(draft, one)));
+  const changesOnly = ofOurs !== null || !holdsLines(newest) || isOfOlder || isNarrower || (first && "change" in first) || told.some((one) => "change" in one && names(one.change.piece) && one.change.cue !== "set");
   // With no goods in it, what the newest message says about the older ones counts. Our own words on top only pass them on.
   const isBare = !holdsLines(newest) && settled.length === 0 && !told.some((one) => ("change" in one && (names(one.change.piece) || one.change.piece.reading.qty !== null)) || "count" in one);
   const signature = top.signature.map((row) => reader.raw.slice(row.start, row.end)).join("\n");
   const alone = older.length === 0;
   const wish = !isBare || own.has(top) || (alone && !isThanks(said)) ? "wanted" : wishIn(spoken(top.request), signature, ours);
   let held: string | null = null;
-  if (!cancelled && wish !== "done" && (changesOnly || POINTS_BACK.test(said))) {
+  if (!cancelled && wish !== "done" && (changesOnly || POINTS_BACK.test(said) || addsTo(said))) {
     const theirs = older.filter((section) => !own.has(section));
     // Lines have numbers on our quotes.
-    for (const section of takesOurs(said) || places.length > 0 ? [...theirs, ...older.filter((s) => own.has(s))] : theirs) {
+    // "We can skip the sheave" and "5 more breakers", above the quote that has them.
+    const isOnQuote = told.some((one) => "change" in one && one.change.cue !== "other" && one.change.cue !== "aside" && names(one.change.piece) && namedBy(onQuote, one.change.piece, matcher).length > 0);
+    const isOfOurs = ofOurs !== null || isOnQuote || takesOurs(said) || addsTo(said) || places.length > 0 || isNarrower || settled.some(({ does, ifListed }) => ifListed || does === "off" || does === "only" || does === "rest");
+    for (const section of isOfOurs ? [...theirs, ...older.filter((s) => own.has(s))] : theirs) {
       const found = finder.find(section.request);
       if (!holdsLines(found)) continue;
+      const theirList = found.flatMap((one) => ("draft" in one ? [one.draft] : []));
+      if (isNarrower && !narrowing.every((one) => isAboutThese(one, theirList, tools))) break;
       follow(lines, found, matcher, false, { pointers: [], placed: pointed.placed });
       read.push(section);
       if (wish === "unclear" && section.kind !== "forwarded") held = doTheyWant(section);
@@ -424,12 +483,14 @@ export function readRequest(sections: Section[], finder: LineFinder, matcher: Ma
   }
 
   inFull(lines);
+  const strangers: About[] = [];
   const ofLines: Span[] = [];
   const exact: Draft[] = [];
   // The oldest first, as they were said.
   for (const section of [...read].reverse()) {
-    const left = settleLines(lines, about.get(section) ?? [], section.request, { finder, matcher, reader });
+    const left = settleLines(lines, about.get(section) ?? [], section.request, tools);
     open.push(...left.open);
+    strangers.push(...left.strangers);
     ofLines.push(...left.beside);
     exact.push(...left.exact);
   }
@@ -440,5 +501,5 @@ export function readRequest(sections: Section[], finder: LineFinder, matcher: Ma
     return [{ ...spanOfRows(rows), reason: own.has(section) ? "Our earlier reply" : "Older message in the thread" }];
   });
   ignored.push(...finder.empty.map(({ row: { start, end }, reason }) => ({ start, end, reason })));
-  return { drafts: lines, ignored: ignored.sort((a, b) => a.start - b.start), read, open, ofLines, exact, held };
+  return { drafts: lines, ignored: ignored.sort((a, b) => a.start - b.start), read, open, strangers, ofLines, exact, held };
 }

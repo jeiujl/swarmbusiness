@@ -57,7 +57,7 @@ const ASKS_FOR = new RegExp(String.raw`\b(?:${words(String.raw`
   mand[ae](?:n|me|nos|lo|los|melos|noslos)?
 `)})(?![a-z])`, "g");
 /** "Yes please", and not "Yes we got it". */
-const SAYS_YES = /^\W{0,3}(?:yes|yep|yeah|yup|sure|correct|absolutely|si)\b(?![, ]{1,2}(?:we|i|they|it|all) )/;
+const SAYS_YES = /^\W{0,3}(?:yes|yep|yeah|yup|sure|correct|absolutely|si)\b(?![, ]{1,2}(?:(?:we|i|they|it) |all (?:set|good|done|taken|covered|here)\b))/;
 
 /** They have it from somebody else, or want it no longer. */
 const IS_OVER = new RegExp(String.raw`\b(?:${words(String.raw`
@@ -72,7 +72,7 @@ const IS_OVER = new RegExp(String.raw`\b(?:${words(String.raw`
   (?:is|was|are|were|been|already) (?:already )?(?:taken care of|handled|covered)
   (?:lost|didn'?t get|did not get) (?:the|that|this) (?:job|bid|work|one)
   job (?:fell through|got (?:cancell?ed|pulled|killed)|is dead|went away)
-  (?:not (?:needed|interested)|no thanks|no thank you|nope)
+  (?:not (?:needed|interested|this time)|(?:no thanks|no thank you|nope)(?! (?:on|to|for) ))
   ya (?:los|las|lo|la) (?:compr|consegu|encontr|ten)[a-z]{1,8}
   ya no (?:los|las|lo|la)? ?(?:necesit|ocup|quier)[a-z]{1,8}
   (?:en|por) otro (?:lado|lugar)
@@ -116,13 +116,16 @@ const TAKES_IT = new RegExp(String.raw`\b(?:${words(String.raw`
   (?:we'?ll|i'?ll|we will|i will|will|can we|can i) (?:take|get|have|do) (?:it|them|these|this|everything|all)
   (?:need|want) (?:it|them|these|this|everything)
   (?:ship|send|order|enter|process|deliver|bring)(?: (?:me|us))? (?:the )?(?:rest|others|remainder)
+  (?:the )?(?:rest|others|remainder|everything else)(?: of (?:it|them))? (?:is|are|looks?) (?:fine|good|ok|okay|great|a go|approved|all right|alright)
   works for (?:us|me)
+  get (?:it|this|these|them|that|everything) (?:rolling|going|moving|started|in the works|on (?:the|a) truck|out(?: the door)?)
+  (?:please |pls |go ahead and )(?:process|ship|order|proceed|send|enter|book|release|pull)(?= ?(?:$|[.,!;]| asap| today| tomorrow| now))
   (?:p\.?o\.?|purchase order)(?: number| no\.?| ?#)?(?: is| to follow| attached| ?[:#]| [a-z]{0,3}-?\d)
   adelante
   mand[ae](?:n|me|nos|lo|los|melos|noslos)?
 `)})(?![a-z])`, "g");
 /** "Looks good, let me run it by the boss" is no yes yet. */
-const LIKES_IT = /\b(?:looks (?:good|great|fine)|sounds (?:good|great)|that works|esta bien)\b/g;
+const LIKES_IT = /\b(?:looks (?:good|great|fine|perfect)|sounds (?:good|great|perfect)|(?:that|this|it)(?:'?s| is) (?:perfect|great|good|fine)|that works|esta bien)\b/g;
 const PUTS_OFF = /\b(?:let me|(?:i'?ll|we'?ll|i will|we will|will) (?:let you know|get back|check|think|call|see|talk)|get back to you|run (?:it|this) by|check with|waiting (?:on|for|to)|once|pending|think about it|not yet|hold off)\b/;
 
 /** "Don't order these yet", "not sure if we still need them". */
@@ -184,6 +187,27 @@ export function takesOurs(said: string): boolean {
     const plainly = masked(sentence);
     return SAYS_YES.test(sentence) || says(plainly, TAKES_IT) || (says(plainly, LIKES_IT) && !PUTS_OFF.test(said));
   });
+}
+
+/** "Yes please", "we'll take it", "go ahead": they take what stands below, by itself. */
+const TAKES_ALL = new RegExp(String.raw`\b(?:${words(String.raw`
+  (?:go ahead|go for it|proceed|approved|do it|send it|ship it|book it|order it|works for (?:us|me)|that works|looks (?:good|great|fine)|sounds (?:good|great)|good to go)
+  let'?s (?:do|go with|roll with|order|get) (?:it|this|these|them|that|those)
+  (?:ship|send|book|order|enter|process|stage|pull|deliver|place|run) (?:it|them|these|this|everything|all of it|the (?:order|quote|whole thing|lot))(?! (?:again|to my|to me|as an?|over|back|in an?)\b)
+  (?:we'?ll|i'?ll|we will|i will|will) (?:take|do|go with) (?:it|them|these|this|that|those|everything|all)
+  (?:p\.?o\.?|purchase order)(?: number| no\.?| ?#| ?:)? ?[a-z\d-]{2,14},? (?:for|covers|on|is for) (?:it|them|these|this|everything|all|the (?:whole|lot|order|quote|rest))
+  (?:yes|yep|yeah|yup|ok|okay|sure)(?:,? (?:please|pls|go|sir|thanks|thank you|to (?:all|everything)))?(?= ?[.,!;-]|$| and\b)
+`)})(?![a-z])`, "g");
+/** "Also 2 cans", "throw in 2 cans", "2 cans as well": on top of what they have. */
+const ON_TOP = /\b(?:add(?:ing)?|also|plus|throw(?: me)? in|toss in|tack on|include|as well|too|on top|in addition|along with|with (?:that|it|those|them|this)|another|(?:one|two|a couple) more|and (?:need|send|get|give me))\b/;
+/** "Add 2 cans to this", "tack these onto the order". */
+const TO_THIS = /\b(?:add|tack|throw|put|toss|include|need|want)\b[^.!?;\n]{0,80}?\b(?:to|on(?:to)?|in(?:to)?|with) (?:it|this|that|these|those|(?:the|my|our|this|that|your) (?:order|quote|quotation|list|one|ticket|po|same order|rest))(?![a-z])(?! (?:one|address|number)\b)/;
+
+/** Whether they want the list below with something on top of it: "Yes please, and add 2 cans". */
+export function addsTo(said: string): boolean {
+  if (IS_OVER.test(said) || PUTS_OFF.test(said)) return false;
+  if (TO_THIS.test(said)) return true;
+  return ON_TOP.test(said) && sentencesIn(said).some((sentence) => says(masked(sentence), TAKES_ALL));
 }
 
 /** How somebody writes who answers a request: "Here is your quote", "Thank you for your order". */

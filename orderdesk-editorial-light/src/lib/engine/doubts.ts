@@ -6,7 +6,7 @@ import type { Piece } from "@/lib/engine/pieces";
 import { stated } from "@/lib/engine/traits";
 import { ouncesIn } from "@/lib/engine/units";
 import { count } from "@/lib/format";
-import type { Sku, Uom } from "@/lib/types";
+import type { Sku, Span, Uom } from "@/lib/types";
 
 /**
  * When a count is a guess. A line that is sure of its item and not of its count
@@ -35,6 +35,12 @@ function isAlsoSize(reading: Reading, { words, parts }: Ask, { facts }: Item): b
   const given = new Set(words.flatMap(({ token }) => [...stated(token).keys()]));
   return [...facts].some(([name, values]) => !given.has(name) && values.has(String(reading.qty)));
 }
+
+const EXAMPLE_FOLLOWS = /(?:\bexamples?|\be\.g\.?|\bfor instance)[ \t:,(-]{0,4}$/i;
+const CALLED_EXAMPLE = /\b(?:is|are|was|as|just|only|this|an) examples?\b|[\t(]examples?\b/i;
+/** "99 QO120 is only an example", as the sheet says that shows how to fill it in. */
+export const isExample = (text: string, { start, end }: Span): boolean =>
+  EXAMPLE_FOLLOWS.test(text.slice(Math.max(0, start - 30), start)) || CALLED_EXAMPLE.test(text.slice(start, end + 60).split(/\n|[.;] /, 1)[0]);
 
 /** What speaks against a count, in a sentence for the person checking, or null. */
 export function countDoubt({ rival, ask }: Piece, reading: Reading, qty: number, match: Found | null): string | null {

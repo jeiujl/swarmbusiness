@@ -1,17 +1,19 @@
-import { coolantValues, voltValues } from "@/lib/engine/figures";
+import { coolantValues, voltValues, type Current } from "@/lib/engine/figures";
 import { LOOSE_NOUNS, NAMED_BY } from "@/lib/engine/lexicon";
 import { asFraction, pairKind } from "@/lib/engine/numbers";
 import { OwnWords } from "@/lib/engine/own-words";
 import { isWeakKey, PartNumbers } from "@/lib/engine/part-numbers";
 import { Speller } from "@/lib/engine/speller";
-import { atomize, bare, plain, type Atom } from "@/lib/engine/text";
+import { atomize, bare, plain, writtenAs, type Atom } from "@/lib/engine/text";
 import { clusterEnd, codeKey, Reader, shortPartKey, type Knowledge, type Token } from "@/lib/engine/tokens";
 import {
   attribute,
   isDescribing,
   isEveryday,
   isFiller,
+  isKindWord,
   isTrade,
+  meaningsOf,
   numberKey,
   singular,
   SPECIAL,
@@ -31,6 +33,9 @@ export const STATED = 3;
 export const DESCRIBED = 2;
 export const CALLED = 1;
 
+/** Letters that stand on their own in a part number are what a line of goods goes by: "EXRG EL M6". */
+const LINE_OF_GOODS = /(?<![a-z\d])[a-z]{3,}(?![a-z\d])/g;
+
 export interface Alias {
   text: string;
   /** What each word of it stands for. */
@@ -47,16 +52,26 @@ export interface Item {
   keys: Map<Meaning, number>;
   /** Attributes with every value that is right for it. Anything else contradicts it. */
   facts: Map<string, Set<string>>;
+  /** Which kind of volts it is for, as far as the description says. */
+  current: Set<Current>;
   /** What it is: the nouns of its kind. */
   nouns: Set<Meaning>;
+  /** The words of its kind one by one: "set screw" and "connector". */
+  kind: { text: string; means: Meaning[] }[];
   /** Its nouns, the ones people swap for them, and what its slang calls it. */
   names: Set<Meaning>;
+  /** Those of them that take in more than it, or belong to its neighbour: "fitting" for a coupling. */
+  near: Set<Meaning>;
+  /** The last word of each name it goes by, known to us or not: the "block" of a pillow block. */
+  lastNames: Set<string>;
   /** Words that name it without the noun: "3/4 EMT" is conduit, "45/5" is a capacitor. */
   namedBy: Meaning[];
   /** What the description says beyond the noun: "insulated", "steel". */
   features: Meaning[];
   /** The features a buyer who wants them would mention: "gfci", "compression". */
   special: Meaning[];
+  /** What only comes with it: the charger of a receptacle "W/USB CHARGER". */
+  extras: Set<Meaning>;
   aliases: Alias[];
   /** "12/2", "45/5": printed on it, so that it is none of the others. */
   pairs: string[];
@@ -74,14 +89,17 @@ export interface CatalogIndex extends Knowledge {
   madeBy: Map<Meaning, Set<Meaning>>;
   /** What some items say they are not. */
   lacking: Set<string>;
+  /** What some items are sold for not needing: the "rinse" of "no rinse". */
+  withNo: Set<string>;
   /** What we call each item, for the papers of ours that come back. */
   ownWords: OwnWords;
 }
 
-const loose = new Map<string, string[]>(
+const loose = new Map<string, { same: string[]; near: string[] }>(
   LOOSE_NOUNS.trim().split("\n").map((row) => {
     const [noun, others] = row.split(": ");
-    return [noun, others.split(" ")];
+    const words = others.split(" ");
+    return [noun, { same: words.filter((word) => !word.startsWith("~")), near: words.flatMap((word) => (word.startsWith("~") ? [word.slice(1)] : [])) }];
   }),
 );
 
@@ -134,9 +152,18 @@ const isTelling = (key: Meaning) => key.length > 1 && !/^(?:@|#|n:|c:|p:)/.test(
 /** Plain words for goods that have a closer name on file. */
 const OPENS = new Set<Meaning>(["cable", "wire", "cord", "pipe", "conduit"]);
 
+/** Behind it a description lists what comes with the goods. */
+const COMES_WITH = /\bW\//;
+
+/** "NO RINSE", and neither "NO 5" nor "1NO". */
+const WITH_NO = /\bno[- ]([a-z]{3,20})\b/gi;
+
+const BENT = /\b(?:elbows?|ells?|90|45)\b/i;
+
 class ItemReader {
   private readonly keys = new Map<Meaning, number>();
   private readonly facts = new Map<string, Set<string>>();
+  private readonly current = new Set<Current>();
 
   constructor(private readonly sku: Sku) {}
 
@@ -176,6 +203,13 @@ class ItemReader {
     return stated.has(name) && !this.facts.get(name)?.has(key.slice(key.indexOf("=") + 1));
   }
 
+  /** "90" is an elbow to the trade. The 45 of a 45 MFD capacitor is none. */
+  private withoutBend(token: Token): Token {
+    const { kind, description } = this.sku;
+    if (token.kind !== "number" || !token.means.includes("elbow") || BENT.test(kind) || BENT.test(description.replaceAll(/\b(?:90|45)\b(?! ?DEG)/g, ""))) return token;
+    return { ...token, means: token.means.filter((key) => key !== "elbow" && !key.startsWith("@degrees=")) };
+  }
+
   /** What a stretch of catalog text says. Attributes on file outrank what the description repeats. */
   private describe(text: string, how: number, stated: ReadonlySet<string>): Token[] {
     const reader = new Reader(text, null);
@@ -186,10 +220,12 @@ class ItemReader {
       const code = bare(text.slice(atoms[at].start, atoms[end - 1].end));
       if (/[A-Z]/.test(code) && /\d/.test(code) && code.length < 24 && !reader.readsCleanly(at, end)) this.answer(codeKey(code), how);
     }
-    const tokens = reader.tokens(0, atoms.length);
+    const tokens = reader.tokens(0, atoms.length).map((token) => this.withoutBend(token));
     for (const token of tokens) {
-      if (token.kind === "word" && !token.means.some(isTelling)) continue;
-      for (const key of token.means) if (token.kind !== "word" || !this.isRuledOut(key, stated)) this.answer(key, how);
+      if (token.kind === "word" && !token.means.some((key) => isTelling(key) || isKindWord(key))) continue;
+      if (token.current && how >= DESCRIBED) this.current.add(token.current);
+      // The 240 of "240/480V PRI 120V SEC" does not come out of it.
+      for (const key of token.means) if ((token.kind !== "word" && !key.startsWith("@coil=")) || !this.isRuledOut(key, stated)) this.answer(key, how);
       // A word with two meanings states neither for sure.
       const sure = new Set(token.means.filter((m) => m.startsWith("@")).map((m) => m.slice(1, m.indexOf("="))));
       if (token.kind !== "fact" || how < DESCRIBED || (sure.size > 1 && !sure.has("volts"))) continue;
@@ -211,6 +247,10 @@ class ItemReader {
     const stated = new Set(this.facts.keys());
     const described = this.describe(spelledOut(sku.description), DESCRIBED, stated);
     const kind = this.describe(sku.kind, DESCRIBED, stated);
+    const kindAtoms = atomize(plain(sku.kind));
+    const [front, ...behind] = sku.description.split(COMES_WITH);
+    const itself = new Set([...this.describe(front, CALLED, stated), ...kind].flatMap((t) => t.means));
+    const extras = this.describe(behind.join(" "), CALLED, stated).flatMap((t) => t.means).filter((key) => !itself.has(key));
     this.describe(sku.brand, DESCRIBED, stated);
     for (const { brand } of sku.replaces) this.describe(brand, CALLED, stated);
     for (const mpn of [sku.mpn, ...sku.replaces.map((r) => r.mpn)]) {
@@ -218,6 +258,7 @@ class ItemReader {
       if (/^\d+$/.test(key) && isWeakKey(key)) this.answer(shortPartKey(key), STATED);
       for (const run of mpn.match(/\d{3,}/g) ?? []) this.answer(numberKey(run), CALLED);
     }
+    for (const [name] of sku.mpn.toLowerCase().matchAll(LINE_OF_GOODS)) if (!meaningsOf(name) && !isEveryday(name) && !isFiller(name)) this.answer(shortPartKey(name), STATED);
 
     const aliases = sku.aliases.map((text) => ({
       text,
@@ -236,17 +277,19 @@ class ItemReader {
     }
 
     const nouns = new Set((kind.filter((t) => t.means.some(isTelling)).at(-1)?.means ?? []).filter(isTelling));
-    const names = new Set(nouns);
-    for (const noun of nouns) for (const other of loose.get(noun) ?? []) names.add(other);
+    const own = new Set(nouns);
+    for (const noun of nouns) for (const other of loose.get(noun)?.same ?? []) own.add(other);
+    // "CABLE SER 4/0" and "WIRE THHN": the word our description opens with says what it is, too.
+    const [opening] = described;
+    if (opening?.kind === "word" && /(?:cable|wire|cord|pipe|conduit)$/.test(sku.kind)) for (const key of opening.means) if (OPENS.has(key)) own.add(key);
+    // Romex is wire to most people, and THHN is no cable to anybody.
+    if (/(?:cable|wire)$/.test(sku.kind)) own.add("wire");
+    const near = [...nouns].flatMap((noun) => loose.get(noun)?.near ?? []).filter((name) => !own.has(name));
+    const names = new Set([...own, ...near]);
     for (const { tokens } of aliases) {
       const name = tokens.flat().filter((key) => isTelling(key) && !isDescribing(key)).at(-1);
       if (name) names.add(name);
     }
-    // "CABLE SER 4/0" and "WIRE THHN": the word our description opens with says what it is, too.
-    const [opening] = described;
-    if (opening?.kind === "word" && /(?:cable|wire|cord|pipe|conduit)$/.test(sku.kind)) for (const key of opening.means) if (OPENS.has(key)) names.add(key);
-    // Romex is wire to most people, and THHN is no cable to anybody.
-    if (/cable$/.test(sku.kind)) names.add("wire");
     for (const name of names) this.answer(name, CALLED);
     const words = [...described, ...kind].filter((t) => t.kind === "word").flatMap((t) => t.means);
     const features = [...new Set(words)].filter((key) => isTelling(key) && !nouns.has(key));
@@ -256,12 +299,17 @@ class ItemReader {
       lacking: new Set([...sku.description.matchAll(/\bNON[- ]?([A-Z]{3,20})\b/g)].map(([, word]) => word.toLowerCase())),
       keys: this.keys,
       facts: this.facts,
+      current: this.current,
       nouns,
+      kind: kind.filter(({ kind: is, means }) => is === "fact" || means.some(isTelling)).map(({ at, next, means }) => ({ text: writtenAs(kindAtoms.slice(at, next)), means })),
       names,
+      near: new Set(near),
+      lastNames: new Set([literalOf(kindAtoms), ...aliases.map(({ literal }) => literal)].map((name) => name.slice(name.lastIndexOf(" ") + 1))),
       namedBy: [...nouns].flatMap((noun) => namedBy.get(noun) ?? []),
       features: features.filter((key) => !SPECIAL.has(key)),
       // Iron makes a pipe fitting a special one. Conduit bodies are as often iron as PVC.
-      special: features.filter((key) => SPECIAL.has(key) && !(key === "iron" && nouns.has("conduitbody"))),
+      special: [...features, ...nouns].filter((key) => SPECIAL.has(key) && !(key === "iron" && nouns.has("conduitbody"))),
+      extras: new Set(extras),
       aliases,
       pairs: [...this.keys].flatMap(([key, how]) => (how > CALLED && key.startsWith("n:") && pairKind(key.slice(2)) ? [key.slice(2)] : [])),
       usual: Math.min(1, Math.log(1 + Math.max(0, onHand)) / Math.log(500)),
@@ -292,6 +340,7 @@ function build(skus: Sku[]): CatalogIndex {
     nouns,
     madeBy,
     lacking: new Set(items.flatMap((item) => [...item.lacking])),
+    withNo: new Set(skus.flatMap(({ description, aliases }) => [description, ...aliases].flatMap((text) => [...text.matchAll(WITH_NO)].map(([, word]) => word.toLowerCase())))),
     parts,
     ownWords: new OwnWords(skus, parts),
     answers: (meaning) => postings.has(meaning),

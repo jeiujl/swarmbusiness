@@ -2,8 +2,8 @@ import type { Reader, Token } from "@/lib/engine/tokens";
 import { SUPPLIES } from "@/lib/engine/figures";
 import { listed, pricedAt } from "@/lib/engine/price-breaks";
 import { APART, NEW_ROW, SPACED, TOUCHING, type Atom } from "@/lib/engine/text";
-import { tells } from "@/lib/engine/traits";
-import { ouncesIn, printedUnit, TIMES, unitOf, unitWord, type Unit } from "@/lib/engine/units";
+import { isPartNumber, tells } from "@/lib/engine/traits";
+import { isMeasure, ouncesIn, printedUnit, TIMES, unitOf, unitWord, type Unit } from "@/lib/engine/units";
 import { isNotForSale, isNumbered, singular } from "@/lib/engine/words";
 
 /**
@@ -42,6 +42,8 @@ export interface Reading {
   packed?: boolean;
   /** "So 20 total": a count for all of them, with what they wrote for one of them, or 0. Nothing multiplies it. */
   whole?: number;
+  /** "Par 4, have 4": the words that say there is enough of it. */
+  enough?: [from: number, to: number];
 }
 
 const QUANTITY_WORDS = new Set(["qty", "quantity", "cant", "cantidad", "count", "total"]);
@@ -75,6 +77,14 @@ const LINKS = new Set(["of", "the", "more", "other", "full", "whole", "business"
 const PAIRED = new Set(["plier", "stripper", "cutter", "snip", "glove", "glasses", "shear", "scissors", "klein", "linemen", "lineman", "dike", "crimper", "guantes", "lentes"]);
 const WHOSE = new Set(["my", "your", "our", "their", "his", "her", "mi", "su", "tu"]);
 const WHEN = new Set(["at", "by", "before", "after", "until", "till", "since"]);
+/** "Ground floor", "north gate": the place has its name, and needs no number behind it. */
+const WHICH_ONE = /^(?:first|second|third|fourth|fifth|sixth|st|nd|rd|th|main|ground|top|upper|lower|basement|north|south|east|west|front|back|rear|left|right|other|last|next|same|loading)$/;
+/** "Up to 15", "max 20", "no more than 10": a limit, and not yet a count. */
+const AT_MOST = /(?:^| )(?:up to|(?:no|not) more than|at (?:the )?most|max(?:imum)?(?: of)?(?: is)?|limit(?: of)?|as many as) $/;
+const MOST_BEHIND = /^(?:max|maximum|tops|at most|or less|or fewer|or as many)\b/;
+/** What they keep of a thing, and what they have of it. */
+const KEPT = /^(?:par|max|maximum|min|minimum)$/;
+const ON_HAND = /\b(?:have|has|got|on hand|o\/?h|left|down to|only|on the (?:shelf|truck|van)|in stock|there'?s|there are)\b/;
 /** In front of these, a "one" at the end counts: "from a 90 percent furnace, need one". */
 const WANTING = new Set(["need", "needs", "want", "wants", "get", "gets", "send", "take", "give", "me", "us", "order", "grab", "just", "only", "qty", "quantity", "x"]);
 /** Between two counts, these take the first one back: "10, no wait, 12". */
@@ -91,7 +101,9 @@ const SENT_TO = /^(?:for|to|para)$/;
 /** Somebody or some place that gets goods, besides the counted ones: "the shop gets 4". */
 const TAKER = /^(?:shop|yard|warehouse|guys|crew|office|garage|kitchen|north|south|east|west)$/;
 /** What freight comes on. How many that is, only they know. */
-const FREIGHT = /^(?:pallets?|plts?|skids?|crates?|truckloads?|drums?|bundles?|totes?|trays?|barrels?|kegs?)$/;
+const FREIGHT = /^(?:pallets?|plts?|skids?|crates?|truckloads?|drums?|bundles?|totes?|trays?|barrels?|kegs?|lifts?|sleeves?)$/;
+/** The same words in the name of a thing: "2 pallet jacks", "tray cable". */
+const NO_LOAD = /^(?:jacks?|racks?|steers?|trucks?|wraps?|ties?|cables?|stations?|gates?|loaders?)$/;
 /** Letters looked at before and after a row, to see how the rows beside it open. */
 const LOOK_AROUND = 160;
 /** A run of dots or dashes that leads the eye across to the count. */
@@ -110,11 +122,10 @@ const isGoods = (token: Token | undefined) => token !== undefined && (token.kind
 const isAside = (token: Token) => token.kind === "unknown" && token.value.length > 4 && !/\d/.test(token.value);
 const isBare = (token: Token) => token.kind === "number" && !Number.isNaN(token.n);
 const isCount = (token: Token) => isBare(token) && Number.isInteger(token.n) && token.n > 0 && token.n < 200_000;
-/** Lengths and weights are counts only when nothing better is in sight. */
-export const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
 /** Units that stand behind their number: "2 gal" is said, and "gal 2" is a size and a count. */
 const isBehind = (unit: Unit | null) => isMeasure(unit) || ouncesIn(unit) !== null;
-export const isSupply = ({ n, spoken }: Token) => !spoken && SUPPLIES.has(n);
+const isSupplyFigure = (n: number) => SUPPLIES.has(n);
+export const isSupply = ({ n, spoken }: Token) => !spoken && isSupplyFigure(n);
 
 const reading = (prior: number, qty: number | null, unit: Unit | null, used: [number, number][], more: Partial<Reading> = {}): Reading => ({
   qty, unit, prior, used, aside: [], each: false, how: null, vague: null, inEach: null, denied: null, coded: false, ...more,
@@ -257,6 +268,33 @@ class Counter {
     return [];
   }
 
+  /** "Par 6, have 2": what brings them back up to it. "Min 10, have 4" leaves open how many they want. */
+  refills(): Reading[] {
+    const { tokens } = this;
+    const kept = tokens.findIndex(({ value }) => KEPT.test(value));
+    if (kept < 0) return [];
+    const [k, j, more] = tokens.flatMap((token, i) => (i > kept && isCount(token) && (token.unit === null || !isMeasure(token.unit)) ? [i] : []));
+    if (k === undefined || j === undefined || more !== undefined || k > kept + 4 || tokens.slice(kept + 1, k).some(({ value }) => !/^(?:level|is|are|of|at|the|stock|qty|=|:|-)$/.test(value))) return [];
+    const [from, to] = [tokens[kept].at, tokens.at(-1)!.next];
+    const said = this.raw.slice(this.atoms[tokens[k].at].start, this.atoms[to - 1].end).toLowerCase();
+    if (!ON_HAND.test(said)) return [];
+    const [par, held] = [tokens[k].n, tokens[j].n];
+    const used: [number, number][] = [[from, to]];
+    if (/^min/.test(this.value(kept))) return [reading(103, null, null, used, { ask: `They keep at least ${par} and have ${held}. How many do they want?` })];
+    if (held >= par) return [reading(103, par, null, used, { enough: [from, to] })];
+    return [reading(103, par - held, null, used, { how: `Par ${par} less the ${held} they have` })];
+  }
+
+  /** "Up to 15", "10 max": the words, when a count is only the most they want. */
+  private limit(k: number, next: number): string | null {
+    const from = this.atoms[this.tokens[k].at].start;
+    const before = AT_MOST.exec(this.raw.slice(Math.max(0, from - LOOK_AROUND), from).toLowerCase().replace(/\s+/g, " "));
+    const last = this.tokens[Math.min(next, this.tokens.length) - 1];
+    if (before) return `${before[0].trim()} ${this.raw.slice(from, this.atoms[last.next - 1].end)}`;
+    const behind = MOST_BEHIND.exec(this.tokens.slice(next, next + 2).map(({ value }) => value).join(" "));
+    return behind && (behind[0] !== "or" || behind[0].length > 2) ? `${this.raw.slice(from, this.atoms[last.next - 1].end)} ${behind[0]}` : null;
+  }
+
   /** "-4 QO230": four to send back, or a slip. In a list where the rows open with a dash it is a bullet. */
   private isMinus(k: number): boolean {
     const { at } = this.tokens[k];
@@ -276,10 +314,10 @@ class Counter {
     return count.n >= 10 && part?.kind === "part" && part.at === count.next && this.atoms[part.at].gap === TOUCHING && /^[a-z]$/.test(this.atoms[part.at].text);
   }
 
-  /** "2 pallets of BR20-W": what they count in, and nobody here knows how many that is. */
+  /** "2 pallets of BR20-W", "1 skid 12-2 romex": what they count in, and nobody here knows how many that is. */
   private inBulk(k: number): boolean {
-    const [word, after] = [this.tokens[k + 1], this.tokens[k + 2]];
-    return word !== undefined && word.unit === null && FREIGHT.test(word.value) && (!after || after.value === "of" || after.kind === "part");
+    const word = this.tokens[k + 1];
+    return word !== undefined && word.unit === null && FREIGHT.test(word.value) && !NO_LOAD.test(this.value(k + 2));
   }
 
   /** "(10-pack) qty: 2", "10/pk, 2", "box of 100, 3": so many come in one, and how many of those they want. */
@@ -345,7 +383,14 @@ class Counter {
     const after = this.tokens.slice(next, next + 2).map(({ value }) => value).join(" ");
     const before = this.tokens.slice(Math.max(0, k - 4), k).map(({ value }) => value).join(" ");
     if (/^(?:total|altogether|all (?:together|told|in)|in (?:all|total)|en total)\b/.test(after)) return true;
-    return /(?:\btotal(?: (?:of|is))?|\btotal(?:ing|ling)|=|\bmakes|\bcomes (?:out )?to|\bso(?: (?:i|we|that's|thats|need|makes|just|call|it|is)){0,3})$/.test(before);
+    if (this.value(k - 1) === "=") return this.leadsToSum(k - 1);
+    return /(?:\btotal(?: (?:of|is))?|\btotal(?:ing|ling)|\bmakes|\bcomes (?:out )?to|\bso(?: (?:i|we|that's|thats|need|makes|just|call|it|is)){0,3})$/.test(before);
+  }
+
+  /** "2 x 10 = 20" and "6 for each of 4 floors = 24" are sums. In "10 QO120 = 20" two counts stand side by side. */
+  private leadsToSum(sign: number): boolean {
+    const before = this.tokens.slice(0, sign);
+    return !before.some(isCount) || before.some(({ value }, i) => /^(?:[x*+]|times|plus)$/.test(value) || EACH.has(value) || PER.has(value) || groupAt(this.tokens, i) >= 0);
   }
 
   /** What they wrote for one of them next to a total. */
@@ -379,7 +424,9 @@ class Counter {
     const time = /^(?:around|about|like)$/.test(before) ? this.value(k - 2) : before;
     // "Building 4" is which one. "We are in the back building, 4 QO120" is not.
     const parted = k > 0 && this.tokens[k - 1].next !== this.tokens[k].at;
-    return !unit && ((isNumbered(before) && !parted) || (WHEN.has(time) && this.trails(k, next)));
+    // "3rd floor 4 QO120": the floor has been told already.
+    const isTold = k > 0 && WHICH_ONE.test(this.atoms[this.tokens[k - 1].at - 1]?.text ?? "");
+    return !unit && ((isNumbered(before) && !parted && !isTold) || (WHEN.has(time) && this.trails(k, next)));
   }
 
   /** "370 or 440", "115/230": supplies, said two at a time. */
@@ -426,7 +473,7 @@ class Counter {
     }
     if (leads && /^[x*]$/.test(this.value(next))) return 95;
     // "QO120 x 10 breakers"
-    const behindPart = tokens[k - 2]?.kind === "part" && !/^[x*]$/.test(this.value(next));
+    const behindPart = tokens[k - 2] !== undefined && isPartNumber(tokens[k - 2]) && !/^[x*]$/.test(this.value(next));
     if (/^[x*]$/.test(before) && (trails || unit || behindPart)) return 94;
     if (/^[x*]$/.test(this.value(next)) && trails) return 90;
     if (unit) return leads ? 93 : trails ? 90 : 78;
@@ -444,7 +491,7 @@ class Counter {
       // "The big fan takes two B68s."
       if (after?.kind === "part" && tokens[k].n < 100 && behind?.kind !== "word") return COUNTED + 2;
       // "BAL-EM3558T    2", and the description on the row below.
-      return behind?.kind === "part" && after && this.atoms[after.at].gap >= NEW_ROW ? COUNTED : INSIDE;
+      return behind && isPartNumber(behind) && after && this.atoms[after.at].gap >= NEW_ROW ? COUNTED : INSIDE;
     }
     if (tokens[k].spoken && tokens[k].n === 1) return WANTING.has(before) ? 90 : NEVER;
     if (WANTING.has(before) && !isSupply(tokens[k])) return 85 - doubt;
@@ -452,7 +499,7 @@ class Counter {
     const parted = k > 0 && tokens[k - 1].next !== tokens[k].at;
     // "24v coil. Two please."
     if (parted && tokens[k].spoken && tokens.slice(next).every(isMark)) return 96;
-    const plain = parted || before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1]?.kind === "part" ? 78 : 60;
+    const plain = parted || before === "-" || before === ":" || before === "=" || before === "," ? 80 : tokens[k - 1] && isPartNumber(tokens[k - 1]) ? 78 : 60;
     // The 440 behind "35/5 cap" says more about the cap than about how many.
     return plain - doubt - (isSupply(tokens[k]) ? (plain > COUNTED ? 25 : 40) : 0);
   }
@@ -563,7 +610,8 @@ class Counter {
       const prior = back || isTotal ? 100 : isPack ? 76 : this.prior(k, to, unit);
       const others = isTotal ? this.tokens.flatMap((other, i): [number, number][] => (i !== k && isCount(other) ? [[other.at, this.tokens[Math.max(i, groupAt(this.tokens, i))].next]] : [])) : [];
       const deny = back ?? denial;
-      const read = reading(prior, range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? null, [this.around(ahead ? k - 1 : k, to)], {
+      const most = this.limit(k, end);
+      const read = reading(prior, range ? Math.max(range.n, qty) : qty, unit ?? range?.unit ?? (bulk ? "LOAD" : null), [this.around(ahead ? k - 1 : k, to)], {
         each: each !== null,
         coded: token.n >= 100 && token.n % ROUND !== 0 && token.means.some((m) => m.startsWith("p:")),
         vague: range ? `${token.value} to ${range.n}` : null,
@@ -572,6 +620,7 @@ class Counter {
         ...(this.isMinus(k) && { ask: `They wrote “-${token.value}”. Is that ${token.value} to order, or a return?` }),
         ...(isPack && { ask: `They wrote “${this.value(k - 1)} ${token.value}”. Is that ${token.value} ${unitWord(before, token.n)}, or one ${unitWord(before, 1)} of ${token.value}?` }),
         ...(isTotal && { whole: this.shareBeside(k), aside: others }),
+        ...(most && { ask: `They wrote “${most}”. Is ${token.n} the count?` }),
         ...(deny && { aside: [deny.range], denied: deny.words }),
       });
       found.push(read);
@@ -621,6 +670,10 @@ class Counter {
         else if (leads && !isMeasure(token.unit) && (article < k || of) && token.unit !== "EA") found.push(reading(ouncesIn(token.unit) === null ? 76 : 88, 1, token.unit, [this.around(article, next)]));
         // "Some nu-brite, a gallon"
         else if (ouncesIn(token.unit) !== null && article < k && this.trails(article, next)) found.push(reading(70, 1, token.unit, [this.around(article, next)]));
+        return;
+      }
+      if (leads && article < k && token.unit === null && FREIGHT.test(token.value) && this.value(k + 1) === "of") {
+        found.push(reading(76, 1, "LOAD", [this.around(article, k + 1)], { ask: `They asked for a ${token.value}. How many is that?` }));
         return;
       }
       const alone = this.oneMore(k);
@@ -717,7 +770,7 @@ class Counter {
   glued(reader: Reader): Reading[] {
     const { atoms } = reader;
     const token = this.tokens[this.first];
-    if (!token || !this.leads(this.first) || token.next - token.at < 3 || token.kind === "part") return [];
+    if (!token || !this.leads(this.first) || token.next - token.at < 3 || token.kind === "part" || isPartNumber(token)) return [];
     const [count, mark, size] = atoms.slice(token.at, token.at + 3);
     if (count.kind !== "number" || !/^\d{1,4}$/.test(count.text) || size.gap > SPACED) return [];
     // "2 x 10-pack"
@@ -728,6 +781,14 @@ class Counter {
     const dashed = mark.text === "-" && mark.gap === TOUCHING;
     // "Pressure switch, 30-50"
     if (dashed && this.last === this.first && /^\d+$/.test(size.text)) return [];
+    const [least, most] = [Number(count.text), Number(size.text)];
+    const isPair = dashed && token.next === token.at + 3;
+    // "370-440 45/5 cap", "30-50 pressure switch"
+    if (isPair && ((isSupplyFigure(least) && isSupplyFigure(most)) || /^(?:pressure|psi|press|lbs?|#)$/.test(this.value(this.first + 1)))) return [];
+    // "100-150 wire nuts" is how many, give or take.
+    if (isPair && least >= 10 && least < most && least % 5 === 0 && most % 5 === 0) {
+      return [reading(82, most, null, [[token.at, token.next]], { vague: `${least} to ${most}` })];
+    }
     // 6205-2RS1 is a bearing, and nobody writes 1,200 breakers that way.
     if (dashed && count.text.length > 3) return [];
     if (!dashed && !/^[x*]$/.test(mark.text)) return [];
@@ -751,7 +812,7 @@ export const LONGEST_ASK = 200;
 /** Every way to read how many a stretch of tokens asks for, likeliest form first. The last one is "not said". */
 export function readingsOf(reader: Reader, tokens: Token[]): Reading[] {
   const counter = new Counter(tokens.slice(0, LONGEST_ASK), reader.atoms, reader.raw);
-  const found = [...counter.groups(), ...counter.portions(), ...counter.breaks(), ...counter.packs(), ...counter.numbers(), ...counter.volumes(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
+  const found = [...counter.refills(), ...counter.groups(), ...counter.portions(), ...counter.breaks(), ...counter.packs(), ...counter.numbers(), ...counter.volumes(), ...counter.words(), ...counter.glued(reader), ...counter.loose(reader)];
   found.sort((a, b) => b.prior - a.prior);
   // "1 ucp 210 pillow block": the count is there, so the other figure belongs to the item.
   const likely = found.filter(({ prior }) => prior > INSIDE || (prior > NEVER && found[0].prior < COUNTED));

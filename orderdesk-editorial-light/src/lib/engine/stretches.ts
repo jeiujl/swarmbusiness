@@ -1,4 +1,5 @@
 import { readingsOf } from "@/lib/engine/amounts";
+import { withoutAsides } from "@/lib/engine/asides";
 import type { CatalogIndex } from "@/lib/engine/book-index";
 import { cueIn } from "@/lib/engine/changes";
 import { FILLER } from "@/lib/engine/markup";
@@ -44,7 +45,8 @@ const OPEN_END = new Set([",", "and", "or", "of", "with", "for", "the", "a", "an
 /** "Just send a roll" asks for something else than the row above. */
 const ASKS_ANEW = /^\W{0,3}(?:(?:and|also|just|please|pls|then|oh|ok|can you|could you)[ ,]{1,2}){0,3}(?:send|need|get|give|grab|add|throw|include|quote|order|bring|necesito|mandame) /;
 /** What a shop writes below the goods, about the sale and not about them. */
-const OF_THE_SALE = /^\W{0,3}(?:sold|shipped|ships|fulfilled|delivered|delivery|arriv(?:es|ing|al)|returns?|returnable|gift|seller|condition)\b/;
+const OF_THE_SALE =
+  /^\W{0,3}(?:sold|shipped|ships?|fulfilled|delivered|deliver(?:y)?|arriv(?:es|ing|al)|returns?|returnable|gift|seller|condition|attn|attention|hold|(?:first|second|third|next|last|final) (?:release|shipment|drop|delivery|half))\b/;
 /** "All copper sweat" says something about every row above it, and not about the last. */
 export const SPEAKS_OF_ALL = /^(?:all|everything|both|these|those|they)\b/;
 
@@ -57,6 +59,29 @@ interface RowNumber {
   form: Form;
   /** "4)" and "item 4" count rows also when 3 is missing. "#12" may be a wire. */
   isPlain: boolean;
+}
+
+/** The numbers a customer gave the rows of a list: "1)", "2.", "Item 30". One alone counts nothing. */
+export function rowNumbers(atoms: Atom[], rows: TextRow[]): Set<number> {
+  const numbers = new Set<number>();
+  let run: number[] = [];
+  const close = () => {
+    if (run.length > 1) run.forEach((n) => numbers.add(n));
+    run = [];
+  };
+  let isFirm = true;
+  for (const row of rows) {
+    const found = row.to > row.from ? rowNumber(atoms, row) : null;
+    // "1  QO120  10" has no more than a gap behind its number.
+    const isRow = found !== null && (found.form === "firm" || atoms[found.next].gap > SPACED);
+    if (!isRow) continue;
+    const { value, form } = found;
+    if (value <= (run.at(-1) ?? 0) || (form === "firm") !== isFirm || (form !== "firm" && value !== (run.at(-1) ?? 0) + 1)) close();
+    isFirm = form === "firm";
+    if (isFirm || value === (run.at(-1) ?? 0) + 1) run.push(value);
+  }
+  close();
+  return numbers;
 }
 
 /** A number at the start of a row that may only be counting rows: "1.", "2)", "#3", "4". */
@@ -76,7 +101,8 @@ function rowNumber(atoms: Atom[], { from, to }: TextRow): RowNumber | null {
   let next = closed ? at + 2 : at + 1;
   const dashed = !closed && mark !== null && mark.text === "-";
   if (dashed) next++;
-  if (next >= to || atoms[next].gap < SPACED) return null;
+  // "1)A48 x2"
+  if (next >= to || (atoms[next].gap < SPACED && !(closed && !wrapped && mark.text === ")"))) return null;
   // Nobody orders 010 or 0001 of anything.
   const padded = /^0\d/.test(number.text);
   return { value: Number(number.text), next, form: (closed && !wrapped) || hash || labelled || padded ? "firm" : "loose", isPlain: (closed && !wrapped && !hash) || labelled };
@@ -150,15 +176,18 @@ export class StretchFinder {
   }
 
   private shape(row: TextRow, from: number): Shape {
+    const { atoms } = this.reader;
     const tokens = this.tokens(from, row.to);
-    const spoken = spokenWords(row.text);
+    // "A 30 amp disconnect, the old one is dead" is a row of a list all the same.
+    const said = withoutAsides(row.text);
+    const spoken = spokenWords(said);
     const [first, second] = tokens.filter((token) => token.kind !== "sign" && token.kind !== "chat");
     const starts = (token: Token | undefined) => token !== undefined && (isCount(token) || token.unit === "FT" || token.loose || (token.kind === "number" && token.spoken));
     const counted = tokens.some((token) => isCount(token) || token.unit === "FT");
     return {
       row, from, to: row.to, opens: row.opens, indent: this.indentOf(row),
       // "Typing this with gloves on."
-      prose: spoken > 2 || (spoken > 1 && row.text.length > 30) || (!counted && row.text.endsWith(".") && tokens.filter(({ kind }) => kind === "chat").length > 2),
+      prose: spoken > 2 || (spoken > 1 && row.text.length > 30) || (!counted && row.text.endsWith(".") && tokens.filter(({ kind, at }) => kind === "chat" && said[atoms[at].start - row.start] !== " ").length > 2),
       marked: from > row.from,
       counts: starts(first) || (first?.kind === "unit" && starts(second)),
       counted,

@@ -66,14 +66,17 @@ const HAVE_SO = String.raw`(?:we |i )?(?:already )?(?:have|got|found)(?: [a-z\d]
 const REASON = String.raw`(?:,? ?(?:for now|yet|by|per|till?|until|we|i|got|have|found|already|not|thanks?|please|pls|too)\b[^()[\]\n]{0,40})?`;
 const [OPEN, SHUT] = [String.raw`[([*]{1,2} ?`, String.raw`[ .!]{0,3}[)\]*]{1,2}`];
 /** What sets a mark apart from the words of the item. */
-const DASH = String.raw`(?: ?[-:=|>]{1,3} ?|\t ?| {2,}|, ?| ?\.{2,} ?)`;
+const DASH = String.raw`(?: ?[-:=|>]{1,3} ?|\t ?| {2,}|, ?| ?(?<!\.)\.{2,} ?)`;
 const END = String.raw`[ .!|]{0,4}$`;
 
+const NONE_OF = /(?:^|[-,.;:(] ?)(?:no|not|without|minus|skip|don'?t (?:need|send)|hold)(?: the| any)? [a-z][^-,.;:()]{1,40}$/;
 const IN_BRACKETS = new RegExp(`${OPEN}(?:(?:${REFUSED}|${TURNED_DOWN})${REASON}|${HAVE_SO}|${HAVE})${SHUT}`, "g");
 const AT_THE_END = new RegExp(`${DASH}((?:${REFUSED}|${TURNED_DOWN})${REASON}|${HAVE})${END}|[ ]((?:${REFUSED})${REASON})${END}`);
 /** A cell of its own in the middle of a table. */
 const IN_A_CELL = new RegExp(String.raw`(?<=[|\t] ?)(?:${REFUSED}|${TURNED_DOWN})(?= ?[|\t])`);
-const IN_FRONT = new RegExp(String.raw`^\W{0,3}(?:${REFUSED}|${TURNED_DOWN})(?: ?[-:=|>]{1,3}|\t)(?= ?\S)`);
+const IN_FRONT = new RegExp(String.raw`^\W{0,3}(?:${REFUSED}|${TURNED_DOWN})(?: ?[-:=|>]{1,3}|\t| {2,})(?= *\S)`);
+/** "DELETE 2 QO230" in a change order, where the next row says "ADD 4 QO120". */
+const [DELETES, ADDS] = [/^\W{0,3}(?:delete|del|deduct|remove|omit|cancel|void|less)(?= (?:\(?\d|an? |the |qty))/, /^\W{0,3}(?:add|adds|plus|new|additional)\b/];
 const HEADS = new RegExp(String.raw`^\W{0,3}(?:(?:the following (?:are |is )?|items? |lines? )?(?:${REFUSED}|hold(?: off)?)(?: items?| lines?| for now)?) ?:?$`);
 
 /** "NO" may be the kind of contact, "normally open". */
@@ -83,7 +86,7 @@ const OF_ITS_OWN = /(?:^|[^a-z\d])(?:c-? ?wires?|common(?: wire)?|neutral|wi-?fi
 /** The end of "ICN-2P32-N" is part of its number. */
 const IN_A_NUMBER = String.raw`(?!(?<=[a-z\d])-n(?!o))`;
 const SAYS_NO = new RegExp(String.raw`(?:${IN_A_NUMBER}${DASH}|[(\[] ?)(no|n)(?=[)\]]? ?[.!|]{0,3}$|[)\]]? ?[,.!] |[)\]]? (?:thanks?|we|i|got|have|already)\b)[^\n]{0,40}$`);
-const SAYS_YES = /(?:[-:=|>(\[\t] ?| {2,}|\.{2,} ?| |^\W{0,3})(?:yes|yep|yeah|y|ok(?:ay)?|approved|si)(?=[)\]]? ?[.!|]{0,3}$|[)\]]? ?[,.!] )/;
+const SAYS_YES = /(?:[-:=|>(\[\t] ?| {2,}|(?<!\.)\.{2,} ?| |^\W{0,3})(?:yes|yep|yeah|y|ok(?:ay)?|approved|si)(?=[)\]]? ?[.!|]{0,3}$|[)\]]? ?[,.!] )/;
 const [PLAIN_NO, FRONT_NO, FRONT_YES] = [/ (no|n)[ .!]{0,3}$/, /^\W{0,3}(no|n)(?= ?[-:|]? ?\d)/, /^\W{0,3}(?:yes|yep|y|ok)(?= ?[-:|]? ?\d)/];
 
 const LEAD = String.raw`^(?:[-*\u2022] ?|\d{1,3}[.)] ?)?`;
@@ -100,6 +103,7 @@ export function marksIn(raw: string, rows: TextRow[]): Mark[] {
   const someTicked = written.some((text) => TICKED_BOX.test(text));
   const someYes = rows.some(({ text }) => SAYS_YES.test(text));
   const yesFirst = rows.some(({ text }) => FRONT_YES.test(text));
+  const someAdd = rows.some(({ text }) => ADDS.test(text)) && rows.filter(({ text }) => ADDS.test(text) || DELETES.test(text) || IN_FRONT.test(text)).length > 1;
   let isUnder: Span | null = null;
   rows.forEach((row, i) => {
     const { start, end, text } = row;
@@ -123,7 +127,7 @@ export function marksIn(raw: string, rows: TextRow[]): Mark[] {
       marks.push({ ...span, reach: span, last: false, struck: { start: span.start + stroke, end: span.end - stroke } });
     }
     if (someTicked && whole(EMPTY_BOX.exec(written[i]))) return;
-    if (whole(CROSS.exec(written[i])) || whole(IN_FRONT.exec(text)) || whole(IN_A_CELL.exec(text))) return;
+    if (whole(CROSS.exec(written[i])) || whole(IN_FRONT.exec(text)) || (someAdd && whole(DELETES.exec(text))) || whole(IN_A_CELL.exec(text))) return;
     let isMarked = false;
     for (const found of text.matchAll(IN_BRACKETS)) {
       isMarked = true;
@@ -134,7 +138,10 @@ export function marksIn(raw: string, rows: TextRow[]): Mark[] {
     const no = !CONTACT.test(text) || someYes ? (SAYS_NO.exec(text) ?? (someYes ? PLAIN_NO.exec(text) : null)) : null;
     // "4 QO130, subs: no" answers for the substitutes.
     const isAnswer = no !== null && no[0].trimStart().startsWith(":") && !/\d/.test(text.slice(0, no.index).split(/[,;]| - /).at(-1)!);
-    const behind = AT_THE_END.exec(text) ?? (isAnswer ? null : no);
+    const last = AT_THE_END.exec(text);
+    // "4 QO120 - No straps, we have plenty": of the straps, and not of the breakers.
+    const isOfOther = last?.[1] !== undefined && /^(?:we |i )?(?:already )?(?:have|got)/.test(last[1]) && NONE_OF.test(text.slice(0, last.index));
+    const behind = isOfOther ? null : (last ?? (isAnswer ? null : no));
     if (behind) {
       const said = behind[1] ?? behind[2];
       const from = behind.index + behind[0].indexOf(said);

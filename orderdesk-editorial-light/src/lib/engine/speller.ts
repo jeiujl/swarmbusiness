@@ -33,6 +33,9 @@ function slip(written: string, known: string): number {
   return i === 0 || written.length < 6 ? 0 : 3;
 }
 
+/** Whether one word is the other with one letter wrong. */
+export const isSlip = (written: string, known: string) => slip(written, known) > 0;
+
 /** Whether two words are at most two letters apart. */
 function twoApart(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;

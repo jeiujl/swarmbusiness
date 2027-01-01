@@ -1,5 +1,6 @@
-import { hasDataTable, htmlText } from "@/lib/intake/html";
+import { htmlText, saysMore } from "@/lib/intake/html";
 import { binaryOf, bytesOf, decoded, fieldOf, headerText, inCharset, partOf, partsIn } from "@/lib/intake/mime";
+import { pictureIn, shownIn, type Picture, type Shown } from "@/lib/intake/pictures";
 
 /** Reads a mail message the way a mail program saves it: who, when, about what, the text and the files. */
 
@@ -7,8 +8,8 @@ export interface MailFile {
   name: string;
   type: string;
   bytes: Uint8Array<ArrayBuffer>;
-  /** It stands in the message itself, as logos and pasted pictures do. */
-  inline: boolean;
+  /** What a picture may be that stands in the message itself, as logos and pasted lists do. Null for every other file. */
+  picture: Exclude<Picture, "ornament"> | null;
 }
 
 export interface Mail {
@@ -20,8 +21,6 @@ export interface Mail {
 }
 
 const DEEPEST = 12;
-/** In bytes. Logos and icons in a signature are pictures too. */
-export const SMALL_PICTURE = 25_000;
 
 const ADDRESS = /[^\s<>"(),;:[\]]{1,80}@[^\s<>"(),;:[\]]{1,120}/;
 
@@ -86,7 +85,7 @@ const EXTENSIONS: Record<string, string> = {
   "application/pdf": "pdf", "text/csv": "csv", "text/plain": "txt", "text/html": "html", "message/rfc822": "eml",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
-  "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic",
+  "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "text/calendar": "ics",
 };
 
 interface Reading {
@@ -94,17 +93,18 @@ interface Reading {
   files: MailFile[];
 }
 
-/** The plain version of a message, unless the other one has a table that got lost in it. */
+/** The plain version of a message, unless the other one says what it leaves out. */
 function bestOf(versions: { type: string; read: Reading }[]): Reading {
   const withText = versions.filter(({ read }) => read.texts.some((text) => text.trim()));
   const plain = withText.find(({ type }) => type === "text/plain");
   const rich = withText.findLast(({ type }) => type !== "text/plain");
-  const table = rich?.read.texts.some(hasDataTable) && !plain?.read.texts.some(hasDataTable);
-  const chosen = (table ? rich : (plain ?? rich)) ?? versions[0];
+  const isLess = plain && rich && saysMore(rich.read.texts.join("\n"), plain.read.texts.join("\n"));
+  const chosen = (isLess ? rich : (plain ?? rich)) ?? versions[0];
   return { texts: chosen?.read.texts ?? [], files: versions.flatMap(({ read }) => read.files) };
 }
 
-function read(raw: string, depth: number): Reading & { type: string } {
+/** shown fills up on the way: the HTML of a message comes before its pictures. */
+function read(raw: string, depth: number, shown: Shown): Reading & { type: string } {
   const { headers, body } = partOf(raw);
   const content = fieldOf(headers.get("content-type") ?? "text/plain");
   const disposition = fieldOf(headers.get("content-disposition"));
@@ -113,7 +113,7 @@ function read(raw: string, depth: number): Reading & { type: string } {
   if (depth > DEEPEST) return nothing;
 
   if (type.startsWith("multipart/")) {
-    const parts = partsIn(body, content.parameter("boundary")).map((part) => read(part, depth + 1));
+    const parts = partsIn(body, content.parameter("boundary")).map((part) => read(part, depth + 1, shown));
     // A boundary that never comes: the text is still there.
     if (parts.length === 0) return { type, texts: [inCharset(body, "")], files: [] };
     if (type === "multipart/alternative") return { type, ...bestOf(parts.map((part) => ({ type: part.type, read: part }))) };
@@ -132,13 +132,20 @@ function read(raw: string, depth: number): Reading & { type: string } {
     const flowed = content.parameter("format").toLowerCase() === "flowed";
     return { type, texts: [flowed ? unflowed(text, content.parameter("delsp").toLowerCase() === "yes") : text.replace(/\r\n?/g, "\n")], files: [] };
   }
-  if (!attached && type === "text/html") return { type, texts: [htmlText(inCharset(plain, content.parameter("charset")))], files: [] };
-  if (type.startsWith("image/") && disposition.value !== "attachment" && plain.length < SMALL_PICTURE) return nothing;
+  if (!attached && type === "text/html") {
+    const html = inCharset(plain, content.parameter("charset"));
+    shownIn(html).forEach((size, picture) => shown.set(picture, size));
+    return { type, texts: [htmlText(html)], files: [] };
+  }
   if (!attached && !name && !type.startsWith("application/") && !type.startsWith("image/")) return nothing;
-  // Seals, business cards and invitations hold no order.
-  if (/pkcs7|pgp-signature|vcard|calendar/.test(type) || /\.(?:p7[ms]|vcf|ics)$/i.test(name)) return nothing;
+  // Seals and business cards hold no order.
+  if (/pkcs7|pgp-signature|vcard/.test(type) || /\.(?:p7[ms]|vcf)$/i.test(name)) return nothing;
   const extension = EXTENSIONS[type];
-  return { type, texts: [], files: [{ name: name || `attachment${extension ? `.${extension}` : ""}`, type, bytes: bytesOf(plain), inline: disposition.value !== "attachment" }] };
+  const file = { name: name || `attachment${extension ? `.${extension}` : ""}`, type, bytes: bytesOf(plain) };
+  const id = (headers.get("content-id") ?? "").replace(/[<>\s]/g, "");
+  const isInside = type.startsWith("image/") && (disposition.value !== "attachment" || shown.has(id));
+  const picture = isInside ? pictureIn(file.name, file.bytes, shown.get(id)) : null;
+  return picture === "ornament" ? nothing : { type, texts: [], files: [{ ...file, picture }] };
 }
 
 /** A message that came attached to another, with the few header rows a person would want to see. */
@@ -153,10 +160,11 @@ const forwarded = (mail: Mail): string =>
   ].join("\n");
 
 export function readMail(bytes: Uint8Array): Mail {
+  const binary = binaryOf(bytes);
   // Mailbox files start each message with a "From " row that is no header.
-  const raw = binaryOf(bytes).replace(/^\s{1,200}/, "").replace(/^From [^\n]{0,300}\n/, "");
+  const raw = (binary.includes("\n") ? binary : binary.replaceAll("\r", "\n")).replace(/^\s{1,200}/, "").replace(/^From [^\n]{0,300}\n/, "");
   const { headers } = partOf(raw);
-  const { texts, files } = read(raw, 0);
+  const { texts, files } = read(raw, 0, new Map());
   const subject = headerText(headers.get("subject") ?? "").replace(/\s+/g, " ").trim();
   return {
     from: personIn(headerText(headers.get("from") ?? "")),
@@ -167,8 +175,16 @@ export function readMail(bytes: Uint8Array): Mail {
   };
 }
 
+const headIn = (start: string) => start.slice(0, 20_000).replace(/^\s+/, "").split(/\r?\n\r?\n|\r\r/, 1)[0];
+
 /** Whether some text is a whole message with its headers, as "Show original" gives it. */
 export const looksLikeMail = (start: string): boolean => {
-  const head = start.slice(0, 20_000).replace(/^\s+/, "").split(/\r?\n\r?\n/, 1)[0];
+  const head = headIn(start);
   return /^from:/im.test(head) && /^(?:mime-version|message-id|received|content-type|return-path|x-[a-z-]{2,40}):/im.test(head) && /^[!-9;-~]{1,60}:/.test(head);
+};
+
+/** Whether a saved message starts with its headers. Some programs save the words only. */
+export const hasHeaders = (start: string): boolean => {
+  const head = headIn(start);
+  return /^(?:from [^\r\n]{1,300}[\r\n]|[!-9;-~]{1,60}:)/i.test(head) && /^(?:from|to|subject|date|received|return-path|message-id|mime-version|content-type):/im.test(head);
 };

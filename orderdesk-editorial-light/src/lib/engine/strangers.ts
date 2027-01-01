@@ -6,7 +6,7 @@ import type { Piece } from "@/lib/engine/pieces";
 import type { Range } from "@/lib/engine/segments";
 import { NO_GOODS } from "@/lib/engine/taking-back";
 import type { Token } from "@/lib/engine/tokens";
-import { isCount, isNoun } from "@/lib/engine/traits";
+import { isCount, isNoun, isPartNumber, tells } from "@/lib/engine/traits";
 import { isEveryday, isFiller, isNotForSale } from "@/lib/engine/words";
 
 /**
@@ -70,6 +70,17 @@ export function countsPlainly(tokens: Token[], listed = false): boolean {
   const last = tokens.length - 1;
   return listed && last > from + 1 && isCount(tokens[last]) && /^(?:[-\u2013\u2014:(x*]|qty)$/.test(tokens[last - 1].value) && namesPlainly(tokens.slice(from, last - 1), 1);
 }
+
+/** "Wire nuts, 2 boxes for the school": a count that is over before any goods come belongs to what stands in front of it. */
+export function countsBefore([count, ...rest]: Token[]): boolean {
+  if (count === undefined || !isCount(count)) return false;
+  const [next] = rest.filter(({ unit }) => unit === null);
+  if (next?.value === "no") return true;
+  return next !== undefined && (next.kind === "chat" || next.kind === "sign") && !rest.some((token) => token.unit === null && tells(token));
+}
+
+/** "Solder 1 lb", "5 gal bucket": a word for a thing, and how much of it. */
+const hasOwnAmount = (tokens: Token[]) => tokens.some(isMeasured) && tokens.some((token) => token.kind === "word" || token.kind === "unknown" || CONTAINER.test(token.value));
 
 /** What goods come in, and what people buy by that name as well: "a bucket", "coil - 2". */
 const CONTAINER = /^(?:buckets?|pails?|coils?|box(?:es)?|cans?|drums?|bags?|reels?|spools?)$/;
@@ -191,14 +202,24 @@ const isParted = (tokens: Token[], k: number, atoms: Atom[]) => tokens[k - 1].ne
 /**
  * Words at the end of a line that say nothing about its item, and stand apart
  * from it: the ladders of "10 QO120, ladders and mortar". Null when there are none.
+ * `noted` stands under Notes and has been found to be about the item.
  */
-export function idleTail({ tokens, ask, answer }: Pick<Piece, "tokens" | "ask" | "answer">, atoms: Atom[]): Range | null {
+export function idleTail({ piece: { tokens, ask, answer }, noted = [] }: { piece: Pick<Piece, "tokens" | "ask" | "answer">; noted?: Range[] }, atoms: Atom[]): Range | null {
   if (!answer.match) return null;
   const { verdicts } = answer.match.comparison;
   const useful = Math.max(0, ...ask.words.flatMap(({ token }, k) => (verdicts[k] === "matches" || verdicts[k] === "covers" ? [token.at] : [])));
-  const from = tokens.findIndex((token, k) => k > 0 && token.at > useful && isParted(tokens, k, atoms));
+  // "A48 | cogged": the border of a cell parts nothing from its row.
+  const isNoted = ({ at }: Token) => noted.some(([start, end]) => start <= at && at < end);
+  // "5 gal bucket" and "solder 1 lb" on the row below "4 QO120": a thing with an amount of its own.
+  const row = tokens.findIndex(({ at }, k) => k > 0 && atoms[at].gap >= NEW_ROW);
+  const below = row > 0 && tokens.slice(0, row).some(({ kind }) => kind === "part") ? tokens.slice(row) : [];
+  const isTrue = (token: Token) => ask.words.some((word, k) => word.token === token && (verdicts[k] === "matches" || verdicts[k] === "covers"));
+  if (below.length > 1 && below.length < 6 && hasOwnAmount(below) && !below.some((token) => isNoGoods(token) || (token.kind === "word" && isTrue(token)))) return [below[0].at, tokens[tokens.length - 1].next];
+
+  const from = tokens.findIndex((token, k) => k > 0 && token.at > useful && isParted(tokens, k, atoms) && !isNoted(token));
   if (from < 0) return null;
   const behind = tokens.slice(from);
+  if (countsBefore(behind)) return null;
   if (countsPlainly(behind)) return [tokens[from].at, tokens[tokens.length - 1].next];
   const tail = behind.filter((token) => !OPENERS.has(token.value) && !isNoGoods(token));
   const last = tail.findLast((token) => isGoods(token) || ((token.kind === "unknown" || token.kind === "code") && token.value.length === 2));
@@ -216,7 +237,7 @@ const AT_THE_JOB = /^(?:system|systems|unit|units|service|job|house|home|buildin
  * shown, whatever else the words say.
  */
 export function namesProduct(tokens: Token[], index: CatalogIndex): boolean {
-  if (tokens.some(({ kind }) => kind === "part")) return true;
+  if (tokens.some(isPartNumber)) return true;
   if (tokens.some(({ value }) => AT_THE_JOB.test(value))) return false;
   const facts = new Set(tokens.flatMap(({ kind, means }) => (kind === "fact" && means[0]?.startsWith("@") ? [means[0].split("=")[0]] : [])));
   return facts.size > 1 || tokens.some((token, k) => isCount(token) && tokens.slice(k + 1, k + 4).some((other) => isNoun(other, index)));
@@ -225,10 +246,11 @@ export function namesProduct(tokens: Token[], index: CatalogIndex): boolean {
 /**
  * Whether words that no line took may be goods somebody waits for: "ladders and
  * mortar" after "we need", "2 rooftop units" in a list. `beside` is a list row
- * right below a line, where a thing may stand without a count. `thing` tells
+ * right below a line, where a thing may stand without a count. `added` comes
+ * behind an "also". `thing` tells
  * whether some words are nothing but a name: see row-tests.ts.
  */
-export function mayBeGoods(tokens: Token[], { asked = false, listed = false, beside = false, thing }: Setting & { beside?: boolean; thing: (tokens: Token[]) => "plain" | "titled" | null }): boolean {
+export function mayBeGoods(tokens: Token[], { asked = false, listed = false, beside = false, added = false, thing }: Setting & { beside?: boolean; added?: boolean; thing: (tokens: Token[]) => "plain" | "titled" | null }): boolean {
   const opening = tokens.findIndex(({ value, kind }) => kind !== "sign" && !OPENERS.has(value) && !ARTICLES.has(value));
   const name = opening < 0 ? [] : tokens.slice(opening);
   const stops = name.findIndex(({ kind, value, at }, k) => k > 0 && (kind === "sign" || kind === "skip" || name[k - 1].next < at || LEAVES_OFF.has(value)));
@@ -239,8 +261,13 @@ export function mayBeGoods(tokens: Token[], { asked = false, listed = false, bes
   const from = said.findIndex(({ value }) => !OPENERS.has(value));
   const [first, ...rest] = from < 0 ? [] : said.slice(from);
   if (!first || said.some(({ value }) => /^(?:who|what|when|where|why|how)$/.test(value))) return false;
+  // "Also the sprocket for the head shaft": one of them, whatever it is. "Also the gate is locked" asks for no gate.
+  if (added && first.value === "the") {
+    const thing = rest.findIndex((token, k) => k < 3 && isThing(token));
+    if (thing >= 0 && !isNoGoods(rest[thing]) && !/^(?:is|are|was|were|has|have|had|will|should|needs?|can|must|keeps?|went|goes)$/.test(rest[thing + 1]?.value ?? "")) return true;
+  }
   // "And a door closer", "need a step ladder": nothing in it is a word of the trade.
-  if ((asked || listed) && (countsPlainly(tokens, listed) || (listed && countsContainer(tokens)))) return true;
+  if ((asked || listed) && (countsPlainly(tokens, listed) || (listed && (countsContainer(tokens) || (said.length < 5 && hasOwnAmount(tokens) && !said.some(isNoGoods)))))) return true;
   if (said.some(isNoGoods)) return false;
   const [what, after] = ARTICLES.has(first.value) ? rest : [first, rest[0]];
   // "Rick, I need": they speak to him.

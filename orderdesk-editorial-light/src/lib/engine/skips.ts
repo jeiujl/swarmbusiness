@@ -14,7 +14,7 @@ const GOES_ON = String.raw`(?= (?:will|is|was|has|had|got|did|does|would|can|cou
  */
 const PATTERNS = [
   // "[Attached: 12 QO120 breakers.csv]", as the intake writes it.
-  /^\[(?:attached|picture in the message): [^\]\n]{1,300}\]/gm,
+  /^\[(?:attached|tab|picture in the message): [^\]\n]{1,300}\]/gm,
   /(?:https?:\/\/|www\.)[^\s<>"]{1,300}/g,
   // A quote of ours: "Q-10432". No part number has that many figures behind a Q.
   /(?<![a-z\d/-])q-\d{5,9}(?![a-z\d/-])/g,
@@ -34,6 +34,10 @@ const PATTERNS = [
   /(?<![a-z\d-])one way or (?:another|the other)(?![a-z\d-])/g,
   // What they work on. A "remodel box" is something else.
   /(?<![a-z\d-])(?:kitchen|bath|bathroom|basement|house|home|office|store|school|garage|attic|tenant|an?|the|our|their|this) remodel(?= ?(?:$|[.,;:!?)\n]|(?:on|at|in|for|and|so|next|this|job|project|over)\b))/g,
+  // "One of us will drive over", "2 of my guys": people are no goods.
+  /(?<![a-z\d-])(?:one|two|three|some|any|both|all|[1-4]) of (?:us|you(?: guys| all)?|(?:my|our|your|the|his|her|their) (?:guys?|drivers?|techs?|helpers?|men|crew|people|boys|fell(?:a|ow)s|apprentices|installers|electricians|plumbers|partners))(?![a-z])/g,
+  // "Ship 6 units at a time" counts trips and no goods.
+  /(?<=(?<![a-z])(?:ship|deliver|send|release|drop) (?:only )?)\d{1,4}(?: (?:units?|pcs?|pieces?|boxes|rolls|cases|sticks|of (?:them|these|each)|or so)){0,2} (?:at a time|per (?:release|drop|shipment|delivery|load|truck|week|month))(?![a-z])/g,
   // No lead for a roof.
   /(?<![a-z\d-])lead ?times?(?![a-z\d-])/g,
   // "One last thing", "have a good one"

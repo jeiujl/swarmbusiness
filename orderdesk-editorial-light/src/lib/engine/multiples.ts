@@ -21,6 +21,38 @@ export interface Several {
 const PER = new Set(["each", "every", "per", "cada", "por"]);
 /** What follows "each" when it stands for one of the things just counted: "each gets", "each one needs". */
 const ONE_GETS = /^(?:one|1|una?|uno|gets?|needs?|takes?|has|have|requires?|will|should|with|w|:|llevan?|necesitan?)$/;
+/** What people put together out of parts: "4 kits, each with:", "3 sets of the following:". */
+const MADE_UP = "(kit|set|assembl|package|bundle|skid|crate)";
+const PLURAL = "(?:s|y|ies)?";
+const KITS = new RegExp(`(?<![\\w./-])(\\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|twelve) (?:complete |full |identical |matching |of these ){0,2}${MADE_UP}${PLURAL}\\b`);
+const OF_A_KIT = new RegExp(`\\b(?:each|per|every) ${MADE_UP}${PLURAL}\\b`);
+const MADE_OF =
+  /^\W{0,3}(?:please |to |that |which )?(?:(?:and )?each (?:(?:one )?(?:will |should )?(?:with|of|has|have|having|gets?|needs?|contain\w{0,3}|consist\w{0,3} of|includ\w{1,3}|made (?:up )?of)\b|:)|(?:each )?(?:consist\w{0,3} of|contain\w{0,3}|includ\w{1,3}|made (?:up )?of|with the following|as follows|of (?:the following|these|this|everything (?:below|here)|what'?s below|the below|the items? below|all (?:of )?(?:this|these|the below))))\b/;
+const SAID: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
+
+const UNLESS_NOTED = new RegExp(
+  String.raw`(?<![\w./-])(?:(?:one|1|an?) set of )?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|twelve) ?(?:pcs?\.?|pieces?|ea\.?|each|apiece|of (?:each|everything|all))?(?: each| ea\.?| apiece)?,? ?\(?(?:unless|except (?:where|as)|if not)(?: \w+){0,2} (?:noted|stated|listed|specified|shown|marked|said|indicated|written)\b[^\n]{0,20}$`,
+);
+/** "Fuses for the MCC, one set of three each unless noted:" holds for every row below that has no count of its own. */
+export function countUnlessNoted(said: string): number | null {
+  const found = UNLESS_NOTED.exec(said);
+  return found && (SAID[found[1]] ?? (found[1] === "one" ? 1 : Number(found[1])));
+}
+
+/** "Each kit has", somewhere in the text. */
+export const speaksOfKits = (text: string): boolean => OF_A_KIT.test(text);
+
+/** How many kits some words speak of, where they say so, and whether what comes next is for one of them. */
+export function kitsIn(said: string): { word: string; n: number | null; index: number; forOne: boolean } | null {
+  const [some, one] = [KITS.exec(said), OF_A_KIT.exec(said)];
+  const stem = some?.[2] ?? one?.[1];
+  if (stem === undefined || (some && one && some[2] !== one[1])) return null;
+  const n = some ? (SAID[some[1]] ?? Number(some[1])) : null;
+  if (n !== null && n < 2) return null;
+  const forOne = one !== null || (some !== null && MADE_OF.test(said.slice(some.index + some[0].length)));
+  return { word: stem === "assembl" ? "assembly" : stem, n, index: some?.index ?? 0, forOne };
+}
+
 /** "What is the price per unit" multiplies nothing. */
 const COSTING = /^(?:price|prices|pricing|cost|costs|rate|quote|dollars|cheaper|discount|precio)$/;
 const POINTS = /^(?:the|these|those|our|my|all)$/;

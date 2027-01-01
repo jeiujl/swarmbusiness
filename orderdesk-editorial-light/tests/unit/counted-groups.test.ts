@@ -47,6 +47,24 @@ describe("goods for each of several", () => {
     expect(checksOf(text).flat()).toEqual([]);
   });
 
+  it.each([
+    ["a figure in front of the goods", "10 QO120 = 20", ["10 QO120"]],
+    ["what a mail program left behind", "10 QO120=20\n4 QO230=20", ["10 QO120", "4 QO230"]],
+  ])("ask when no sum leads up to it: %s", (_, text, lines) => {
+    expect(linesOf(text)).toEqual(lines);
+    expect(checksOf(text)).toEqual(lines.map(() => ["qty-unclear"]));
+  });
+
+  it.each([
+    ["times", "2 x 10 QO120 = 20", "20 QO120"],
+    ["plus", "10 + 10 QO120 = 20", "20 QO120"],
+    ["per floor", "2 per floor, 4 floors = 8 QO120", "8 QO120"],
+    ["nothing else", "QO120 = 20", "20 QO120"],
+  ])("take what stands behind the sign when it can be the sum: %s", (_, text, line) => {
+    expect(linesOf(text)).toEqual([line]);
+    expect(checksOf(text).flat()).toEqual([]);
+  });
+
   it("ask when their total is not what it comes to", () => {
     expect(linesOf("10 units, 2 QO120 each, 25 total")).toEqual(["25 QO120"]);
     expect(checksOf("10 units, 2 QO120 each, 25 total")).toEqual([["qty-unclear"]]);

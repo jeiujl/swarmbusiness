@@ -1,9 +1,10 @@
 import { groupAt, GROUPS, isLeader, isPortion, isSupply, LONGEST_ASK, packSizes, readingsOf } from "@/lib/engine/amounts";
 import { isDetail } from "@/lib/engine/ask";
-import { hasItsOwn, moodOf, speaksOfTheShop } from "@/lib/engine/asking";
+import { asideIn, LEADS_ASIDE, LONGEST_ASIDE, OPENS_ASIDE } from "@/lib/engine/asides";
+import { hasItsOwn, HINTED, moodOf, onlyGaveUp, speaksOfTheShop } from "@/lib/engine/asking";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { CUE_START, cueIn, SAYS_SHOULD, type Cue } from "@/lib/engine/changes";
-import { countsPlainly } from "@/lib/engine/strangers";
+import { countsBefore, countsPlainly } from "@/lib/engine/strangers";
 import { NO_GOODS, startsTakingBack } from "@/lib/engine/taking-back";
 import { isSize } from "@/lib/engine/numbers";
 import { pricedAt } from "@/lib/engine/price-breaks";
@@ -42,6 +43,8 @@ export interface Group {
   guessed: boolean;
   /** "With" stands in front of it: "boxes with blank covers". */
   along: boolean;
+  /** "And" or "also" does. */
+  more: boolean;
   /** "Same count in the 50 amp" is 1, "half that in the 60" is a half: how much of the count before it. */
   echo: number | null;
   /** Cut off the words before it, because it speaks of something else. */
@@ -70,6 +73,8 @@ const ABBREVIATED = new Set(
 );
 /** Words that open a sentence, and that no goods start with. */
 const OPENS = /^(?:can|could|would|will|do|does|is|are|if|i|i'll|i'm|we|we'll|we're|you|he|she|they|it|it's|that|this|these|those|there|please|pls|plz|need|send|get|let|also|and|but|or|so|just|thanks|thank|when|what|where|which|who|how|any)$/;
+/** "C240A 24v. what's the price on a t6 pro?" */
+const ASKS_NEXT = /^(?:what|what's|whats|how|how's|do|does|can|could|would|will|also|please|pls|any)$/;
 /** Words that start to ask in the middle of a sentence nobody put a period in. */
 const STARTS_ASKING = new Set(["need", "needs", "needing", "want", "wants", "gimme", "necesito", "necesitamos", "ocupo", "ocupamos"]);
 /** "Returns: 2 QO120", "Items going back -" and "We have:" over a list: goods that go back or are there. */
@@ -252,7 +257,7 @@ export class Grouper {
           tokens = rest;
         }
       }
-      const mood = this.moodOf(tokens, last?.sentence === sentence) ?? (tokens !== segment.tokens && HEADS_OTHERS.test(this.written(before)) ? false : null);
+      const mood = this.moodOf(tokens, last?.sentence === sentence ? last : null) ?? (tokens !== segment.tokens && HEADS_OTHERS.test(this.written(before)) ? false : null);
       // "4 QO120 for the panel. Also a 40 amp two pole."
       const isOneMore = mood === null && asked === null && segment.more && last?.asked === null && last.counts >= FIRM && tokens[0] !== undefined && isArticle(tokens[0]);
       const group = this.group(tokens, segment, isOneMore || (mood ?? asked), heading, sentence);
@@ -265,7 +270,7 @@ export class Grouper {
       const isMeant = group.names ? group.counts < FIRM || isTheOne : isTheOne && tokens.length === 2 && tokens[1].kind === "number" && tokens[1].n > 9;
       if (isBehind && led.cue === "remove" && !group.cue && mood === null && isMeant) group.cue = "remove";
       // "4 QO120, don't need the wire nuts, we have plenty": neither those words nor why speak of the breakers.
-      if (!TAKES_BACK.has(group.cue) && (!isBehind || group.names)) asked = group.asked;
+      if (!TAKES_BACK.has(group.cue) && (!isBehind || group.names)) asked = group.asked === false && onlyGaveUp(this.written(tokens)) ? null : group.asked;
       else if (!group.cue) group.asked = asked;
       if (current && !current.cue && !group.cue && current.tokens.length < LONGEST_ASK && !this.isOfItsOwn(group) && this.belongs(current, group)) this.join(current, group);
       else groups.push((current = group));
@@ -277,14 +282,17 @@ export class Grouper {
   /** "The 4 QO120 and 2 QO130 you sent are wrong": the end of a sentence holds for its start. */
   private settle(groups: Group[]) {
     for (let i = groups.length - 2; i >= 0; i--) {
-      if (groups[i].sentence === groups[i + 1].sentence && !TAKES_BACK.has(groups[i + 1].cue) && !this.isOfItsOwn(groups[i + 1])) groups[i].asked ??= groups[i + 1].asked;
+      const [group, next] = [groups[i], groups[i + 1]];
+      // "10 A48, the pump is down": what has no count of its own says why, unless an "and" ties the two.
+      const isWhy = next.asked === false && group.counts >= HINTED && next.counts < HINTED && !next.more;
+      if (group.sentence === next.sentence && !isWhy && !TAKES_BACK.has(next.cue) && !this.isOfItsOwn(next)) group.asked ??= next.asked;
     }
   }
 
   /** "4 QO120, already have wire", "got the invoice": what stands in front of something is about that alone. */
   private isOfItsOwn({ tokens, asked }: Group): boolean {
     const goods = tokens.findIndex((token) => speaks(token) || isCount(token) || NO_GOODS.test(token.value));
-    return asked === false && ((goods > 0 && moodOf(this.written(tokens.slice(0, goods)), Infinity) === false) || hasItsOwn(this.written(tokens)));
+    return asked === false && ((goods > 0 && moodOf(this.written(tokens.slice(0, goods)), { item: Infinity, wanted: false, before: false }) === false) || hasItsOwn(this.written(tokens)));
   }
 
   private startOf = (at: number) => this.reader.atoms[at].start;
@@ -302,16 +310,20 @@ export class Grouper {
     return cueIn(text, this.startOf(tokens[0].at), this.endOf(tokens[tokens.length - 1]), ({ object, end }) => tokens.some((token) => isGoods(token, object, end)));
   }
 
-  private moodOf(tokens: Token[], goesOnFrom: boolean): boolean | null {
+  /** `last` is what the same sentence spoke of before these words. */
+  private moodOf(tokens: Token[], last: Group | null): boolean | null {
     if (tokens.length === 0) return null;
     const written = this.written(tokens);
     if (!/[a-z]/.test(written)) return null;
     // "3 D222N @ 210.00 ea, in stock" heads nothing.
-    if (!goesOnFrom && HEADS_OTHERS.test(written)) return false;
+    if (!last && HEADS_OTHERS.test(written)) return false;
     if (NOW.test(written)) return true;
     if (speaksOfTheShop(written)) return null;
     const goods = tokens.find((token) => speaks(token) || isCount(token));
-    return moodOf(this.wanted(tokens), goods ? this.startOf(goods.at) - this.startOf(tokens[0].at) : Infinity);
+    // "A 30 amp disconnect" is wanted as well.
+    const isWanted = (counts: number, asked: boolean | null) => counts >= HINTED || asked === true;
+    if (!goods) return moodOf(this.wanted(tokens), { item: Infinity, wanted: last !== null && last.asked !== false && (last.names || last.tokens.some(speaks)) && isWanted(last.counts, last.asked), before: last !== null });
+    return moodOf(this.wanted(tokens), { item: this.startOf(goods.at) - this.startOf(tokens[0].at), wanted: isWanted(this.countIn(tokens), last?.asked ?? null), before: false });
   }
 
   /** The text without what some words of it rule out: "4 QO120, I don't want the arc fault ones" still wants four. */
@@ -325,7 +337,7 @@ export class Grouper {
   private wanted = (tokens: Token[]) =>
     tokens.length > 0 ? this.withoutRuledOut(tokens).slice(this.startOf(tokens[0].at), this.endOf(tokens[tokens.length - 1])) : "";
 
-  private group(tokens: Token[], { price, guessed, along, echo, denies }: Segment, asked: boolean | null, heading: Token[], sentence: number): Group {
+  private group(tokens: Token[], { price, guessed, along, more, echo, denies }: Segment, asked: boolean | null, heading: Token[], sentence: number): Group {
     const ranges: Range[] = [];
     for (const { at, next } of tokens) {
       const last = ranges.at(-1);
@@ -333,7 +345,7 @@ export class Grouper {
       else ranges.push([at, next]);
     }
     return {
-      tokens, ranges, price, asked, heading, sentence, guessed, along, echo,
+      tokens, ranges, price, asked, heading, sentence, guessed, along, more, echo,
       another: /^so (?:is|are|was|were|did)$/.test(tokens.slice(0, 2).map(({ value }) => value).join(" ")),
       cue: denies ? "remove" : this.cueOf(tokens),
       denies,
@@ -384,6 +396,7 @@ export class Grouper {
     const lengths = [group, more].filter(({ tokens }) => tokens.some((token) => token.unit === "FT")).length;
     // "The 50 amp is fried and so is the range outlet": two things went.
     if (more.another) return false;
+    if (group.names && group.counts < FIRM && countsBefore(more.tokens)) return true;
     // "4 QO120 and a door closer": nothing in it is a word of the trade, and it is another thing.
     if (group.names && countsPlainly(more.tokens)) return false;
     if (!more.tokens.some(speaks)) return !twice || lengths === 1;
@@ -446,7 +459,9 @@ export class Grouper {
     if (/^(?:\.{2,}|…)$/.test(token.value)) return after && OPENS.test(this.text.slice(after.start, after.end)) ? "sentence" : null;
     if (token.value !== "." || !apart || atoms[token.at].gap > TOUCHING) return null;
     // The M of "$178/M. Can you" is no "M." for anything.
-    const abbreviated = ABBREVIATED.has(atoms[token.at - 1]?.text ?? "") && atoms[token.at - 2]?.text !== "/";
+    // Nor is the A of "C240A." one for amps. In "24v. need a t6" somebody goes on to ask.
+    const isGlued = tokens[k - 1]?.kind === "part" || (after !== undefined && (STARTS_ASKING.has(this.text.slice(after.start, after.end)) || ASKS_NEXT.test(this.text.slice(after.start, after.end))));
+    const abbreviated = !isGlued && ABBREVIATED.has(atoms[token.at - 1]?.text ?? "") && atoms[token.at - 2]?.text !== "/";
     const capital = after !== undefined && /[A-Z]/.test(this.reader.raw[after.start]);
     // "24v. Can you get me one?"
     const opens = capital && OPENS.test(this.text.slice(after.start, after.end));
@@ -526,6 +541,8 @@ export class Grouper {
     let [name, count, part, told, pack] = [-1, -1, -1, -1, -1];
     let echoed = -1;
     let remark = -1;
+    /** Goods or a count came up in this sentence: what follows may be about them. */
+    let spoken = false;
     /** Inside "don't need the wire nuts or the romex", where an "or" is as good as an "and". */
     let refusing = false;
     const cut = (opens: boolean, guessed = false) => {
@@ -546,12 +563,23 @@ export class Grouper {
         if (depth === 0 && !whole && this.breaksAt(all, k) === "sentence") {
           cut(true);
           sentence = k + 1;
-          refusing = false;
+          refusing = spoken = false;
         }
         return;
       }
       if (token.value === "(") remark = Math.max(remark, remarkEnd(all, k));
+      // "10 A48, ours are shot, need them today": why they ask is no part of what they ask for.
+      if (k > remark && k > sentence && spoken && (LEADS_ASIDE.test(token.value) || OPENS_ASIDE.test(all[k - 1].value))) {
+        const start = this.startOf(token.at);
+        const end = start + asideIn(this.text.slice(start, start + LONGEST_ASIDE));
+        let last = k;
+        while (last < all.length && this.startOf(all[last].at) < end) last++;
+        // "And 1 HOM230 from invoice 22981" is more than a word about an invoice.
+        const counts = (j: number) => isCount(all[j]) && all.slice(j + 1, Math.min(last, j + 4)).some((next) => namesGoods(next, this.index));
+        if (!all.slice(k, last).some((_, i) => counts(k + i))) remark = last - 1;
+      }
       if (k <= remark) return;
+      spoken ||= isCount(token) || speaks(token);
       // "4 QO120 not QO230" is one thing.
       const out = barred.find((one) => k >= one.from && k < one.to);
       if (out) {
@@ -599,7 +627,10 @@ export class Grouper {
       if (stop === "piece" && barred.some((one) => one.from === k + 1)) return;
       if (stop) {
         cut(stop === "sentence");
-        if (stop === "sentence") sentence = k + 1;
+        if (stop === "sentence") {
+          sentence = k + 1;
+          spoken = false;
+        }
         segments[segments.length - 1].more ||= GOES_ON.has(token.value);
         return;
       }

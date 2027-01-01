@@ -12,8 +12,14 @@ const named = (name: string): string => name.replace(/[[\]\s]+/g, " ").trim().sl
 /** Stands above what a file says. */
 export const fileRow = (name: string): string => `[Attached: ${named(name)}]`;
 
+/** Stands above what is on one tab of a workbook, when there are more of them. */
+export const tabRow = (name: string): string => `[Tab: ${named(name)}]`;
+
 /** Stands in for a file that could not be read. */
 export const unreadRow = (name: string, why?: string | null): string => `[Attached: ${named(name)}, not read${why ? `: ${why}` : ""}]`;
+
+/** Stands in for a tab that was left out. */
+export const unreadTabRow = (name: string, why: string): string => `[Tab: ${named(name)}, not read: ${why}]`;
 
 /** Stands in for a page of a file that was read. */
 export const unreadPageRow = (page: number): string => `[Page ${page}, not read: ${A_PICTURE}]`;
@@ -25,16 +31,19 @@ export const A_PICTURE = "a picture";
 export const A_SCAN = "a scan without text";
 
 export interface FileNote {
-  kind: "file" | "unread" | "picture";
+  kind: "file" | "tab" | "unread" | "picture";
   /** "po.xls" or "Page 2". */
   name: string;
   /** Where the name starts in the row. */
   at: number;
   /** "the old Excel format", as far as anybody knows. */
   why: string | null;
+  /** It is one tab of a workbook, read or not. */
+  isTab: boolean;
 }
 
-const ROW = /^\[(?:(attached|picture in the message): )?(.{1,200}?)(, not read(?:: ([^\]]{1,80}))?)?\]$/i;
+const ROW = /^\[(?:(attached|tab|picture in the message): )?(.{1,200}?)(, not read(?:: ([^\]]{1,80}))?)?\]$/i;
+const KINDS: Record<string, FileNote["kind"]> = { attached: "file", tab: "tab" };
 
 /** The rows of a text that stand in for a file nobody could read. */
 export const unreadRowsIn = (text: string): Span[] =>
@@ -47,8 +56,8 @@ const isPage = (name: string) => /^page \d{1,4}$/i.test(name);
  * where it goes. A page belongs to the file it stands in, so its row makes way.
  */
 export function roomFor(text: string, row: Span): { text: string; at: number; name: string } {
-  const { name } = fileNoteIn(text.slice(row.start, row.end))!;
-  const head = text.slice(0, row.start) + (isPage(name) ? "" : `${fileRow(name)}\n`);
+  const { name, isTab } = fileNoteIn(text.slice(row.start, row.end))!;
+  const head = text.slice(0, row.start) + (isPage(name) ? "" : `${isTab ? tabRow(name) : fileRow(name)}\n`);
   return { text: head + text.slice(row.end), at: head.length, name };
 }
 
@@ -56,6 +65,6 @@ export function roomFor(text: string, row: Span): { text: string; at: number; na
 export function fileNoteIn(row: string): FileNote | null {
   const [, lead, name, unread, why = null] = ROW.exec(row) ?? [];
   if (!name || !(lead || (unread && isPage(name)))) return null;
-  const kind = unread ? "unread" : lead.toLowerCase() === "attached" ? "file" : "picture";
-  return { kind, name, at: lead ? lead.length + 3 : 1, why };
+  const called = (lead ?? "").toLowerCase();
+  return { kind: unread ? "unread" : (KINDS[called] ?? "picture"), name, at: lead ? lead.length + 3 : 1, why, isTab: called === "tab" };
 }

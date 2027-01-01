@@ -26,7 +26,8 @@ export function namesGoods(token: Token, index: CatalogIndex): boolean {
     case "word":
       return isNoun(token, index);
     case "fact":
-      return token.means.some((m) => NAMING_FACTS.has(nameOf(m) ?? ""));
+      // The T of EMT is for tubing. "PVC" says nothing but what a thing is made of.
+      return token.means.some((m) => NAMING_FACTS.has(nameOf(m) ?? "") || m === "@material=EMT");
     case "number":
       // "45/5" and "12/2" are pairs. "3/4" is a size, and a size is no thing.
       return token.value.includes("/") && !isSize(token.value) && !isSupply(token.value) && token.means.some((m) => index.answers(m));
@@ -34,6 +35,12 @@ export function namesGoods(token: Token, index: CatalogIndex): boolean {
       return false;
   }
 }
+
+/** What stands on their equipment and their papers: "RTU-204", "WO-20041-7". No maker numbers a part that way. */
+const TAG = /^(?:rtu|ahu|mau|erv|vav|ef|sf|rf|cu|ac|hp|wh|wo|so|po|p\.o|rfq|rfp|job|inv|quote|qt|q|ref|tag|bldg|rm|room|apt|unit|suite|ste|van|truck|lot|ckt|lp|mdp|mcc|panel|dwg|sht|sheet|ext|tkt|ticket|case|sn|acct)[-#.]?\d/i;
+
+/** A part number, ours or somebody else's: "QOB2150VH", "XZ-99881-B", "100-4471". */
+export const isPartNumber = ({ kind, value }: Token): boolean => kind === "part" || (kind === "code" && value.length > 5 && (value.match(/\d/g) ?? []).length > 2 && !TAG.test(value));
 
 /** A bare whole number, which may be how many. */
 export const isCount = (token: Token): boolean =>

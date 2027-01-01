@@ -150,6 +150,8 @@ function settled(issue: Issue, decision: LineDecision): boolean {
       return picked;
     case "look-again":
       return isDecided(decision);
+    case "other-order":
+      return decision.approved === true;
     default:
       return false;
   }

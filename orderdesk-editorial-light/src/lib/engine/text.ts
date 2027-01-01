@@ -12,7 +12,7 @@ const PLAIN: Record<string, string> = Object.fromEntries(
   [
     ["\u2018\u2019\u201a\u201b\u2032\u02bc\u00b4`", "'"],
     ["\u201c\u201d\u201e\u2033\u00ab\u00bb", '"'],
-    ["\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\uff0d", "-"],
+    ["\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58", "-"],
     ["\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u202f\u205f\u3000", " "],
     ["\u200b\u200c\u200d\u2060\ufeff\u00ad\u200e\u200f\u202a\u202b\u202c\u202d\u202e", " "],
     ["\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\u000e\u000f\u001b", " "],
@@ -29,16 +29,6 @@ const PLAIN: Record<string, string> = Object.fromEntries(
     ["\u00f1", "n"],
     ["\u00e7", "c"],
     ["\u2028\u2029\u0085", "\n"],
-    ["\uff10", "0"],
-    ["\uff11", "1"],
-    ["\uff12", "2"],
-    ["\uff13", "3"],
-    ["\uff14", "4"],
-    ["\uff15", "5"],
-    ["\uff16", "6"],
-    ["\uff17", "7"],
-    ["\uff18", "8"],
-    ["\uff19", "9"],
   ].flatMap(([from, to]) => [...from].map((ch) => [ch, to])),
 );
 
@@ -114,6 +104,9 @@ export interface Atom extends Span {
   text: string;
   gap: 0 | 1 | 2 | 3 | 4;
 }
+
+/** A run of atoms the way they were written, in lower case. */
+export const writtenAs = (atoms: Atom[]): string => atoms.map(({ text, gap }, i) => (i > 0 && gap > TOUCHING ? " " : "") + text).join("");
 
 const FRACTION_SIGNS: Record<string, string> = {
   "\u00bc": "1/4",

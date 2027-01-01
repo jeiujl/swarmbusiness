@@ -163,38 +163,47 @@ function headingOf(rows: string[][]): string | null {
   return widest > 1 ? rows[filled.indexOf(widest)].join("\t").toLowerCase() : null;
 }
 
-/** The sheets people can see, in the order of their tabs. */
-async function sheetsOf(zip: Zip): Promise<string[]> {
+export interface Tab {
+  name: string;
+  rows: string[][];
+}
+
+/** The sheets people can see, in the order of their tabs, by where each one is kept. */
+async function sheetsOf(zip: Zip): Promise<{ name: string; target: string }[]> {
   const targets = new Map<string, string>();
   scanXml((await zip.text("xl/_rels/workbook.xml.rels")) ?? "", ({ name, attribute }) => {
     if (name === "Relationship") targets.set(attribute("Id") ?? "", (attribute("Target") ?? "").replace(/^\/?(?:xl\/)?/, "xl/"));
   });
-  const sheets: string[] = [];
+  const sheets: { name: string; target: string }[] = [];
   scanXml((await zip.text("xl/workbook.xml")) ?? "", ({ name, kind, attribute }) => {
     if (name !== "sheet" || kind === "close" || /hidden/i.test(attribute("state") ?? "")) return;
     const target = targets.get(attribute("r:id") ?? attribute("id") ?? "");
-    if (target && zip.has(target)) sheets.push(target);
+    if (target && zip.has(target)) sheets.push({ name: oneLine(unescaped(attribute("name") ?? "")) || `Sheet ${sheets.length + 1}`, target });
   });
-  return sheets.length > 0 ? sheets : zip.names.filter((name) => /^xl\/worksheets\/[^/]+\.xml$/.test(name)).sort();
+  if (sheets.length > 0) return sheets;
+  return zip.names.filter((name) => /^xl\/worksheets\/[^/]+\.xml$/.test(name)).sort().map((target, i) => ({ name: `Sheet ${i + 1}`, target }));
 }
 
 export const isWorkbook = (zip: Zip): boolean => zip.has("xl/workbook.xml");
 
-/**
- * The rows of the first sheet that has any. More sheets made from the same
- * form, "Phase 1" and "Phase 2", follow it, because a list goes on there.
- */
-export async function workbookRows(zip: Zip): Promise<string[][]> {
+/** Every tab somebody can see and that has anything on it. */
+export async function tabsOf(zip: Zip): Promise<Tab[]> {
   const shared = sharedIn(await zip.text("xl/sharedStrings.xml"));
   const styles = stylesIn(await zip.text("xl/styles.xml"));
-  let first: string[][] | null = null;
-  for (const name of await sheetsOf(zip)) {
-    const rows = rowsOf((await zip.text(name)) ?? "", shared, styles);
-    if (!rows.some(isFilled)) continue;
-    if (!first) first = rows;
-    else if (headingOf(rows) !== null && headingOf(rows) === headingOf(first)) first = [...first, [], ...rows];
+  const tabs: Tab[] = [];
+  for (const { name, target } of await sheetsOf(zip)) {
+    const rows = rowsOf((await zip.text(target)) ?? "", shared, styles);
+    if (rows.some(isFilled)) tabs.push({ name, rows });
   }
-  return first ?? [];
+  return tabs;
+}
+
+/** One table: the first tab, and more of them made from the same form, "Page 1" and "Page 2". */
+export function tableIn([first, ...more]: Tab[]): string[][] {
+  if (!first) return [];
+  const heading = headingOf(first.rows);
+  const goesOn = more.filter(({ rows }) => heading !== null && headingOf(rows) === heading);
+  return [...first.rows, ...goesOn.flatMap(({ rows }) => [[], ...rows])];
 }
 
 /** Rows as text with tabs between the cells. Never more than one empty row in a row. */

@@ -1,9 +1,10 @@
-import { indexCatalog } from "@/lib/engine/book-index";
+import { indexCatalog, type Item } from "@/lib/engine/book-index";
 import { convertedFor } from "@/lib/engine/assemble";
+import { inPlainLetters } from "@/lib/engine/letters";
 import { LineFinder } from "@/lib/engine/lines";
 import { Matcher } from "@/lib/engine/match";
 import { names, type Piece } from "@/lib/engine/pieces";
-import { EARLIER_ORDER } from "@/lib/engine/request";
+import { EARLIER_ORDER, timesOver } from "@/lib/engine/request";
 import { openPage } from "@/lib/engine/run";
 import type { Book, EngineInput } from "@/lib/types";
 
@@ -43,16 +44,21 @@ const REWORDED: [RegExp, string][] = [
 /** In front of a count that comes on top. */
 const ON_TOP = /\b(?:plus|add|also|another|extra|additional|and)(?: (?:an?|the|me|us|in|on))? ?$/;
 
+/** What a thing is, by its own noun, the last word of its kind or the shelf it stands on: THHN is a building wire. */
+const isKind = ({ nouns, sku: { kind, category } }: Item, meaning: string) => nouns.has(meaning) || kind.split(" ").at(-1) === meaning || category === meaning || category === `${meaning}s`;
+
 export function countsAgain(input: Pick<EngineInput, "text" | "from">, past: { skuId: string; qty: number }[], book: Book): AgainCount[] {
   const counts = past.map(({ qty }): AgainCount => ({ qty, why: "same" }));
   const index = indexCatalog(book);
   const items = past.map(({ skuId }) => index.items.find((item) => item.sku.id === skuId) ?? null);
 
-  const [top] = openPage(input, index).sections;
+  const [top] = openPage({ ...input, text: inPlainLetters(input.text).text }, index).sections;
   if (!top) return counts;
   const said = top.request.map((row) => row.text).join("\n");
   const back = EARLIER_ORDER.exec(said);
   if (!back) return counts;
+  const times = timesOver(said.slice(0, back.index), said.slice(back.index + back[0].length));
+  if (times !== null && times > 0) return past.map(({ qty }) => ({ qty: qty * times, why: "said" }));
   const [before, after] = [said.slice(0, back.index), said.slice(back.index + back[0].length).replace(LEADS_ON, "")];
   const rest = REWORDED.reduce((text, [pattern, words]) => text.replace(pattern, words), `${before}\n${after}`.replace(WITHOUT, "scratch the "));
 
@@ -65,7 +71,11 @@ export function countsAgain(input: Pick<EngineInput, "text" | "from">, past: { s
     if (named >= 0) return { about: [named], fits: true };
     const own = { ...ask, words: ask.words.filter(({ lent }) => !lent) };
     const picked = matcher.pickAll(own, items);
-    if (picked.length > 0) return { about: picked, fits: true };
+    // "The wire" is no wire nut, though the word stands in its name, and "no motor" leaves the contactors on.
+    const said = own.words.filter(({ role }) => role === "noun").flatMap(({ token }) => token.means);
+    const main = picked.filter((i) => said.length === 0 || said.some((meaning) => isKind(items[i]!, meaning)));
+    if (main.length > 0) return { about: main, fits: true };
+    if (picked.length > 0) return { about: picked, fits: false };
     // "Make the romex 14/2": it is about the romex, and we have none like that on the list.
     const things = { ...own, words: own.words.filter(({ role }) => role === "noun") };
     const kind = matcher.ofKind(own, items);

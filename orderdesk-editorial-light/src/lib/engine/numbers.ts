@@ -36,8 +36,11 @@ const isScale = (word: string) => Object.hasOwn(SCALES, word);
 const isPlural = (word: string) => Object.hasOwn(PLURALS, word);
 export const isNumberWord = (word: string) => isUnit(word) || isTens(word) || isPlural(word);
 
-/** Trade sizes that exist, so "6 3/4" can be told from "1 1/4". */
-const TRADE_SIZES = new Set(["1-1/8", "1-1/4", "1-3/8", "1-1/2", "1-5/8", "1-3/4", "2-1/8", "2-1/4", "2-1/2", "3-1/2", "4-11/16"]);
+/** Trade sizes that exist, so "6 3/4" can be told from "1 1/4". Shafts go by sixteenths. */
+const TRADE_SIZES = new Set([
+  "1-1/8", "1-1/4", "1-3/8", "1-1/2", "1-5/8", "1-3/4", "2-1/8", "2-1/4", "2-1/2", "3-1/2", "4-11/16",
+  "1-1/16", "1-3/16", "1-7/16", "1-11/16", "1-15/16", "2-3/16", "2-7/16", "2-11/16", "2-15/16", "3-7/16", "3-15/16",
+]);
 
 const DECIMALS: Record<string, string> = {
   "125": "1/8", "1875": "3/16", "25": "1/4", "3125": "5/16", "375": "3/8", "5": "1/2", "50": "1/2", "625": "5/8", "75": "3/4", "875": "7/8",
@@ -66,6 +69,12 @@ export const isProperFraction = (value: string): boolean => {
   const under = Number(value.slice(slash + 1));
   return over > 0 && over < under && [2, 3, 4, 8, 16, 32, 64].includes(under);
 };
+
+/** Whether a whole number runs on into a fraction: the 1 of "H 1-1/8", and not the 120 of "QO120 1/2". */
+export function runsIntoFraction(atoms: Atom[], at: number): boolean {
+  const size = readNumber(atoms, at);
+  return size !== null && size.next > at + 1 && isSize(size.value);
+}
 
 /** A size as printed: "3/4", "1-1/4", or "1.25" written for it. */
 export const isSize = (value: string): boolean =>
@@ -272,8 +281,12 @@ export function readNumber(atoms: Atom[], at: number, join = true): NumberRead |
   return { value, n: worth(value), next: at + 1, spoken: false, loose: false };
 }
 
+/** "2-2-2-4", "4/0-4/0-2/0": one gauge for each conductor of a service cable. */
+const GAUGES = /^(?:[1-8]|1[02]|[1-4]\/0)(?:-(?:[1-8]|1[02]|[1-4]\/0)){2,3}$/;
+
 /** "12/2" is gauge and conductors, "45/5" a capacitor for two motors. Null for other pairs. */
-export function pairKind(value: string): "cable" | "capacitor" | null {
+export function pairKind(value: string): "cable" | "service" | "capacitor" | null {
+  if (GAUGES.test(value)) return "service";
   if (/^(?:(?:1[02468]|[1-8])\/[2-5]|18\/(?:[6-9]|1[02]))$/.test(value) && !isProperFraction(value)) return "cable";
   return /^[2-9][05]\/(?:3|4|5|6|7\.5|10|12\.5)$/.test(value) ? "capacitor" : null;
 }

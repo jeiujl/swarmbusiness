@@ -1,10 +1,11 @@
 import type { Ask, AskWord, Role } from "@/lib/engine/ask";
 import type { CatalogIndex, Item } from "@/lib/engine/book-index";
 import { choiceSaid, isEither, oddness } from "@/lib/engine/choices";
-import { compare, type Comparison } from "@/lib/engine/compare";
+import { compare, named, type Comparison, type Verdict } from "@/lib/engine/compare";
+import { pairKind } from "@/lib/engine/numbers";
 import type { Token } from "@/lib/engine/tokens";
 import { versionOf } from "@/lib/engine/versions";
-import { ASKED_FOR } from "@/lib/engine/words";
+import { ASKED_FOR, isDescribing } from "@/lib/engine/words";
 import type { MatchMethod } from "@/lib/types";
 
 /**
@@ -32,6 +33,8 @@ export interface Answer {
   quality: number;
   /** What we chose for them where any would do: the maker, the shape of a capacitor. */
   choice?: string;
+  /** "2 breakers": all they said is true of more items than anybody wants listed. */
+  isCrowd?: boolean;
 }
 
 const NOTHING: Answer = { match: null, others: [], rivals: [], quality: 0 };
@@ -43,11 +46,16 @@ const ROUGH: Record<Role, number> = {
 const COMPARED = 36;
 /** Slang on file for one maker's drier puts it this far ahead of the same one from another. */
 const EITHER = 6;
+/** Of more than this many that fit alike, no four are a guess. */
 const RIVALS_COUNTED = 8;
 /** Below this share of the ask answered, it is something else. */
 const TOO_LITTLE = 0.43;
 /** A guess this thin is not worth a name. It is listed for the person who asks them. */
 const TOO_THIN = 30;
+/** Hardly one in twenty would mean it, and then it is not worth a look either. */
+const LISTED_FROM = 5;
+/** "The big filters" says that there are several, and not which. */
+const VAGUE_SIZE = /^(?:big|small|large|long|short|tall|wide|narrow|thick|thin|high|low)$/;
 /** "QO120 gfci" is the GFCI one, unless they got the number wrong. */
 const VERSION = { ahead: 3, fit: 0.88, unsure: 0.6 };
 /** "HOM120, 2 pole" is a riddle, and HOM220 is worth a look. */
@@ -55,6 +63,8 @@ const SISTER = { behind: 1.5, fit: 0.6 };
 
 /** What it is worth when two words in a row stand in the description just so. */
 const IN_A_ROW = 5;
+/** What an item is ahead by that this customer has bought before. */
+const BOUGHT = 1.5;
 /** What the first of two part numbers in one line is ahead by. */
 const WRITTEN_FIRST = 0.5;
 
@@ -242,11 +252,11 @@ export class Matcher {
     const version = versionOf(index, item, wanted.map(({ token }) => token));
     if (version) {
       const fit = version.sure ? VERSION.fit : VERSION.unsure;
-      return { ...named, item: version.at, score: named.score + VERSION.ahead, fit, hit: null, alias: null, versionOf: item };
+      return { ...named, item: version.at, verdicts: answeredBy(version.item, ask, named), score: named.score + VERSION.ahead, fit, hit: null, alias: null, versionOf: item };
     }
     const against = ask.words.filter(({ role }, k) => role === "fact" && named.verdicts[k] === "contradicts");
     const other = versionOf(index, item, against.map(({ token }) => token));
-    return other && { ...named, item: other.at, score: named.score - SISTER.behind, fit: SISTER.fit, hit: null, alias: null, versionOf: item };
+    return other && { ...named, item: other.at, verdicts: answeredBy(other.item, ask, named), score: named.score - SISTER.behind, fit: SISTER.fit, hit: null, alias: null, versionOf: item };
   }
 
   private owned = ({ item }: Comparison): number => (this.bought.has(this.index.items[item].sku.id) ? 1 : 0);
@@ -258,7 +268,7 @@ export class Matcher {
     const [first, second] = ask.words.filter(({ token }) => token.kind === "part");
     let compared = this.candidates(ask).map((position) => {
       const comparison = compare(items[position], position, ask);
-      if (this.bought.has(items[position].sku.id)) comparison.score += 1.5;
+      comparison.score += BOUGHT * this.owned(comparison);
       comparison.score += IN_A_ROW * saysSo(items[position], pairs);
       if (second && first.token.hits.some(({ item }) => item === position)) comparison.score += WRITTEN_FIRST;
       return comparison;
@@ -291,15 +301,27 @@ export class Matcher {
     const total = 1 + against.slice(0, RIVALS_COUNTED).reduce((sum, c) => sum + weight(c), 0);
 
     // What is left over still has to have something to do with the ask.
+    const isKind = ({ item }: Comparison) => ask.words.some(({ head, token }) => head && items[item].kind.some((word) => word.means.some((key) => token.means.includes(key))));
     const others = rest
-      .filter((c) => c.score > best.score - 9 && c.score > 0 && c.fit > 0.2)
+      .filter((c) => c.score > best.score - 9 && (c.score > 0 || (best.score <= 0 && c.score > best.score - 3)) && c.fit > 0.2)
+      // Beside a smoke alarm, the battery "for smokes" is no second thought.
+      .filter((c) => !isKind(best) || isKind(c))
       .slice(0, 4)
-      .map((c) => found(c, weight(c) / total));
+      .map((c) => found(c, weight(c) / total))
+      .filter(({ confidence }) => confidence >= LISTED_FROM);
     const crowd = against.filter((c) => c.score > best.score - 1.2).length + 1;
     const share = crowd > RIVALS_COUNTED ? 1 / crowd : 1 / total;
     const match = found(best, share);
-    const hopeless = !hasReason(best, ask) || best.fit < TOO_LITTLE || share < 0.04 || best.score <= 0 || match.confidence < TOO_THIN;
-    if (hopeless) return { match: null, others: [match, ...others].filter((other) => isWorthShowing(other, ask)).slice(0, 4), rivals: [], quality: 100 * best.fit * 0.5 };
+    // "Visionpro 8000" is all of a name, however much more there is to the thing.
+    // What they bought before chooses between items that fit. It makes none fit.
+    const isLittle = best.score - BOUGHT * this.owned(best) <= 0 && !(best.fit === 1 && alikeIn(best, ask).length > 1);
+    const hopeless = !hasReason(best, ask) || best.fit < TOO_LITTLE || share < 0.04 || isLittle || match.confidence < TOO_THIN || isAnotherThing(match, ask);
+    if (hopeless) {
+      const isMet = best.verdicts.every((verdict, k) => verdict === "matches" || VAGUE_SIZE.test(ask.words[k].token.value));
+      const isCrowd = crowd > RIVALS_COUNTED && (isMet || alikeIn(best, ask).every(isFamily));
+      const listed = isCrowd ? [] : [found(best, 1 / total), ...others].filter((other) => isWorthShowing(other, ask)).slice(0, 4);
+      return { match: null, others: listed, rivals: [], quality: 100 * best.fit * 0.5, ...(isCrowd && isMet && { isCrowd }) };
+    }
     return {
       match,
       others,
@@ -311,13 +333,64 @@ export class Matcher {
 }
 
 /** "5 lbs duct seal" and a capacitor of 5 MFD have a five in common, and that is nothing. */
+/** What the item they numbered lacks, its sister has. */
+const answeredBy = ({ keys }: Item, { words }: Ask, { verdicts }: Comparison): Verdict[] =>
+  words.map(({ token }, i) => (token.means.some((key) => keys.has(key)) ? "matches" : verdicts[i]));
+
 const hasReason = ({ hit, alias, verdicts, versionOf }: Comparison, { words }: Ask) =>
   hit !== null || alias !== null || versionOf !== null || words.some(({ role, token }, k) => /^(?:matches|covers)$/.test(verdicts[k]) && role !== "support" && !(role === "number" && /^\d{1,2}$/.test(token.value)));
 
+const answers = (verdict: Verdict) => verdict === "matches" || verdict === "covers";
+/** What tells one item from another beside its name: a rating, a type, a size, and no bare "4". */
+const tellsWhich = ({ role, token }: AskWord) => /^(?:part|code|fact|feature)$/.test(role) || (role === "number" && !/^\d{1,2}$/.test(token.value));
+/** So many figures that agree are no accident: "40 amp 2 pole 24 volt". */
+const ENOUGH = 3;
+/** What says by itself which kind of goods it is, when nobody names them. */
+const TELLS_KIND = /^@(?:dims|family|merv|frame|refrigerant|mfd|material)=/;
+
+const tellsKind = ({ role, token }: AskWord) =>
+  role === "code" || (role === "feature" && token.means.some(isDescribing)) || pairKind(token.value) !== null || token.means.some((key) => TELLS_KIND.test(key));
+
+const isFamily = ({ token }: AskWord) => token.means.some((key) => key.startsWith("@family="));
+
+/** What an item has of all they said, beside the name. */
+const alikeIn = ({ verdicts }: Comparison, { words }: Ask) => words.filter((word, k) => !word.head && tellsWhich(word) && answers(verdicts[k]));
+
+/**
+ * "Water heater" and "overload heater" share a word and are two things, and so
+ * are "transfer switch" and "float switch". Unless a rating or a size is alike
+ * as well, one is no guess for the other. A connector that only some people
+ * call one is none at all when it is not of the kind they want.
+ */
+function isAnotherThing({ item, comparison }: Found, ask: Ask): boolean {
+  const { kind, nouns, names } = item;
+  const { words, means } = ask;
+  const { hit, alias, verdicts, versionOf } = comparison;
+  if (hit || alias || versionOf) return false;
+  const head = words.find((word) => word.head);
+  const alike = alikeIn(comparison, ask);
+  const open = words.filter((word, k) => !word.lent && !answers(verdicts[k]) && !VAGUE_SIZE.test(word.token.value));
+  const theirs = open.some(({ role, phrase }) => role === "unknown" || (role === "feature" && (!head || phrase === head.phrase)) || (role === "brand" && !head));
+  // "Milwaukee M18 batteries": an AA has nothing of that but the name. "QO2125": and a QO115 nothing but the QO.
+  const unmet = open.filter((word) => word.role === "brand" || tellsWhich(word));
+  if (alike.length === 0 ? unmet.length > 1 : alike.every(isFamily) && unmet.some(({ role }) => role === "number" || role === "code")) return true;
+  if (!theirs) return false;
+  // "Zinsco type Q 20A double pole": whatever that is, a plug of 20 A is none. "Siemens 20A singles" are what we have of Siemens.
+  if (!head) {
+    const isTold = named(item, ask) || words.some(({ role }, k) => role === "brand" && answers(verdicts[k]));
+    return !isTold && alike.length < ENOUGH && !alike.some((word) => tellsKind(word) || word.token.means.some((key) => names.has(key)));
+  }
+  return !head.token.means.some((key) => nouns.has(key)) || (alike.length === 0 && kind.some((word) => !word.means.some((key) => means.has(key))));
+}
+
 /** A guess helps when it is at least the kind of thing they ask for. A check valve is no portable generator. */
-const isWorthShowing = ({ confidence, comparison: { hit, alias, verdicts } }: Found, { words }: Ask) =>
-  confidence >= 30 || hit !== null || alias !== null || words.some(({ head }, k) => head && verdicts[k] === "matches") ||
-  !words.some(({ head, role }, k) => (head || role === "unknown") && verdicts[k] !== "matches");
+function isWorthShowing(found: Found, ask: Ask): boolean {
+  const { confidence, comparison } = found;
+  const { hit, alias, fit, verdicts } = comparison;
+  if (hit !== null || alias !== null) return true;
+  if (!hasReason(comparison, ask) || 97 * fit < TOO_THIN || confidence < LISTED_FROM || isAnotherThing(found, ask)) return false;
+  return ask.words.some(({ head }, k) => head && verdicts[k] === "matches") || !ask.words.some(({ head, role }, k) => (head || role === "unknown") && verdicts[k] !== "matches");
+}
 
 function methodOf({ hit, alias }: Comparison): MatchMethod {
   if (!hit) return alias ? "alias" : "description";

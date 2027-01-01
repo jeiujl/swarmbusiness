@@ -1,9 +1,9 @@
 import type { Uom } from "@/lib/types";
 
-/** How a quantity is counted: our selling units, and the words that stand for a number of them. */
-export type Unit = Uom | "STICK" | "CAN" | "DRUM" | "PAIL" | "GAL" | "QT" | "PT" | "SET" | "DOZEN" | "GROSS" | "HUNDRED" | "THOUSAND";
+/** How a quantity is counted: our selling units, and the words that stand for a number of them. A load is a pallet and the like. */
+export type Unit = Uom | "STICK" | "CAN" | "DRUM" | "PAIL" | "GAL" | "QT" | "PT" | "SET" | "DOZEN" | "GROSS" | "HUNDRED" | "THOUSAND" | "LOAD";
 
-const WRITTEN: Record<Unit, string> = {
+const WRITTEN: Record<Exclude<Unit, "LOAD">, string> = {
   EA: "ea each pc pcs pce pces piece pieces pza pzas pieza piezas unidad unidades un cada",
   FT: "ft foot feet fts lf pie pies footage footer footers",
   RL: "roll rolls rl rls rollo rollos reel reels spool spools coil coils carrete carretes",
@@ -75,9 +75,13 @@ const SPOKEN: Partial<Record<Unit, [one: string, many: string]>> = {
   QT: ["quart", "quarts"],
   PT: ["pint", "pints"],
   SET: ["set", "sets"],
+  LOAD: ["pallet", "pallets"],
   HUNDRED: ["hundred", "hundred"],
   THOUSAND: ["thousand", "thousand"],
 };
+
+/** Lengths and weights are counts only when nothing better is in sight. */
+export const isMeasure = (unit: Unit | null) => unit === "FT" || unit === "LB";
 
 export const unitWord = (unit: Unit, n: number): string => {
   const [one, many] = SPOKEN[unit] ?? ["piece", "pieces"];

@@ -108,7 +108,7 @@ function rivalOf({ reading, ask, answer }: Piece, readings: Reading[]): number |
   const own = [...reading.used, ...reading.aside];
   const said = (from: number) => ask.words.some(({ token }, i) => token.at === from && answer.match?.comparison.verdicts[i] === "matches" && ask.parts.length === 0);
   const rival = readings.find(({ qty, prior, unit, how, used }) =>
-    qty !== null && qty !== reading.qty && prior >= LIKELY && !unit && !how && used.every(([from, to]) => !own.some(([a, b]) => a < to && b > from) && ((prior >= FIRM && reading.prior < APART) || !said(from))));
+    qty !== null && qty !== reading.qty && prior >= LIKELY && (!unit || unit === "EA") && !how && used.every(([from, to]) => !own.some(([a, b]) => a < to && b > from) && ((prior >= FIRM && reading.prior < APART) || !said(from))));
   return reading.qty === null || reading.whole !== undefined ? null : (rival?.qty ?? null);
 }
 
@@ -161,6 +161,9 @@ export class Weigher {
         if (comparison.hit && (holds(sku) === null || !isPoured(sku))) option = { ...option, unit: null, holds: undefined };
         else if (!isPoured(sku)) continue;
       }
+      // "5 cord reels 12/3": the word they count it by stands behind the name.
+      const isByReel = answer.match?.item.sku.uom === "FT" && words.some(({ kind, unit }) => kind === "unit" && unit === "RL");
+      if (isByReel && option.qty !== null && option.unit === null) option = { ...option, unit: "RL" };
       const misfit = answer.match && (!sells(answer.match.item.sku, option.unit) || (option.holds !== undefined && holds(answer.match.item.sku) === null)) ? WRONG_UNIT : 0;
       // "25 1900 boxes": a bare 25 is no item, whatever has 25 in its name. Nor is the 2 of "2 ladders".
       const figureOnly = ask.words.every(({ role }) => role === "number" || role === "unknown");

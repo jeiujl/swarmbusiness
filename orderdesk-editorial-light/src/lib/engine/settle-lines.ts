@@ -1,7 +1,8 @@
-import type { About, Thing } from "@/lib/engine/about-lines";
+import { goodsNamed, type About, type GoodsIn, type Thing } from "@/lib/engine/about-lines";
 import { wantsChange } from "@/lib/engine/about-words";
 import { readingsOf, type Reading } from "@/lib/engine/amounts";
 import { namedBy, numbered, saidOf, STUFF, wanted, wayTo } from "@/lib/engine/changes";
+import type { Condition } from "@/lib/engine/conditions";
 import { elsewhere, type Draft, type LineFinder } from "@/lib/engine/lines";
 import type { Matcher } from "@/lib/engine/match";
 import { names, type Piece } from "@/lib/engine/pieces";
@@ -22,6 +23,8 @@ interface Tools {
 export interface Settled {
   /** Sentences about lines that are not there. */
   open: Span[];
+  /** Those that ask for goods of their own when what they name is not on the list. */
+  strangers: About[];
   /** Sentences that say something of a line and change nothing: "line 2 is for the shop". */
   beside: Span[];
   /** Lines that take nothing in their place. */
@@ -80,6 +83,8 @@ interface Meant {
   qty: number | null;
   /** Their place on the list, or their place and their name, leave a doubt. */
   isUnsure: boolean;
+  /** Called by words, and not by a place or a part number. */
+  isByWords?: boolean;
 }
 
 /** "The 30 amp breaker" is one of them. "The romex" is all of it. */
@@ -114,7 +119,7 @@ class Pointing {
     return [above, older, own].filter((list) => list.length > 0);
   }
 
-  private byName({ start, end }: Span, lines: Draft[]): Omit<Meant, "list" | "isUnsure"> | null {
+  byName({ start, end }: Span, lines: Draft[]): Omit<Meant, "list" | "isUnsure"> | null {
     const { finder, matcher, reader } = this.tools;
     const said = reader.text.slice(start, end);
     const piece = finder.reads(atomsIn(reader, { start, end }));
@@ -123,7 +128,17 @@ class Pointing {
     const named = names(piece) || piece.tokens.some(({ kind }) => kind === "unknown") ? namedBy(live, piece, matcher) : [];
     const found = named.length === 0 && number ? numbered(live, number) : named;
     const isOne = number ? !/s(?: ones)?$/.test(said) : isSingular(said);
-    return found.length > 0 ? { lines: found, isOneOf: isOne && found.length > 1, qty: number ? null : piece.reading.qty } : null;
+    const isByWords = number !== undefined || piece.answer.match?.comparison.hit?.how !== "exact";
+    return found.length > 0 ? { lines: found, isOneOf: isOne && found.length > 1, qty: number ? null : piece.reading.qty, isByWords } : null;
+  }
+
+  /** The last line of the same kind as some goods, or the last one of all. */
+  private alike(goods: Span, list: Draft[]): Draft[] {
+    const { finder, reader } = this.tools;
+    const kind = finder.reads(atomsIn(reader, goods)).answer.match?.item.sku.kind;
+    const live = wanted(list);
+    const same = kind && live.findLast(({ piece }) => piece.answer.match?.item.sku.kind === kind);
+    return same ? [same] : live.slice(-1);
   }
 
   /** Null when there is no such line. */
@@ -132,6 +147,11 @@ class Pointing {
     if ("goods" in thing) {
       const found = this.byName(thing.goods, lines);
       return found && { ...found, list: lists.find((list) => list.includes(found.lines[0])) ?? lines, isUnsure: false };
+    }
+    if ("like" in thing) {
+      const [list] = lists;
+      const found = list ? this.alike(thing.like, list) : [];
+      return found.length > 0 ? { lines: found, list, isOneOf: false, qty: null, isUnsure: true } : null;
     }
     const { which, called } = thing;
     const named = called && this.byName(called, lines);
@@ -149,12 +169,18 @@ class Pointing {
     if ("nth" in which) {
       const numbers = numbersOf(list, this.tools.reader);
       const found = which.nth.map((n) => (numbers?.includes(n) ? list[numbers.indexOf(n)] : list[n - 1]));
-      return found.every((line) => line !== undefined) ? { lines: found, isUnsure: !numbers && !isEven(list, Math.max(...which.nth), this.tools.reader) } : null;
+      return found.every((line) => line !== undefined) ? { lines: found, isUnsure: which.bare === true || (!numbers && !isEven(list, Math.max(...which.nth), this.tools.reader)) } : null;
     }
-    if ("last" in which) return { lines: wanted(list).slice(-which.last), isUnsure: false };
-    return "first" in which ? { lines: list.slice(0, which.first), isUnsure: !isEven(list, which.first, this.tools.reader) } : null;
+    const live = wanted(list);
+    if ("last" in which) return live.length > 0 ? { lines: live.slice(-which.last), isUnsure: which.implied === true || (which.both === true && live.length > which.last) } : null;
+    if ("all" in which) return live.length > 0 ? { lines: live, isUnsure: false } : null;
+    return { lines: list.slice(0, which.first), isUnsure: !isEven(list, which.first, this.tools.reader) };
   }
 }
+
+/** Whether some lines have all the goods that a sentence names. */
+export const isAboutThese = ({ things }: About, lines: Draft[], tools: Tools): boolean =>
+  things.every((thing) => ("goods" in thing ? new Pointing([], tools).byName(thing.goods, lines) !== null : "like" in thing && lines.length > 0));
 
 const count = (qty: number | null) => (qty === null ? "no count" : String(qty));
 const readOf = ({ shared, piece }: Draft): Reading => shared ?? piece.reading;
@@ -185,8 +211,45 @@ function turned(line: Draft, { ask, answer, tokens }: Piece, matcher: Matcher): 
 /** Longer than this nobody reads it beside a line. */
 const LONGEST = 160;
 function quoted(raw: string, { start, end }: Span): string {
-  const words = raw.slice(start, end).replace(/\s+/g, " ").trim();
+  const words = raw.slice(start, end).replace(/\s+/g, " ").replace(/[\s.,;:]+$/, "").trimStart();
   return `They wrote “${words.length > LONGEST ? `${words.slice(0, LONGEST).replace(/\s\S*$/, "")} …` : words}”.`;
+}
+
+/** Goes on to other goods: "if you have them, and 4 QO230". "If you're out, 10 HOM120" does not. */
+const GOES_ON = /(?:[,;&+]|\b(?:and|plus|also|then))\s*$/;
+const OR_THIS = /\b(?:out|not|don'?t|doesn'?t|can'?t|otherwise|instead|else)\b/;
+
+/**
+ * Puts what some goods hang on beside their lines: "only if you have them", "don't
+ * pull it until I call". Answers with what is about none of them, but about the order.
+ */
+export function hangUp(lines: Draft[], conditions: Condition[], goodsIn: GoodsIn, tools: Tools): Condition[] {
+  const { reader } = tools;
+  const at = (line: Draft) => startOf(reader, line);
+  const live = wanted(lines);
+  const pointing = new Pointing([], tools);
+  return conditions.filter(({ start, end, around, onStock, points }) => {
+    const here = live.filter((line) => at(line) >= around.start && at(line) < around.end).sort((a, b) => at(a) - at(b));
+    const before = here.findLast((line) => at(line) < start);
+    const next = here.find((line) => at(line) >= start);
+    // A long row and the next one may pass for one sentence.
+    const inside = next && !/[\n\r]/.test(reader.raw.slice(start, at(next))) ? next : undefined;
+    const between = next && reader.text.slice(start, at(next));
+    const isApart = between !== undefined && (!inside || (before !== undefined && GOES_ON.test(between) && !OR_THIS.test(between)));
+    const about = new Set([before, isApart ? undefined : inside].filter((line) => line !== undefined));
+    if (about.size === 0) {
+      const named = goodsNamed(reader.text, around, goodsIn).flatMap((goods) => pointing.byName(goods, live)?.lines ?? []);
+      // "10 QO120. Only if you have them in stock."
+      const last = named.length === 0 && points ? live.findLast((line) => at(line) < around.start && !/[\n\r]/.test(reader.raw.slice(at(line), around.start))) : undefined;
+      for (const line of last ? [last] : named) about.add(line);
+    }
+    const span = { start, end: isApart ? start + between.replace(/[\s,;&+]*(?:\b(?:and|plus|also|then))?\s*$/, "").length : end };
+    for (const line of about) {
+      line.hangs = { words: quoted(reader.raw, span), onStock };
+      saidOf(line, span);
+    }
+    return about.size === 0;
+  });
 }
 
 const HALF = /^(?:half|some|a few|a couple)$/;
@@ -197,7 +260,7 @@ const BY_THEN = /^ ?(?:by|on|for|before|asap|today|tomorrow|next|this)\b[^.,;!?\
 export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[], tools: Tools): Settled {
   const { finder, matcher, reader } = tools;
   const { raw } = reader;
-  const settled: Settled = { open: [], beside: [], exact: [] };
+  const settled: Settled = { open: [], strangers: [], beside: [], exact: [] };
   const pointing = new Pointing(rows, tools);
   const numberIn = (span: Span) => readingsOf(reader, reader.tokens(...atomsIn(reader, span))).find(({ qty }) => qty !== null) ?? null;
   const strike = (line: Draft, { start, end }: Span) => {
@@ -214,11 +277,24 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
     const found = things.map((thing) => pointing.find(thing, others, one));
     const meant = found.filter((each) => each !== null);
     const isThere = meant.length === found.length;
+    if (one.ifListed && !isThere) {
+      settled.strangers.push(one);
+      continue;
+    }
     if (loose) {
       // "QO230 - not needed" is a row of the list like any other, unless the list has them already.
       const own = inside.map(({ piece }) => piece.reading.qty).filter((qty) => qty !== null);
       if (!isThere || meant.some(({ isUnsure }) => isUnsure) || own.length > 1 || (own.length === 1 && meant.some(({ lines: some }) => some.length !== 1 || (readOf(some[0]).qty ?? 0) < own[0]))) continue;
       for (const line of inside) lines.splice(lines.indexOf(line), 1);
+      // "Only need 2 belts now", with 10 of them on the list, speaks of the belts and not of all the others.
+      const [now] = own;
+      const line = meant[0].lines[0];
+      const { qty: was } = readOf(line);
+      if (does === "only" && meant.length === 1 && now !== undefined && now !== was) {
+        recount(line, { qty: now, unit: null }, `Changed from ${count(was)} to ${now} ${wayTo(one.start < startOf(reader, line))}.`, false);
+        saidOf(line, one);
+        continue;
+      }
     }
     if (does !== "off" && does !== "rest") kept.push(...meant);
     if (does === "keep") continue;
@@ -227,12 +303,13 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
       if (isThere) narrowing.push(one);
       continue;
     }
-    const all = meant.flatMap((each) => each.lines.filter(({ leftOff }) => leftOff === null).map((line) => ({ line, isSure: !each.isUnsure })));
+    // What they call by a name is worth a look, and what they call by its place is not.
+    const all = meant.flatMap((each) => each.lines.filter(({ leftOff }) => leftOff === null).map((line) => ({ line, isSure: !each.isUnsure && !each.isByWords, isOneOf: each.isOneOf })));
     if (does === "unclear") {
       if (!isThere) continue;
       const { start, end } = one.around;
-      const said = reader.text.slice(start, end) + (BY_THEN.exec(reader.text.slice(end, end + 60))?.[0] ?? "");
-      if (loose || !wantsChange(said)) settled.beside.push(one.around);
+      const when = BY_THEN.exec(reader.text.slice(end, end + 60))?.[0] ?? "";
+      if (loose || !wantsChange(reader.text.slice(start, end) + when)) settled.beside.push({ start, end: end + when.length });
       else {
         for (const { line } of all) {
           line.changed ??= `${quoted(raw, one.around)} Is this line right as it stands?`;
@@ -265,11 +342,15 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
       settled.exact.push(...all.map(({ line }) => line));
       continue;
     }
-    for (const { line, isSure } of all) {
+    for (const { line, isSure, isOneOf } of all) {
       const { qty: was, unit } = readOf(line);
       const where = wayTo(one.start < startOf(reader, line));
-      if (does === "swap") {
-        if (!turned(line, finder.reads(atomsIn(reader, one.wants!)), matcher)) line.changed = `${words} Is this line right as it stands?`;
+      if (isOneOf) line.changed = `${words} Do they mean this one?`;
+      else if (does === "swap") {
+        const other = finder.reads(atomsIn(reader, one.wants!));
+        if (!turned(line, other, matcher)) line.changed = `${words} Is this line right as it stands?`;
+        // "Swap the QO250s for 4 QO260."
+        else if (other.reading.qty !== null && other.reading.qty !== was) recount(line, other.reading, `${line.changed ?? words} They want ${other.reading.qty} now, and not ${count(was)}.`, false);
       } else if (does === "price") {
         const price = priceIn(reader.atoms, ...atomsIn(reader, one.wants!));
         if (price) line.piece = { ...line.piece, price: elsewhere(price) };
@@ -284,7 +365,8 @@ export function settleLines(lines: Draft[], sentences: About[], rows: TextRow[],
         // "Add 2 boxes to line 3", which was counted by the piece.
         if (!reading || (does === "more" && isOtherUnit && was !== null)) line.changed ??= `${words} How many do they want?`;
         else if (does === "more") recount(line, { qty: (was ?? 0) + reading.qty!, unit: null }, `${reading.qty} more were added ${where}, on top of ${count(was)}.`, isSure);
-        else if (was !== reading.qty || isOtherUnit) recount(line, reading, `Changed from ${count(was)} to ${reading.qty} ${where}.`, isSure);
+        else if (was === null) recount(line, reading, `They ask for ${reading.qty} in another sentence.`, isSure);
+        else if (was !== reading.qty || isOtherUnit) recount(line, reading, `Changed from ${was} to ${reading.qty} ${where}.`, isSure);
       }
     }
   }

@@ -1,5 +1,5 @@
 import type { Section } from "@/lib/engine/layout";
-import { nameIn } from "@/lib/engine/names";
+import { signerIn } from "@/lib/engine/names";
 import { plain } from "@/lib/engine/text";
 import { isOurs } from "@/lib/ours";
 import type { Customer, EngineInput, Ours } from "@/lib/types";
@@ -65,11 +65,13 @@ function bySignature(customers: Customer[], text: string, people: string[]): Cus
   );
 }
 
-/** Who signed it, by the first rows of the signature. "Thanks, Renee" speaks to one of us. */
-function signedName(raw: string, { signature }: Section, ours: Ours | undefined): string | null {
-  const name = signature.slice(0, 3).map(({ start, end }) => nameIn(raw.slice(start, end))).find((one) => one !== null);
-  const isUs = ours?.people.some((person) => wordsIn(person)[0] === plain(name ?? "")) ?? false;
-  return isUs ? null : (name ?? null);
+/** Who signed it, by the first rows of the signature, and never the account itself. "Thanks, Renee" speaks to one of us. */
+function signedName(raw: string, { signature }: Section, customers: Customer[], ours: Ours | undefined): string | null {
+  return signerIn(
+    signature.slice(0, 4).map(({ start, end }) => raw.slice(start, end)),
+    (name) => customers.some((customer) => ` ${companyKey(customer.name)} `.includes(` ${companyKey(name)} `)),
+    (name) => ours?.people.some((person) => wordsIn(person)[0] === plain(name)) ?? false,
+  );
 }
 
 interface Writer {
@@ -97,7 +99,7 @@ export function readAccount(input: EngineInput, sections: Section[], customers: 
   /** Everybody who wrote to us, the newest first. Under a message without a sender, the name it is signed with will do. */
   const writers = [
     ...from,
-    ...theirs.map((section): Writer => ({ name: section.from?.name ?? signedName(raw, section, ours), email: section.from?.email ?? null })),
+    ...theirs.map((section): Writer => ({ name: section.from?.name ?? signedName(raw, section, customers, ours), email: section.from?.email ?? null })),
   ].filter(isTheir);
   const slice = (rows: { start: number; end: number }[]) => rows.map((row) => raw.slice(row.start, row.end)).join("\n");
 

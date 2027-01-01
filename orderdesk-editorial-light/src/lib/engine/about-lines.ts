@@ -1,4 +1,5 @@
 import * as say from "@/lib/engine/about-words";
+import { flattened } from "@/lib/engine/sentences";
 import type { Which } from "@/lib/engine/taking-back";
 import type { Span } from "@/lib/types";
 
@@ -9,8 +10,12 @@ import type { Span } from "@/lib/types";
  * clauses only. With one word too many a person has to read it.
  */
 
-/** A line by its place on the list, with its name once more in "line 2 (QO230)", or words for goods. */
-export type Thing = { which: Which; called: Span | null } | { goods: Span };
+/**
+ * A line by its place on the list, with its name once more in "line 2 (QO230)",
+ * or words for goods. "Go with the TH4110 instead" means the line that is most
+ * like the goods it names.
+ */
+export type Thing = { which: Which; called: Span | null } | { goods: Span } | { like: Span };
 
 export interface About extends Span {
   /**
@@ -27,6 +32,8 @@ export interface About extends Span {
   some: Span | null;
   /** "QO230 - not needed" may be a row of the list itself. It is about another line only when there is one. */
   loose: boolean;
+  /** "Swap the T6 for a TH4110": a second thought when there is a T6 on the list, and an order like any other when there is none. */
+  ifListed: boolean;
   /** The words that go with it: the clause it stands in, or the sentence when that names goods as well. */
   around: Span;
 }
@@ -40,6 +47,7 @@ const MOST = 60;
 const LONGEST_NAME = 8;
 /** Longer than this it is no sentence, and nobody would find a line in it. */
 const LONGEST = 600;
+const NO_NUMBERS: ReadonlySet<number> = new Set();
 
 /** A place in a clause that moves on as its words are understood. */
 class Place {
@@ -104,6 +112,23 @@ function placesAt(place: Place, { to, until }: Reach): Which | null {
   });
 }
 
+/** "3", "4 and 5", "1-3", when the rows of a list have these numbers and nothing counts with them. */
+function bareAt(place: Place, numbers: ReadonlySet<number>, to: boolean): Which | null {
+  if (numbers.size === 0) return null;
+  return place.attempt(() => {
+    const nth: number[] = [];
+    for (let next = place.eat(say.BARE); next && nth.length < MOST; next = place.eat(say.NEXT_BARE)) {
+      const low = Number(next[1]);
+      nth.push(low);
+      const high = Number((place.eat(say.BARE_UP_TO) ?? (to && nth.length === 1 ? place.eat(say.BARE_TO) : null))?.[1] ?? low);
+      if (high < low || high - low >= MOST) return false;
+      for (const n of numbers) if (n > low && n <= high) nth.push(n);
+      if (!numbers.has(high)) return false;
+    }
+    return nth.length > 0 && nth.every((n) => numbers.has(n)) && place.sees(say.BARE_ENDS) && { nth, bare: true };
+  });
+}
+
 /** "The first one", "the last two". */
 function orderAt(place: Place): Which | null {
   const found = place.eat(say.BY_ORDER);
@@ -119,6 +144,7 @@ type IsGoods = (from: number, to: number) => boolean;
 /** "The QO230", "the homeline breakers", "30 amp 2 pole breakers". */
 function goodsAt(place: Place, isGoods: IsGoods): { span: Span; bare: boolean } | null {
   return place.attempt(() => {
+    if (place.sees(say.IS_VERB)) return null;
     const from = place.at;
     const bare = !place.eat(say.ARTICLE);
     const start = place.at;
@@ -128,7 +154,9 @@ function goodsAt(place: Place, isGoods: IsGoods): { span: Span; bare: boolean } 
       const word = place.eat(say.WORD);
       // "Conduit 3/4 in" may have an "in" that is none.
       const isInch = word?.[1] === "in" && /\d$/.test(place.text.slice(0, back));
-      if (!word || (n > 0 && word[0][0] !== " ") || (say.isNoName(word[1]) && !isInch)) {
+      // "The QO250 a QO260" is two of them. "The 20 a breakers" have 20 amps.
+      const isNext = n > 0 && /^an?$/.test(word?.[1] ?? "") && !/(?:^| )\d{1,4}$/.test(place.text.slice(0, back));
+      if (!word || (n > 0 && word[0][0] !== " ") || isNext || (say.isNoName(word[1]) && !isInch)) {
         place.at = back;
         break;
       }
@@ -150,13 +178,13 @@ interface Named {
 }
 
 /** Everything they name one after the other. `called` lets a name stand behind a place. */
-function namedAt(place: Place, isGoods: IsGoods, { called, ...reach }: Reach & { called: boolean }): Named | null {
+function namedAt(place: Place, isGoods: IsGoods, numbers: ReadonlySet<number>, { called, ...reach }: Reach & { called: boolean }): Named | null {
   const named: Named = { things: [], byPlace: true, bare: false };
   while (named.things.length < MOST) {
     const found = place.attempt((): Thing | null => {
       if (named.things.length > 0 && (place.at >= reach.until || !place.eat(say.NEXT_GOODS))) return null;
       const from = place.at;
-      const which = placesAt(place, reach) ?? orderAt(place);
+      const which = placesAt(place, reach) ?? bareAt(place, numbers, reach.to) ?? orderAt(place);
       if (which) {
         // "The #2 thhn" is a wire, and no line.
         const behind = place.at;
@@ -202,17 +230,23 @@ function seamsIn(text: string, from: number): { at: number; next: number }[] {
 
 /**
  * What a clause says from a position on, or null when it is about something else
- * or holds a word we cannot place. `before` is what the clause in front of it said.
+ * or holds a word we cannot place. `before` is what the clause in front of it said,
+ * and `numbers` are those that the rows of a list have.
  */
-function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | null): Read | null {
+function clauseAt(text: string, start: number, isGoods: IsGoods, numbers: ReadonlySet<number>, before: Read | null): Read | null {
   const place = new Place(text, start);
   let from = start;
   let isAlso = false;
-  if (start === 0 && !place.sees(say.FIRST_PLACE) && place.eat(say.CALLED)) from = place.at;
+  let isSecond = false;
+  // "Belts: 4 is enough" calls nobody by name.
+  const name = start === 0 && !place.sees(say.FIRST_PLACE) ? place.eat(say.CALLED) : null;
+  if (name && isGoods(0, name[0].length)) place.at = start;
+  else if (name) from = place.at;
   for (let n = 0; n < 6; n++) {
     const lead = place.eat(say.LEADS_IN);
     if (!lead && !place.eat(say.HEARD)) break;
     if (lead) isAlso ||= say.IN_ADDITION.test(lead[0]);
+    if (lead) isSecond ||= say.SECOND_THOUGHT.test(lead[0]);
     // "Morning, skip line 3" starts behind the comma. "Dave says we don't need it" starts with Dave.
     if (lead && /[,.:;!)-] ?$/.test(lead[0])) from = place.at;
   }
@@ -230,13 +264,23 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
   /** Whether the name of a line may stand beside its place. */
   let called = true;
   let until = Infinity;
-  const named = (to = true) => namedAt(place, isGoods, { to, until, called });
-  const places = (to = true) => {
-    const found = named(to);
-    return found?.byPlace ? found : null;
+  const named = (to = true, own = numbers) => namedAt(place, isGoods, own, { to, until, called });
+  // Without the way back, "make both 10" was at the 10 already when it came to the "both".
+  const places = (to = true, own = numbers) =>
+    place.attempt(() => {
+      const found = named(to, own);
+      return found?.byPlace && found;
+    });
+  const byWhich = (which: Which): Named => ({ things: [{ which, called: null }], byPlace: true, bare: false });
+  /** "Both", "all of them", "everything". */
+  const every = (): Named | null => {
+    const found = place.eat(say.ALL_OF_THEM);
+    return found && byWhich(found[1] ?? found[2] ? { last: 2, both: true } : { all: true, but: false });
   };
+  /** What they spoke of last, when they do not say. */
+  const it = byWhich({ last: 1, implied: true });
   /** The clause, when it ends behind what was understood. */
-  const close = (does: About["does"], what: Named | null, more: Partial<Pick<Read, "wants" | "some" | "loose">> = {}): Read | null => {
+  const close = (does: About["does"], what: Named | null, more: Partial<Pick<Read, "wants" | "some" | "loose" | "ifListed">> = {}): Read | null => {
     if (!what) return null;
     const behind = place.at;
     for (let n = 0; n < 6 && place.eat(say.TAIL); n++);
@@ -244,13 +288,20 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     if (!hangs && !place.sees(say.OVER)) return null;
     const isOpen = perhaps || hangs || isAskedFrom(place.at);
     // Of goods called by name, the reading of the list tells what comes of an if.
-    if (isOpen && !what.byPlace) return null;
+    if (isOpen && !what.byPlace && does !== "unclear") return null;
+    // "What can you do on the breakers if I take 20?": the 20 belongs to it, and counts nothing.
+    if (hangs && !what.byPlace) place.eat(say.THE_REST_OF_IT);
     const adds = (does === "only" || does === "rest") && (isAlso || say.IN_ADDITION.test(text.slice(behind, place.at)));
-    return { does: isOpen ? "unclear" : adds ? "keep" : does, things: what.things, wants: null, some: null, loose: false, ...more, from, to: place.at };
+    return { does: isOpen ? "unclear" : adds ? "keep" : does, things: what.things, wants: null, some: null, loose: false, ifListed: false, ...more, from, to: place.at };
   };
   const figure = (): Span | null => {
     const found = place.eat(say.FIGURE_HERE);
     return found && { start: found.index, end: found.index + found[0].length };
+  };
+  /** A count, with its unit and without an "only" or an "each". */
+  const some = (): Span | null => {
+    const found = place.eat(say.FIGURE_ALONE);
+    return found && place.eat(say.UNIT_HERE) && { start: found.index, end: place.at };
   };
   const counted = (what: Named | null): Read | null => {
     const count = what && figure();
@@ -258,13 +309,19 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     if (say.NOTHING.test(text.slice(count.start))) return close("off", what);
     // "Lines 2 and 3 should be 10 and 20."
     const isShared = what.things.length === 1 && "which" in what.things[0] && !("nth" in what.things[0].which && what.things[0].which.nth.length > 1);
-    return isShared || !place.sees(say.NEXT_FIGURE) ? close("set", what, { wants: count }) : null;
+    return isShared || !place.sees(say.NEXT_FIGURE) ? close("set", what, { wants: count, ifListed: !what.byPlace }) : null;
   };
   const instead = (what: Named | null): Read | null => {
     const goods = what && goodsAt(place, isGoods);
     if (!goods) return null;
     place.attempt(() => place.eat(say.NOT_THE) && goodsAt(place, isGoods));
-    return close("swap", what, { wants: goods.span });
+    return close("swap", what, { wants: goods.span, ifListed: !what.byPlace });
+  };
+  const alike = (goods: Span): Named => ({ things: [{ like: goods }], byPlace: false, bare: false });
+  /** Goods called by name, and by nothing else. */
+  const goodsOnly = (to = true) => {
+    const found = named(to);
+    return found && !found.byPlace ? found : null;
   };
   const money = (what: Named | null): Read | null => {
     const found = what && place.eat(say.MONEY);
@@ -286,11 +343,41 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     () => place.eat(say.TAKE_OFF) && (place.eat(say.THE_REST) ? close("rest", others) : offOf(({ things, byPlace }) => things.length > 1 || byPlace)),
     () => place.eat(say.NONE_OF) && close("off", named()),
     () => {
+      const what = before !== null && place.eat(say.NOT_THESE) && named();
+      return what && close("off", what, { ifListed: !what.byPlace });
+    },
+    // "OK but no breakers", behind a yes to the list.
+    () => {
+      const isYes = say.AGREED.test(text.slice(0, place.at).replace(/(?:[ ,]{1,2}(?:but|and|just))?[ ,]*$/, ""));
+      const what = isYes && place.eat(say.NOT_ANY) && goodsOnly();
+      return what && close("off", what, { ifListed: true });
+    },
+    () => {
+      const wants = figure();
+      const what = wants && place.eat(say.SPACE) && goodsOnly(false);
+      return what && place.eat(say.NOT_SO_MANY) && close("set", what, { wants, ifListed: true });
+    },
+    () => {
+      const what = place.eat(say.YES_ON) && named();
+      if (!what) return null;
+      place.eat(say.NO_MORE);
+      return close("only", what, { loose: !what.byPlace });
+    },
+    // "Yes to everything, but we only need 6 breakers."
+    () => {
+      const wants = say.TO_ALL.test(text.slice(0, start)) && place.eat(say.ONLY) && figure();
+      const what = wants && (place.eat(say.OF_THOSE) ?? place.eat(say.SPACE)) && goodsOnly(false);
+      return what && close("set", what, { wants, ifListed: true });
+    },
+    () => {
       const before = text.slice(0, place.at);
       const what = place.eat(say.ALL_BUT) && named();
+      if (!what) return null;
+      const isKept = say.HAVE_THE_REST.test(before);
       // "Go ahead except for the 230s" is read here. Most of what is said of one thing is read with the list, which knows "2 QO120 without the plug on".
-      const isRead = what !== null && (what.things.length > 1 || what.byPlace || say.AGREED.test(before));
-      return isRead && close(say.HAVE_THE_REST.test(before) ? "only" : "off", what);
+      const isRead = what.things.length > 1 || what.byPlace || say.AGREED.test(before);
+      // "Drop everything but the belts" keeps the belts.
+      return (isRead || isKept) && close(isKept ? "only" : "off", what, { ifListed: !isRead });
     },
     () => place.eat(say.NO_SUBS_ON) && close("exact", places()),
     () => {
@@ -300,11 +387,51 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
       return close("keep", what);
     },
     () => place.eat(say.AROUND) && offOf(() => place.eat(say.OFF)),
+    // "4 is enough on the belts", "one thermostat is plenty", "2 will do".
+    () => {
+      place.eat(say.JUST);
+      const wants = figure();
+      const own = wants && place.attempt(() => place.eat(say.SPACE) && goodsOnly(false));
+      if (!wants || !place.eat(say.ENOUGH)) return null;
+      const what = own ?? place.attempt(() => place.eat(say.OF_THOSE) && named(false, NO_NUMBERS));
+      return close("set", what ?? it, { wants, ifListed: what !== null && !what.byPlace });
+    },
+    () => {
+      place.eat(say.ON_THOSE);
+      const what = named(false, NO_NUMBERS);
+      if (!what || !place.eat(say.THEN)) return null;
+      place.eat(say.JUST);
+      const wants = figure();
+      return wants && place.eat(say.ENOUGH) && close("set", what, { wants, ifListed: !what.byPlace });
+    },
+    () => {
+      const wants = place.eat(say.GETS_BY) && figure();
+      const what = wants && place.attempt(() => (place.eat(say.OF_THOSE) ?? place.eat(say.SPACE)) && named(false, NO_NUMBERS));
+      return wants && close("set", what ?? it, { wants, ifListed: Boolean(what && !what.byPlace) });
+    },
+    // "No wait, only 2."
+    () => {
+      const wants = isSecond && place.eat(say.JUST) && figure();
+      return wants && close("set", it, { wants });
+    },
+    // "Make it 10 of each", "sorry, 6 each".
+    () => {
+      const isMade = Boolean(place.eat(say.MAKE_IT)) || isSecond;
+      const found = place.eat(say.PER_LINE);
+      const isFirst = start === 0 && (found?.[2] !== undefined || found?.[3] !== undefined);
+      return found && (isMade || isFirst) && close("set", byWhich(found[3] === "both" ? { last: 2, both: true } : { all: true, but: false }), { wants: { start: found.index, end: found.index + found[1].length } });
+    },
+    () => place.eat(say.TIMES_ALL) && close("unclear", byWhich({ all: true, but: false })),
+    () => place.eat(say.NEITHER) && close("off", byWhich({ last: 2, both: true })),
     () => {
       const what = place.eat(say.ONLY) && named();
+      // "Only need 2" may be a count, and "just 1 and 3" is none.
+      const [one] = what?.things ?? [];
+      if (one && what!.things.length === 1 && "which" in one && "nth" in one.which && one.which.bare && one.which.nth.length === 1) return null;
       place.eat(say.NO_MORE);
       return what && close("only", what, { loose: !what.byPlace });
     },
+    () => place.eat(say.BETTER_ON) && close("unclear", named(false), { ifListed: true }),
     () => {
       const what = place.eat(say.KEEP) && named();
       if (!what) return null;
@@ -315,14 +442,37 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
       const what = place.eat(say.GOES_AHEAD) && named();
       return what && (place.eat(say.NO_MORE) ?? what.byPlace) && close("only", what, { loose: !what.byPlace });
     },
-    () => place.eat(say.DOUBLE) && close("double", places()),
+    // "Take 5 off the bearings", "drop 2 of the breakers".
+    () => {
+      const less = place.eat(say.TAKE_SOME) && some();
+      const what = less && place.eat(say.OFF_OF) && named(false);
+      return what && what.things.length === 1 && close("off", what, { some: less, ifListed: !what.byPlace });
+    },
+    () => {
+      const less = some();
+      const what = less && place.eat(say.FEWER) && named(false);
+      return what && what.things.length === 1 && close("off", what, { some: less, ifListed: !what.byPlace });
+    },
+    // "Cut the breakers by 5", "up the belts by 2".
+    () => {
+      const isLess = place.eat(say.REDUCE) !== null;
+      const what = (isLess || place.eat(say.RAISE)) && named(false);
+      const by = what && what.things.length === 1 && place.eat(say.BY_SO_MANY) && some();
+      return by && (isLess ? close("off", what, { some: by, ifListed: !what.byPlace }) : close("more", what, { wants: by, ifListed: !what.byPlace }));
+    },
+    () => {
+      const wants = place.eat(say.ADD_SOME) && some();
+      const what = wants && place.eat(say.ONTO) && goodsOnly(false);
+      return what && close("more", what, { wants, ifListed: true });
+    },
+    () => place.eat(say.DOUBLE) && close("double", places() ?? every()),
     () => {
       const cut = place.eat(say.HALVE);
-      const what = cut && places();
+      const what = cut && (places() ?? every());
       return what && (!cut[0].startsWith("cut") || place.eat(say.IN_HALF)) && close("halve", what);
     },
     () => {
-      const what = place.eat(say.SET) && places(false);
+      const what = place.eat(say.SET) && (places(false) ?? every());
       return what && place.eat(say.SET_TO) && counted(what);
     },
     () => {
@@ -332,12 +482,49 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
     () => {
       place.eat(say.PRICED);
       const found = place.eat(say.MONEY);
-      return found && place.eat(say.ON) && close("price", places(), { wants: { start: found.index, end: found.index + found[0].length } });
+      const what = found && place.eat(say.ON) && named(false);
+      return what && close("price", what, { wants: { start: found!.index, end: found!.index + found![0].length }, ifListed: !what.byPlace });
     },
     () => {
       const what = place.eat(say.SWAP) && places(false);
       place.attempt(() => place.eat(say.FROM) && goodsAt(place, isGoods));
       return what && place.eat(say.INTO) && instead(what);
+    },
+    () => {
+      const what = place.eat(say.SWAP) && every();
+      return what && (place.eat(say.INTO) ?? place.eat(say.SPACE)) && instead(what);
+    },
+    () => place.eat(say.DOUBLE_OF) && close("double", goodsOnly(), { ifListed: true }),
+    () => place.eat(say.HALF_OF) && close("halve", goodsOnly(), { ifListed: true }),
+    () => {
+      const what = place.eat(say.CUT) && goodsOnly();
+      return what && place.eat(say.IN_HALF) && close("halve", what, { ifListed: true });
+    },
+    () => {
+      const what = place.eat(say.SWAP_GOODS) && goodsOnly(false);
+      return what && place.eat(say.INTO) && instead(what);
+    },
+    () => {
+      // "6 QO230 instead of the BR120" is a line of its own. "Same but QO230 instead of QO120" is none.
+      if (!place.eat(say.USE) && !/\bsame\b/.test(text.slice(0, place.at))) return null;
+      const wants = goodsAt(place, isGoods);
+      const what = wants && place.eat(say.IN_PLACE_OF) && named(false);
+      return what && close("swap", what, { wants: wants.span, ifListed: !what.byPlace });
+    },
+    () => {
+      place.eat(say.USE);
+      const wants = goodsAt(place, isGoods);
+      return wants && place.eat(say.INSTEAD) && close("swap", alike(wants.span), { wants: wants.span, ifListed: true });
+    },
+    () => {
+      const wants = place.eat(say.IF_YOU_HAVE) && goodsAt(place, isGoods);
+      if (!wants || !place.eat(say.THEN_INSTEAD)) return null;
+      const what = place.attempt(() => place.eat(say.OF_WHAT) && named(false));
+      return close("unclear", what ?? alike(wants.span), { ifListed: true });
+    },
+    () => {
+      const what = place.eat(say.ONLY_IF) && named();
+      return what && close("unclear", what, { ifListed: !what.byPlace });
     },
     () => {
       if (!place.eat(say.SO_MANY)) return null;
@@ -359,7 +546,13 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
       place.attempt(() => place.eat(say.GONE) && close("off", what, { some: part(some, what), loose: isRow })) ??
       place.attempt(() => place.eat(say.MARKED) && close("off", what, { some: part(some, what), loose: isTwice || !what.byPlace }));
     if (off || some) return off;
+    // "The sheaves are too high."
+    const dear = place.attempt(() => place.eat(say.TOO_MUCH) && close("unclear", what, { ifListed: !what.byPlace }));
+    if (dear) return dear;
     if (!what.byPlace) {
+      // "Belts only for now", and not the "red only" of a row that goes on.
+      const only = start === 0 && place.attempt(() => place.eat(say.ONLY_THOSE) && close("only", what, { ifListed: true }));
+      if (only) return only;
       // "The QO230 is off" may be a breaker that tripped.
       const read = place.eat(say.IS_OFF) && close("off", what, { loose: true });
       return read && { ...read, does: "unclear" };
@@ -369,13 +562,15 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
       place.attempt(() => place.eat(say.STAYS) && close("keep", what)) ??
       place.attempt(() => place.eat(say.EXACTLY) && close("exact", what)) ??
       place.attempt(() => place.eat(say.DOUBLED) && close("double", what)) ??
+      // "And 4-5 next week."
+      place.attempt(() => place.sees(say.HANGS) && what.things.some((thing) => "which" in thing && "nth" in thing.which && thing.which.bare) && close("keep", what)) ??
       // "The QO230 can come off, and line 4 as well."
       place.attempt(() => (place.eat(say.AS_WELL) ?? isAlso) && close(before?.does ?? "keep", what, { wants: before?.wants ?? null }))
     );
   };
   /** "Line 2 should be 10", "line 3: add 2", "line 2 at $38.50", "line 2 should be QO240". */
   const figureBehind = (): Read | null => {
-    const what = places(false);
+    const what = places(false, NO_NUMBERS) ?? every();
     return (
       what &&
       (place.attempt(() => {
@@ -388,9 +583,20 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
         place.attempt(() => place.eat(say.SHOULD_BE) && instead(what)))
     );
   };
+  /** "Belts up to 20", "take the belts down to 4". */
+  const upOrDown = (): Read | null => {
+    const isMoved = place.eat(say.MOVE) !== null;
+    const what = goodsOnly(false);
+    return what && (place.eat(say.UP_OR_DOWN) ?? (isMoved ? place.eat(say.TO_SO_MANY) : null)) && counted(what);
+  };
+  /** "The belts should be B75." */
+  const another = (): Read | null => {
+    const what = goodsOnly(false);
+    return what && what.things.length === 1 && place.eat(say.SHOULD_BE) ? instead(what) : null;
+  };
   const theRest = () => place.eat(say.THE_REST) && (place.eat(say.GONE) ?? place.eat(say.MARKED)) && close("rest", others);
   const whole = () => {
-    for (const read of [...verbFirst, theRest, thingFirst, figureBehind]) {
+    for (const read of [...verbFirst, theRest, thingFirst, figureBehind, upOrDown, another]) {
       const found = place.attempt(read);
       if (found) return found;
     }
@@ -405,27 +611,37 @@ function clauseAt(text: string, start: number, isGoods: IsGoods, before: Read | 
   for (const { at, next } of seamsIn(text, first)) {
     until = at;
     const found = whole();
-    if (found && found.to <= next) return new Place(text, next).sees(say.LACKS_ONE) || !clauseAt(text, next, isGoods, found) ? null : found;
+    if (found && found.to <= next) return new Place(text, next).sees(say.LACKS_ONE) || !clauseAt(text, next, isGoods, numbers, found) ? null : found;
   }
   return null;
 }
 
-/** The text of a sentence with single spaces, and where each of its characters stands. */
-function flattened(text: string, { start, end }: Span): { flat: string; at: number[] } {
-  let flat = "";
-  const at: number[] = [];
-  for (let i = start; i < end; i++) {
-    const isSpace = /\s/.test(text[i]);
-    if (isSpace && (flat === "" || flat.endsWith(" "))) continue;
-    flat += isSpace ? " " : text[i];
-    at.push(i);
+/** "The QO120", "those belts", "TH6220U2000", with no count in front: goods that a sentence speaks of. */
+export function goodsNamed(text: string, sentence: Span, goodsIn: GoodsIn): Span[] {
+  const { flat, at } = flattened(text, sentence);
+  const found: Span[] = [];
+  let passed = 0;
+  for (const { index } of flat.matchAll(say.NAMES_GOODS)) {
+    if (index < passed) continue;
+    const place = new Place(flat, index);
+    const goods = goodsAt(place, (from, to) => goodsIn({ start: at[from], end: at[to - 1] + 1 }) === "named");
+    if (!goods) continue;
+    passed = place.at;
+    found.push({ start: at[goods.span.start], end: at[goods.span.end - 1] + 1 });
   }
-  at.push(end);
-  return { flat, at };
+  return found;
 }
 
-/** What some sentences say about lines of the list. */
-export function aboutLines(text: string, sentences: Span[], goodsIn: GoodsIn): About[] {
+/** Rows a customer may count without a look at how many there are. */
+const FEW_ROWS = 99;
+
+/**
+ * What some sentences say about lines of the list. `numbers` are those the customer
+ * gave its rows, and `most` is how many rows there are in all: "item # 192" in a
+ * text of ten rows is the number of an item.
+ */
+export function aboutLines(text: string, sentences: Span[], goodsIn: GoodsIn, numbers: ReadonlySet<number> = NO_NUMBERS, most = Infinity): About[] {
+  const isTooFar = (which: Which) => "nth" in which && which.nth.some((n) => n > Math.max(FEW_ROWS, most) && !numbers.has(n));
   const found: About[] = [];
   const all = sentences.map((sentence) => flattened(text, sentence.end - sentence.start > LONGEST ? { start: sentence.start, end: sentence.start } : sentence));
   const spanOf = (at: number[], from: number, to: number): Span => ({ start: at[from], end: at[to - 1] + 1 });
@@ -440,7 +656,7 @@ export function aboutLines(text: string, sentences: Span[], goodsIn: GoodsIn): A
   const isNumbered = opens.filter((open, i) => open?.isRow || (open && !opens[i + 1] && all[i + 1] && goodsIn(spanOf(all[i + 1].at, 0, all[i + 1].flat.length)) === "named")).length > 1;
 
   all.forEach(({ flat, at }, i) => {
-    if (!say.HINT.test(flat)) return;
+    if (!say.HINT.test(flat) && !(numbers.size > 0 && /\d/.test(flat))) return;
     const isRow = opens[i] !== null && (isNumbered || opens[i]!.isRow);
     const isName = (from: number, to: number) => goodsIn(spanOf(at, from, to)) !== null;
     const own: (Read & { isAlone?: boolean })[] = [];
@@ -449,10 +665,10 @@ export function aboutLines(text: string, sentences: Span[], goodsIn: GoodsIn): A
     let passed = 0;
     for (const start of starts) {
       if (start < passed) continue;
-      const read = clauseAt(flat, start, isName, own.at(-1) ?? null);
+      const read = clauseAt(flat, start, isName, numbers, own.at(-1) ?? null);
       // A row of the list says something of another line only when there is one like it.
-      const holdsGoods = read !== null && read.things.some((thing) => "goods" in thing || thing.called !== null);
-      if (!read || (start === 0 && isRow && !holdsGoods && read.does !== "off")) continue;
+      const holdsGoods = read !== null && read.things.some((thing) => !("which" in thing) || thing.called !== null);
+      if (!read || (start === 0 && isRow && !holdsGoods && read.does !== "off") || read.things.some((thing) => "which" in thing && isTooFar(thing.which))) continue;
       own.push(start === 0 && isRow && holdsGoods ? { ...read, loose: true } : read);
       passed = read.to;
     }
@@ -461,19 +677,22 @@ export function aboutLines(text: string, sentences: Span[], goodsIn: GoodsIn): A
       if ((index === 0 && isRow) || own.some(({ from, to }) => index < to && index + said.length > from)) continue;
       const place = new Place(flat, index);
       const which = placesAt(place, { to: true, until: Infinity }) ?? orderAt(place);
-      if (!which) continue;
+      if (!which || isTooFar(which)) continue;
       // "Split line 2 in two boxes": with no goods of its own, nothing of the clause may be taken for any.
       const from = breaks.findLast(({ next }) => next <= index)?.next ?? 0;
       const to = breaks.find((one) => one.at >= place.at)?.at ?? flat.length;
       const isAlone = to - from > place.at - index && (from === index || goodsIn(spanOf(at, from, index)) !== "named") && (to === place.at || goodsIn(spanOf(at, place.at, to)) !== "named") && !own.some((one) => one.from < to && one.to > from);
-      own.push({ does: "unclear", things: [{ which, called: null }], wants: null, some: null, loose: false, isAlone, from: isAlone ? from : index, to: isAlone ? to : place.at });
+      own.push({ does: "unclear", things: [{ which, called: null }], wants: null, some: null, loose: false, ifListed: false, isAlone, from: isAlone ? from : index, to: isAlone ? to : place.at });
     }
     const inText = (span: Span | null) => span && spanOf(at, span.start, span.end);
     for (const { from, to, things, wants, some, isAlone = true, ...read } of own) {
       found.push({
         ...read,
         ...spanOf(at, from, to),
-        things: things.map((thing) => ("goods" in thing ? { goods: inText(thing.goods)! } : { ...thing, called: inText(thing.called) })),
+        things: things.map((thing): Thing => {
+          if ("goods" in thing) return { goods: inText(thing.goods)! };
+          return "like" in thing ? { like: inText(thing.like)! } : { ...thing, called: inText(thing.called) };
+        }),
         wants: inText(wants),
         some: inText(some),
         around: isAlone ? spanOf(at, from, to) : spanOf(at, 0, flat.length),
